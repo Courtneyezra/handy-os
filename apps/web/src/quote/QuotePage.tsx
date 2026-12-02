@@ -20,6 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { declinedKeys, visitLines } from './eitherOr';
 import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
@@ -133,19 +134,12 @@ export function QuotePage({
     );
 
   const view = page.data;
-  const declined =
-    view.quote?.lines
-      .filter(
-        (line) =>
-          line.answer === 'declined' ||
-          (view.quote?.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-      )
-      .map((line) => line.key) ?? [];
+  const declined = view.quote ? declinedKeys(view.quote, chosenDeclines) : [];
   const giftOption = view.welcomeGift?.options.find((option) => option.id === gift);
-  const keptPence =
-    view.quote?.lines
-      .filter((line) => !declined.includes(line.key))
-      .reduce((sum, line) => sum + line.pricePence, 0) ?? 0;
+  const keptPence = visitLines(view.quote?.lines ?? [], declined).reduce(
+    (sum, line) => sum + line.pricePence,
+    0,
+  );
   const optionMinutes =
     client.price && !view.quote?.lines.some((line) => line.serviceOption)
       ? (view.serviceOptions ?? [])
@@ -379,7 +373,10 @@ function Expired({
       </section>
       <ul aria-label="What was quoted" className="hs-stack">
         {quote.lines.map((line, index) => (
-          <li key={index}>{line.description}</li>
+          <li key={index}>
+            {line.eitherOr && !line.eitherOr.counted ? 'Or: ' : ''}
+            {line.description}
+          </li>
         ))}
       </ul>
     </Panel>

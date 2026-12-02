@@ -107,10 +107,13 @@ import {
   foldDeltaIntoLines,
   allocateBucketsToLines,
   replayPriceFactors,
+  withAlternatives,
+  flexTierPrices,
   commercialIsActive,
   CommercialEnvelopeError,
   serviceOptionEntry,
   type PriceFactorBasis,
+  type FactoredPrice,
   nextReissue,
   reissuedTotalPence,
   stepMinutesFor,
@@ -151,12 +154,14 @@ import {
   type Editor,
   type LineFacts,
   type PlannedLine,
+  type QuoteEdit,
 } from './quote-edit';
 import { loadPriceLock } from './quote-links';
 import {
   findEngineDraft,
   loadQuoteVersion,
-  onSiteMinutes,
+  longestPickMinutes,
+  partsAsTimed,
   type DraftedQuote,
   type QuoteLineView,
   type QuoteVersionView,
@@ -289,6 +294,14 @@ export class QuoteEditRejectedError extends Error {
 
 // ---------------------------------------------------------------- writing a version
 
+const AdjustmentSchema = z.object({
+  name: z.enum(['carried_forward', 'reissue_uplift', 'economics_discount_limit']),
+  version: z.number().int(),
+  priorVersionId: z.string().uuid(),
+  lineKey: z.string(),
+  amountPence: z.number().int(),
+});
+
 /** What a version remembers of how it was priced, so an edit prices under the same conditions. */
 const PricingRecord = z.looseObject({
   emergencyRate: EmergencyRateSchema.optional(),
@@ -330,14 +343,13 @@ const PricingRecord = z.looseObject({
       config: PriceFactorsConfigSchema,
       inputs: PriceFactorInputsSchema,
       lineOrder: z.array(z.string()).optional(),
-      adjustments: z
+      adjustments: z.array(AdjustmentSchema).optional(),
+      alternatives: z
         .array(
-          z.object({
-            name: z.enum(['carried_forward', 'reissue_uplift', 'economics_discount_limit']),
-            version: z.number().int(),
-            priorVersionId: z.string().uuid(),
-            lineKey: z.string(),
-            amountPence: z.number().int(),
+          z.looseObject({
+            replaces: z.string(),
+            line: z.looseObject({ key: z.string() }),
+            adjustments: z.array(AdjustmentSchema).optional(),
           }),
         )
         .optional(),
@@ -362,7 +374,17 @@ interface LineToWrite {
   facts: LineFacts;
 }
 
+/** An either-or option: priced as it would be in the place of the line it replaces, and counted in nothing. */
+interface AlternativeToWrite extends LineToWrite {
+  /** The key of the counted line of its pair. */
+  insteadOf: string;
+  /** What names the pair on both rows: the first offered line's key. */
+  eitherOr: string;
+}
+
 interface VersionToWrite {
+  /** Each names a line of `lines`; the version's totals leave them out. */
+  alternatives?: AlternativeToWrite[];
   preservedLines?: QuoteLineView[];
   at?: Date;
   id: string;
@@ -511,7 +533,7 @@ async function writeQuoteFlexDays(
       !version ||
       !['draft', 'held', 'approved', 'offered'].includes(version.status) ||
       version.pricedFor !== input.pricedFor ||
-      version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0) !== input.minutes
+      longestPickMinutes(version.lines, version.alternatives) !== input.minutes
     )
       return false;
     if (mode !== 'set' && (await liveVersions(scope, version.quoteId)).current?.id !== version.id)
@@ -734,11 +756,53 @@ function recoverDraftDiscount(
   pricing.batchDiscountPercent = totals.batchDiscount.discountPercent;
 }
 
+/** The contribution floor on the version as it stands, and on every either-or pick it offers. */
 async function checkStoredEconomics(
   scope: BusinessScope,
   version: QuoteVersionView,
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
+  finalShare?: number,
+) {
+  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare);
+  const failed = await failedPick(scope, { ...version, flexOptions: options }, finalShare);
+  if (failed) {
+    if (!economics.grandfathered) throw failed;
+    await raiseQuoteEconomics(scope, failed);
+  }
+  return economics;
+}
+
+/**
+ * The first either-or option that would fail the contribution floor if the customer kept it, with the
+ * discounts the quote shows for it: nothing is taken off the offer to make a pick pass.
+ */
+async function failedPick(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  finalShare?: number,
+): Promise<QuoteEconomicsError | null> {
+  for (const option of version.alternatives.filter((line) => line.status !== 'declined')) {
+    const counted = version.lines.find((line) => line.eitherOr === option.eitherOr);
+    const picked = counted && (await quoteAsPicked(scope, version, [counted.lineKey]));
+    if (!picked) continue;
+    try {
+      // As a draft: a shortfall is reported here, not waved through as an issued price.
+      const asWritten = { ...picked, status: 'draft' as const };
+      await checkCountedEconomics(scope, asWritten, flexOptionsOf(picked.flexOptions), false, finalShare);
+    } catch (error) {
+      if (error instanceof QuoteEconomicsError) return error;
+      throw error;
+    }
+  }
+  return null;
+}
+
+async function checkCountedEconomics(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  options: FlexOptions | null,
+  fresh: boolean,
   finalShare?: number,
 ) {
   const { settings } = await loadPricingSettings(scope);
@@ -854,21 +918,33 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       )
     : null;
   const pricedFor = v.pricedFor !== undefined ? v.pricedFor : (base?.pricedFor ?? null);
-  const minutes = v.lines
-    .filter(
-      (line) =>
-        !(v.preservedLines ?? base?.lines)?.some(
-          (old) => old.lineKey === line.facts.lineKey && old.status === 'declined',
-        ),
-    )
-    .reduce((sum, line) => sum + line.facts.minutes + line.facts.allowanceMinutes, 0);
+  const alternatives = v.alternatives ?? [];
+  const pairOf = (lineKey: string) =>
+    alternatives.find((option) => option.insteadOf === lineKey)?.eitherOr ?? null;
+  const minutesOf = ({ facts }: LineToWrite, eitherOr: string | null) => ({
+    minutes: facts.minutes,
+    allowanceMinutes: facts.allowanceMinutes,
+    eitherOr,
+  });
+  const minutes = longestPickMinutes(
+    v.lines
+      .filter(
+        (line) =>
+          !(v.preservedLines ?? base?.lines)?.some(
+            (old) => old.lineKey === line.facts.lineKey && old.status === 'declined',
+          ),
+      )
+      .map((line) => minutesOf(line, pairOf(line.facts.lineKey))),
+    alternatives.map((option) => ({ ...minutesOf(option, option.eitherOr), status: 'proposed' as const })),
+  );
   const reassigned = base && pricedFor !== base.pricedFor;
   const changedDuration =
     base &&
     minutes !==
-      base.lines
-        .filter((line) => line.status !== 'declined')
-        .reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+      longestPickMinutes(
+        base.lines.filter((line) => line.status !== 'declined'),
+        base.alternatives,
+      );
   const inherited = flexDaysOf(base?.flexOptions);
   const flexDays =
     v.flexDays !== undefined
@@ -984,7 +1060,6 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     totals.guardrails.marginCheckPassed = false;
     await raiseQuoteEconomics(scope, error);
   }
-  if (totals.guardrails.marginCheckPassed) await clearQuoteEconomics(scope, v.jobId, v.id, v.createdBy);
   const pricing = {
     ...pricingWithDateTiers(orderedPricing, flexOptions, tiers, v.lines.length),
     economics,
@@ -1077,7 +1152,15 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     });
   }
 
-  for (const [position, { priced, facts }] of v.lines.entries()) {
+  // Each option sits straight after the line it would replace, so it takes that place if picked.
+  const rows = v.lines.flatMap((line) => {
+    const option = alternatives.find((other) => other.insteadOf === line.facts.lineKey);
+    return [
+      { ...line, eitherOr: option?.eitherOr ?? null, spare: false },
+      ...(option ? [{ ...option, spare: true }] : []),
+    ];
+  });
+  for (const [position, { priced, facts, eitherOr, spare }] of rows.entries()) {
     const preserved = (v.preservedLines ?? base?.lines)?.find(
       (line) => line.lineKey === facts.lineKey && (line.status === 'accepted' || line.status === 'declined'),
     );
@@ -1088,6 +1171,8 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       quoteVersionId: v.id,
       position,
       lineKey: facts.lineKey,
+      eitherOr,
+      spare,
       // A line of a version someone stood behind is his; a draft's or a held version's waits (WP5).
       status:
         (v.status === 'approved' || v.status === 'offered') && v.approvedBy !== agentActor('sku-auto-send')
@@ -1158,6 +1243,20 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       }
     }
   }
+  if (alternatives.length) {
+    const written = (await loadQuoteVersion(scope, v.id))!;
+    const failed = await failedPick(scope, written);
+    if (failed) {
+      if (v.status !== 'draft' && v.status !== 'held' && !grandfathered) throw failed;
+      totals.guardrails.marginCheckPassed = false;
+      await raiseQuoteEconomics(scope, failed);
+      await tx
+        .update(quoteVersions)
+        .set({ pricing: { ...(written.pricing as Record<string, unknown>), marginCheckPassed: false } })
+        .where(and(eq(quoteVersions.businessId, businessId), eq(quoteVersions.id, v.id)));
+    }
+  }
+  if (totals.guardrails.marginCheckPassed) await clearQuoteEconomics(scope, v.jobId, v.id, v.createdBy);
 }
 
 /**
@@ -1654,6 +1753,11 @@ export interface AgentDraftLine {
   notIncluded?: string[];
   /** What the work is, in three to five short steps for the customer. */
   scopeSteps?: string[];
+  /**
+   * The line key of the draft's line this one is the other option of: the customer keeps one of the
+   * two. This one is priced as it would be in that line's place and counted in no total until kept.
+   */
+  insteadOf?: string;
 }
 
 export interface AgentDraftInput {
@@ -1702,8 +1806,8 @@ export interface AgentDraftInput {
 }
 
 /**
- * Whether two versions charge the customer the same: the same number of lines in the same order,
- * each with the same time, labour, materials charge and adjustment, the same materials (what, how
+ * Whether two versions charge the customer the same: the same number of lines and either-or options
+ * in the same order, each with the same time, labour, materials charge and adjustment, the same materials (what, how
  * many, at what cost, and who supplies them), and the same total, materials total and deposit. The
  * wording of a line is not a charge: a redraft that only says the work differently changes nothing
  * she pays.
@@ -1725,14 +1829,49 @@ export function sameCharge(standing: QuoteVersionView, redraft: QuoteVersionView
       line.adjustmentPence,
       materialsOf(line),
     ].join('/');
+  const sameLines = (was: readonly QuoteLineView[], now: readonly QuoteLineView[]) =>
+    was.length === now.length && was.every((line, index) => chargeOf(line) === chargeOf(now[index]!));
   return (
     standing.totalPence === redraft.totalPence &&
     standing.depositPence === redraft.depositPence &&
     standing.materialsPence === redraft.materialsPence &&
-    standing.lines.length === redraft.lines.length &&
-    standing.lines.every((line, index) => chargeOf(line) === chargeOf(redraft.lines[index]!))
+    sameLines(standing.lines, redraft.lines) &&
+    sameLines(standing.alternatives, redraft.alternatives)
   );
 }
+
+const agentLineToWrite = (line: AgentDraftLine, priced: PricedLine): LineToWrite => ({
+  priced,
+  facts: {
+    lineKey: line.lineKey,
+    skuId: null,
+    unitCount: line.unitCount ?? null,
+    selectedTier: null,
+    minutes: line.minutes,
+    // The agent's time is the estimate his steps are measured from.
+    aiMinutes: line.minutes,
+    minutesLow: null,
+    minutesHigh: null,
+    allowanceMinutes: 0,
+    timeSource: 'model',
+    confidence: confidenceOf(line.confidence),
+    checkThis: line.confidence < 0.5 || !!line.reviewNote || !!line.unresolved,
+    checkReason:
+      [
+        line.reviewNote,
+        line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
+        line.unresolved ? 'a material on this line has no price' : null,
+      ]
+        .filter(Boolean)
+        .join('; ') || null,
+    flags: [],
+    assumptions: line.assumptions,
+    notIncluded: line.notIncluded ?? [],
+    scopeSteps: line.scopeSteps ?? [],
+    unresolved: line.unresolved?.trim().slice(0, 300) || null,
+    aiLabourPence: priced.guardedPricePence,
+  },
+});
 
 /** Thrown inside the redraft's savepoint to undo a redraft that charges what the standing version does. */
 class StandingPriceKept extends Error {}
@@ -1790,7 +1929,15 @@ export async function draftAgentQuote(
   onDraft?: (scope: BusinessScope, draft: DraftedQuote) => Promise<void>,
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
-  if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
+  const counted = input.lines.filter((line) => !line.insteadOf);
+  const options = input.lines.filter((line) => line.insteadOf);
+  if (!counted.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
+  const pairOf = new Set(options.map((option) => option.insteadOf));
+  if (
+    pairOf.size !== options.length ||
+    options.some((option) => !counted.some((line) => line.lineKey === option.insteadOf))
+  )
+    throw new QuoteEditRejectedError(['An either-or option names one other line of the draft, once.']);
   return withQuoteEconomics(db, context, async (scope) => {
     let [quote] = await scope.tx
       .select({ id: quotes.id })
@@ -1935,12 +2082,12 @@ export async function draftAgentQuote(
         config: factorConfig,
         comparison,
         job,
-        lineKeys: input.lines.map((line) => line.lineKey),
+        lineKeys: counted.map((line) => line.lineKey),
         handyman: input.pricedForPartyId,
         ...(input.pricingContext ? { context: input.pricingContext } : {}),
         now,
       }));
-    const rateLines = lines.map(({ line, materials }) => ({
+    const allRateLines = lines.map(({ line, materials }) => ({
       lineId: line.lineKey,
       description: line.description,
       category: line.category,
@@ -1948,6 +2095,8 @@ export async function draftAgentQuote(
       ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
       materials,
     }));
+    const countedKeys = new Set(counted.map((line) => line.lineKey));
+    const rateLines = allRateLines.filter((line) => countedKeys.has(line.lineId));
     const neutralFlex = factorInputs.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
     if (factorInputs.commercial && !inheritedBasis) {
       factorInputs.commercial.neutralDateConfig = neutralFlex;
@@ -1967,6 +2116,8 @@ export async function draftAgentQuote(
           : [],
       );
     }
+    // The commercial envelope is checked on one set of lines; a quote with a choice has several.
+    if (options.length && factorInputs.commercial) factorInputs.commercial.fallbackReason = 'either_or';
     if (factorConfig.commercial?.enabled && card.areas.enabled)
       throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
     const propose = (scaleBps: number) => {
@@ -2023,6 +2174,28 @@ export async function draftAgentQuote(
       if (factorInputs.commercial && totals.factorBasis.inputs.commercial)
         factorInputs.commercial.envelopeScaleBps = totals.factorBasis.inputs.commercial.envelopeScaleBps;
     }
+    // Each option is priced as the quote would be with it in its pair's place, under the same inputs.
+    const alternatives = options.map((option) => {
+      const withOption = priceLinesAtPriceCard(
+        rateLines.map((line) =>
+          line.lineId === option.insteadOf
+            ? allRateLines.find((other) => other.lineId === option.lineKey)!
+            : line,
+        ),
+        card,
+        { config: factorConfig, inputs: factorInputs },
+      );
+      return {
+        option,
+        priced: withOption.lineItems.find((line) => line.lineId === option.lineKey)!,
+        basis: withOption.factorBasis.lines.find((line) => line.key === option.lineKey)!,
+      };
+    });
+    if (alternatives.length)
+      totals.factorBasis = {
+        ...totals.factorBasis,
+        alternatives: alternatives.map(({ option, basis }) => ({ replaces: option.insteadOf!, line: basis })),
+      };
     const versionId = randomUUID();
     const quoteId = quote.id;
     let versionNo = 0;
@@ -2076,43 +2249,17 @@ export async function draftAgentQuote(
               valueBullets: [],
               whatsappValueLines: [],
               whatsappClosing: '',
-              layoutTier: getLayoutTier(input.lines.length),
+              layoutTier: getLayoutTier(counted.length),
               bookingModes: [],
               requiresHumanReview: false,
             }
           : null,
         vatRateBps: await vatRateFor(scope, settings),
-        lines: lines.map(({ line }) => ({
-          priced: priced.get(line.lineKey) as PricedLine,
-          facts: {
-            lineKey: line.lineKey,
-            skuId: null,
-            unitCount: line.unitCount ?? null,
-            selectedTier: null,
-            minutes: line.minutes,
-            // The agent's time is the estimate his steps are measured from.
-            aiMinutes: line.minutes,
-            minutesLow: null,
-            minutesHigh: null,
-            allowanceMinutes: 0,
-            timeSource: 'model',
-            confidence: confidenceOf(line.confidence),
-            checkThis: line.confidence < 0.5 || !!line.reviewNote || !!line.unresolved,
-            checkReason:
-              [
-                line.reviewNote,
-                line.confidence < 0.5 ? 'the draft is unsure of this line' : null,
-                line.unresolved ? 'a material on this line has no price' : null,
-              ]
-                .filter(Boolean)
-                .join('; ') || null,
-            flags: [],
-            assumptions: line.assumptions,
-            notIncluded: line.notIncluded ?? [],
-            scopeSteps: line.scopeSteps ?? [],
-            unresolved: line.unresolved?.trim().slice(0, 300) || null,
-            aiLabourPence: priced.get(line.lineKey)?.guardedPricePence ?? null,
-          },
+        lines: counted.map((line) => agentLineToWrite(line, priced.get(line.lineKey) as PricedLine)),
+        alternatives: alternatives.map(({ option, priced }) => ({
+          ...agentLineToWrite(option, priced),
+          insteadOf: option.insteadOf!,
+          eitherOr: option.insteadOf!,
         })),
         idempotencyKey: `quote.agent_draft:${input.attemptKey}`,
         openQuestions: input.openQuestions,
@@ -2268,7 +2415,9 @@ export async function sendQuoteBack(
       : await withBusiness(db, context, async (scope) => {
           const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
           if (!version) throw new QuoteVersionNotFoundError(input.versionId);
-          const found = version.lines.find((item) => item.lineKey === input.lineKey);
+          const found = [...version.lines, ...version.alternatives].find(
+            (item) => item.lineKey === input.lineKey,
+          );
           if (!found) throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
           return found.description;
         });
@@ -2305,7 +2454,10 @@ export async function flagVisitNeeded(
     if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
     if (version.clarification != null)
       throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
-    if (input.lineKey !== undefined && !version.lines.some((line) => line.lineKey === input.lineKey))
+    if (
+      input.lineKey !== undefined &&
+      ![...version.lines, ...version.alternatives].some((line) => line.lineKey === input.lineKey)
+    )
       throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
     const key = exceptionKey.visitNeeded(version.jobId);
     await raiseException(scope, {
@@ -2836,6 +2988,9 @@ interface PricedEdit {
   envelope: EnvelopeResult;
   pricedFor: Actor | null;
   preservedLines: QuoteLineView[];
+  alternatives: AlternativeToWrite[];
+  /** The plan's lines and the open either-or options: every line a time is set on. */
+  timedLines: PlannedLine[];
 }
 
 /**
@@ -2886,14 +3041,21 @@ async function priceEdit(
   const { settings } = await loadPricingSettings(scope);
 
   const baseLines = baseLinesOf(base);
-  const checked = validateQuoteEdit(
-    input.edit,
-    baseLines.map((l) => l.lineKey),
-  );
-  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   const preservedLines = base.lines.filter(
     (line) => line.status === 'accepted' || line.status === 'declined',
   );
+  // An open either-or option is timed and checked like any line. Extra work, and an edit once the
+  // customer has answered, leave it behind, so it is no longer there to change.
+  const extra = input.kind === 'extra_work';
+  const openOptions = preservedLines.length || extra ? [] : openOptionsBeside(base, base.lines);
+  const optionLines = baseLinesOf({ ...base, lines: openOptions.map(({ option }) => option) });
+  const optionKeys = new Set(optionLines.map((line) => line.lineKey));
+  const checked = validateQuoteEdit(
+    input.edit,
+    baseLines.map((l) => l.lineKey),
+    [...optionKeys],
+  );
+  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   if (
     checked.edit.lines.some(
       (edit) =>
@@ -2934,7 +3096,7 @@ async function priceEdit(
   }
   // The handyman checking his quote changes times and materials only (PRD requirement 17).
   if (editor === 'handyman' && input.kind !== 'extra_work') {
-    const limits = handymanEditLimits(checked.edit, baseLines);
+    const limits = handymanEditLimits(checked.edit, [...baseLines, ...optionLines]);
     if (limits.length) throw new QuoteEditRejectedError(limits);
   }
   const record = PricingRecord.parse(base.pricing);
@@ -2971,26 +3133,39 @@ async function priceEdit(
   }
   const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
   const receipts = await receiptIds(scope, base.jobId);
-  const plan = await planEdit(baseLines, checked.edit, {
-    skuLookup: await loadSkuLookup(scope),
-    editor,
-    scheduledDate: record.scheduledDate,
-    hasReceipt: (documentId) => receipts.has(documentId),
-  }).catch((error: unknown) => {
-    // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
-    if (
-      error instanceof UnknownMaterialError ||
-      error instanceof SkuResolutionError ||
-      error instanceof UnknownReceiptError
-    )
-      throw new QuoteEditRejectedError([error.message]);
-    throw error;
-  });
+  const skuLookup = await loadSkuLookup(scope);
+  const planned = (lines: readonly BaseLine[], edits: QuoteEdit['lines']) =>
+    planEdit(
+      lines,
+      { lines: edits },
+      {
+        skuLookup,
+        editor,
+        scheduledDate: record.scheduledDate,
+        hasReceipt: (documentId) => receipts.has(documentId),
+      },
+    ).catch((error: unknown) => {
+      // A material or a service that is not on the price list, or a receipt that is not on the job, is the edit's fault.
+      if (
+        error instanceof UnknownMaterialError ||
+        error instanceof SkuResolutionError ||
+        error instanceof UnknownReceiptError
+      )
+        throw new QuoteEditRejectedError([error.message]);
+      throw error;
+    });
+  const plan = await planned(
+    baseLines,
+    checked.edit.lines.filter((line) => !optionKeys.has(line.lineKey)),
+  );
+  const optionPlan = await planned(
+    optionLines,
+    checked.edit.lines.filter((line) => optionKeys.has(line.lineKey)),
+  );
 
-  if (reassigned || heldApproval) plan.changed = true;
+  if (optionPlan.changed || reassigned || heldApproval) plan.changed = true;
 
   // Extra work found on site needs the line that was found. Approving the quote as it stands is the other path.
-  const extra = input.kind === 'extra_work';
   if (extra && !plan.changed) throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
   // A new on-site line has no AI estimate. It is measured from the minutes he stepped, so the time
   // band holds it by construction. An existing line keeps the estimate it was priced from.
@@ -3000,6 +3175,27 @@ async function priceEdit(
     }
   }
 
+  // A line's time on its extras is priced apart (a TV mount's), and the record alone holds it, for a
+  // counted line and for an either-or option alike.
+  const recorded = record.factorBasis as PriceFactorBasis | undefined;
+  const recordedLines = [
+    ...(recorded?.lines ?? []),
+    ...(recorded?.alternatives ?? []).map((alternative) => alternative.line),
+  ];
+  const asRateLine = ({ reprice: line }: PlannedLine) => {
+    const extraMinutes = recordedLines.find(
+      (priced) => priced.key === line.lineId && priced.category === line.category,
+    )?.extraMinutes;
+    return {
+      lineId: line.lineId,
+      description: line.description,
+      category: line.category,
+      minutes: line.timeEstimateMinutes,
+      ...(extraMinutes ? { extraMinutes } : {}),
+      materials: line.materials,
+    };
+  };
+
   // A rate-card version uses its assignee’s card; anything else uses the engine.
   const toPrice = preservedLines.length
     ? plan.lines.filter((line) => !preservedLines.some((old) => old.lineKey === line.facts.lineKey))
@@ -3008,19 +3204,7 @@ async function priceEdit(
   const totals =
     record.engine === 'rate_card' && (record.factorBasis || record.rateCard)
       ? priceLinesAtPriceCard(
-          pricingLines.map((l) => {
-            const priced = (record.factorBasis as PriceFactorBasis | undefined)?.lines.find(
-              (line) => line.key === l.reprice.lineId && line.category === l.reprice.category,
-            );
-            return {
-              lineId: l.reprice.lineId,
-              description: l.reprice.description,
-              category: l.reprice.category,
-              minutes: l.reprice.timeEstimateMinutes,
-              ...(priced?.extraMinutes ? { extraMinutes: priced.extraMinutes } : {}),
-              materials: l.reprice.materials,
-            };
-          }),
+          pricingLines.map(asRateLine),
           record.factorBasis?.card ?? priceCardOfRateCard(record.rateCard!),
           record.factorBasis
             ? { config: record.factorBasis.config, inputs: record.factorBasis.inputs }
@@ -3141,6 +3325,44 @@ async function priceEdit(
       (toPrice.length ? totals.totalMaterialsWithMarginPence : 0) +
       kept.reduce((sum, line) => sum + line.materialsPence, 0);
   }
+  // An open either-or option goes on being offered beside the line it would replace, priced under the
+  // same inputs; it goes when it, or that line, is removed.
+  const open = openOptions.flatMap(({ option, at }) => {
+    const timed = optionPlan.lines.find((line) => line.facts.lineKey === option.lineKey);
+    const insteadOf = base.lines[at]!.lineKey;
+    return timed && plan.lines.some((line) => line.facts.lineKey === insteadOf)
+      ? [{ option, timed, insteadOf }]
+      : [];
+  });
+  const alternatives: AlternativeToWrite[] = [];
+  if (open.length && 'factorBasis' in totals && record.factorBasis) {
+    const factored = totals as RateCardTotals;
+    for (const { option, timed, insteadOf } of open) {
+      const withOption = priceLinesAtPriceCard(
+        pricingLines.map((line) => asRateLine(line.facts.lineKey === insteadOf ? timed : line)),
+        record.factorBasis.card,
+        { config: record.factorBasis.config, inputs: record.factorBasis.inputs },
+      );
+      alternatives.push({
+        priced: withOption.lineItems.find((line) => line.lineId === option.lineKey)!,
+        facts: timed.facts,
+        insteadOf,
+        eitherOr: option.eitherOr!,
+      });
+      factored.factorBasis = {
+        ...factored.factorBasis,
+        alternatives: [
+          ...(factored.factorBasis.alternatives ?? []),
+          {
+            replaces: insteadOf,
+            line: withOption.factorBasis.lines.find((line) => line.key === option.lineKey)!,
+          },
+        ],
+      };
+    }
+  }
+  // Every line he times, the options he is shown among them.
+  const timedLines = [...plan.lines, ...open.map(({ timed }) => timed)];
   const economicsVatRate = await vatRateFor(scope, settings);
   const previewLines: EconomicsLine[] = totals.lineItems
     .filter((line) => !preservedLines.some((old) => old.lineKey === line.lineId && old.status === 'declined'))
@@ -3198,10 +3420,10 @@ async function priceEdit(
       ),
     );
   const sent = new Set(editor === 'handyman' ? (input.sentToOperator ?? []) : []);
-  const unknown = [...sent].filter((key) => !plan.lines.some((l) => l.facts.lineKey === key));
+  const unknown = [...sent].filter((key) => !timedLines.some((l) => l.facts.lineKey === key));
   if (unknown.length) throw new QuoteEditRejectedError(['A line sent to Ben is not on this quote.']);
   const envelope = checkEnvelope({
-    lines: plan.lines.map((l) => ({
+    lines: timedLines.map((l) => ({
       lineKey: l.facts.lineKey,
       aiMinutes: l.facts.aiMinutes,
       minutes: l.facts.minutes,
@@ -3213,13 +3435,15 @@ async function priceEdit(
     editor,
     by,
     settings,
-    baseLines,
+    baseLines: [...baseLines, ...optionLines],
     record,
     batchDiscountPercent,
     plan,
+    timedLines,
     totals,
     envelope,
     preservedLines,
+    alternatives,
     pricedFor: record.engine === 'rate_card' ? pricedFor : (base.pricedFor as Actor | null),
   };
 }
@@ -3416,10 +3640,12 @@ async function approveOrEditInScope(
     record,
     batchDiscountPercent,
     plan,
+    timedLines,
     totals,
     envelope,
     pricedFor,
     preservedLines,
+    alternatives,
   } = await priceEdit(scope, input, heldApproval);
   const failedNewMoney =
     !totals.guardrails.marginCheckPassed &&
@@ -3590,6 +3816,7 @@ async function approveOrEditInScope(
     messaging: base.messaging as QuoteMessaging | null,
     vatRateBps: await vatRateFor(scope, settings),
     lines: plan.lines.map((l) => ({ priced: priced.get(l.facts.lineKey) as PricedLine, facts: l.facts })),
+    alternatives,
     pricedFor,
     idempotencyKey: `quote.edit:${base.id}:v${versionNo}`,
   });
@@ -3599,13 +3826,13 @@ async function approveOrEditInScope(
     actor: by,
     settings,
     base: baseLines,
-    lines: plan.lines,
+    lines: timedLines,
     reasons: editor === 'handyman' ? input.timeReasons : undefined,
   });
   if (written === 'held') {
     const breach = envelope.breaches[0];
     if (breach) {
-      const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
+      const line = timedLines.find((item) => item.facts.lineKey === breach.lineKey);
       await raiseOutsideGuardrails(scope, {
         jobId: base.jobId,
         versionId,
@@ -4571,6 +4798,141 @@ export function keptLinesPriced(version: QuoteVersionView, accepted: readonly st
   });
 }
 
+/**
+ * The version as it reads when the customer leaves out `declined`: wherever a left-out line is one
+ * of an either-or pair whose other option is not left out, that option takes its place. Null when
+ * both options of a pair are left out, because the customer keeps one of the two. The same version
+ * comes back when nothing changes places, which is every quote without a pair.
+ *
+ * The job's rules are replayed on the options picked where the version's price record explains its
+ * stored lines; otherwise each line keeps its own stored figures. Pure of writes: the page and the
+ * checkout read it, and `decideQuoteLines` stores the same figures.
+ */
+export async function quoteAsPicked(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  declined: readonly string[],
+): Promise<QuoteVersionView | null> {
+  const swaps = new Map<string, QuoteLineView>();
+  for (const option of version.alternatives) {
+    const counted = version.lines.find((line) => line.eitherOr === option.eitherOr);
+    if (!counted || !declined.includes(counted.lineKey)) continue;
+    if (declined.includes(option.lineKey)) return null;
+    swaps.set(counted.lineKey, option);
+  }
+  if (!swaps.size) return version;
+
+  const asStored = version.lines.map((line) => {
+    const option = swaps.get(line.lineKey);
+    return option ? { ...option, spare: false } : line;
+  });
+  const alternatives = version.alternatives.map((option) => {
+    const replaced = version.lines.find(
+      (line) => line.eitherOr === option.eitherOr && swaps.get(line.lineKey) === option,
+    );
+    return replaced ? { ...replaced, spare: true } : option;
+  });
+  const taken = [...swaps.values()].map((option) => option.lineKey);
+  const repriced = repricedAsPicked(version, asStored, taken);
+  const lines = repriced?.lines ?? asStored;
+  const sum = (of: readonly QuoteLineView[], read: (line: QuoteLineView) => number) =>
+    of.reduce((total, line) => total + read(line), 0);
+  const moved = (read: (line: QuoteLineView) => number) => sum(lines, read) - sum(version.lines, read);
+  const totalPence = version.totalPence + moved((line) => line.linePence);
+  const labourPence = version.labourPence + moved((line) => line.labourPence);
+  const materialsPence = version.materialsPence + moved((line) => line.materialsPence);
+
+  const stored = version.pricing as Record<string, unknown>;
+  let pricing = repriced ? pricingWithAdjustments(stored, repriced.basis) : stored;
+  const terms = await quotePaymentTerms(scope, stored);
+  const depositPercent = terms.depositLabourBps / 100;
+  const options = flexOptionsOf(version.flexOptions);
+  let flexOptions = version.flexOptions;
+  if (options) {
+    const tiers = flexConfigForPricing(await loadFlexConfig(scope), stored);
+    const priced: FlexOptions = {
+      baseTotalPence: totalPence,
+      tiers: options.tiers.map((option) => {
+        const [price] = flexTierPrices(
+          { roundToWholePounds: tiers.config.roundToWholePounds, tiers: [option] },
+          totalPence,
+          totalPence - materialsPence,
+          option.discountBasis === 'labour' ? 'labour' : 'total',
+        );
+        return {
+          ...option,
+          totalPence: price!.totalPence,
+          discountPence: price!.discountPence,
+          premiumPence: price!.premiumPence,
+          depositPence: depositFor(price!.totalPence, materialsPence, depositPercent),
+        };
+      }),
+    };
+    flexOptions = priced;
+    pricing = pricingWithDateTiers(pricing, priced, tiers, lines.length);
+  }
+  return {
+    ...version,
+    lines,
+    alternatives,
+    totalPence,
+    labourPence,
+    materialsPence,
+    depositPence: depositFor(totalPence, materialsPence, depositPercent),
+    flexOptions,
+    pricing,
+  };
+}
+
+/**
+ * The picked lines with the job's rules replayed on them, or null where the version's price record
+ * does not explain what it stored (as for `keptLinesPriced`): there is then nothing to replay.
+ */
+function repricedAsPicked(
+  version: QuoteVersionView,
+  picked: readonly QuoteLineView[],
+  taken: readonly string[],
+): { lines: QuoteLineView[]; basis: PriceFactorBasis } | null {
+  const pricing = version.pricing as { emergencyRate?: unknown } | null;
+  const basis = PricingRecord.safeParse(version.pricing).data?.factorBasis as PriceFactorBasis | undefined;
+  if (!basis || pricing?.emergencyRate || ownPriceOf(version.pricing)) return null;
+  if (commercialIsActive(basis.config?.commercial, basis.inputs?.commercial)) return null;
+  const explains = (priced: FactoredPrice, lines: readonly QuoteLineView[]) =>
+    lines.every((line) => priced.lines.find((p) => p.key === line.lineKey)?.totalPence === line.linePence);
+  try {
+    if (
+      !explains(
+        replayPriceFactors(basis),
+        version.lines.filter((line) => !isServiceOptionLine(line)),
+      )
+    )
+      return null;
+    for (const option of version.alternatives.filter((line) => taken.includes(line.lineKey)))
+      if (!explains(replayPriceFactors(withAlternatives(basis, [option.lineKey])), [option])) return null;
+    const chosen = withAlternatives(basis, taken);
+    const priced = replayPriceFactors(chosen);
+    const lines: QuoteLineView[] = [];
+    for (const line of picked) {
+      if (isServiceOptionLine(line)) {
+        lines.push(line);
+        continue;
+      }
+      const now = priced.lines.find((p) => p.key === line.lineKey);
+      if (!now || now.labourPence !== line.labourPence || now.materialsPence !== line.materialsPence)
+        return null;
+      lines.push({
+        ...line,
+        adjustmentPence: now.totalPence - line.labourPence - line.materialsPence,
+        linePence: now.totalPence,
+        vatPence: vatWithin(now.totalPence, line.vatRateBps),
+      });
+    }
+    return { lines, basis: chosen };
+  } catch {
+    return null;
+  }
+}
+
 export interface QuoteLinesDecision {
   versionId: string;
   /** The keys of the lines the customer leaves out. Every other line is accepted. */
@@ -4589,27 +4951,30 @@ export interface QuoteLinesDecision {
  * `customer-accepts-two-of-three-lines-and-pays-deposit` (packages/evals/v1).
  */
 export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDecision): Promise<void> {
-  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
-  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
-  const keys = new Set(version.lines.map((line) => line.lineKey));
+  const stored = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!stored) throw new QuoteVersionNotFoundError(input.versionId);
+  if (stored.status !== 'approved') throw new StaleQuoteVersionError(stored.id, stored.status, 'approved');
+  const keys = new Set([...stored.lines, ...stored.alternatives].map((line) => line.lineKey));
   if (input.declined.some((key) => !keys.has(key)))
-    throw new QuoteLinesFixedError(version.id, 'the quote has no such line');
+    throw new QuoteLinesFixedError(stored.id, 'the quote has no such line');
+  const version = await quoteAsPicked(scope, stored, input.declined);
+  if (!version) throw new QuoteLinesFixedError(stored.id, 'one of the either-or options is kept');
+  // The option of a pair the customer did not pick is left out, whether or not they named it.
+  const declined = [...input.declined, ...version.alternatives.map((line) => line.lineKey)];
   // A service option is added to the work, never all there is: some of the work is kept.
   if (
     version.lines
       .filter((line) => !isServiceOptionLine(line))
-      .every((line) => input.declined.includes(line.lineKey))
+      .every((line) => declined.includes(line.lineKey))
   )
     throw new QuoteLinesFixedError(version.id, 'no line would be kept');
 
+  const accepted = version.lines.filter((line) => !declined.includes(line.lineKey));
   assertCommercialSelection(
     version,
-    version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+    accepted.map((line) => line.lineKey),
   );
-  const keptWork = version.lines.filter(
-    (line) => !isServiceOptionLine(line) && !input.declined.includes(line.lineKey),
-  );
+  const keptWork = accepted.filter((line) => !isServiceOptionLine(line));
   assertAcceptedCommercialEnvelope(
     version.pricing,
     keptWork.map((line) => line.lineKey),
@@ -4621,26 +4986,31 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
     .from(quoteLines)
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
     .for('update');
-  const wanted = (lineKey: string) => (input.declined.includes(lineKey) ? 'declined' : 'accepted');
+  const wanted = (lineKey: string) => (declined.includes(lineKey) ? 'declined' : 'accepted');
   if (
     rows.some(
       (row) => (row.status === 'accepted' || row.status === 'declined') && row.status !== wanted(row.lineKey),
     )
   )
     throw new QuoteLinesFixedError(version.id, 'the lines are answered already');
+  if (version !== stored) await keepPickedOptions(scope, stored, version, input.by);
   // The lines kept, priced as if they were the whole quote: the figures the checkout charged.
   const priced = new Map(
     keptLinesPriced(
       version,
-      version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+      accepted.map((line) => line.lineKey),
     ).map((line) => [line.lineKey, line]),
   );
+  const asStored = [...stored.lines, ...stored.alternatives];
   for (const row of rows) {
     if (row.status === 'accepted' || row.status === 'declined') continue;
     const to = wanted(row.lineKey);
-    const stored = version.lines.find((line) => line.lineKey === row.lineKey)!;
-    const repriced = to === 'accepted' ? priced.get(row.lineKey) : undefined;
-    if (repriced && repriced.adjustmentPence !== stored.adjustmentPence) {
+    const was = asStored.find((line) => line.lineKey === row.lineKey)!;
+    const repriced =
+      to === 'accepted'
+        ? priced.get(row.lineKey)
+        : version.lines.find((line) => line.lineKey === row.lineKey);
+    if (repriced && repriced.adjustmentPence !== was.adjustmentPence) {
       await scope.tx
         .update(quoteLines)
         .set({ adjustmentPence: repriced.adjustmentPence })
@@ -4651,7 +5021,7 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
         subjectId: row.id,
         payload: {
           quoteVersionId: version.id,
-          fromAdjustmentPence: stored.adjustmentPence,
+          fromAdjustmentPence: was.adjustmentPence,
           toAdjustmentPence: repriced.adjustmentPence,
           keptLines: priced.size,
         },
@@ -4672,6 +5042,54 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
       jobId: version.jobId,
     });
   }
+}
+
+/**
+ * Make the either-or options the customer picked the ones the version counts, with the total,
+ * deposit and date prices that go with them. Their line rows change with the answers
+ * `decideQuoteLines` writes straight after, in the same transaction.
+ */
+async function keepPickedOptions(
+  scope: BusinessScope,
+  stored: QuoteVersionView,
+  picked: QuoteVersionView,
+  by: Actor,
+) {
+  // The replaced option leaves the count first: a pair never counts two, even inside a transaction.
+  for (const spare of [true, false])
+    for (const line of spare ? picked.alternatives : picked.lines) {
+      const was = [...stored.lines, ...stored.alternatives].find((old) => old.id === line.id)!;
+      if (was.spare === spare || line.spare !== spare) continue;
+      await scope.tx
+        .update(quoteLines)
+        .set({ spare })
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, line.id)));
+    }
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      totalPence: picked.totalPence,
+      labourPence: picked.labourPence,
+      materialsPence: picked.materialsPence,
+      depositPence: picked.depositPence,
+      flexOptions: picked.flexOptions,
+      pricing: picked.pricing,
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, picked.id)));
+  const keptLineIds = picked.lines.filter((line) => line.eitherOr).map((line) => line.id);
+  await appendEvent(scope, {
+    type: 'quote.version_option_kept',
+    actor: by,
+    subjectId: picked.id,
+    payload: {
+      keptLineIds,
+      fromTotalPence: stored.totalPence,
+      toTotalPence: picked.totalPence,
+      depositPence: picked.depositPence,
+    },
+    idempotencyKey: `quote.version_option_kept:${picked.id}:${keptLineIds.join(',')}`,
+    jobId: picked.jobId,
+  });
 }
 
 // ---------------------------------------------------------------- the service options chosen
@@ -4726,7 +5144,8 @@ export async function addServiceOptionLines(
   const kept = work.filter((line) => line.status === 'accepted');
   const priced = priceServiceOptions(await serviceOptionsOffered(scope, version), chosen, input.workPence);
   const vatRateBps = serviceOptionVatRateBps(kept);
-  let position = Math.max(-1, ...version.lines.map((line) => line.position)) + 1;
+  let position =
+    Math.max(-1, ...[...version.lines, ...version.alternatives].map((line) => line.position)) + 1;
   for (const option of priced) {
     const lineId = randomUUID();
     await scope.tx.insert(quoteLines).values({
@@ -4906,6 +5325,17 @@ export class QuoteAlreadyAcceptedError extends Error {
 
 /** The stages at which a job's quote is still an offer. */
 const BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+
+/**
+ * The either-or options still open beside `lines`, each with the index of the line it would replace.
+ * An option the customer has answered is left behind.
+ */
+function openOptionsBeside(version: QuoteVersionView, lines: readonly QuoteLineView[]) {
+  return version.alternatives.flatMap((option) => {
+    const at = lines.findIndex((line) => line.eitherOr === option.eitherOr);
+    return at >= 0 && option.status !== 'declined' ? [{ option, at }] : [];
+  });
+}
 
 /**
  * A line copied onto a new version. The materials are their own rows. The two totals are worked out
@@ -5110,17 +5540,66 @@ export async function reissueQuote(
       work.map((l) => l.linePence),
     );
 
-    const reissueLines = work.map((line, i) => ({
+    const moved = (line: QuoteLineView, share: number) => ({
       ...line,
-      adjustmentPence: line.adjustmentPence + shares[i]!,
-      linePence: line.linePence + shares[i]!,
-    }));
-    await checkStoredEconomics(
-      scope,
-      { ...base, totalPence, lines: reissueLines },
-      null,
-      totalPence !== base.totalPence,
-    );
+      adjustmentPence: line.adjustmentPence + share,
+      linePence: line.linePence + share,
+    });
+    const reissueLines = work.map((line, i) => moved(line, shares[i]!));
+    // The rule's step on the price of each either-or pick as it lapsed, so keeping that option costs
+    // what reissuing that price would have. The pick's other lines carry their own shares already,
+    // so the option's share is what is left of the step.
+    const options: Array<{ option: QuoteLineView; share: number }> = [];
+    for (const { option, at } of openOptionsBeside(base, work)) {
+      const lapsed = (await quoteAsPicked(scope, base, [work[at]!.lineKey]))!.totalPence;
+      const others = totalPence - base.totalPence - shares[at]!;
+      options.push({ option, share: reissuedTotalPence(lapsed, kind) - lapsed - others });
+    }
+    let pricing = base.pricing as Record<string, unknown>;
+    const basis = PricingRecord.parse(pricing).factorBasis as PriceFactorBasis | undefined;
+    const uplift = (lineKey: string, amountPence: number) => ({
+      name: 'reissue_uplift' as const,
+      version: 1,
+      priorVersionId: base.id,
+      lineKey,
+      amountPence,
+    });
+    if (basis)
+      pricing = pricingWithAdjustments(pricing, {
+        ...basis,
+        ...(basis.alternatives
+          ? {
+              alternatives: basis.alternatives.map((alternative) => {
+                const found = options.find(({ option }) => option.lineKey === alternative.line.key);
+                return found?.share
+                  ? {
+                      ...alternative,
+                      adjustments: [
+                        ...(alternative.adjustments ?? []),
+                        uplift(alternative.line.key, found.share),
+                      ],
+                    }
+                  : alternative;
+              }),
+            }
+          : {}),
+        lineOrder: work.map((line) => line.lineKey),
+        adjustments: [
+          ...(basis.adjustments ?? []),
+          ...(totalPence !== base.totalPence
+            ? work.map((line, index) => uplift(line.lineKey, shares[index]!))
+            : []),
+        ],
+      });
+    const reissued = {
+      ...base,
+      totalPence,
+      lines: reissueLines,
+      alternatives: options.map(({ option, share }) => moved(option, share)),
+      // Each either-or pick is checked by replaying the new version's own record.
+      ...(options.length ? { pricing, depositPence } : {}),
+    };
+    await checkStoredEconomics(scope, reissued, null, totalPence !== base.totalPence);
     const needsAutoCheck = base.approvedBy === agentActor('sku-auto-send');
     const versionId = randomUUID();
     const versionNo = await nextVersionNo(scope, base.quoteId);
@@ -5139,34 +5618,15 @@ export async function reissueQuote(
             scope,
             flexDaysOf(base.flexOptions) ?? {},
             base.pricedFor,
-            work.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            longestPickMinutes(work, base.alternatives),
             now,
           ),
           flexDiscountBasisOf(base.flexOptions),
         )
       : null;
-    let pricing = base.pricing as Record<string, unknown>;
-    const basis = PricingRecord.parse(pricing).factorBasis as PriceFactorBasis | undefined;
-    if (basis)
-      pricing = pricingWithAdjustments(pricing, {
-        ...basis,
-        lineOrder: work.map((line) => line.lineKey),
-        adjustments: [
-          ...(basis.adjustments ?? []),
-          ...(totalPence !== base.totalPence
-            ? work.map((line, index) => ({
-                name: 'reissue_uplift' as const,
-                version: 1,
-                priorVersionId: base.id,
-                lineKey: line.lineKey,
-                amountPence: shares[index]!,
-              }))
-            : []),
-        ],
-      });
     const reissueEconomics = await checkStoredEconomics(
       scope,
-      { ...base, totalPence, lines: reissueLines },
+      reissued,
       flexOptions,
       totalPence !== base.totalPence,
     );
@@ -5235,7 +5695,13 @@ export async function reissueQuote(
       jobId: base.jobId,
     });
 
-    await copyLinesOnto(scope, { versionId, lines: work, shares, by: input.by, jobId: base.jobId });
+    await copyLinesOnto(scope, {
+      versionId,
+      lines: [...work, ...options.map(({ option }) => option)],
+      shares: [...shares, ...options.map(({ share }) => share)],
+      by: input.by,
+      jobId: base.jobId,
+    });
     if (base.flexOptions && base.pricedFor && (await pendingFlexRefresh(scope, base)))
       await enqueueJob(scope, {
         type: 'quote.refresh_flex',
@@ -5772,7 +6238,16 @@ function ownPriceRecord(
     deltaPence,
     lines.map((line) => line.labourPence),
   );
-  const lineDeltas = Object.fromEntries(lines.map((line, i) => [line.lineKey, shares[i]!]));
+  // An either-or option moves by what the line it would replace moves, so keeping it keeps his move.
+  const options = openOptionsBeside(base, lines).map(({ option, at }) => ({
+    option,
+    share: shares[at]!,
+    at,
+  }));
+  const lineDeltas = Object.fromEntries([
+    ...lines.map((line, i) => [line.lineKey, shares[i]!] as const),
+    ...options.map(({ option, share }) => [option.lineKey, share] as const),
+  ]);
   // His version inherits Handy's pricing record but not its approval's authorization or pay basis.
   const inherited = Object.fromEntries(
     Object.entries(base.pricing as Record<string, unknown>).filter(
@@ -5786,7 +6261,7 @@ function ownPriceRecord(
     handymanLabourSharePercent: sharePercent,
     ownPrice: { handyVersionId: base.id, handyPricePence: base.totalPence, lineDeltas },
   };
-  return { lines, shares, pricing };
+  return { lines, shares, options, pricing };
 }
 
 /**
@@ -5921,13 +6396,17 @@ export async function proposeOwnPrice(
   const payBasis = await payBasisFor(scope, input.handymanPartyId);
   const record = ownPriceRecord(base, check.deltaPence, payBasis, settings.handymanLabourSharePercent);
   const { lines } = record;
-  // His own times, one for each part as sold. They are recorded, never priced from: the band above
-  // is the only rule on his price.
-  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, lines.length).ok)
+  // His own times, one for each part: the lines as sold and the options beside them. They are
+  // recorded, never priced from: the band above is the only rule on his price.
+  const parts = partsAsTimed(
+    lines,
+    record.options.map(({ option }) => option),
+  ).map(({ line }) => line);
+  if (input.partMinutes && !checkOwnPartMinutes(input.partMinutes, parts.length).ok)
     return { ok: false, reason: 'part_times_mismatch', band: check.band };
   const ownMinutes = new Map(
     OWN_TIMES_REPLACE_LINE_MINUTES && input.partMinutes
-      ? lines.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
+      ? parts.map((line, i) => [line.lineKey, input.partMinutes![i]!] as const)
       : [],
   );
   const pricing = {
@@ -5937,7 +6416,7 @@ export async function proposeOwnPrice(
       ...(ownMaterials.size ? { materialsDeltaPence } : {}),
       // Handy's time on each line, kept beside his: his pay is still reckoned on it (`labourAsPriced`).
       ...(ownMinutes.size
-        ? { handyMinutes: Object.fromEntries(lines.map((line) => [line.lineKey, line.minutes])) }
+        ? { handyMinutes: Object.fromEntries(parts.map((line) => [line.lineKey, line.minutes])) }
         : {}),
     },
   };
@@ -5972,6 +6451,10 @@ export async function proposeOwnPrice(
       return { ...moved, linePence: moved.linePence + shares[i]! };
     }),
   );
+  const optionsAsPriced = labourAsPriced(
+    pricing,
+    record.options.map(({ option, share }) => ({ ...option, linePence: option.linePence + share })),
+  );
   let economics;
   try {
     economics = await checkStoredEconomics(
@@ -5983,8 +6466,10 @@ export async function proposeOwnPrice(
         pricedFor,
         pricing,
         totalPence,
+        materialsPence,
         depositPence,
         lines: asPriced,
+        alternatives: optionsAsPriced,
       },
       null,
       true,
@@ -6052,8 +6537,8 @@ export async function proposeOwnPrice(
   });
   await copyLinesOnto(scope, {
     versionId,
-    lines,
-    shares,
+    lines: [...lines, ...record.options.map(({ option }) => option)],
+    shares: [...shares, ...record.options.map(({ share }) => share)],
     by: input.by,
     jobId: base.jobId,
     ownMaterials,
@@ -6064,7 +6549,7 @@ export async function proposeOwnPrice(
       jobId: base.jobId,
       versionId,
       by: input.by,
-      lines,
+      lines: parts,
       partMinutes: input.partMinutes,
       timeSteps: settings.timeSteps,
     });
@@ -6078,7 +6563,10 @@ export async function proposeOwnPrice(
     depositPence,
     payPence: payOf(written!, settings.handymanLabourSharePercent),
     handyPricePence: base.totalPence,
-    onSiteMinutes: onSiteMinutes(written!.lines.filter((line) => line.status !== 'declined')),
+    onSiteMinutes: longestPickMinutes(
+      written!.lines.filter((line) => line.status !== 'declined'),
+      written!.alternatives,
+    ),
   };
 }
 

@@ -1682,6 +1682,20 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
+   * The customer's pick between either-or options changed which of them the approved version counts:
+   * its total, deposit and date prices moved to the picked ones.
+   */
+  'quote.version_option_kept': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      keptLineIds: z.array(id).min(1),
+      fromTotalPence: pence,
+      toTotalPence: pence,
+      depositPence: pence,
+    }),
+  },
+  /**
    * The customer chose priced service options with their booking: each is an accepted line of the
    * approved version, at the business's one price for it, recorded in the version's price factors.
    */

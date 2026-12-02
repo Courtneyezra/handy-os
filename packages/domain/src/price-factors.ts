@@ -359,13 +359,58 @@ export interface PriceFactorBasis {
   inputs: PriceFactorInputs;
   lines: FactorLineInput[];
   lineOrder?: string[];
-  adjustments?: Array<{
-    name: 'carried_forward' | 'reissue_uplift' | 'economics_discount_limit';
-    version: number;
-    priorVersionId: string;
-    lineKey: string;
-    amountPence: number;
-  }>;
+  adjustments?: PriceFactorAdjustment[];
+  /** The either-or options the price does not count. */
+  alternatives?: PriceFactorAlternative[];
+}
+
+export interface PriceFactorAdjustment {
+  name: 'carried_forward' | 'reissue_uplift' | 'economics_discount_limit';
+  version: number;
+  priorVersionId: string;
+  lineKey: string;
+  amountPence: number;
+}
+
+/** An either-or option a basis does not count: the line it would replace, and what prices it there. */
+export interface PriceFactorAlternative {
+  replaces: string;
+  line: FactorLineInput;
+  /** The adjustments of its own line, such as its share of a reissue. */
+  adjustments?: PriceFactorAdjustment[];
+}
+
+/**
+ * The basis of the selection that counts the alternatives `taken` (their line keys) in place of the
+ * lines they replace. Each takes the replaced line's place in the order, because the minimum charge
+ * tops up the first line, and the replaced line becomes the alternative.
+ */
+export function withAlternatives(basis: PriceFactorBasis, taken: readonly string[]): PriceFactorBasis {
+  const lineOf = new Map(basis.lines.map((line) => [line.key, line]));
+  const swaps = new Map(
+    (basis.alternatives ?? [])
+      .filter((option) => taken.includes(option.line.key) && lineOf.has(option.replaces))
+      .map((option) => [option.replaces, option]),
+  );
+  if (!swaps.size) return basis;
+  const adjustments = basis.adjustments ?? [];
+  return {
+    ...basis,
+    lines: basis.lines.map((line) => swaps.get(line.key)?.line ?? line),
+    ...(basis.lineOrder ? { lineOrder: basis.lineOrder.map((key) => swaps.get(key)?.line.key ?? key) } : {}),
+    adjustments: [
+      ...adjustments.filter((item) => !swaps.has(item.lineKey)),
+      ...[...swaps.values()].flatMap((option) => option.adjustments ?? []),
+    ],
+    alternatives: basis.alternatives!.map((option) => {
+      if (swaps.get(option.replaces) !== option) return option;
+      return {
+        replaces: option.line.key,
+        line: lineOf.get(option.replaces)!,
+        adjustments: adjustments.filter((item) => item.lineKey === option.replaces),
+      };
+    }),
+  };
 }
 
 export class PriceFactorVersionError extends Error {

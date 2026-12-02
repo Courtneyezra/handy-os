@@ -643,6 +643,27 @@ describe('the job card: his quote, the last slide of a job open for offers', () 
     expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ pricePence: 18500, partMinutes: [120, 60] });
   });
 
+  // The captain's choice on review of the either-or lines: the handyman times the option like any
+  // line. One of the pair is done, so his hours and price count the line, never both.
+  it('shows an either-or option as a part he timed, adds it to no total and sends its time', async () => {
+    const picks = feedPicksOpen({
+      suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 3 },
+    });
+    const withOption = (view: FeedPostView): FeedPostView => ({
+      ...view,
+      parts: [...view.parts, part(2, 'Replace the door', { insteadOf: 1, yourMinutes: 240 })],
+    });
+    const { card, calls } = await open(withOption(full(picks, [120, 60])), {
+      [`POST ${offerUrl}`]: withOption(full(put, [120, 60])),
+    });
+    const slide = await toQuote(card);
+    expect(quoteLines(slide)).toEqual(['Tile the floor2h', 'Hang the door1h', 'Or: Replace the door4h']);
+    expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('You earn£100for 3 hours');
+    slideTo(slide, 'Slide to send');
+    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
+    expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ pricePence: 18500, partMinutes: [120, 60, 240] });
+  });
+
   it('sends his offer without times when the job is sold as other parts than the post shows', async () => {
     const picks = feedPicksOpen({
       suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 3 },

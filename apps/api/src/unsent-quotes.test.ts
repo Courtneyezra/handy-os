@@ -100,7 +100,25 @@ const SHELVES: { description: string; category: JobCategory; minutes?: number } 
 /** More than a day on site, which is checked before it goes (ruling 159). */
 const TWO_DAYS_OF_SHELVES = { ...SHELVES, minutes: 960 };
 
-const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES) =>
+/** Offered in place of `SHELVES`: the customer keeps one of the two. */
+const FLOATING_SHELVES = {
+  lineKey: 'line_2',
+  insteadOf: 'line_1',
+  description: 'Put up three floating shelves',
+  category: 'shelving' as const,
+  minutes: 150,
+  materials: [],
+  confidence: 0.9,
+  assumptions: [],
+};
+
+const draftFor = (
+  jobId: string,
+  attemptKey: string,
+  when: Date,
+  work = SHELVES,
+  options: (typeof FLOATING_SHELVES)[] = [],
+) =>
   draftAgentQuote(
     t.db,
     business,
@@ -116,6 +134,7 @@ const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES)
           confidence: 0.9,
           assumptions: [],
         },
+        ...options,
       ],
       openQuestions: [{ question: 'Are the walls brick or plasterboard?', impact: 'medium', field: null }],
       explanation: 'Put up three shelves',
@@ -126,7 +145,13 @@ const draftFor = (jobId: string, attemptKey: string, when: Date, work = SHELVES)
   );
 
 /** A job whose draft was drafted at `when` and never went: it waited on a card for a handyman. */
-async function stuckDraft(name: string, phone: string | null, when = DRAFTED, work = SHELVES) {
+async function stuckDraft(
+  name: string,
+  phone: string | null,
+  when = DRAFTED,
+  work = SHELVES,
+  options: (typeof FLOATING_SHELVES)[] = [],
+) {
   const customer = await seedFixtureCustomer(t.db, business, name);
   if (phone) await givePhone(customer, phone);
   const jobId = randomUUID();
@@ -175,7 +200,7 @@ async function stuckDraft(name: string, phone: string | null, when = DRAFTED, wo
     });
   });
   await card('nobody_to_offer');
-  const { versionId, quoteId } = await draftFor(jobId, `unsent:${jobId}`, when, work);
+  const { versionId, quoteId } = await draftFor(jobId, `unsent:${jobId}`, when, work, options);
   await card('offers_ran_out');
   return { jobId, quoteId, versionId, customer };
 }
@@ -226,6 +251,24 @@ describe('a quote left in draft', () => {
     expect(await cardsFor(young.jobId)).toEqual([]);
     expect(stored.status).toBe('draft');
     expect([...sentTo('+447700900811'), ...sentTo('+447700900812')]).toEqual([]);
+  });
+
+  // Review of the either-or change: sending the quote sends the option too, so his card lists it.
+  it('lists an either-or option after the lines, named as one with its own price', async () => {
+    const job = await stuckDraft('Omar Sample', '+447700900839', DRAFTED, SHELVES, [FLOATING_SHELVES]);
+    await watch();
+    const [card] = await cardsFor(job.jobId);
+    const priced = await t.admin<{ line_key: string; line_pence: number }>(
+      `select line_key, labour_pence + materials_pence + adjustment_pence as line_pence from quote_lines
+        where business_id = $1 and quote_version_id = $2 order by line_key`,
+      [business.businessId, job.versionId],
+    );
+    expect(priced.map((line) => line.line_key)).toEqual(['line_1', 'line_2']);
+    expect(card!.unsentQuote!.lines).toEqual([
+      { description: 'Put up three shelves', pence: priced[0]!.line_pence },
+      { description: 'Or: Put up three floating shelves', pence: priced[1]!.line_pence },
+    ]);
+    expect(card!.unsentQuote!.totalPence).toBe((await versionRow(job.versionId)).total_pence);
   });
 
   it('goes to the customer once when Ben sends it, as a price they can book', async () => {

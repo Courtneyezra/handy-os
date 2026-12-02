@@ -384,7 +384,7 @@ export const CommercialSnapshotSchema = z.strictObject({
     )
     .max(SERVICE_OPTIONS.length)
     .optional(),
-  fallbackReason: z.literal('combined_envelope').optional(),
+  fallbackReason: z.enum(['combined_envelope', 'either_or']).optional(),
 });
 
 /** Each rule's own figures; `enabled` and `version` on every one. Unknown keys are refused. */

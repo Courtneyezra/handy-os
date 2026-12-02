@@ -25,7 +25,10 @@ export interface QuoteLineView extends QuoteLineRow {
 export interface QuoteVersionView extends QuoteVersionRow {
   jobId: string;
   breaches: EnvelopeBreach[];
+  /** The lines the version counts. They add up to its total. */
   lines: QuoteLineView[];
+  /** The options of its either-or pairs it does not count, each beside the line of the same `eitherOr`. */
+  alternatives: QuoteLineView[];
 }
 
 /** How long the work is on site: every line's time and its share of the job's setup and cleanup. */
@@ -33,6 +36,44 @@ export function onSiteMinutes(
   lines: ReadonlyArray<Pick<QuoteLineRow, 'minutes' | 'allowanceMinutes'>>,
 ): number {
   return lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0);
+}
+
+type PairedLine = Pick<QuoteLineRow, 'minutes' | 'allowanceMinutes' | 'eitherOr'>;
+
+/**
+ * How long the work is on site if the customer keeps the longer option of every open either-or pair:
+ * the days offered for a date must fit whichever they keep.
+ */
+export function longestPickMinutes(
+  lines: readonly PairedLine[],
+  alternatives: ReadonlyArray<PairedLine & Pick<QuoteLineRow, 'status'>>,
+): number {
+  return alternatives.reduce((sum, option) => {
+    const counted = lines.find((line) => line.eitherOr === option.eitherOr);
+    return counted && option.status !== 'declined'
+      ? sum + Math.max(0, onSiteMinutes([option]) - onSiteMinutes([counted]))
+      : sum;
+  }, onSiteMinutes(lines));
+}
+
+/**
+ * The lines a handyman times for a job, in order: each line the customer has not declined, followed
+ * by the open either-or option beside it, which names that line's place. A Feed post's parts and the
+ * times sent with an own price are both in this order.
+ */
+export function partsAsTimed<L extends { eitherOr: string | null; status: string }>(
+  lines: readonly L[],
+  alternatives: readonly L[],
+): { line: L; insteadOf: number | null }[] {
+  const parts: { line: L; insteadOf: number | null }[] = [];
+  for (const line of lines) {
+    if (line.status === 'declined') continue;
+    const at = parts.push({ line, insteadOf: null }) - 1;
+    for (const option of alternatives)
+      if (line.eitherOr != null && option.eitherOr === line.eitherOr && option.status !== 'declined')
+        parts.push({ line: option, insteadOf: at });
+  }
+  return parts;
 }
 
 async function linesOf(
@@ -113,12 +154,16 @@ async function viewsOf(
     scope,
     rows.map((r) => r.version.id),
   );
-  return rows.map(({ version, jobId }) => ({
-    ...version,
-    jobId,
-    breaches: version.envelopeBreaches as EnvelopeBreach[],
-    lines: lines.get(version.id) ?? [],
-  }));
+  return rows.map(({ version, jobId }) => {
+    const all = lines.get(version.id) ?? [];
+    return {
+      ...version,
+      jobId,
+      breaches: version.envelopeBreaches as EnvelopeBreach[],
+      lines: all.filter((line) => !line.spare),
+      alternatives: all.filter((line) => line.spare),
+    };
+  });
 }
 
 const versionWithJob = (scope: BusinessScope) =>

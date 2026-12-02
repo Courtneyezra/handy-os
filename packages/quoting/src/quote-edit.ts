@@ -94,7 +94,12 @@ export class UnknownReceiptError extends Error {
   }
 }
 
-export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]): EditValidation {
+export function validateQuoteEdit(
+  body: unknown,
+  baseLineKeys: readonly string[],
+  /** The open either-or options: edited like a line, and never what keeps the quote from being empty. */
+  optionKeys: readonly string[] = [],
+): EditValidation {
   // First, before anything is read: nobody types a price. A receipt's cost is the receipt's, not a price.
   const priced = [...findPriceFields(priceScanBody(body)), ...findMoneyInText(body)];
   if (priced.length) {
@@ -114,7 +119,7 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
   }
 
   const errors: string[] = [];
-  const base = new Set(baseLineKeys);
+  const base = new Set([...baseLineKeys, ...optionKeys]);
   const seen = new Set<string>();
   const removed = new Set<string>();
   let added = 0;
@@ -147,7 +152,7 @@ export function validateQuoteEdit(body: unknown, baseLineKeys: readonly string[]
     if (new Set(photos).size !== photos.length)
       errors.push(`Line ${lineKey}: that receipt photo is listed twice.`);
   }
-  if (baseLineKeys.length - removed.size + added < 1)
+  if (baseLineKeys.filter((key) => !removed.has(key)).length + added < 1)
     errors.push('Every line was removed. A quote needs at least one line.');
   return errors.length ? { ok: false, errors } : { ok: true, edit: parsed.data as QuoteEdit };
 }

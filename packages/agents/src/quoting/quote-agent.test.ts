@@ -526,6 +526,63 @@ describe('the quote agent', () => {
     expect(settled.openQuestions.map((q) => q.impact)).toEqual(['medium', 'medium', 'high']);
   });
 
+  // The founder's choice for a customer who asks for a price two ways: the quote shows both as
+  // either-or lines and the customer keeps one.
+  it('keeps two ways of doing the same work as one either-or pair, the days fitting the longer', async () => {
+    const refit = {
+      ...ANSWER.lines[0]!,
+      description: 'Refit the loose floorboards',
+      category: 'flooring',
+      materials: [],
+      hours: 1.5,
+      instead_of: null,
+    };
+    const replace = {
+      ...refit,
+      description: 'Replace the damaged floorboards',
+      hours: 3,
+      instead_of: 'Refit the loose floorboards',
+    };
+    const offered: number[] = [];
+    const inMemory = tools();
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null },
+      {
+        ...inMemory,
+        suggest_slots: (handyman, address, tier, minutes) => {
+          offered.push(minutes);
+          return inMemory.suggest_slots(handyman, address, tier, minutes);
+        },
+      },
+      new FakeModelClient({
+        specialist: () => ({ ...ANSWER, lines: [refit, replace], no_catalogue_match: [] }),
+      }),
+    );
+    expect(run.draft!.lines.map((line) => [line.lineKey, line.insteadOf])).toEqual([
+      ['line-1', undefined],
+      ['line-2', 'line-1'],
+    ]);
+    expect([...new Set(offered)]).toEqual([180]);
+    expect(previewQuotePrice(run.draft!).lines.map((line) => line.key)).toEqual(['line-1']);
+  });
+
+  it('asks the handyman about an option that names no line it could replace', () => {
+    const settled = settleDraft(
+      {
+        ...ANSWER,
+        lines: [{ ...ANSWER.lines[0]!, materials: [], instead_of: 'Sand the stairs' }],
+        open_questions: [],
+        no_catalogue_match: [],
+      },
+      [],
+      null,
+    );
+    expect(settled.lines[0]!.insteadOf).toBeUndefined();
+    expect(settled.openQuestions.map((q) => q.question)).toEqual([
+      'Is "Replace kitchen mixer tap" instead of other work here, or as well as it?',
+    ]);
+  });
+
   it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
     const settled = settleDraft(
       {
@@ -748,6 +805,51 @@ describe('the pricing rules a draft is settled by', () => {
       notIncluded: ['New sockets'],
       scopeSteps: ['Mount: fix the bracket level and hang the TV', 'Cables: clip the trunking to the wall'],
     });
+  });
+
+  // Either-or quote lines: the customer keeps one mount, and the cable work goes whichever it is.
+  it('puts a mount’s extras on both of its either-or options', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount TV on a tilting bracket', 'tv_mounting', 1, {
+          instead_of: 'Wall mount TV on a flat bracket',
+        }),
+        line('Wall mount TV on a flat bracket', 'tv_mounting', 1),
+        line('Hide TV cables in trunking', 'general_fixing', 0.5, {
+          materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+        }),
+        line('Tidy TV cables behind the unit', 'general_fixing', 0.25, {
+          materials: [{ ref: FIXINGS.ref, quantity: 1 }],
+        }),
+      ]),
+      [FIXINGS],
+      null,
+    );
+    expect(
+      settled.lines.map((l) => [l.lineKey, l.insteadOf, l.minutes, l.extraMinutes, l.materials]),
+    ).toEqual([
+      ['line-1', 'line-2', 105, 45, [{ ref: FIXINGS.ref, quantity: 2 }]],
+      ['line-2', undefined, 105, 45, [{ ref: FIXINGS.ref, quantity: 2 }]],
+    ]);
+  });
+
+  it('keeps cable work offered either way as its own either-or lines', () => {
+    const settled = settleDraft(
+      answer([
+        line('Wall mount 55in TV', 'tv_mounting', 1),
+        line('Hide TV cables in trunking', 'general_fixing', 0.5),
+        line('Chase TV cables into the wall', 'general_fixing', 2, {
+          instead_of: 'Hide TV cables in trunking',
+        }),
+      ]),
+      [],
+      null,
+    );
+    expect(settled.lines.map((l) => [l.description, l.insteadOf, l.minutes])).toEqual([
+      ['Wall mount 55in TV', undefined, 60],
+      ['Hide TV cables in trunking', undefined, 30],
+      ['Chase TV cables into the wall', 'line-2', 120],
+    ]);
   });
 
   // The captain's choice at review: cable time is charged on top of a mount's £120.

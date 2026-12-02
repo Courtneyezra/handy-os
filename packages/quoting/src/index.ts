@@ -160,6 +160,7 @@ export {
   declineOfferedWithin,
   draftQuote,
   keptLinesPriced,
+  quoteAsPicked,
   previewManualQuote,
   startManualQuote,
   ManualQuoteConflictError,
@@ -234,6 +235,8 @@ export {
   loadQuoteVersion,
   scopeReviewLineTitles,
   onSiteMinutes,
+  longestPickMinutes,
+  partsAsTimed,
   type DraftedQuote,
   type JobQuote,
   type QuoteLineView,
@@ -318,6 +321,7 @@ export {
 } from './picks';
 export {
   awaitsRelease,
+  dearestPickPence,
   jobAwaitsReview,
   quoteReviewReasons,
   keepAnEyeOf,

@@ -297,7 +297,11 @@ job waits for Ben, who checks it before the link goes. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
 rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
 `quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
-booking the price now, and the founder changes it on **Settings**.
+booking the price now, and the founder changes it on **Settings**. A draft with an either-or pair
+waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
+turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
+Where keeping a dearer option costs more, Ben's card gives that figure beside the counted one
+(`dearestPickPence`). The **Keep an eye** badge reads the same picks while a pair is open.
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
@@ -424,6 +428,43 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   stored price when every line is kept. Emergency charges instead follow the recorded attendance
   rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
+- **An either-or pair counts one line.** A draft line may name the line it stands in place of
+  (`insteadOf`); one that names no line, an option or a line already paired is
+  refused (`QuoteEditRejectedError`). Both rows share `quote_lines.either_or`, and the one not
+  counted is `spare`: it is in no total, deposit, pay or task, and the database allows one counted
+  row per pair. The version's views list counted lines in `lines` and the others in
+  `alternatives`; the pay reads take `lines`.
+  - `decideQuoteLines` takes the pair's pick from the declines: declining the counted line alone
+    keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
+    both is refused.
+  - Every pick is priced from the version's basis and held to the contribution floor. A pick below it
+    raises an alert for Ben but does not itself hold the draft for him. The handyman's approval is
+    refused, and so is Ben's of a held version with such a pick, so it needs an edit that makes the
+    pick pass, or a redraft. Under customer picks the draft goes out as priced, as one with a counted
+    price below the floor does.
+  - The handyman times and approves an option like any line: it is in his view, his edit reprices and
+    floor-checks it, and its changed time, its missing estimate or his passing it to Ben count as a
+    line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
+    line it would replace, so an own price carries a time for it, until the customer keeps one of the
+    two (`packages/orchestration/README.md`).
+  - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
+    "Or: …". The unsent quote's card and the held price's card list each open one after the lines,
+    with its price, and on the held card he may change its time or remove it. Proved by
+    `apps/api/src/quote-choice.test.ts`, `apps/api/src/unsent-quotes.test.ts` and
+    `apps/api/src/held-price.test.ts`.
+  - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
+    option not kept behind. An own price moves the option by the same share as its partner's labour.
+  - A quote with a pair takes no commercial pricing experiment (`either_or`).
+  - A date's priced days and an own price's days fit the longer pick (`longestPickMinutes`). Until
+    the job is booked, so do the days a handyman may offer and the day his offer holds
+    (`jobNeeds`' `longestMinutes` in `@handy-os/scheduling`, which also asks the skills of both
+    options). Booking that offer takes the part of the day the kept work needs, so the shorter pick
+    can book a morning of a day held whole. Handy's price's days are for the pick the page shows, and
+    the page reads them again when she picks the other. Proved by
+    `apps/api/src/picks-kept-lines.test.ts` and `apps/api/src/instant-days-parity.test.ts`.
+  - A reissue takes its step on each pick's own price, so the pick kept is the lapsed price of that
+    pick, stepped.
+  - Proved by `src/decide-quote-lines.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.

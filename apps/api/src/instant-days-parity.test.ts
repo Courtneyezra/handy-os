@@ -8,14 +8,15 @@
  * days only while its first day is inside them (30 Nov 2026): so the day the desk names is the first
  * the page offers, or none when the page has none. The quote message that takes her the link reads the
  * same first day, so it promises the seven days, names that day, or says there are no dates online, as
- * the page does. Invented people, Ofcom drama-range numbers and fixture data only.
+ * the page does. On an either-or quote the days, and the parts of them, follow the way she picks.
+ * Invented people, Ofcom drama-range numbers and fixture data only.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { quoteMessageComposer } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
-import { QuotePageView, QUOTE_PAGE_ROUTES, systemActor } from '@handy-os/contracts';
+import { QuoteChoicePrice, QuotePageView, QUOTE_PAGE_ROUTES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -118,14 +119,19 @@ const tokens = new Map<string, string>();
 /**
  * A quote nobody holds, sold at Handy's price; `skill` names the trade its one task needs. `tiers`
  * drafts it as the quote agent does, with the date tiers from config (Priority among them) and no
- * route day suggested, since nobody holds the job.
+ * route day suggested, since nobody holds the job. `twoWays` makes the door of that draft either-or,
+ * with a tap long enough that the counted lines come to a half day exactly (240 minutes) and the
+ * other way of the door takes 15 minutes more.
  */
-async function instantQuote(title: string, skill?: string, tiers = false): Promise<string> {
+async function instantQuote(title: string, skill?: string, tiers = false, twoWays = false): Promise<string> {
   const fixture = await seedQuoteFixture(t.db, seeded.first, {
     handyman: '',
     lead: false,
     title,
-    ...(tiers ? { choice: { explanation: 'Three small jobs in one visit.', now: NOW } } : {}),
+    ...(twoWays ? { tapMinutes: 105 } : {}),
+    ...(tiers
+      ? { choice: { explanation: 'Three small jobs in one visit.', now: NOW, doorOption: twoWays } }
+      : {}),
   });
   await withBusiness(t.db, seeded.first, async (scope) => {
     if (skill) {
@@ -321,4 +327,59 @@ describe('what the desk and the quote message say of the page’s first day', ()
     expect(calendarOf(page)[0]).toBe('2026-10-12');
     expect(await deskStart(token)).toEqual({ day: '2026-10-12', withinWindow: true });
   });
+});
+
+describe('Handy’s price on an either-or quote', () => {
+  const post = (url: string, body: unknown) =>
+    api().fetch(
+      new Request(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  it.each([
+    { way: 'longer', passedOver: 'line_3', parts: ['full_day'], minutes: 255 },
+    { way: 'shorter', passedOver: 'line_4', parts: ['am', 'pm'], minutes: 240 },
+  ])(
+    'offers for the $way way only days and parts of day its checkout books',
+    async ({ way, passedOver, parts, minutes }) => {
+      await handyman(`Nia ${way}`, ['plumbing', 'shelving', 'door_fitting'], [1, 2, 3, 4, 5]);
+      const token = await instantQuote(`Two-way door, ${way}`, undefined, true, true);
+      const path = (route: string) => ORIGIN + route.replace(':token', token);
+      const declined = [passedOver];
+      // The page reads the days again for the way she picks.
+      const response = await post(path(QUOTE_PAGE_ROUTES.price), { tier: 'pick_a_day', declined });
+      const priced = QuoteChoicePrice.parse(await response.json());
+      const days = priced.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days.map((d) => d.day);
+      expect(days.length).toBeGreaterThan(0);
+
+      for (const day of days) {
+        const offered = priced.dates!.find((date) => date.day === day)!.slots;
+        expect(offered).toEqual(parts);
+        for (const slot of offered) {
+          const booked = await post(path(QUOTE_PAGE_ROUTES.bookInstant), {
+            day,
+            slot,
+            tier: 'pick_a_day',
+            declined,
+            paymentOption: 'deposit_then_balance',
+          });
+          expect([day, slot, booked.status]).toEqual([day, slot, 200]);
+          const claims = await t.admin<{ slot: string; minutes: number }>(
+            `select slot, minutes from job_claims
+              where business_id = $1 and job_id = $2 and status = 'awaiting_payment'`,
+            [seeded.first.businessId, tokens.get(token)!],
+          );
+          expect(claims).toEqual([{ slot, minutes }]);
+          // She changes her mind: the payment is withdrawn, so the next can be tried afresh.
+          expect(
+            (await api().fetch(new Request(path(QUOTE_PAGE_ROUTES.cancel), { method: 'POST' }))).status,
+          ).toBe(200);
+        }
+      }
+    },
+    120_000,
+  );
 });

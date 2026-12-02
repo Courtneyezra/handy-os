@@ -24,8 +24,10 @@ export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {
   return (
     <div className="hs-stack">
       <p>
-        The customer would pay {poundsLabel(review.totalPence)}. Why it is checked:{' '}
-        {review.reasons.map((reason) => REVIEW_REASON_WORDS[reason]).join(', ')}.
+        The customer would pay {poundsLabel(review.totalPence)}
+        {review.dearestTotalPence !== undefined &&
+          `, or up to ${poundsLabel(review.dearestTotalPence)} depending on the either-or choice`}
+        . Why it is checked: {review.reasons.map((reason) => REVIEW_REASON_WORDS[reason]).join(', ')}.
       </p>
       <ul aria-label="Lines on this price">
         {review.lines.map((line) => (

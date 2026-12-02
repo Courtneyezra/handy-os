@@ -59,7 +59,7 @@ import {
   loadFixedPriceCoverPercent,
   loadPriceBandPercent,
 } from './quote-agent-settings';
-import { loadQuoteVersion, type QuoteVersionView } from './quotes';
+import { loadQuoteVersion, partsAsTimed, type QuoteVersionView } from './quotes';
 import { reviewOf } from './review';
 import { loadPricingSettings } from './settings';
 
@@ -102,7 +102,8 @@ export interface GuideRange {
   /**
    * What a price is suggested from when a handyman sets his own times (`ownLabourPencePerMinute`):
    * the labour in Handy's price (everything that is not materials, the figure the band moves),
-   * Handy's minutes over the parts as sold, and how many parts there are for his times to cover.
+   * Handy's minutes over the parts as sold, and how many parts there are for his times to cover,
+   * either-or options included.
    */
   labour: { pence: number; minutes: number; parts: number };
 }
@@ -121,7 +122,7 @@ export async function guideRangeOf(scope: BusinessScope, jobId: string): Promise
     labour: {
       pence: version.totalPence - Math.min(version.materialsPence, version.totalPence),
       minutes: sold.reduce((sum, line) => sum + line.minutes, 0),
-      parts: sold.length,
+      parts: partsAsTimed(version.lines, version.alternatives).length,
     },
     versionId: version.id,
     handyPricePence: version.totalPence,
