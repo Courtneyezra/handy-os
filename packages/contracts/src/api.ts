@@ -2422,8 +2422,9 @@ export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
 
 /**
  * What the public website shows of the quote page's showcase (`quoting.reviews`, `quoting.work_gallery`,
- * `quoting.team`, `quoting.videos`): the same shaping as the quote page, each part absent while the
- * business has set none, with addresses that name the business instead of a quote link. No customer
+ * `quoting.team`, `quoting.videos`): the same shaping as the quote page, each part but the
+ * cancellation terms absent while the business has set none (the terms come from the cancellation
+ * setting and are always present), with addresses that name the business instead of a quote link. No customer
  * or handyman data.
  */
 export const PublicShowcaseView = z.object({

@@ -92,6 +92,8 @@ export interface LandingOptions {
   whatsappText?: string;
   /** False leaves the hero's generic WhatsApp and Call buttons out, for a page that sets its own call to action. */
   contactButtons?: boolean;
+  /** Where the header, footer and sticky quote buttons go, when not the page's call to action. */
+  headerCta?: string;
   /** Puts the business's cancellation terms, read from the public showcase, under the hero. */
   cancellationTerms?: boolean;
 }
@@ -139,7 +141,7 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
       faq,
       cta,
     ].join('\n'),
-    ctaHref: cta0.href,
+    ctaHref: opts.headerCta ?? cta0.href,
     ...(opts.whatsappText ? { waHref: wa } : {}),
   });
 }

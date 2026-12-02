@@ -40,6 +40,7 @@ export function buildSite(): Map<string, string> {
       renderLanding(recruiting, {
         cta: { href: `tel:${BRAND_FACTS.phoneE164}`, label: `Call ${BRAND_FACTS.phoneDisplay}` },
         whatsappText: 'Hi, I would like to know about working with you',
+        headerCta: '/#quote',
         signIn: true,
         contactButtons: false,
       }),

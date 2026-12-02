@@ -3,7 +3,7 @@
 The public website, `handyservices.app`: the home page, the city landing pages, the service and suburb
 pages, the recruiting pages and the privacy page. It is plain HTML written at build time
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, no framework and
-no script except the enquiry form and PostHog's visit counting.
+no script except the enquiry form, the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
 It imports only `@handy-os/contracts`, for the form route's path.
 

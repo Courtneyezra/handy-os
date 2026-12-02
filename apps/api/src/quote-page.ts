@@ -825,7 +825,7 @@ async function showcaseOnPage(
   };
 }
 
-/** The showcase the public website reads: the same parts, addressed by business, never by quote link. */
+/** The showcase the public website reads: the same parts, addressed by business, never by quote link, and the cancellation terms customers are told. */
 async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
   const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
   const parts = await showcaseParts(scope, {

@@ -153,8 +153,15 @@ describe('the pages', () => {
       expect(reply.body, path).toContain(`href="tel:+447700900123"`);
       expect(reply.body, path).toContain(`href="${CONFIG.appOrigin}"`);
       expect(reply.body, path).not.toContain('<form');
+      expect(reply.body, path).toContain('<div class="mcta"><a href="/#quote">');
       expect(reply.body, path).not.toContain('btn btn-wa');
-      expect(reply.body, path).not.toContain('Hi, I have a question about your handyman service');
+      // The floating WhatsApp button asks about working for the business, not about a customer's job.
+      expect(reply.body, path).toContain(
+        encodeURIComponent('Hi, I would like to know about working with you'),
+      );
+      expect(reply.body, path).not.toContain(
+        encodeURIComponent('Hi, I have a question about your handyman service'),
+      );
     }
   });
 
@@ -354,13 +361,13 @@ describe('the cancellation terms', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetched).toEqual([`/public/v1/showcase/${CONFIG.businessId}`]);
     expect(slot.textContent).toBe(
-      'If you need to cancel: cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours the deposit is kept.',
+      'If you need to, cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours the deposit is kept.',
     );
   });
 
   it('keeps the written words when the read fails, and writes the terms slot on no other page', async () => {
     const page = (await site('/cancellation-policy')).body;
-    expect(page).toContain('Your cancellation terms are shown with your quote before you pay');
+    expect(page).toContain('Ask us on WhatsApp or by phone for our cancellation terms.');
     expect((await site('/')).body).not.toContain('id="cancellation-terms"');
     expect((await site('/careers')).body).not.toContain('id="cancellation-terms"');
   });
