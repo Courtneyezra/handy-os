@@ -91,6 +91,7 @@ export {
   isEngaged,
   MAX_CAPACITY_DAYS,
   standingWeek,
+  vouchedWeek,
   type CapacityQuery,
 } from './resolver';
 export {

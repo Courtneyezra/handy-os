@@ -96,6 +96,20 @@ describe('Me', () => {
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
   });
 
+  // Confirmed days only: a lapsed usual day is closed to customers, and his diary must say why.
+  it('shows lapsed usual days as off and says how to open them', async () => {
+    const lapsed = { ...diary, week: diary.week.map((row) => ({ ...row, lapsed: true })) };
+    renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', lapsed, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    expect(within(panel).getByRole('button', { name: 'Friday 9: off' })).toHaveClass('off');
+    expect(panel).toHaveTextContent(
+      'Customers cannot book your usual days until you confirm them. Reply YES to the weekly WhatsApp message, or tap the days you can work.',
+    );
+  });
+
   it('moves a free day on with each tap and saves it as a one-off for that date', async () => {
     const { calls } = renderApp({ at: '/me', answers: answers() });
     const panel = await screen.findByRole('region', { name: 'My diary' });

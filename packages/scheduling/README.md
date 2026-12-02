@@ -60,10 +60,11 @@ can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 
 A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
 unless set otherwise, read by the one resolver at the moment of asking. A typed day is a statement
-about that date and does not lapse. Days already sold to a booking are read as they were vouched
-(`soldDays`, `vouchedWeek`), so a lapse stops new sales and neither reports a booked day shut nor
-moves its start. Proved by `src/standing-availability.test.ts`, `src/resolver.test.ts`,
-`src/bookings.test.ts` and `src/date-change-diary.test.ts`.
+about that date and does not lapse. Days already sold are read as they were vouched (`soldDays`,
+`vouchedWeek`): a booking's days, a paid claim's held day and a change of date held while she pays.
+So a lapse stops new sales and neither reports a sold day shut nor moves it or its start. Proved by
+`src/standing-availability.test.ts`, `src/resolver.test.ts`, `src/bookings.test.ts`,
+`src/date-change-diary.test.ts` and `apps/api/src/picks-journeys.test.ts`.
 
 On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
 asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"

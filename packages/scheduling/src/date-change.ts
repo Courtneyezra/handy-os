@@ -281,6 +281,7 @@ export async function confirmDateChange(
       from: held.firstDay,
       days: daysNeeded(held.minutes) + MULTI_DAY_SLACK_DAYS,
       ignoreBookingId: current.id,
+      soldDays: held.days,
     },
     now,
   );

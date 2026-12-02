@@ -188,7 +188,7 @@ export async function loadJobBooking(scope: BusinessScope, jobId: string): Promi
  */
 export async function holdOfferSlot(
   scope: BusinessScope,
-  input: Omit<HoldRequest, 'holdMinutes' | 'earlyStartRequest'> & { until: Date },
+  input: Omit<HoldRequest, 'holdMinutes' | 'earlyStartRequest' | 'soldDays'> & { until: Date },
   now: Date = new Date(),
 ): Promise<HeldSlot> {
   const { jobId, contractorPartyId, day, slot, minutes } = input;
@@ -296,6 +296,8 @@ export interface HoldRequest {
   minutes: number;
   by: Actor;
   holdMinutes?: number;
+  /** Days already sold to this job, when a paid hold is taken again: a lapsed confirmation does not shut them. */
+  soldDays?: readonly string[];
   /**
    * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), with
    * the version and the words they were shown. Kept on the booking with when it was made: `requestedAt`,
@@ -382,7 +384,12 @@ export async function holdSlot(
 
   const capacities = await capacityOverDays(
     scope,
-    { contractorPartyId, from: day, days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS },
+    {
+      contractorPartyId,
+      from: day,
+      days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS,
+      soldDays: input.soldDays,
+    },
     now,
   );
   const days = daysFor(capacities, slot, minutes);

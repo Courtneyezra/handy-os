@@ -21,7 +21,7 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { SHUTS_WORK } from './MyDiary';
+import { SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
@@ -482,10 +482,7 @@ function AvailabilityPanel({
         </div>
       )}
       {keeper === 'self' && view.week.some((row) => row.lapsed) && (
-        <p className="hs-diary-warn">
-          Customers cannot book your usual days until you confirm them. Reply YES to the weekly WhatsApp
-          message, or tap the days you can work.
-        </p>
+        <p className="hs-diary-warn">{WEEK_LAPSED}</p>
       )}
       <DiaryCalendar
         diary={view}

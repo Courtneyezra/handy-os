@@ -32,6 +32,8 @@ const NOON = clockOf(MIDDAY);
 /** How long after his last tap the days he changed are saved, so a run of taps is one save. */
 const SAVE_AFTER_MS = 600;
 export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const WEEK_LAPSED =
+  'Customers cannot book your usual days until you confirm them. Reply YES to the weekly WhatsApp message, or tap the days you can work.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
@@ -210,6 +212,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
           </OutlineIcon>
         </Link>
       </header>
+      {view.week.some((row) => row.lapsed) && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
       <div className="hs-diary-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, index) => (
           <span key={NAMES[index]} className="hs-diary-dn" aria-hidden="true">

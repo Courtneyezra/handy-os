@@ -17,7 +17,14 @@ import {
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay, setTypedDay } from './availability';
 import { confirmBooking, holdSlot, loadJobBooking } from './bookings';
-import { backfillBookingStarts, bookingStart, BookingNotConfirmedError, dateChangePicker } from './index';
+import {
+  backfillBookingStarts,
+  bookingStart,
+  BookingNotConfirmedError,
+  confirmDateChange,
+  dateChangePicker,
+  holdDateChange,
+} from './index';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -121,6 +128,24 @@ describe('a booked visit keeps its start', () => {
     expect((await inFirst((scope) => bookingStart(scope, booking))).toISOString()).toBe(
       '2026-11-16T13:00:00.000Z',
     );
+  });
+
+  // Confirmed days only closes a lapsed week to new sales, not to a day already held while she paid.
+  it('confirms a change of date held before the week lapsed', async () => {
+    const { jobId } = await eightToFive(false, '2026-11-16');
+    // The week was confirmed at NOW: 14 days later, to the minute, is the last moment it sells.
+    const heldAt = new Date(NOW.getTime() + 14 * 86_400_000 - 60_000);
+    const confirmedAt = new Date(heldAt.getTime() + 5 * 60_000);
+    const moved = await inFirst(async (scope) => {
+      const change = await holdDateChange(scope, { jobId, day: '2026-11-18', slot: 'pm', by: TEST }, heldAt);
+      return confirmDateChange(
+        scope,
+        { jobId, changeId: change.changeId, acceptedFeePence: 0, by: TEST },
+        confirmedAt,
+      );
+    });
+    expect(moved).toMatchObject({ moved: true, feePence: 0 });
+    expect(await inFirst((scope) => loadJobBooking(scope, jobId))).toMatchObject({ firstDay: '2026-11-18' });
   });
 
   it('backfills a legacy afternoon through the resolver and charges before its own start', async () => {
