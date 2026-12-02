@@ -376,7 +376,7 @@ describe('the gallery and reviews slot', () => {
         images: all.filter((n) => n.tag === 'img').map((n) => n.src!),
         hrefs: all.filter((n) => n.tag === 'a').map((n) => n.href as string),
         figures: {
-          shown: slots['[data-review-figures]']!.hidden === false,
+          shown: !slots['[data-review-figures]']!.hidden,
           rating: slots['[data-review-rating]']!.textContent,
           count: slots['[data-review-count]']!.textContent,
           link: slots['[data-review-link]']!.href,

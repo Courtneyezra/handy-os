@@ -11,6 +11,7 @@ export const businesses: LandingPage = {
   sections: [
     {
       heading: 'How it works',
+      tone: 'dark',
       steps: [
         { title: 'Video quote', text: 'Send us a video of the issue for a fast price.' },
         { title: 'We fix it', text: 'We can work evenings and weekends to avoid disruption.' },
@@ -29,6 +30,7 @@ export const businesses: LandingPage = {
     },
     {
       heading: 'Urgent repairs',
+      tone: 'amber',
       lead: 'Common emergencies we handle:',
       items: [
         { title: 'Burst pipes and ceiling leaks' },

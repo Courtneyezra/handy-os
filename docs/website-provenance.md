@@ -22,6 +22,18 @@ file comes across.
 | Customer reviews' names, call recordings, job sheets, quote images | left out                                                                                                      |
 | The old site's sign-in, Clerk and analytics scripts                | left out; PostHog only, with an opt-out                                                                       |
 
+### Images, one by one
+
+| Old image kind                            | Shows                                  | Decision                                                           |
+| ----------------------------------------- | -------------------------------------- | ------------------------------------------------------------------ |
+| Team portraits and hero photos            | named people                           | fail: left out; the public read's team slot fills them later       |
+| Real jobs, before and after               | customers' homes, with areas and names | fail: left out; the public read's gallery slot, labelled "Example" |
+| Customer review screenshots, quote images | customers' names and quotes            | fail: left out                                                     |
+| Icons and shapes drawn in markup          | no person or place                     | pass: redrawn as inline SVG and CSS bands in the shared tokens     |
+
+No old image passed, so none was brought across. The look (dark, amber and light bands, rounded
+tiles, a dark question band) is rebuilt in CSS.
+
 `tools/railway-website.test.ts` builds every page with invented values and fails when a typed number,
 brand or address is found in one. A file that could not be classified was not copied.
 

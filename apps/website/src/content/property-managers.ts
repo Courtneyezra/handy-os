@@ -11,6 +11,7 @@ export const propertyManagers: LandingPage = {
   sections: [
     {
       heading: 'How it works',
+      tone: 'dark',
       steps: [
         { title: 'Send the job', text: 'Email us the work order or use the portal.' },
         { title: 'We coordinate', text: 'We contact the tenant and book the slot.' },
@@ -30,6 +31,7 @@ export const propertyManagers: LandingPage = {
     },
     {
       heading: 'Urgent repairs',
+      tone: 'amber',
       lead: 'Common emergencies we handle:',
       items: [
         { title: 'Burst pipes and ceiling leaks' },

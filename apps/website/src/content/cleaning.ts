@@ -41,6 +41,7 @@ export const cleaning: LandingPage = {
     },
     {
       heading: 'How it works',
+      tone: 'dark',
       steps: [
         { title: 'Text or call', text: 'Tell us what you need: WhatsApp a photo or give us a quick call.' },
         { title: 'We quote', text: 'Get a clear, fixed price with no hidden fees and no hourly surprises.' },

@@ -17,6 +17,8 @@ export interface LandingSection {
   items?: { title: string; text?: string }[];
   /** Numbered steps, each a short title and a sentence. */
   steps?: { title: string; text: string }[];
+  /** The band's colour, as on the old pages; alternating light and soft when left out. */
+  tone?: 'light' | 'soft' | 'dark' | 'amber';
 }
 
 export interface LandingPage {
@@ -43,7 +45,13 @@ export function fillTokens(text: string): string {
 const e = (text: string): string => escapeHtml(fillTokens(text));
 
 function section(s: LandingSection, index: number): string {
-  const tone = index % 2 === 1 ? ' soft' : '';
+  const tone = s.tone
+    ? s.tone === 'light'
+      ? ''
+      : ` ${s.tone === 'soft' ? 'soft' : s.tone === 'dark' ? 'navy' : 'amberband'}`
+    : index % 2 === 1
+      ? ' soft'
+      : '';
   const parts = [
     `<h2>${e(s.heading)}</h2>`,
     s.lead ? `<p class="section-lead">${e(s.lead)}</p>` : '',
@@ -54,7 +62,7 @@ function section(s: LandingSection, index: number): string {
       ? `<ul class="cards">${s.items
           .map(
             (i) =>
-              `<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></span><span class="txt">${e(i.title)}${i.text ? `<br><span style="font-weight:400;color:var(--slate)">${e(i.text)}</span>` : ''}</span></li>`,
+              `<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></span><span class="txt">${e(i.title)}${i.text ? `<span class="sub">${e(i.text)}</span>` : ''}</span></li>`,
           )
           .join('')}</ul>`
       : '',
@@ -83,7 +91,7 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
   const wa = whatsappUrl(opts.whatsappText ?? `Hi, I'd like a free quote: ${fillTokens(page.eyebrow)}`);
   const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${opts.contactButtons === false ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
   const faq = page.faq?.length
-    ? `<section class="block"><div class="container"><h2>Questions</h2><dl class="faq">${page.faq.map((f) => `<div class="qa"><dt>${e(f.q)}</dt><dd>${e(f.a)}</dd></div>`).join('')}</dl></div></section>`
+    ? `<section class="block navy faqband"><div class="container"><h2>Questions</h2><div class="faq">${page.faq.map((f) => `<details class="qa"><summary>${e(f.q)}</summary><p>${e(f.a)}</p></details>`).join('')}</div></div></section>`
     : '';
   const cta = `<section class="block"><div class="container"><div class="cta"><div class="in"><h2>${e(page.cta.headline)}</h2><p>${e(page.cta.sub)}</p><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a></div></div></div></section>`;
   const origin = site().origin;

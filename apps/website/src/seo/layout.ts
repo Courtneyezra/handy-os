@@ -216,7 +216,18 @@ section.block h2{font-size:clamp(24px,3.2vw,34px);line-height:1.12;letter-spacin
 .reviews .rev .who .loc{color:var(--muted);font-size:13px}
 
 /* ---- FAQ ---- */
-.faq{display:grid;gap:14px;margin:0}
+.faq{display:grid;gap:12px;margin:0}
+.faqband .faq .qa{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-left:4px solid var(--amber);border-radius:14px;padding:16px 20px;color:#fff}
+.faqband .faq summary{cursor:pointer;font-weight:800;font-size:17px;color:#fff;list-style:none}
+.faqband .faq summary::-webkit-details-marker{display:none}
+.faqband .faq summary::after{content:"+";float:right;color:var(--amber);font-weight:800}
+.faqband .faq details[open] summary::after{content:"\\2212"}
+.faqband .faq .qa p{margin:10px 0 0;color:rgba(255,255,255,.84)}
+section.block.amberband{background:linear-gradient(135deg,var(--amber) 0%,#ffb84d 100%);border:none}
+section.block.amberband h2{color:var(--navy)}
+section.block.navy .section-lead,section.block.navy .prose p{color:rgba(255,255,255,.82)}
+.cards li{border-radius:24px}
+.cards li .sub{display:block;margin-top:4px;font-weight:400;color:var(--slate)}
 .faq .qa{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:14px;padding:18px 20px}
 .faq .qa dt{font-weight:800;color:var(--navy);font-size:17px;margin:0 0 6px}
 .faq .qa dd{margin:0;color:var(--slate)}
