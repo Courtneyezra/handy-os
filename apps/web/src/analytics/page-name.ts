@@ -4,7 +4,7 @@
  */
 const NAMED_ROUTES: readonly [RegExp, string][] = [
   [/^\/quote\/[^/]+/, '/quote/:token'],
-  
+
   [/^\/enquire\/[^/]+/, '/enquire/:business'],
   [/^\/join\/[^/]+/, '/join/:token'],
 ];
