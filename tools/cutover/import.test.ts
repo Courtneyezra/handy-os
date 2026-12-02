@@ -21,6 +21,7 @@ import {
   requestOpeningBalances,
   createFakePaymentProvider,
   settleBalancePayment,
+  type BalanceNotice,
 } from '@handy-os/money';
 import { systemActor } from '@handy-os/contracts';
 import { approveOrEditQuote } from '@handy-os/quoting';
@@ -658,6 +659,58 @@ describe('synthetic old-schema cutover', () => {
       expect(await accountBalance(scope, 'accounts_receivable', { jobId: invoice!.job_id })).toBe(0);
       expect(await accountBalance(scope, 'sales', { jobId: invoice!.job_id })).toBe(0);
     });
+  });
+  // The opening invoice holds only the unpaid balance, with nothing paid and no VAT, so its own
+  // figures told a customer who paid a deposit in the old app that nothing had been paid, beside a
+  // VAT line the old invoice, still the tax document, may contradict.
+  it('asks for a carried-over balance without stating what was paid or its VAT', async () => {
+    const changed = structuredClone(snapshot);
+    changed.invoices.push({
+      id: 'invoice-deposit',
+      invoice_number: 'SYNTHETIC-DEPOSIT',
+      customer_name: 'Synthetic deposit customer',
+      customer_phone: '+447700900721',
+      customer_email: 'deposit@cutover.invalid',
+      total_amount: 12500,
+      deposit_paid: 4000,
+      balance_due: 8500,
+      status: 'sent',
+      due_date: new Date('2026-10-01T00:00:00Z'),
+    });
+    const preview = await importSnapshot(target.db, changed, options);
+    await importSnapshot(target.db, changed, {
+      ...options,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+    const [invoice] = await target.admin<{ id: string }>(
+      'select id from invoices where total_gross_pence = 8500',
+    );
+    const notices: BalanceNotice[] = [];
+    await requestOpeningBalances(
+      target.db,
+      options,
+      { invoiceId: invoice!.id, dryRun: false, by: systemActor('cutover-test') },
+      {
+        provider: createFakePaymentProvider(),
+        at: new Date('2026-10-08T10:00:00Z'),
+        deliver: async (sent) => {
+          notices.push(...sent);
+        },
+      },
+    );
+    const [linked] = await target.admin<{ balance_pay_url: string }>(
+      'select balance_pay_url from invoices where id = $1',
+      [invoice!.id],
+    );
+    expect(notices.map((notice) => notice.channel).sort()).toEqual(['email', 'whatsapp']);
+    for (const notice of notices) {
+      const [said, link] = notice.body.split('\n\nPay here: ');
+      expect(said).toMatch(
+        /^Your balance of £85\.00 from an earlier invoice is due by 22 October 2026\. It is what is left after the payments we have on record\. Our reference for it is now INV-\d{4}\.$/,
+      );
+      expect(link).toBe(linked!.balance_pay_url);
+    }
   });
   it('refunds a collected opening balance, and no more than was collected', async () => {
     const [invoice] = await target.admin<{ job_id: string }>(

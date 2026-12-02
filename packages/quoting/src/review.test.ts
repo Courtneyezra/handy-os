@@ -286,6 +286,32 @@ describe('a big or complex price is held', () => {
     expect(await versionOf(sold.versionId)).toMatchObject({ status: 'approved' });
   });
 
+  // Either-or quote lines (the captain's choice: the customer keeps one) meet ruling 159: a price
+  // that is big or complex whichever way is checked, because the customer may keep it once sent.
+  const option = (n: number, of: number, minutes: number, overrides: Partial<Line> = {}): Line =>
+    line(n, minutes, { description: `Replace internal door ${of}`, insteadOf: `line-${of}`, ...overrides });
+
+  it.each([
+    ['one option is over the money line', [line(1, 90), option(2, 1, 440)], 'over_money_line'],
+    [
+      'two options kept together are over the money line',
+      [line(1, 60), line(2, 60), option(3, 1, 230), option(4, 2, 230)],
+      'over_money_line',
+    ],
+    [
+      'one option is floor work with no measurements',
+      [line(1, 90), option(2, 1, 90, { description: 'Lay new floorboards', category: 'flooring' })],
+      'unmeasured_area',
+    ],
+  ] as const)('holds a draft when %s', async (_when, lines, reason) => {
+    const jobId = await newJob();
+    const { versionId } = await draft(jobId, [...lines]);
+    const version = await versionOf(versionId);
+    expect(version.totalPence).toBeLessThan(50_000);
+    expect(reviewOf(version.pricing)?.reasons).toEqual([reason]);
+    expect(await linksQueued(jobId)).toEqual([]);
+  });
+
   it('closes the card when a redraft comes under every trigger, and sells it', async () => {
     const jobId = await newJob();
     await draft(jobId, BIG);
@@ -451,6 +477,22 @@ describe('the keep-an-eye badge', () => {
     const { customer } = await sold({ companyName: 'Example Joinery Ltd' });
     const next = await newJob({ customer });
     expect(await badgeOf(next, customer)).toEqual(['commercial']);
+  });
+
+  // Either-or quote lines: the badge counts the dearer option while the customer may still keep it.
+  it('names a job big for an either-or option, sold before the money line came down', async () => {
+    const jobId = await newJob();
+    await inBusiness((scope) => setQuotingSetting(scope, 'quoting.review_line_pence', 100_000, TEST));
+    try {
+      const { versionId } = await draft(jobId, [
+        line(1, 90),
+        line(2, 440, { description: 'Replace internal door 1', insteadOf: 'line-1' }),
+      ]);
+      expect(await versionOf(versionId)).toMatchObject({ status: 'approved' });
+    } finally {
+      await inBusiness((scope) => setQuotingSetting(scope, 'quoting.review_line_pence', 50_000, TEST));
+    }
+    expect(await badgeOf(jobId, business.parties.customer)).toEqual(['big']);
   });
 
   it('names a big job and a complex one, held and after they pass', async () => {

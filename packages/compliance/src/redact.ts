@@ -491,7 +491,10 @@ export async function redactFeedPost(scope: BusinessScope, postId: string, how: 
     .set({
       title: ERASED_WORDS,
       body: null,
-      parts: row.parts.map(() => ({ title: ERASED_WORDS })),
+      parts: row.parts.map(({ insteadOf }) => ({
+        title: ERASED_WORDS,
+        ...(insteadOf === undefined ? {} : { insteadOf }),
+      })),
       media: [],
       redactedAt: how.now,
       ...(row.status === 'live'

@@ -96,8 +96,14 @@ const call = (
   });
 };
 
-/** A job nobody holds whose two-line price is past the check line, so it waits for Ben. */
-async function heldPrice() {
+/**
+ * A job nobody holds whose price waits for Ben: by default two lines past the check line. `option`
+ * offers a replacement door instead of one of them.
+ */
+async function heldPrice({
+  minutes = [220, 220],
+  option,
+}: { minutes?: number[]; option?: { insteadOf: string; minutes: number } } = {}) {
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
     postcode: 'NG7 2RD',
@@ -106,15 +112,31 @@ async function heldPrice() {
   const { versionId } = await draftAgentQuote(t.db, business, {
     jobId,
     pricedForPartyId: null,
-    lines: [1, 2].map((n) => ({
-      lineKey: `line-${n}`,
-      description: `Rehang internal door ${n}`,
-      category: 'carpentry' as const,
-      minutes: 220,
-      materials: [],
-      confidence: 0.9,
-      assumptions: ['The frame is sound'],
-    })),
+    lines: [
+      ...minutes.map((lineMinutes, i) => ({
+        lineKey: `line-${i + 1}`,
+        description: `Rehang internal door ${i + 1}`,
+        category: 'carpentry' as const,
+        minutes: lineMinutes,
+        materials: [],
+        confidence: 0.9,
+        assumptions: ['The frame is sound'],
+      })),
+      ...(option
+        ? [
+            {
+              lineKey: `line-${minutes.length + 1}`,
+              insteadOf: option.insteadOf,
+              description: `Replace internal door ${option.insteadOf.slice('line-'.length)}`,
+              category: 'carpentry' as const,
+              minutes: option.minutes,
+              materials: [],
+              confidence: 0.9,
+              assumptions: ['The frame is sound'],
+            },
+          ]
+        : []),
+    ],
     openQuestions: [],
     explanation: 'We will rehang both doors.',
     flexDays: {},
@@ -159,8 +181,44 @@ it('shows what waits and why, and badges the job as big', async () => {
   });
   // Nobody holds this job, so the figure is Handy's instant price: the lines, and no fee on a sure scope.
   expect(card).toMatchObject({ review: { totalPence: version.totalPence } });
+  expect(card).not.toHaveProperty('review.dearestTotalPence');
   const { jobs } = DeskJobsView.parse(await (await call('deskJobs')).json());
   expect(jobs.find((job) => job.jobId === jobId)?.keepAnEye).toEqual(['big']);
+});
+
+// Either-or quote lines: his pass sends both options, so the card names the one the total leaves out.
+it('lists an either-or option after the lines, and takes his change to its time', async () => {
+  const { versionId, key } = await heldPrice({ option: { insteadOf: 'line-2', minutes: 300 } });
+  expect(await cardOf(key)).toMatchObject({
+    review: {
+      lines: [
+        { lineKey: 'line-1', description: 'Rehang internal door 1', minutes: 220 },
+        { lineKey: 'line-2', description: 'Rehang internal door 2', minutes: 220 },
+        { lineKey: 'line-3', description: 'Or: Replace internal door 2', minutes: 300 },
+      ],
+    },
+  });
+  const changed = await call(
+    'deskHeldPriceChange',
+    { exceptionId: key },
+    { versionId, lines: [{ lineKey: 'line-3', minutes: 240 }] },
+  );
+  expect(changed.status).toBe(200);
+  expect(await cardOf(key)).toMatchObject({
+    review: {
+      lines: [{ lineKey: 'line-1' }, { lineKey: 'line-2' }, { lineKey: 'line-3', minutes: 240 }],
+    },
+  });
+});
+
+// Either-or quote lines meet "Ben checks Handy's price first": a price can wait for its option alone.
+it('gives what keeping the dearer option costs beside a price that waits for that option', async () => {
+  const { key } = await heldPrice({ minutes: [90], option: { insteadOf: 'line-1', minutes: 440 } });
+  // Carpentry is £72 an hour on the price card: £108 for the counted 90 minutes. The 440 come to £528,
+  // less 5% off labour for four hours or more (£26 in whole pounds).
+  expect(await cardOf(key)).toMatchObject({
+    review: { reasons: ['over_money_line'], totalPence: 10_800, dearestTotalPence: 50_200 },
+  });
 });
 
 it('opens nothing to handymen while the price waits', async () => {

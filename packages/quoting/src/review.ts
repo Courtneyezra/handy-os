@@ -4,15 +4,16 @@
  * carry the keep-an-eye badge. Nothing here writes; the hold, a change and a pass are the price
  * writer's (`approveForPicks`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
  */
-import type { KeepAnEyeReason } from '@handy-os/contracts';
+import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob, type CaseFile } from '@handy-os/desk';
 import { reviewReasons, type ReviewReason } from '@handy-os/domain';
 import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
+import { quoteAsPicked } from './price-writer';
 import { loadReviewLinePence } from './quote-agent-settings';
-import { onSiteMinutes, type QuoteVersionView } from './quotes';
+import { longestPickMinutes, type QuoteVersionView } from './quotes';
 
 const { caseFiles, jobs, quotes, quoteVersions } = schema;
 
@@ -51,7 +52,7 @@ function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewF
   return reviewReasons({
     ...price,
     lines,
-    onSiteMinutes: onSiteMinutes(lines),
+    onSiteMinutes: longestPickMinutes(lines, version.alternatives),
     dayMinutes: SLOT_CAPACITY_MIN.full_day,
     surveyNeeded: (version.pricing as { surveyNeeded?: unknown }).surveyNeeded === true,
     separateJobs: Array.isArray(asked) ? asked.length : 0,
@@ -60,8 +61,40 @@ function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewF
 }
 
 /**
- * Why this version's price is checked before it goes, read from the job as it stands now. Never the
- * operator's own manual price: they set it, so it is bookable at once.
+ * The version as it stands, with each open either-or option kept in turn, and with every dearer
+ * option kept together: what the customer may still keep.
+ */
+async function picksOf(scope: BusinessScope, version: QuoteVersionView): Promise<QuoteVersionView[]> {
+  const picks = [version];
+  const dearer: string[] = [];
+  for (const option of version.alternatives) {
+    const counted = version.lines.find((line) => line.eitherOr === option.eitherOr);
+    if (!counted || option.status === 'declined') continue;
+    const pick = (await quoteAsPicked(scope, version, [counted.lineKey]))!;
+    picks.push(pick);
+    if (pick.totalPence > version.totalPence) dearer.push(counted.lineKey);
+  }
+  if (dearer.length > 1) picks.push((await quoteAsPicked(scope, version, dearer))!);
+  return picks;
+}
+
+/** Every reason any pick of the version gives, each pick judged at the price `priceOf` reads. */
+async function reasonsOfPicks(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  facts: Omit<ReviewFacts, 'pricePence'>,
+  priceOf: (pick: QuoteVersionView) => Promise<number>,
+): Promise<ReviewReason[]> {
+  const found = new Set<ReviewReason>();
+  for (const pick of await picksOf(scope, version))
+    for (const reason of judge(pick, { ...facts, pricePence: await priceOf(pick) })) found.add(reason);
+  return QUOTE_REVIEW_REASONS.filter((reason) => found.has(reason));
+}
+
+/**
+ * Why this version's price is checked before it goes, read from the job as it stands now, whichever
+ * either-or option the customer keeps. Never the operator's own manual price: they set it, so it is
+ * bookable at once.
  */
 export async function quoteReviewReasons(
   scope: BusinessScope,
@@ -73,12 +106,25 @@ export async function quoteReviewReasons(
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   const conversation = await caseFileOfJob(scope, version.jobId);
-  return judge(version, {
-    pricePence: (await instantFastTrackPrice(scope, version)).totalPence,
+  const facts = {
     moneyLinePence: await loadReviewLinePence(scope),
     jobScope: job?.scope,
     turns: conversation?.file.turns ?? [],
-  });
+  };
+  return reasonsOfPicks(
+    scope,
+    version,
+    facts,
+    async (pick) => (await instantFastTrackPrice(scope, pick)).totalPence,
+  );
+}
+
+/** The most the customer would pay booking the price now, whichever either-or option they keep. */
+export async function dearestPickPence(scope: BusinessScope, version: QuoteVersionView): Promise<number> {
+  const prices: number[] = [];
+  for (const pick of await picksOf(scope, version))
+    prices.push((await instantFastTrackPrice(scope, pick)).totalPence);
+  return Math.max(...prices);
 }
 
 /** Whether the job's price is waiting for its check: nothing of it is offered or sent meanwhile. */
@@ -187,16 +233,16 @@ export async function keepAnEyeOf(
   );
   for (const { jobId, customerPartyId } of asked) {
     const version = versions.get(jobId);
-    // A held price keeps the verdict it was held on. Any other is judged on its own total: one that
+    // A held price keeps the verdict it was held on. Any other is judged on its own totals: one that
     // the booking fees took over the line was held.
     const priced = version
       ? (reviewOf(version.pricing)?.reasons ??
-        judge(version, {
-          pricePence: version.totalPence,
-          moneyLinePence,
-          jobScope: scopes.get(jobId),
-          turns: turnsOf.get(jobId) ?? [],
-        }))
+        (await reasonsOfPicks(
+          scope,
+          version,
+          { moneyLinePence, jobScope: scopes.get(jobId), turns: turnsOf.get(jobId) ?? [] },
+          async (pick) => pick.totalPence,
+        )))
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');

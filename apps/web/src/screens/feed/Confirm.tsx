@@ -30,7 +30,7 @@ import {
   pounds,
   type MaterialEdits,
 } from '../FeedPicks';
-import { hoursWords } from './shared';
+import { hoursWords, partName, soldMinutes } from './shared';
 
 type OfferDay = NonNullable<FeedPicksView['soonest']>;
 /** The day his offer is for: the soonest his diary has for the job. */
@@ -251,7 +251,7 @@ export function QuoteSlide({
   const me = useRoute('me');
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
   const missing = post.parts.filter((_, index) => times[index] == null);
-  const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
+  const total = soldMinutes(post.parts, times);
   const { price, delta, changed, markup, payAt } = offerOf(picks, offer, total);
   const { materials } = picks;
   const day = offerDay(picks);
@@ -272,7 +272,7 @@ export function QuoteSlide({
           <ol className="fj-quote-lines">
             {post.parts.map((part, index) => (
               <li key={part.part}>
-                <span>{part.title}</span>
+                <span>{partName(part)}</span>
                 <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
               </li>
             ))}
@@ -353,7 +353,7 @@ export function QuoteSlide({
             <span aria-hidden="true">←</span>
             <b>
               {missing.length === 1
-                ? `${missing[0]!.title} still needs a time`
+                ? `${partName(missing[0]!)} still needs a time`
                 : `${missing.length} parts still need a time`}
             </b>
             <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
@@ -435,7 +435,7 @@ export function ClaimSlide({
           <ol className="fj-quote-lines">
             {post.parts.map((part, index) => (
               <li key={part.part}>
-                <span>{part.title}</span>
+                <span>{partName(part)}</span>
                 {times[index] != null && <b>{hoursWords(times[index])}</b>}
               </li>
             ))}

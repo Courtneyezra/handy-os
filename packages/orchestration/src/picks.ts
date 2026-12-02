@@ -132,6 +132,7 @@ import {
 } from '@handy-os/domain';
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
+import { shownPost } from './feed-kept';
 import type { ObjectStore } from '@handy-os/money';
 import { profilePhotoUrls } from './profile-photo';
 
@@ -721,9 +722,10 @@ export async function makeOffer(
   }
   // His diary holds the job at his own total time when he sent times (`OWN_TIMES_SIZE_DIARY_HOLD`):
   // his version's time on site, which is his times and the job's setup and cleanup allowance. With
-  // no times it is the job's time, as it always was. A total past a half day is held as whole days.
+  // no times it is the job's time. Either way an either-or pair counts its longer option, so the day
+  // held fits whichever she keeps. A total past a half day is held as whole days.
   const ownTime = OWN_TIMES_SIZE_DIARY_HOLD && input.partMinutes ? priced.onSiteMinutes : null;
-  const minutes = Math.max(ownTime ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
+  const minutes = Math.max(ownTime ?? (await jobNeeds(scope, input.jobId)).longestMinutes, 1);
   const expiresAt = new Date(now.getTime() + JOB_OFFER_HOLD_HOURS * HOUR);
   let held;
   try {
@@ -808,7 +810,7 @@ export async function makeOffer(
 }
 
 /** More than a half day is whole days; a half day or less keeps the part of the day he chose. */
-function slotFor(slot: DiarySlot, minutes: number): DiarySlot {
+export function slotFor(slot: DiarySlot, minutes: number): DiarySlot {
   if (minutes > 240) return 'full_day';
   return slot === 'full_day' ? 'am' : slot;
 }
@@ -1224,7 +1226,7 @@ export async function offerDaysFor(
   partyId: string,
   now: Date,
 ): Promise<Array<{ day: string; slot: DiarySlot }>> {
-  const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
+  const minutes = Math.max((await jobNeeds(scope, jobId)).longestMinutes, 1);
   const open = await diaryDays(scope, partyId, minutes, now, OFFER_DAYS_AHEAD);
   const days = [...new Set(open.map((slot) => slot.day))].slice(0, OFFER_DAYS_SHOWN);
   return open.filter((slot) => days.includes(slot.day));
@@ -2101,7 +2103,10 @@ export async function feedMine(
   const items = [];
   for (const post of posts) {
     const picks = await feedPicksOf(scope, post, { partyId, plays: true }, now);
-    if (picks) items.push({ postId: post.id, title: post.title, district: post.district, picks });
+    if (picks) {
+      const { title } = await shownPost(scope, post);
+      items.push({ postId: post.id, title, district: post.district, picks });
+    }
   }
   const bar = await barredUntil(scope, partyId, now);
   return { barredUntil: bar ? bar.toISOString() : null, items };
@@ -2208,7 +2213,7 @@ export async function quotePicksView(
       await offerAvailableDays(
         scope,
         offer,
-        minutesOf.get(offer.bookingId) ?? (await jobNeeds(scope, jobId)).minutes,
+        minutesOf.get(offer.bookingId) ?? (await jobNeeds(scope, jobId)).longestMinutes,
         now,
       ),
     );
