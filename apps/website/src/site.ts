@@ -39,7 +39,6 @@ export function buildSite(): Map<string, string> {
       cancellationTerms: true,
       cta: { href: whatsappUrl(cancelText), label: 'Message us on WhatsApp' },
       whatsappText: cancelText,
-      contactButtons: false,
       headerCta: '/#quote',
     }),
   );
@@ -52,14 +51,13 @@ export function buildSite(): Map<string, string> {
         whatsappText: 'Hi, I would like to know about working with you',
         headerCta: '/#quote',
         signIn: true,
-        contactButtons: false,
       }),
     );
   for (const video of VIDEO_PAGES)
     page(
       video.path,
       renderLanding(video, {
-        cta: { href: `https://wa.me/${BRAND_FACTS.whatsappDigits}`, label: 'Send it on WhatsApp' },
+        cta: { href: whatsappUrl(`Hi, here is my video: ${video.h1}`), label: 'Send it on WhatsApp' },
         whatsappText: `Hi, here is my video: ${video.h1}`,
       }),
     );

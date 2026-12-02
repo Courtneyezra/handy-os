@@ -90,8 +90,6 @@ export interface LandingOptions {
   signIn?: boolean;
   /** The WhatsApp message the hero and the floating button start. */
   whatsappText?: string;
-  /** False leaves the hero's generic WhatsApp and Call buttons out, for a page that sets its own call to action. */
-  contactButtons?: boolean;
   /** Where the header, footer and sticky quote buttons go, when not the page's call to action. */
   headerCta?: string;
   /** Puts the business's cancellation terms, read from the public showcase, under the hero. */
@@ -101,7 +99,10 @@ export interface LandingOptions {
 export function renderLanding(page: LandingPage, opts: LandingOptions = {}): string {
   const cta0 = opts.cta ?? { href: '/#quote', label: 'Get a free quote' };
   const wa = whatsappUrl(opts.whatsappText ?? `Hi, I'd like a free quote: ${fillTokens(page.eyebrow)}`);
-  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${opts.contactButtons === false ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
+  // A page whose own call to action is a WhatsApp link or the phone number does not repeat it beside it.
+  const ownCall = cta0.href.startsWith('tel:');
+  const ownWhatsApp = cta0.href.startsWith('https://wa.me/');
+  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${ownWhatsApp || ownCall ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a>`}${ownCall ? '' : `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
   const faq = page.faq?.length
     ? `<section class="block navy faqband"><div class="container"><h2>Questions</h2><div class="faq">${page.faq.map((f) => `<details class="qa"><summary>${e(f.q)}</summary><p>${e(f.a)}</p></details>`).join('')}</div></div></section>`
     : '';

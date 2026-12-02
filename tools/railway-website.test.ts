@@ -181,6 +181,10 @@ describe('the pages', () => {
       expect(reply.status, path).toBe(200);
       expect(reply.body, path).toContain(`https://wa.me/${CONFIG.whatsappDigits}`);
       expect(reply.body, path).not.toContain('type="file"');
+      // One WhatsApp button, carrying the video message, and the number to call beside it.
+      expect(reply.body.match(/class="btn btn-wa"/g) ?? [], path).toHaveLength(0);
+      expect(reply.body, path).toContain(encodeURIComponent('Hi, here is my video'));
+      expect(reply.body, path).toContain('href="tel:+447700900123"');
     }
   });
 });
@@ -368,8 +372,11 @@ describe('the cancellation terms', () => {
   it('starts WhatsApp messages about a booking, and keeps the header quote button on the quote form', async () => {
     const page = (await site('/cancellation-policy')).body;
     expect(page).toContain(encodeURIComponent('Hi, I need to move or cancel my booking'));
-    expect(page).not.toContain(encodeURIComponent("Hi, I'd like a free quote"));
+    expect(page).not.toContain(encodeURIComponent(' like a free quote'));
     expect(page).toContain('<div class="mcta"><a href="/#quote">');
+    // The written line and the FAQ tell people to phone, so the number stays on the page, with one WhatsApp button.
+    expect(page).toContain('href="tel:+447700900123"');
+    expect(page.match(/class="btn btn-wa"/g) ?? []).toHaveLength(0);
   });
 
   it('keeps the written words when the read fails, and writes the terms slot on no other page', async () => {
