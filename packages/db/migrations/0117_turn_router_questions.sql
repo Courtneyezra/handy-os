@@ -1,0 +1,1 @@
+ALTER TABLE "turns" ADD COLUMN "router_questions" jsonb DEFAULT '[]'::jsonb NOT NULL;

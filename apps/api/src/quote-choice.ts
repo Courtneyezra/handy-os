@@ -8,9 +8,11 @@ import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
  *           published premium on labour, from config
  *   days    Pick a Day and Priority: the day and part the customer picked. Priority's days are the
  *           diary's within its reach (the next working day, within 48 hours): offered only while
- *           the diary has one, and no other tier's for the customer to pick. Flex: the days they offered, and the
- *           route picks the first of them the diary can take. Relax: the route's days in the
- *           window, then any other day in it, soonest first; the business picks.
+ *           the diary has one, and no other tier's for the customer to pick. On Handy's price under
+ *           customer picks, Priority takes no day (one sent is refused): every open place in its
+ *           reach is tried, soonest first. Flex: the days they offered, and the route picks the
+ *           first of them the diary can take. Relax: the route's days in the window, then any
+ *           other day in it, soonest first; the business picks.
  *   options the priced service options added, each at the business's one price for it on the work
  *           kept at the tier (`priceServiceOptions`, @handy-os/quoting), charged after the tier
  *
@@ -51,6 +53,7 @@ import {
   type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
+  priorityPlaces,
   priorityReachEnds,
   tierDays,
   QuoteLinesFixedError,
@@ -433,6 +436,8 @@ export interface ResolvedChoice {
   options: PricedServiceOption[];
   /** Where the job may be held, in the order to try: the first the diary can take is held. */
   places: Place[];
+  /** Priority with no day picked: the last day it promises. Null for any other choice. */
+  priorityThrough: string | null;
 }
 
 /** The part of a day to hold: the one the route gave, where the diary still has it, else the diary's first. */
@@ -500,6 +505,9 @@ export async function chargedDue(
  * The customer's choice made concrete: the lines kept, what they are charged as, and the places to
  * try holding, in order. Refused, as the page words it, for lines that cannot be kept, a tier not
  * on offer, or days that are not the tier's.
+ *
+ * `instant` is Handy's price, which nobody holds yet: there Priority names no day, and every open
+ * place in its reach is tried (`priorityPlaces`), `windowEnds` the last day of the customer's window.
  */
 export async function resolveChoice(
   scope: BusinessScope,
@@ -509,6 +517,7 @@ export async function resolveChoice(
   dates: readonly DiaryDate[],
   firstDay: string,
   nextWorkingDay: string | null = null,
+  instant: { windowEnds: string | null } | null = null,
 ): Promise<ResolvedChoice> {
   const { declined, accepted, rules, rule, tier, charged, added } = await chargeChoice(
     scope,
@@ -516,6 +525,15 @@ export async function resolveChoice(
     version,
     request,
   );
+  const resolved = { tier, accepted, declined, charged, options: added.priced };
+
+  if (instant && rule?.premium) {
+    // A day sent is one the customer was shown as theirs, which this booking would not promise.
+    if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
+    const reach = priorityPlaces(rules, dates, firstDay, nextWorkingDay, instant.windowEnds);
+    if (!reach) throw new ChoiceRefused('slot_unavailable');
+    return { ...resolved, places: reach.places, priorityThrough: reach.through };
+  }
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
@@ -567,7 +585,7 @@ export async function resolveChoice(
       if (!places.length) throw new ChoiceRefused('slot_unavailable');
     }
   }
-  return { tier, accepted, declined, charged, options: added.priced, places };
+  return { ...resolved, places, priorityThrough: null };
 }
 
 /** The recorded answers, or none: what the page reads to say whether lines can still be declined. */

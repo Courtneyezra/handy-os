@@ -104,8 +104,9 @@ export function viewAs(view: QuotePageView, offer: PickOffer | null): QuotePageV
  */
 export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
   if (!instantOffered || !client.bookInstant) return client;
-  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day and
-  // Priority carry a day and its part beside the tier: the booking refuses either without them.
+  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day carries a
+  // day and its part beside the tier: the booking refuses it without them. Priority on Handy's price
+  // is the tier alone (a day sent with it is refused); on a job a handyman leads it carries a day.
   const instant = (request: QuoteCheckoutRequest) => {
     const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
     if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');

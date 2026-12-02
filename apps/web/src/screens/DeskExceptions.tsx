@@ -130,6 +130,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           stopped: `Too many offers lapsed unanswered, so it came to you ${timeLabel(item.since, now)} rather than going round again.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
         };
+      if (item.reason === 'unclaimed_priority')
+        return {
+          happened: <p>Paid as Priority, and no handyman has claimed it.</p>,
+          stopped: `Priority is due sooner than a standard job. It came to you ${timeLabel(item.since, now)}.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
       return item.reason === 'offers_ran_out'
         ? {
             happened: (

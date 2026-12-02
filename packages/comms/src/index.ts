@@ -141,6 +141,7 @@ export {
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
   sendStatusesByKey,
+  sendTurnsByKey,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
@@ -184,6 +185,7 @@ export {
   escalateInboundReceiptInScope,
   keepInboundForRetry,
   retryInboundReceipt,
+  unrecordedInboundSince,
   INBOUND_RETRY_DELAY_MS,
 } from './inbound-receipts';
 export {

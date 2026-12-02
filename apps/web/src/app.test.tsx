@@ -11,7 +11,7 @@ import { answer, refusal, renderApp } from './test/harness';
 const CUSTOMER = '00000000-0000-4000-8000-000000000800';
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
 const deskNav = () => screen.getByRole('navigation', { name: 'Desk' });
-/** The desk's one bar: Today, then everything else under More. */
+/** The bar on the desk's other pages: Today, then everything else under More. */
 const deskLabels = () => [
   ...within(deskNav())
     .getAllByRole('link')
@@ -116,10 +116,9 @@ describe('Ben', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    // One navigation, five sections: no second row of the same links under it.
-    expect(deskLabels()).toEqual(['Today', 'More']);
-    expect(within(deskNav()).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    // One navigation on Today, the top bar's menu: no second row of the same links under it.
+    expect(screen.getAllByRole('navigation')).toEqual([deskNav()]);
+    expect(within(deskNav()).getByLabelText('More pages')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
   });
 
@@ -146,6 +145,7 @@ describe('Ben', () => {
     );
     expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
     expect(path()).toBe('/desk/jobs');
+    expect(deskLabels()).toEqual(['Today', 'More']);
     expect(screen.getByText('2 jobs, newest first.')).toBeInTheDocument();
     const [first, second] = screen.getAllByRole('listitem');
     expect(first).toHaveTextContent('Hang three internal doors');
@@ -191,8 +191,7 @@ describe('office staff', () => {
   it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Today' });
-    expect(deskLabels()).toEqual(['Today', 'More']);
-    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('navigation')).toEqual([deskNav()]);
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });

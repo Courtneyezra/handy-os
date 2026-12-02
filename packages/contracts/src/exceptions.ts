@@ -70,6 +70,8 @@ export const UNASSIGNED_REASONS = [
   // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; an unclear job with no offer at
   // 10; still none at 30, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
   'unclaimed',
+  // `unclaimed`, for a job paid as Priority: it is due sooner, and his card says so.
+  'unclaimed_priority',
   'no_offers',
   'ben_owns',
   'dropped_claim',

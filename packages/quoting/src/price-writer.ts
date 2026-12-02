@@ -393,6 +393,12 @@ interface VersionToWrite {
   pricedFor?: Actor | null;
   /** The days each date tier offers. Absent, a superseding version keeps its base's days, repriced. */
   flexDays?: FlexDays | null;
+  /**
+   * Keeps this write off the handymen's Feed. A price carried over from the old app waits for its next
+   * version: posting it starts the offer clocks, which can alert handymen, write to the customer and
+   * raise the job to the desk.
+   */
+  unposted?: boolean;
 }
 
 const materialRefOf = (m: PricedMaterial): string =>
@@ -1022,11 +1028,12 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   const about = { jobId: v.jobId, ...(v.at ? { occurredAt: v.at } : {}) };
   const summary = { quoteId: v.quoteId, versionNo: v.versionNo, totalPence: totals.finalPricePence };
   // A job with a quote goes to the handymen's Feed, once, apart from this write (orchestration feed.ts).
-  await enqueueJob(scope, {
-    type: 'feed.post_job',
-    payload: { jobId: v.jobId },
-    dedupeKey: `feed.post_job:quoted:${v.jobId}`,
-  });
+  if (!v.unposted)
+    await enqueueJob(scope, {
+      type: 'feed.post_job',
+      payload: { jobId: v.jobId },
+      dedupeKey: `feed.post_job:quoted:${v.jobId}`,
+    });
   if (unissued) {
     await appendEvent(scope, {
       type: 'quote.version_drafted',
@@ -5451,6 +5458,7 @@ export async function recordImportedQuote(
     vatRateBps,
     lines: written,
     idempotencyKey,
+    unposted: true,
   });
   return { quoteId, versionId, versionNo: 1, created: true };
 }

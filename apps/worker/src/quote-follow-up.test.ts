@@ -15,6 +15,7 @@ import {
   conversationOf,
   customerInputSequence,
   deliveryReported,
+  keepInboundForRetry,
   receiveEmail,
   receiveMessage,
   sendMessage,
@@ -34,6 +35,7 @@ import {
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
+  refuseInserts,
   seedTestBusinesses,
   type SeededBusiness,
   type TestDatabase,
@@ -49,15 +51,17 @@ import {
   deliverQuoteNow,
   draftAgentQuote,
   loadQuoteForJob,
+  quoteQuietness,
   recordQuotePageInteraction,
   requeueQuoteFollowUps,
   requeueRefusedQuoteLink,
   reviewQuoteScope,
   retryApprovedQuoteLink,
+  unbookedQuotesSent,
 } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
-import { queueHandlers } from './handlers';
+import { deadQueueHandlers, queueHandlers } from './handlers';
 import { startApprovedReplyNudges } from './lead-agent';
 import { createWorker } from './queue';
 
@@ -89,9 +93,15 @@ const templateOf = (message: FakeProviders['messaging']['sent'][number]) =>
 /** Each customer is quoted on their own day, far enough on that no earlier one is still due. */
 let nextDay = Date.parse('2027-11-01T00:00:00Z');
 /** UK clocks go forward: from here the typed times would no longer be UK times. */
-const SUMMER_TIME = Date.parse('2028-03-26T00:00:00Z');
+let summerTime = Date.parse('2028-03-26T00:00:00Z');
 function freshDay(): string {
-  if (nextDay + 7 * DAY > SUMMER_TIME) throw new Error('out of winter days for another customer');
+  if (nextDay + 7 * DAY > summerTime) {
+    if (nextDay >= Date.parse('2028-10-30T00:00:00Z'))
+      throw new Error('out of winter days for another customer');
+    // The next winter, from the day after the clocks go back.
+    nextDay = Date.parse('2028-10-30T00:00:00Z');
+    summerTime = Date.parse('2029-03-25T00:00:00Z');
+  }
   const day = new Date(nextDay).toISOString().slice(0, 10);
   nextDay += 4 * DAY;
   return day;
@@ -110,6 +120,7 @@ async function queuePass() {
       payments: createFakePaymentProvider(),
       webBaseUrl: ORIGIN,
     }),
+    deadHandlers: deadQueueHandlers({ db: t.db }),
   }).runDue();
 }
 
@@ -149,6 +160,36 @@ async function writesIn(phone: string, body: string, profileName: string | null 
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
   return arrived;
+}
+
+/**
+ * They write, and the webhook keeps it as it does when storing the turn fails, until `lift`. The
+ * kept row's words go once it is taken in, so its status is read by the provider's id.
+ */
+async function writesUnrecorded(phone: string, body: string) {
+  const message = {
+    channel: 'whatsapp' as const,
+    from: `whatsapp:${phone}`,
+    to: `whatsapp:${business.businessPhone}`,
+    body,
+    profileName: 'Alex Example',
+    providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+  };
+  const lift = await refuseInserts(t, 'turns', `new.body = '${body}'`);
+  const failure = await receiveMessage(t.db, business, message, { now }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (!failure) throw new Error('intake recorded the message');
+  await keepInboundForRetry(t.db, business, message, failure, { now });
+  const kept = async () =>
+    (
+      await t.admin<{ status: string }>(
+        'select status from inbound_receipts where business_id=$1 and provider_message_id=$2',
+        [business.businessId, message.providerMessageId],
+      )
+    ).map((row) => row.status);
+  return { lift, kept };
 }
 
 async function newJob(customerPartyId: string) {
@@ -368,6 +409,23 @@ async function onThePage(
   );
 }
 
+const closeJob = (jobId: string) =>
+  withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'cancelled', closedAt: now() })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { from: 'scoping', to: 'cancelled' },
+      idempotencyKey: `test:closed:${jobId}`,
+      jobId,
+      occurredAt: now(),
+    });
+  });
+
 /** Ben configures the reminder once Meta has approved it. */
 const configureReminder = (approved: boolean) =>
   withBusiness(t.db, business, (scope) =>
@@ -438,7 +496,7 @@ describe('a quote that goes quiet', () => {
       [business.businessId, customer.jobId],
     );
     expect(turn!.body).toBe(
-      `Hi Alex, if you still need your job doing, your quote is on this link: ${customer.link}\nAny questions, just reply here. Reply STOP and we won't message you again.`,
+      `Hi Alex, if you still need your job doing, your quote is on this link: ${customer.link} Any questions, just reply here. Reply STOP and we won't message you again.`,
     );
     await configureReminder(false);
   });
@@ -699,24 +757,7 @@ describe('no follow-up goes', () => {
       }),
     ));
 
-  it('once the job is closed', () =>
-    after((customer) =>
-      withBusiness(t.db, business, async (scope) => {
-        await scope.tx
-          .update(schema.jobs)
-          .set({ stage: 'cancelled', closedAt: now() })
-          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, customer.jobId)));
-        await appendEvent(scope, {
-          type: 'job.stage_changed',
-          actor: systemActor('test'),
-          subjectId: customer.jobId,
-          payload: { from: 'scoping', to: 'cancelled' },
-          idempotencyKey: `test:closed:${customer.jobId}`,
-          jobId: customer.jobId,
-          occurredAt: now(),
-        });
-      }),
-    ));
+  it('once the job is closed', () => after((customer) => closeJob(customer.jobId)));
 
   it('over a message held for a person', () =>
     after((customer) =>
@@ -768,6 +809,54 @@ describe('no follow-up goes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second']);
+  });
+});
+
+// The approved plan's rule that nothing goes once the customer has written since, for writing
+// intake could not record: kept for its next try, or given up on and left on Ben's card.
+describe('a message intake could not record', () => {
+  const firstFollowUpJobs = (customer: Customer) =>
+    t.admin<{ status: string }>(
+      `select status from queue.jobs where business_id=$1 and type='quote.follow_up'
+          and payload->>'anchorTurnId'=$2 and payload->>'step'='first'`,
+      [business.businessId, customer.anchorTurnId],
+    );
+
+  it('stops them while it waits to be taken in again, and once it is', async () => {
+    const body = 'Does the price include a new washer?';
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    // Kept at 11:58:45, it is tried at 11:59:15 and 11:59:45, and next at 12:00:45: at noon it waits.
+    await runUntil(new Date(at(customer.day, '11:58').getTime() + 45_000));
+    const { lift, kept } = await writesUnrecorded(customer.phone, body);
+    await runUntil(at(customer.day, '12:00'));
+    expect(await firstFollowUpJobs(customer)).toEqual([{ status: 'done' }]);
+    expect(await kept()).toEqual(['pending']);
+    await lift();
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect(await kept()).toEqual(['recorded']);
+    expect(await followedUp(customer)).toEqual([]);
+    expect(customer.heard()).toEqual([]);
+  });
+
+  it('stops them once its tries are given up on', async () => {
+    const body = 'Is the tap itself extra?';
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '11:00'));
+    const { lift, kept } = await writesUnrecorded(customer.phone, body);
+    try {
+      // Five tries from 11:00:30, at doubling pauses from 30 seconds, end by 11:08.
+      await runUntil(at(customer.day, '11:10'));
+      expect(await kept()).toEqual(['failed']);
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await lift();
+    }
+    await configureReminder(false);
+    expect(await followedUp(customer)).toEqual([]);
+    expect(customer.heard()).toEqual([]);
   });
 });
 
@@ -995,5 +1084,174 @@ describe('after the desk has answered a question', () => {
     await runUntil(at(customer.day, '12:00', 6));
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second']);
     expect(customer.heard().filter((m) => m.body.includes('See your quote'))).toHaveLength(2);
+  });
+});
+
+/** What Ben's desk reads about this customer's quote at the clock's time; null once it reads none. */
+const onTheDesk = (
+  customer: Pick<Customer, 'jobId' | 'day'>,
+  from = at(customer.day, '00:00'),
+  until?: Date,
+) =>
+  withBusiness(t.db, business, async (scope) => {
+    const sent = await unbookedQuotesSent(scope, { from, until: until ?? new Date(clock + 1) });
+    const quote = sent.find((one) => one.jobId === customer.jobId);
+    if (!quote) return null;
+    const { reach, stop } = quote;
+    return { reach, stop, ...(await quoteQuietness(scope, quote, now())) };
+  });
+
+// The approved plan for Ben's view (follow-ups part 2): a quote is watched once follow-up 2 has gone,
+// or its time has passed, with no booking and no reply.
+describe("the quiet-quote watch on Ben's desk", () => {
+  it('starts when follow-up 2 goes, and ends when the customer writes', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '08:59', 1));
+    const unopened = { reach: 'unopened', stop: null };
+    expect(await onTheDesk(customer)).toEqual({ ...unopened, quiet: false, followUps: ['first'] });
+
+    await runUntil(at(customer.day, '09:00', 1));
+    expect(await onTheDesk(customer)).toEqual({ ...unopened, quiet: true, followUps: ['first', 'second'] });
+
+    clock += MINUTE;
+    await writesIn(customer.phone, 'Which day could you come?');
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+  });
+
+  // As the follow-ups stop for it: a message intake kept and has not recorded is a reply.
+  it('ends when intake keeps a message of theirs it cannot record, waiting or given up on', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '09:00', 1));
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: true, followUps: ['first', 'second'] });
+
+    clock += MINUTE;
+    const { lift, kept } = await writesUnrecorded(customer.phone, 'Could you come on Saturday instead?');
+    try {
+      expect(await kept()).toEqual(['pending']);
+      expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+      // Kept at 09:01, its five tries end by 09:09.
+      await runUntil(at(customer.day, '09:10', 1));
+      expect(await kept()).toEqual(['failed']);
+      expect(await onTheDesk(customer)).toMatchObject({ quiet: false });
+    } finally {
+      await lift();
+    }
+  });
+
+  it('does not start at follow-up 2’s time when a kept message of theirs stopped it', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:30'));
+    const { lift } = await writesUnrecorded(customer.phone, 'Is the washer included in that?');
+    try {
+      await runUntil(at(customer.day, '09:00', 1));
+    } finally {
+      await lift();
+    }
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: false, followUps: ['first'] });
+  });
+
+  it('waits while follow-up 2 is moved to a later time', async () => {
+    // Quoted at 11 AM, so the half hour's wait still falls inside WhatsApp's window.
+    const customer = await quotedCustomer({ time: '11:00' });
+    await runUntil(at(customer.day, '08:45', 1));
+    await onThePage(customer, 'quote_opened');
+    // Due at 09:00, it waits half an hour for a customer who is on the page.
+    await runUntil(at(customer.day, '09:29', 1));
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: false, followUps: ['first'] });
+
+    await runUntil(at(customer.day, '09:30', 1));
+    expect(await onTheDesk(customer)).toMatchObject({
+      reach: 'opened',
+      quiet: true,
+      followUps: ['first', 'second'],
+    });
+  });
+
+  it("starts at follow-up 2's time when a person holds the thread and it never goes", async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '13:00'));
+    await withBusiness(t.db, business, async (scope) =>
+      setConversationControl(scope, {
+        conversationId: (await conversationOf(scope, customer.partyId))!.conversationId,
+        control: 'human',
+        by: partyActor(business.parties.operator),
+        at: now(),
+      }),
+    );
+    await runUntil(at(customer.day, '08:59', 1));
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: false, followUps: ['first'] });
+    await runUntil(at(customer.day, '09:00', 1));
+    expect(await onTheDesk(customer)).toMatchObject({ quiet: true, followUps: ['first'] });
+  });
+
+  it('times a link that went by text, which has no follow-ups, from the link', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: 'Can you fix a dripping tap?',
+        profileName: null,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the text was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = { day, ...(await approvedQuote(arrived.partyId)) };
+    await deliver(quote);
+    expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => m.channel)).toContain('sms');
+
+    await runUntil(at(day, '08:59', 1));
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: false, followUps: [] });
+    await runUntil(at(day, '09:00', 1));
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: true, followUps: [] });
+  });
+
+  it('says how far they got, and why they stopped until a later step passes it', async () => {
+    const customer = await quotedCustomer();
+    const reads = async () => {
+      const { reach, stop } = (await onTheDesk(customer))!;
+      return { reach, stop };
+    };
+    await onThePage(customer, 'quote_opened');
+    expect(await reads()).toEqual({ reach: 'opened', stop: null });
+    await onThePage(customer, 'book_tapped');
+    await onThePage(customer, 'book_blocked', { reason: 'early_start' });
+    expect(await reads()).toEqual({ reach: 'book', stop: { step: 'book_blocked', reason: 'early_start' } });
+    await onThePage(customer, 'review_shown');
+    expect(await reads()).toEqual({ reach: 'book', stop: null });
+    await onThePage(customer, 'pay_tapped');
+    await onThePage(customer, 'card_declined', { reason: 'insufficient_funds' });
+    expect(await reads()).toEqual({
+      reach: 'book',
+      stop: { step: 'card_declined', reason: 'insufficient_funds' },
+    });
+  });
+
+  it('reads nothing once they have paid or the job is closed', async () => {
+    const paid = await quotedCustomer();
+    expect(await onTheDesk(paid)).not.toBeNull();
+    await onThePage(paid, 'paid', { amountPence: 3000, mode: 'deposit' });
+    expect(await onTheDesk(paid)).toBeNull();
+
+    const closed = await quotedCustomer();
+    expect(await onTheDesk(closed)).not.toBeNull();
+    await closeJob(closed.jobId);
+    expect(await onTheDesk(closed)).toBeNull();
+  });
+
+  it('counts a link from the first moment of the dates asked for, up to and not including the last', async () => {
+    const customer = await quotedCustomer();
+    const sentAt = at(customer.day, '10:00');
+    const justAfter = new Date(sentAt.getTime() + 1);
+    expect(await onTheDesk(customer, sentAt, justAfter)).not.toBeNull();
+    expect(await onTheDesk(customer, justAfter, at(customer.day, '12:00'))).toBeNull();
+    expect(await onTheDesk(customer, at(customer.day, '00:00'), sentAt)).toBeNull();
   });
 });

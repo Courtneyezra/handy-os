@@ -72,7 +72,9 @@ The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-
 sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
 person has answered it or once their approval sends the reply, they are queued again from that answer
 (`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
-stops them. The quoted stage has no nudge.
+stops them. A turn the desk runs again by itself after the model failed it is judged as the turn
+itself: its reply queues them again only when it answers a question the customer asked. The quoted
+stage has no nudge.
 
 | Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
 | --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
@@ -89,7 +91,8 @@ stops them. The quoted stage has no nudge.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
   `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not
   the reminder, which promises no price.
-- Every check is made as the job runs. Nothing goes once the customer has written since, paid, said
+- Every check is made as the job runs. Nothing goes once the customer has written since (a message
+  intake kept but has not recorded included, waiting for its next try or given up on), paid, said
   stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
   quote stands; while a change they asked for waits for the handyman; while Ben or the job's handyman
   holds the thread; or over a held message.
@@ -103,7 +106,8 @@ stops them. The quoted stage has no nudge.
 
 [`quote-follow-up.ts`](src/quote-follow-up.ts) owns the checks and the send, the times are in
 @handy-os/quoting's `follow-up-times.ts`, and [`quote-follow-up.test.ts`](src/quote-follow-up.test.ts)
-proves them.
+proves them. What the record holds about the quote (`follow-up-record.ts`) is read the same way by
+[Ben's quiet-quote watch](../api/README.md#bens-home-read).
 
 ## The case router at the intake (WP1)
 

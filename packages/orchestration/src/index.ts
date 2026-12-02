@@ -242,6 +242,7 @@ export {
   instantCheckoutTakes,
   offerIsNews,
   instantDays,
+  instantPagePriority,
   instantPageStart,
   picksDiary,
   jobOfPost,

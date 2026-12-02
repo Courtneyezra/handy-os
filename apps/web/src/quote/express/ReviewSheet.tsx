@@ -3,10 +3,15 @@
  * buy, so every customer sees it). Book on the bar opens it. The visit, the jobs with their ticks,
  * the price read back row by row, deposit or all of it; then the ways to pay: the device's wallet
  * first where it has one, the card beneath. The full address is asked after payment, on the booked
- * screen. Nothing on it is worked out here: the rows, the total and what is due today are the API's
- * for the choice, and the wallet charges just that.
+ * screen.
+ *
+ * Priority on Handy's price takes the request to start inside the cancellation period here, and
+ * neither way to pay goes ahead without it.
+ *
+ * Nothing on it is worked out here: the rows, the total and what is due today are the API's for the
+ * choice, and the wallet charges just that.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { EARLY_START_REQUEST, type QuotePageView } from '@handy-os/contracts';
 import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
@@ -96,6 +101,8 @@ export function ReviewSheet({
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
+  const askEarlyStart = state.choice.kind === 'priority_48h';
+  const walletReady = walletUsable && !(askEarlyStart && !state.earlyStart);
   return (
     <div className="ex-sheet">
       <div className="ex-sheet-body" role="dialog" aria-modal="true" aria-labelledby="ex-review-title">
@@ -153,6 +160,17 @@ export function ReviewSheet({
               )}
             </ul>
           </section>
+
+          {askEarlyStart && (
+            <label className="ex-consent">
+              <input
+                type="checkbox"
+                checked={state.earlyStart}
+                onChange={(event) => state.setEarlyStart(event.target.checked)}
+              />
+              <span>{EARLY_START_REQUEST.wording}</span>
+            </label>
+          )}
 
           <section className="ex-receipt" aria-label="Your price">
             {state.rows.map((row) => (
@@ -217,7 +235,7 @@ export function ReviewSheet({
             We hold your date while you pay, and payment confirms it. <PrivacyLink />
           </p>
         </div>
-        <footer className="ex-sheet-foot" data-wallet={walletUsable ? 'true' : undefined}>
+        <footer className="ex-sheet-foot" data-wallet={walletReady ? 'true' : undefined}>
           <div className="ex-foot-sum">
             <small>{full ? 'Pay today' : 'Reserve today'}</small>
             <b>{due ? pounds(due.todayPence) : '…'}</b>
@@ -228,10 +246,10 @@ export function ReviewSheet({
           <div className="ex-foot-pay">
             <>
               {/* The wallet stays mounted, out of sight, until the provider says it can pay. */}
-              {wallet && <div style={walletUsable ? undefined : PARKED}>{wallet}</div>}
+              {wallet && <div style={walletReady ? undefined : PARKED}>{wallet}</div>}
               <button
                 type="button"
-                className={walletUsable ? 'ex-card-btn' : 'ex-book'}
+                className={walletReady ? 'ex-card-btn' : 'ex-book'}
                 disabled={!state.ready || busy}
                 onClick={onPay}
               >

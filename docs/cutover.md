@@ -1,7 +1,7 @@
 # Cutover from Handy Services
 
-The cutover importer is a one-business, offline operation. It has not been run against the old
-production database or a replica. Running it for real requires the founder's approval on the cutover
+The cutover importer is a one-business, offline operation. Its preview has been rehearsed against
+the live databases, which changes nothing; it has not been applied. Running it for real requires the founder's approval on the cutover
 date. Never place a source connection string, source export or report containing production row
 references in this repository. Keep reports in the restricted operations directory outside the repo.
 
@@ -48,6 +48,7 @@ skips before approval, especially identity conflicts, missing contractors, overl
 unknown slots and balances that do not reconcile. Closed/expired quotes, staff logins, revoked
 suppressions and invoices that are not issued and unpaid are expected exclusions. SKU/category rows
 are reference inputs, reported as existing; skill rows are incorporated into the contractor profile.
+Reconcile by hand every unpaid invoice skipped because another invoice on its quote is marked paid.
 The report's unpaid totals include issued sent/overdue invoices, including rejected balances.
 
 After founder approval, use the preview's fingerprint and the same frozen source and options:
@@ -67,9 +68,8 @@ serialises importer runs. Do not allow normal destination traffic until reconcil
 Keep the final reports with the cutover record; compare counts and opening receivables with the old
 books before switching channel webhooks or reopening payments.
 
-Production runs on its soft-launch number until this day; the main business number and its webhooks
-stay with the old app. Moving Handy OS to the main number is a sender change, made last:
-[deploy.md](deploy.md#from-the-soft-launch-number-to-the-main-number).
+Production already sends and receives on the business's main number, ending 1762, so the cutover
+moves no number.
 
 ## One-time inbound currentness cutover before real traffic
 
@@ -134,6 +134,12 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
 
 - Properties retain the service property address, postcode, access notes and owner link. A job with
   an unimportable linked property is skipped; an unlinked quote/invoice can retain its own address.
+- A record with a postcode and no street moves with the postcode as both its first address line and
+  its postcode. A full postcode (however spaced or punctuated) or a district alone counts; a property
+  holding neither a street nor a readable postcode is skipped. A quote or invoice linked to a
+  postcode-only record keeps its own street, or its own postcode when that differs, as a property of
+  its own. The street is still unknown: the quote page asks for it, and recording it moves only that
+  job.
 - Parties come from active service clients, active contractor users, open jobs and active
   suppressions. Phones and emails use the destination's canonical identity parser. Matching contact
   addresses join an existing party; conflicting addresses require manual identity reconciliation.
@@ -149,6 +155,10 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   reconciliation and are reported as skipped. Detailed legacy line prices are not reinterpreted. Already sent prices are approved
   by the specified destination operator. Existing URL tokens, delivery tracking and price-lock clocks
   are not copied: review and reissue links through normal quote services before customer use.
+- An imported quote is not posted to the handymen's Feed, so the move starts no offer clock, alerts
+  nobody and writes to no customer. Its job is posted when its next quote version is written, as a
+  revision or reissue does. The operator program's `feed-backfill` posts every quoted job that has no
+  post, moved ones included, so do not run it after the move unless that is meant.
 - The active booking engine reads accepted `contractor_booking_requests`; these become confirmed
   bookings and lead assignments. Explicit `scheduled_dates` take precedence; legacy multi-day spans
   expand consecutively from the UK scheduled date. AM/PM/full-day slots are preserved, with nominal
@@ -163,7 +173,17 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   Standing availability is stored without a new vouch and must be confirmed before it can be offered.
   Explicit typed dates are imported. Existing destination profiles and typed dates are preserved and reported
   for manual reconciliation. No contractor accreditation or payment authorisation is inferred.
-- Issued sent/overdue invoices import their **unpaid balance only**, as a new numbered opening invoice,
+- A quote with a paid deposit, neither finished nor refunded, is skipped whatever its day or booking
+  state, with its unpaid invoices and accepted bookings, even when one of them would otherwise keep it
+  in the move. A moved quote carries no deposit, so it would be asked for again, and an opening invoice
+  would block the job's real one. The report names each held row and its state: a booking marked
+  completed, else a day booked (a date chosen on the quote, or a day on an accepted booking), else no
+  day booked. These rows stay in the old records.
+- An unpaid invoice whose quote also has an invoice marked paid is skipped for manual
+  reconciliation, with its balance in the skipped total, and does not by itself keep a closed or
+  expired quote in the move. The old app made an invoice as a deposit was paid and could make another
+  later; paying the later one left the first unpaid.
+- Other issued sent/overdue invoices import their **unpaid balance only**, as a new numbered opening invoice,
   with a debit to accounts receivable and credit to opening owner equity through `postEntry`. The old
   invoice remains the original tax document. Deposits already received are not charged again. The
   opening invoice carries no new VAT charge or CIS determination; these must be reconciled by the

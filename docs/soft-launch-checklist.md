@@ -2,7 +2,7 @@
 
 What production needs before the first real lead, in order, with where each thing is set, what breaks
 without it and how to check it. Written 14 Nov 2026 for the soft launch the founder chose that day:
-real leads on the soft-launch number, with the lead agent's replies approved by Ben until trust
+real leads on the main number, ending 1762, with the lead agent's replies approved by Ben until trust
 builds.
 
 This sits on top of [deploy.md](deploy.md), which owns the mechanics of the first deploy (its ten
@@ -50,7 +50,7 @@ variable stops the process and prints the variable's name, never its value.
 | 1.5  | Stripe **live** keys: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`. Webhook endpoint `https://my.handyservices.app/webhooks/payments/<HANDY_BUSINESS_ID>` with the events in 1.6.                                         | Railway, Provider | Boot refuses, and refuses `sk_test_` and `rk_test_` in production. With no webhook a paid deposit is never recorded and the job is never booked.                                                                                                                                                                                        | Step 8: the smoke test's own deposit books the job.                                                                                          |
 | 1.6  | Stripe webhook events: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `refund.created`, `.updated`, `.failed`; `payment_intent.succeeded`, `.canceled`, `.payment_failed` | Provider          | A missing event is a state the ledger never hears of (`packages/money/src/stripe.ts`).                                                                                                                                                                                                                                                  | Stripe's webhook page shows 200 for each after the smoke test.                                                                               |
 | 1.7  | Stripe wallet payments (optional): `STRIPE_PUBLISHABLE_KEY`                                                                                                                                                               | Railway           | Card only, no Apple or Google Pay. A key in the other mode refuses boot. **Its name must also be added to `OPTIONAL_SHARED` in `railway.ts`, or no service receives it.**                                                                                                                                                               | The quote page shows the wallet button.                                                                                                      |
-| 1.8  | Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (the soft-launch number, E.164)                                                                                                                   | Railway           | Boot refuses. Bootstrap registers this number as the business's WhatsApp, SMS and call sender; a later change fails the deploy until `sender-retire` is run.                                                                                                                                                                            | Step 8.                                                                                                                                      |
+| 1.8  | Twilio: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (the main number, ending 1762, E.164)                                                                                                             | Railway           | Boot refuses. Bootstrap registers this number as the business's WhatsApp, SMS and call sender; a later change fails the deploy until `sender-retire` is run.                                                                                                                                                                            | Step 8.                                                                                                                                      |
 | 1.9  | Resend: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`. Inbound endpoint `https://my.handyservices.app/webhooks/resend/<HANDY_BUSINESS_ID>/inbound-email`.                                                | Railway, Provider | Boot refuses. Email carries replies to the desk. A mobile WhatsApp refuses gets the quote link by text; email carries it when no mobile can take a text, or a shut window has no approved template.                                                                                                                                     | A test email to the address appears on the desk.                                                                                             |
 | 1.10 | Deepgram: `DEEPGRAM_API_KEY`                                                                                                                                                                                              | Railway           | Boot refuses. It transcribes call recordings and customers' voice notes; a key that is wrong but present fails those jobs, not boot.                                                                                                                                                                                                    | Step 8: a voice note on the smoke test reads as text on the thread.                                                                          |
 | 1.11 | OpenRouter: `OPENROUTER_API_KEY`, with a **spend limit set on the key at OpenRouter**                                                                                                                                     | Railway, Provider | Boot refuses. Production code has no spend cap of its own: the limit on the key is the only one.                                                                                                                                                                                                                                        | Step 8: the agent drafts a reply. Check the key's limit in OpenRouter.                                                                       |
@@ -81,7 +81,7 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 | ---- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | 3.1  | `app.public_origin`                  | `https://my.handyservices.app`                                                                                                                                              | Bootstrap now sets it from `SITE_ADDRESS` on deploy when nobody has (`ensurePublicOrigin`), so this is a check, not a step. Unset, a handyman's notice carried a link with no domain and no closed-window template. | The preview shows it already set. A handyman's offer link opens.        |
 | 3.2  | `call.pool_numbers`                  | A JSON list of the masked numbers bought for this, UK mobiles in E.164. One per handyman plus at least one spare.                                                           | Ben's bridged calls and every handyman's texts and calls to a customer are refused; a job gets no masked session (`packages/comms/src/call-settings.ts`).                                                           | Step 6.4 accepts a handyman's Handy number.                             |
-| 3.3  | `call.ben_e164`                      | Ben's handset, E.164                                                                                                                                                        | An inbound call rings nobody: the caller hears the missed-call line, gets voicemail and a text.                                                                                                                     | Ring the soft-launch number; Ben's phone rings.                         |
+| 3.3  | `call.ben_e164`                      | Ben's handset, E.164                                                                                                                                                        | An inbound call rings nobody: the caller hears the missed-call line, gets voicemail and a text.                                                                                                                     | Ring the main number; Ben's phone rings.                                |
 | 3.4  | `call.business_fallback_e164`        | The office handset, if there is one                                                                                                                                         | Optional. Used only when Ben's is unset.                                                                                                                                                                            |                                                                         |
 | 3.5  | `comms.approved_templates`           | The whole map below. The setter replaces the map it holds, so always send all of it.                                                                                        | A purpose missing from the map is not sent once the recipient's 24 hour WhatsApp window has shut. For a handyman's notice that puts the notice on Ben's queue instead.                                              | Preview prints the map; step 8 sends a handyman an offer out of window. |
 | 3.6  | `invoice.whatsapp_template`          | `{ "id": "HX00f12e963027ee5a51b5dcc7a8a5b27e", "variables": { "1": "number", "2": "balance", "3": "due_on", "4": "pay_url" } }`                                             | A balance invoice to a customer whose window has shut goes by SMS instead.                                                                                                                                          | Check the variable order against the template's body in Twilio first.   |
@@ -94,7 +94,8 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 ### The approved templates map
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
-1 Dec 2026, when production's setting held all ten. They are "proposed" purposes in code
+1 Dec 2026, when production's setting held all ten, and `quote_reminder_day3_v1` was added that day
+(approved by Meta as marketing). They are "proposed" purposes in code
 (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
 only with `"approved": true`.
 
@@ -109,7 +110,8 @@ only with `"approved": true`.
   "quote_ready_picks_v1": { "id": "HX357ea63c4b6fd45dfa823e4753a3b77f", "approved": true },
   "handyman_price_arrived_v1": { "id": "HX765a1d91e5e85790a424dc1e61a072e0", "approved": true },
   "booking_confirmation_v1": { "id": "HXd8bca1691382f350463eaff08294a69f", "approved": true },
-  "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true }
+  "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true },
+  "quote_reminder_day3_v1": { "id": "HX3b0874e7cbc3624a56537997bf3b3c0b", "approved": true }
 }
 ```
 
@@ -129,10 +131,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`. A map without the
   quote-ready one sends a customer outside her window the approved `quote_ready_link`; without the
   price one, that message is held for Ben outside her window.
-- `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked, 30 Nov 2026) is **not
-  yet submitted**: the founder submits it to Meta as **marketing**, with the copy in
-  [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts). Until it is approved and
-  added above, no day-3 reminder goes.
+- `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
+  **marketing** on 1 Dec 2026 and is in the map above. Its copy is the approved text, in
+  [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts): the one space before
+  "Any questions" is part of the approved body. The setter replaces the whole map, so send every
+  entry above together; a shorter list removes the ones it leaves out.
 - `quote_wait_update_v1` was **never submitted**. Leave it out. The one "still working on your price"
   update then goes only while the customer's window is open, which it normally is (they wrote within
   the day); out of window the update is skipped and Ben's card at 90 working minutes still appears.
@@ -177,7 +180,7 @@ Only the founder can move a rung (`business.manage`); Ben sees the screen withou
 
 ### What Ben does
 
-A held reply is a card on his queue (`/desk`, "Needs you") with the customer's message and the reply
+A held reply is a card on his queue (`/desk`, "Waiting on you") with the customer's message and the reply
 in a box he can change.
 
 - **Approve and send**: the words in the box go. No note is needed. Unchanged, they are the agent's;
@@ -269,8 +272,8 @@ Do this last (deploy.md step 10): it is the moment production starts receiving.
 
 | #   | What                                                                                                                                          | Without it                                                             |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 7.1 | Soft-launch number and its WhatsApp sender, incoming messages: `https://my.handyservices.app/webhooks/twilio/<HANDY_BUSINESS_ID>/messages`    | No message arrives.                                                    |
-| 7.2 | Soft-launch number, voice: `.../voice`; call status: `.../voice-status`                                                                       | Calls are not answered or bridged, and a missed call is never noticed. |
+| 7.1 | The main number and its WhatsApp sender, incoming messages: `https://my.handyservices.app/webhooks/twilio/<HANDY_BUSINESS_ID>/messages`       | No message arrives.                                                    |
+| 7.2 | The main number, voice: `.../voice`; call status: `.../voice-status`                                                                          | Calls are not answered or bridged, and a missed call is never noticed. |
 | 7.3 | **Every pool number**: the same three addresses (messages, voice, voice-status)                                                               | A customer's text or call to a handyman's Handy number goes nowhere.   |
 | 7.4 | The addresses must be exactly these, `https` and no trailing slash: signatures are checked against the exact URL (`apps/api/src/webhooks.ts`) | Every webhook is refused as unsigned.                                  |
 | 7.5 | On staging, retire the sender and give staging another number (deploy.md step 10)                                                             | Staging and production both claim the number.                          |
@@ -323,7 +326,7 @@ In order of reach; stop at the first that is enough.
    the desk and the agent is muted on it.
 3. **Undo a bad release.** In Railway, redeploy the previous deployment of `api`, then `worker`, then
    `web`. A release that carried a migration cannot be undone this way: fix forward.
-4. **Stop taking leads.** Point the soft-launch number's message, voice and voice-status webhooks, and
+4. **Stop taking leads.** Point the main number's message, voice and voice-status webhooks, and
    its WhatsApp sender's callback, away from production (back to where they were before step 7).
    Production stops receiving at once. Jobs already booked stay in production: Ben finishes them from
    the desk, and money already taken is refunded only from his queue, never from the Stripe dashboard

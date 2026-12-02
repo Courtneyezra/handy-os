@@ -2,9 +2,9 @@
  * The page once the instant price is paid for and no handyman holds the job yet, in the same dark
  * booked screen as a named handyman's: the tick, what she paid, Handy's name and its promise
  * (her handyman confirming the day within two hours), and what happens next. The promise is worded
- * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): done within
- * seven days only while that day is inside them, otherwise its earliest start. It names no visit
- * until a handyman has taken the job.
+ * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): within 48
+ * hours for a Priority booking; otherwise done within seven days only while that day is inside
+ * them, else its earliest start. It names no visit until a handyman has taken the job.
  *
  * Paid before the address (the founder's decision of 23 Nov 2026): it asks where we are coming
  * first thing, and no handyman can take the job until she has said. Beneath, her portal.
@@ -50,7 +50,11 @@ export function PicksBooked({
   const queries = useQueryClient();
   const needsAddress = Boolean(view.visitAddress && !view.visitAddress.address);
   // `booked` always carries its day, so there is always a window.
-  const promise = handyAiWindow([booked.day], useClock()())!.heading;
+  const promise = handyAiWindow(
+    [booked.day],
+    useClock()(),
+    booked.priority ? booked.day : undefined,
+  )!.heading;
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">

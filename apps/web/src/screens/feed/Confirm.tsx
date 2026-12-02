@@ -91,6 +91,7 @@ export function ClaimWords({ picks }: { picks: FeedPicksView }) {
   return (
     <p className="fj-pay">
       {picks.urgent && <span className="hp-paid">Urgent</span>}
+      {picks.priority && <span className="hp-paid">Priority</span>}
       <b>{pounds(picks.handyPayPence)}</b> for you
       {picks.day && (
         <span className="fj-payday">
@@ -426,7 +427,9 @@ export function ClaimSlide({
           <p className="fj-quote-brand">
             <img src={handyMark} alt="" />
             <b>{first ? `${first}'s job` : 'Your job'}</b>
-            <span>{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
+            <span>
+              {['Paid', picks.priority && 'Priority', picks.urgent && 'urgent'].filter(Boolean).join(' · ')}
+            </span>
           </p>
           <p className="fj-quote-job">{post.title}</p>
           <ol className="fj-quote-lines">

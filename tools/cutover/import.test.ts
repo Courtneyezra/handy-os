@@ -12,6 +12,7 @@ import {
   type SeededBusinesses,
 } from '@handy-os/db/testing';
 import { withBusiness } from '@handy-os/db';
+import { recordServiceAddress, serviceAddressNeed } from '@handy-os/desk';
 import {
   accountBalance,
   balanceExceptions,
@@ -22,6 +23,7 @@ import {
   settleBalancePayment,
 } from '@handy-os/money';
 import { systemActor } from '@handy-os/contracts';
+import { approveOrEditQuote } from '@handy-os/quoting';
 import { importSnapshot, type ImportOptions } from './import';
 import { readSource, type SourceTable, type Snapshot } from './source';
 
@@ -674,5 +676,281 @@ describe('synthetic old-schema cutover', () => {
     await expect(refund(8001, 'synthetic-refund-too-much')).rejects.toThrow('more than');
     await expect(refund(8000, 'synthetic-refund')).resolves.toMatchObject({ recorded: true });
     await expect(refund(1, 'synthetic-refund-again')).rejects.toThrow('more than');
+  });
+  const quoted = (id: string, phone: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    customer_name: 'Synthetic Customer',
+    phone,
+    base_price: 12000,
+    deposit_amount_pence: 4000,
+    pricing_line_items: [{ timeEstimateMinutes: 60 }],
+    ...extra,
+  });
+  const applyOnce = async (changed: Snapshot, shares: Record<string, number>) => {
+    const chosen = { ...options, agreedLabourShares: shares };
+    const preview = await importSnapshot(target.db, changed, chosen);
+    return importSnapshot(target.db, changed, {
+      ...chosen,
+      dryRun: false,
+      expectedFingerprint: preview.fingerprint,
+    });
+  };
+  it('holds back an unpaid invoice whose quote has a paid one, and keeps no closed quote for it', async () => {
+    const changed = structuredClone(snapshot);
+    changed.personalized_quotes.push(
+      quoted('quote-paid-later', '+447700900721'),
+      quoted('quote-paid-closed', '+447700900722', { expires_at: '2026-09-20' }),
+      quoted('quote-other-cancelled', '+447700900723'),
+    );
+    const invoice = (id: string, quote: string, status: string, balance: number) => ({
+      id,
+      quote_id: quote,
+      invoice_number: id.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      total_amount: balance + 4000,
+      deposit_paid: 4000,
+      balance_due: status === 'paid' ? 0 : balance,
+      status,
+    });
+    changed.invoices.push(
+      invoice('invoice-at-deposit', 'quote-paid-later', 'sent', 8100),
+      invoice('invoice-final', 'quote-paid-later', 'paid', 8100),
+      invoice('invoice-closed-at-deposit', 'quote-paid-closed', 'overdue', 8200),
+      invoice('invoice-closed-final', 'quote-paid-closed', 'paid', 8200),
+      invoice('invoice-owed', 'quote-other-cancelled', 'sent', 8300),
+      invoice('invoice-cancelled', 'quote-other-cancelled', 'cancelled', 8300),
+    );
+    const applied = await applyOnce(changed, {
+      'quote-paid-later': 60,
+      'quote-paid-closed': 60,
+      'quote-other-cancelled': 60,
+    });
+    const row = (id: string) => applied.rows.find((r) => r.id === id);
+    const reason = 'another invoice on this quote is marked paid; manual reconciliation required';
+    expect(row('invoice-at-deposit')).toMatchObject({ outcome: 'skipped', reason, pence: 8100 });
+    expect(row('invoice-closed-at-deposit')).toMatchObject({ outcome: 'skipped', reason, pence: 8200 });
+    expect(row('quote-paid-closed')?.reason).toBe('quote is closed or expired');
+    expect(row('quote-paid-later')?.outcome).toBe('imported');
+    expect(row('invoice-owed')).toMatchObject({ outcome: 'imported', pence: 8300 });
+    expect(
+      await target.admin(
+        `select j.scope->>'cutoverSource' as source, i.total_gross_pence as pence from invoices i
+         join jobs j on j.business_id = i.business_id and j.id = i.job_id
+         where j.scope->>'cutoverSource' like 'personalized_quotes:quote-%paid%'
+         or j.scope->>'cutoverSource' = 'personalized_quotes:quote-other-cancelled'`,
+      ),
+    ).toEqual([{ source: 'personalized_quotes:quote-other-cancelled', pence: 8300 }]);
+    expect(
+      await target.admin(
+        `select count(*)::int as n from ledger_postings where amount_pence in (8100, 8200, -8100, -8200)`,
+      ),
+    ).toEqual([{ n: 0 }]);
+  });
+  it("posts nothing to the handymen's Feed for a moved quote until its next version is written", async () => {
+    const changed = structuredClone(snapshot);
+    changed.personalized_quotes.push(quoted('quote-quiet', '+447700900724'));
+    const queued = () =>
+      target.admin<{ type: string; job_id: string }>(
+        `select type, payload->>'jobId' as job_id from queue.jobs where business_id = $1 order by id`,
+        [options.businessId],
+      );
+    const before = await queued();
+    const applied = await applyOnce(changed, { 'quote-quiet': 60 });
+    const jobId = applied.rows.find((r) => r.id === 'quote-quiet')!.targetId!;
+    expect(await queued()).toEqual(before);
+    const [version] = await target.admin<{ id: string }>(
+      `select v.id from quote_versions v
+       join quotes q on q.business_id = v.business_id and q.id = v.quote_id where q.job_id = $1`,
+      [jobId],
+    );
+    await approveOrEditQuote(target.db, options, {
+      versionId: version!.id,
+      byPartyId: options.approverPartyId,
+      edit: { lines: [{ lineKey: 'imported-0', minutes: 90 }] },
+    });
+    expect((await queued()).filter((job) => job.job_id === jobId)).toContainEqual({
+      type: 'feed.post_job',
+      job_id: jobId,
+    });
+  });
+  // Intent: the captain's answer that old quotes with only a postcode move, the postcode standing as
+  // the address.
+  it('moves a record with only a postcode, and one street given later changes no other job', async () => {
+    const changed = structuredClone(snapshot);
+    changed.service_properties.push(
+      {
+        id: 'old-postcode',
+        address: '',
+        postcode: 'zz2 2zz,',
+        dedupe_key: 'old-postcode',
+        coordinates: { lat: 52.9, lng: -1.2 },
+      },
+      { id: 'old-no-postcode', address: null, postcode: 'TBC', dedupe_key: 'old-no-postcode' },
+    );
+    const onRecord = { property_id: 'old-postcode' };
+    changed.personalized_quotes.push(
+      quoted('pc-first', '+447700900731', { ...onRecord, postcode: 'ZZ22ZZ' }),
+      quoted('pc-second', '+447700900732', onRecord),
+      quoted('pc-own-street', '+447700900733', {
+        ...onRecord,
+        address: '7 Invented Test Lane',
+        postcode: 'ZZ2 2ZZ',
+      }),
+      quoted('pc-elsewhere', '+447700900734', { ...onRecord, postcode: 'ZZ3 3ZZ' }),
+      quoted('pc-district', '+447700900735', { postcode: 'zz4' }),
+      quoted('pc-unreadable', '+447700900736', { property_id: 'old-no-postcode' }),
+      quoted('pc-no-place', '+447700900737'),
+    );
+    const unquoted = (id: string, phone: string, address: string) => ({
+      id,
+      ...onRecord,
+      invoice_number: id.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      customer_phone: phone,
+      customer_address: address,
+      total_amount: 8400,
+      deposit_paid: 0,
+      balance_due: 8400,
+      status: 'sent',
+    });
+    changed.invoices.push(
+      unquoted('pc-invoice-street', '+447700900738', '8 Invented Test Lane'),
+      unquoted('pc-invoice-postcode', '+447700900739', 'ZZ2 2ZZ'),
+    );
+    const ids = changed.personalized_quotes.map((q) => q.id).filter((id) => String(id).startsWith('pc-'));
+    const applied = await applyOnce(changed, Object.fromEntries(ids.map((id) => [id, 60])));
+    const row = (id: string) => applied.rows.find((r) => r.id === id)!;
+    expect(row('old-no-postcode').reason).toBe('property has no address or postcode, or no dedupe key');
+    expect(row('pc-unreadable').reason).toBe('linked property was not imported');
+    expect(row('pc-invoice-street')).toMatchObject({ outcome: 'imported', pence: 8400 });
+    const places = () =>
+      target.admin<{ source: string; property_id: string | null }>(
+        `select split_part(j.scope->>'cutoverSource', ':', 2) as source, j.property_id,
+           p.address->>'line1' as line1, p.postcode, p.latitude
+         from jobs j left join properties p on p.business_id = j.business_id and p.id = j.property_id
+         where split_part(j.scope->>'cutoverSource', ':', 2) like 'pc-%' order by 1`,
+      );
+    const moved = await places();
+    const place = (source: string, line1: string | null, postcode: string | null, latitude: number | null) =>
+      expect.objectContaining({ source, line1, postcode, latitude });
+    expect(moved).toEqual([
+      place('pc-district', 'ZZ4', 'ZZ4', null),
+      place('pc-elsewhere', 'ZZ3 3ZZ', 'ZZ3 3ZZ', null),
+      place('pc-first', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+      place('pc-invoice-postcode', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+      place('pc-invoice-street', '8 Invented Test Lane', 'ZZ2 2ZZ', 52.9),
+      place('pc-no-place', null, null, null),
+      place('pc-own-street', '7 Invented Test Lane', 'ZZ2 2ZZ', 52.9),
+      place('pc-second', 'ZZ2 2ZZ', 'ZZ2 2ZZ', 52.9),
+    ]);
+    const propertyOf = (rows: typeof moved, source: string) =>
+      rows.find((r) => r.source === source)!.property_id;
+    expect(propertyOf(moved, 'pc-second')).toBe(propertyOf(moved, 'pc-first'));
+    const jobId = row('pc-first').targetId!;
+    const other = row('pc-second').targetId!;
+    await withBusiness(target.db, options, async (scope) => {
+      expect(await serviceAddressNeed(scope, jobId)).toEqual({ needed: true, postcode: 'ZZ2 2ZZ' });
+      expect(
+        await recordServiceAddress(scope, {
+          jobId,
+          address: { line1: '9 Invented Test Lane', town: 'Testville', postcode: 'ZZ2 2ZZ' },
+          by: systemActor('cutover-test'),
+        }),
+      ).toEqual({ recorded: true });
+      expect(await serviceAddressNeed(scope, other)).toMatchObject({ needed: true });
+    });
+    const after = await places();
+    expect(after.find((r) => r.source === 'pc-first')).toMatchObject({ line1: '9 Invented Test Lane' });
+    expect(after.filter((r) => r.source !== 'pc-first')).toEqual(
+      moved.filter((r) => r.source !== 'pc-first'),
+    );
+  });
+  // Intent: a moved quote carries no deposit, so every paid one neither finished nor refunded stays
+  // behind, whatever its day or booking, rather than be asked for twice (docs/cutover.md).
+  it('holds back every unfinished paid deposit, with its bills and bookings', async () => {
+    const changed = structuredClone(snapshot);
+    const paid = { deposit_paid_at: '2026-08-14T09:00:00Z' };
+    changed.personalized_quotes.push(
+      quoted('dep-waiting', '+447700900741', paid),
+      quoted('dep-lapsed', '+447700900742', { ...paid, expires_at: '2026-09-20' }),
+      quoted('dep-declined-day', '+447700900743', paid),
+      quoted('dep-chosen', '+447700900744', { ...paid, selected_date: '2026-11-10T00:00:00Z' }),
+      quoted('dep-booked', '+447700900745', paid),
+      quoted('dep-attended', '+447700900746', paid),
+      quoted('dep-finished', '+447700900747', { ...paid, completed_at: '2026-09-01T10:00:00Z' }),
+      quoted('dep-refunded', '+447700900748', {
+        ...paid,
+        refunded_at: '2026-09-01T10:00:00Z',
+        expires_at: '2026-09-20',
+      }),
+      quoted('dep-unpaid', '+447700900749'),
+    );
+    const booking = (id: string, quote: string, status: string, extra: Record<string, unknown>) => ({
+      id,
+      quote_id: quote,
+      contractor_id: 'contractor-1',
+      customer_name: 'Synthetic Customer',
+      status,
+      scheduled_slot: 'am',
+      ...extra,
+    });
+    changed.contractor_booking_requests.push(
+      booking('dep-request', 'dep-declined-day', 'declined', { scheduled_date: '2026-11-11' }),
+      booking('dep-accepted', 'dep-booked', 'accepted', { scheduled_date: '2026-11-12' }),
+      booking('dep-done', 'dep-attended', 'completed', { scheduled_dates: ['2026-09-10'] }),
+    );
+    const bill = (quote: string, balance: number) => ({
+      id: `${quote}-bill`,
+      quote_id: quote,
+      invoice_number: `${quote}-bill`.toUpperCase(),
+      customer_name: 'Synthetic Customer',
+      total_amount: balance + 4000,
+      deposit_paid: 4000,
+      balance_due: balance,
+      status: 'sent',
+    });
+    changed.invoices.push(
+      bill('dep-waiting', 8600),
+      bill('dep-lapsed', 8700),
+      bill('dep-attended', 8900),
+      bill('dep-finished', 8800),
+    );
+    const ids = changed.personalized_quotes.map((q) => String(q.id)).filter((id) => id.startsWith('dep-'));
+    const applied = await applyOnce(changed, Object.fromEntries(ids.map((id) => [id, 60])));
+    const row = (id: string) => applied.rows.find((r) => r.id === id)!;
+    const states = {
+      'dep-waiting': 'no day booked',
+      'dep-lapsed': 'no day booked',
+      'dep-declined-day': 'no day booked',
+      'dep-chosen': 'day booked',
+      'dep-booked': 'day booked',
+      'dep-attended': 'booking marked completed',
+    };
+    for (const [id, state] of Object.entries(states))
+      expect(row(id), id).toMatchObject({
+        outcome: 'skipped',
+        reason: `deposit paid, quote not finished, ${state}; held back`,
+      });
+    const linked = (state: string) => `its quote has a paid deposit and is not finished, ${state}; held back`;
+    for (const [id, state, pence] of [
+      ['dep-waiting-bill', 'no day booked', 8600],
+      ['dep-lapsed-bill', 'no day booked', 8700],
+      ['dep-attended-bill', 'booking marked completed', 8900],
+    ] as const)
+      expect(row(id), id).toMatchObject({ outcome: 'skipped', reason: linked(state), pence });
+    expect(row('dep-accepted')).toMatchObject({ outcome: 'skipped', reason: linked('day booked') });
+    for (const id of ['dep-finished', 'dep-finished-bill', 'dep-unpaid'])
+      expect(row(id).outcome, id).toBe('imported');
+    expect(row('dep-refunded').reason).toBe('quote is closed or expired');
+    expect(
+      await target.admin(
+        `select split_part(j.scope->>'cutoverSource', ':', 2) as source, i.total_gross_pence as pence
+         from jobs j left join invoices i on i.business_id = j.business_id and i.job_id = j.id
+         where split_part(j.scope->>'cutoverSource', ':', 2) like 'dep-%' order by 1`,
+      ),
+    ).toEqual([
+      { source: 'dep-finished', pence: 8800 },
+      { source: 'dep-unpaid', pence: null },
+    ]);
   });
 });

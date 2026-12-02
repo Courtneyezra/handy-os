@@ -3,7 +3,8 @@
  * then see where everyone else's guesses landed, and the real time once the job is done, then react and comment.
  *
  * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
- * the job's first quote version and run by the worker): its customer's photos and videos, its
+ * the job's first quote version and run by the worker; a quote carried over from the old app waits
+ * for its next version): its customer's photos and videos, its
  * title, its lines (one part each to guess) and its postcode district. Handymen time it while it is
  * live; the real time, from his `arrived` tap to his `complete` tap, is added when its handyman
  * marks it complete (`feed.post_job` again, queued with the completion). Never the street, the customer's name, a price, or anything the customer wrote

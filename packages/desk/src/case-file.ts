@@ -312,6 +312,29 @@ export function messagesOf(turn: Turn): string[] {
 }
 
 /**
+ * The customer's questions the case router read in a turn, kept so that a later run of the turn still
+ * names them: the router's own record keeps only their count, as an event holds no person's words.
+ */
+export interface TurnQuestions {
+  /** The turn the desk answers: the newest message of a burst. */
+  turnId: string;
+  questions: string[];
+}
+
+/** Keeps the questions read in a turn; a later reading of the same turn replaces them, an empty one changes nothing. */
+export function keepQuestions(file: CaseFile, turnId: string, questions: readonly string[]): void {
+  if (!questions.length) return;
+  file.turnQuestions = [
+    ...(file.turnQuestions ?? []).filter((kept) => kept.turnId !== turnId),
+    { turnId, questions: [...questions] },
+  ];
+}
+
+export function questionsOf(file: Pick<CaseFile, 'turnQuestions'>, turnId: string): string[] {
+  return file.turnQuestions?.find((kept) => kept.turnId === turnId)?.questions ?? [];
+}
+
+/**
  * A quick run of customer messages the gateway is holding for the desk (desk/turn-window.ts), kept on
  * the file from the first message until the desk pass that reads them has finished. The quiet window
  * is timed in the gateway's memory, so this is what lets a clock pass tell a burst a live process is
@@ -434,8 +457,12 @@ export interface HeldItem {
    * when it had none (a time-out, a dropped connection). The number decides whether the turn is run
    * again by itself (model-retry.ts `modelFailureIsTransient`), never a reading of the reason's
    * words. Absent on any other item, and on one held before 24 Nov 2026.
+   *
+   * `asksNothing`: the case router read the turn as asking nothing (a thanks, a pause). The rule's
+   * release keeps it (`HoldRelease.asksNothing`), because the turn run again is not read again and
+   * its reply then answers no question of theirs, whatever the model reports.
    */
-  modelFailure?: { status: number | null };
+  modelFailure?: { status: number | null; asksNothing?: true };
   optOutReview?: {
     sourceTurnIds: string[];
     proposedKind: 'none' | 'call_only' | 'calls_allowed' | 'all_contact' | 'delivery_status' | null;
@@ -531,7 +558,7 @@ export interface HoldItemInput {
   onTop?: boolean;
   proposal?: SendProposal;
   /** The turn failed at the model (`HeldItem.modelFailure`). */
-  modelFailure?: { status: number | null };
+  modelFailure?: HeldItem['modelFailure'];
 }
 
 /**
@@ -561,6 +588,11 @@ export interface HoldRelease {
    * one recorded before 24 Nov 2026, whose turn is read from the flag record instead.
    */
   turnId?: string | null;
+  /**
+   * A release by the model-retry rule of a turn the case router read as asking nothing
+   * (`HeldItem.modelFailure`). Absent on any other release.
+   */
+  asksNothing?: true;
   approver: ApproverSlot;
   words: string;
   at: string;
@@ -917,6 +949,8 @@ export interface CaseFile {
   runs?: RunRecord[];
   /** Bursts of customer messages the gateway is holding for the desk or has handed to it and not yet seen answered (`TurnWait`). Absent or empty when none. */
   waits?: TurnWait[];
+  /** The router's reading of each turn's questions (`keepQuestions`). Absent while no turn has asked one. */
+  turnQuestions?: TurnQuestions[];
   /**
    * The call offer on this conversation (answer 250; desk/call-offer.ts): offered, declined or
    * taken, with its one nudge. Absent until the desk makes the offer, and on every conversation
@@ -1850,7 +1884,14 @@ export function holdItem(file: CaseFile, input: HoldItemInput, deps: CaseFileDep
     failures: input.failures ?? [],
     ...(input.onTop ? { onTop: true } : {}),
     ...(input.proposal ? { proposal: input.proposal } : {}),
-    ...(input.modelFailure ? { modelFailure: { status: input.modelFailure.status } } : {}),
+    ...(input.modelFailure
+      ? {
+          modelFailure: {
+            status: input.modelFailure.status,
+            ...(input.modelFailure.asksNothing ? { asksNothing: true as const } : {}),
+          },
+        }
+      : {}),
   };
   file.held.push(item);
   file.flags.push({

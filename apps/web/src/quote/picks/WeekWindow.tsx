@@ -40,6 +40,8 @@ export interface HandyAiWindow {
   short: string;
   /** The window as the sheet heads it. */
   heading: string;
+  /** The sheet's date tile: "Within" over "7d" or "48h", or "From" over the first day's number. */
+  tile: { top: string; num: string };
 }
 
 /**
@@ -47,15 +49,23 @@ export interface HandyAiWindow {
  * day the API offered and the checkout accepts), so the sheet outlines no day it would refuse. It
  * promises seven days only when every one of them is inside tomorrow to a week today; otherwise it
  * names the first day. Null when there is no day: nothing can be booked online.
+ *
+ * With `priorityThrough`, the last day Priority is sold for, the promise is Priority's 48 hours
+ * instead, which the API keeps to that day (the next working day, over a weekend).
  */
-export function handyAiWindow(days: readonly string[], now: Date): HandyAiWindow | null {
+export function handyAiWindow(
+  days: readonly string[],
+  now: Date,
+  priorityThrough?: string,
+): HandyAiWindow | null {
   const sorted = [...new Set(days)].sort();
   const first = sorted[0];
-  const last = sorted[sorted.length - 1];
+  const last = priorityThrough ?? sorted[sorted.length - 1];
   if (!first || !last) return null;
   const promise = isoOf(msOf(UK_DAY.format(now)) + HANDY_AI_WINDOW_DAYS * DAY_MS);
-  const withinPromise = last <= promise;
+  const withinPromise = priorityThrough !== undefined || last <= promise;
   const firstWords = LONG.format(new Date(msOf(first)));
+  const within = priorityThrough === undefined ? `${HANDY_AI_WINDOW_DAYS} days` : '48 hours';
   return {
     days: sorted,
     first,
@@ -66,10 +76,11 @@ export function handyAiWindow(days: readonly string[], now: Date): HandyAiWindow
       first === last
         ? firstWords
         : `${SHORT.format(new Date(msOf(first)))} to ${LONG.format(new Date(msOf(last)))}`,
-    short: withinPromise
-      ? `Within ${HANDY_AI_WINDOW_DAYS} days`
-      : `From ${SHORT.format(new Date(msOf(first)))}`,
-    heading: withinPromise ? `Done within ${HANDY_AI_WINDOW_DAYS} days` : `Earliest start ${firstWords}`,
+    short: withinPromise ? `Within ${within}` : `From ${SHORT.format(new Date(msOf(first)))}`,
+    heading: withinPromise ? `Done within ${within}` : `Earliest start ${firstWords}`,
+    tile: withinPromise
+      ? { top: 'Within', num: priorityThrough === undefined ? `${HANDY_AI_WINDOW_DAYS}d` : '48h' }
+      : { top: 'From', num: String(Number(first.slice(8))) },
   };
 }
 

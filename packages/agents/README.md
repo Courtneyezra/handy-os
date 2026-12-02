@@ -663,7 +663,19 @@ below names the test or journey that proves it.
   named approver's answer. Other held questions stay held. Stale input fails the queue attempt
   so it retries with refreshed input, retaining ownership and STOP checks. The worker's
   [`desk-currentness.test.ts`](../../apps/worker/src/desk-currentness.test.ts) covers overlapping
-  customer input during release.
+  customer input during release. A release by the model-retry rule carries nobody's answer, so that
+  turn is run again as the customer's own (`DeskHooks.rerun`): every message the failed run read
+  and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
+  decisions and any send go under the release's run id, apart from the first run's. Once the customer
+  has written again and been answered (`newerMessageAnswered`), the turn is not run again and nothing
+  is sent: the case router's questions for it go on Ben's desk as a card that holds nothing. Proved,
+  with the desk queue's replay of a turn that asked something, by the worker's
+  [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
+  the failed run handed to a person, and keeps the router's reading that the turn asked nothing
+  (`HoldRelease.asksNothing`), so its reply times the quote's follow-ups again only when it answers
+  an ask of theirs. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), "tells the host a
+  turn the model-retry rule ran again answered a question only when it asked one", and the desk's
+  [`model-retry.test.ts`](../desk/src/model-retry.test.ts).
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
@@ -980,10 +992,16 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
-  (no words), and the questions only to the desk. Proved by
+  (no words). The questions stay off the record: they are kept on the turn the record names
+  (`turns.router_questions`, cleared with its words), and the desk keeps them on the case file
+  (`CaseFile.turnQuestions`) for a run of the turn again. A message read before the pass that
+  answers it, one that waited behind another pass on its case or one held until the customer named
+  its job or Ben picked it, brings its questions to that pass. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "the model's judgements, with the word
   lists adding only", the worker's [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts),
-  "the router's model judgements at the desk", and golden conversations 202 and 203.
+  "the router's model judgements at the desk", [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts),
+  [`handyman-routing.test.ts`](../../apps/worker/src/handyman-routing.test.ts), "reaches the desk with
+  the question the case router read in it once Ben puts it on a job", and golden conversations 202 and 203.
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
   message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
   A confident customer-intent reading can dismiss an implied complaint that only names earlier
