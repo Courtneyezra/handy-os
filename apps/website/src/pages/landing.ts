@@ -92,7 +92,7 @@ export interface LandingOptions {
   signIn?: boolean;
   /** The WhatsApp message the hero button starts. */
   whatsappText?: string;
-  /** False leaves the WhatsApp and Call buttons out of the hero: they reach the customer desk. */
+  /** False leaves the WhatsApp and Call buttons and the floating chat button out: they reach the customer desk. */
   contactButtons?: boolean;
 }
 
@@ -141,5 +141,6 @@ export function renderLanding(page: LandingPage, opts: LandingOptions = {}): str
       opts.form ? formsScript() : '',
     ].join('\n'),
     ctaHref: cta0.href,
+    chatButton: opts.contactButtons !== false,
   });
 }

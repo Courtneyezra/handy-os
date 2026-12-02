@@ -152,7 +152,12 @@ describe('the pages', () => {
       expect(reply.body, path).toContain('data-kind="application"');
       expect(reply.body, path).toContain(`href="${CONFIG.appOrigin}"`);
       expect(reply.body, path).not.toContain('btn btn-wa');
+      expect(reply.body, path).not.toContain('class="ben-fab"');
     }
+  });
+
+  it('keeps the floating WhatsApp button on customer pages, which reach the customer desk', async () => {
+    expect((await site('/')).body).toContain('class="ben-fab"');
   });
 
   it('sets self-employment against the job on the careers page, as the old page did', async () => {
@@ -429,7 +434,7 @@ describe('the gallery and reviews slot', () => {
     expect(shown.texts).toContain('Invented, Handyman');
     expect(shown.hrefs).toEqual([
       'https://reviews.example.invalid/x',
-      'https://fast.wistia.com/medias/abc123',
+      'https://fast.wistia.net/embed/iframe/abc123',
     ]);
     expect(shown.figures).toEqual({
       shown: true,

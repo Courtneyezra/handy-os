@@ -33,6 +33,6 @@ if(t&&t.length){shown=true;body.appendChild(el('h2',null,'Meet the team'));var t
 t.forEach(function(x){var f=el('figure');var i=document.createElement('img');i.src=x.photoUrl;i.alt=x.firstName;i.loading='lazy';f.appendChild(i);f.appendChild(el('figcaption',null,x.firstName+', '+x.role));tm.appendChild(f)});body.appendChild(tm)}
 var vs=d.videos;
 if(vs&&vs.length){shown=true;body.appendChild(el('h2',null,'Watch our work'));var vl=el('div','gallery');
-vs.forEach(function(x){var f=el('figure');var a=el('a');a.href='https://fast.wistia.com/medias/'+x.wistiaId;a.rel='noopener';a.target='_blank';var i=document.createElement('img');i.src=x.posterUrl;i.alt=x.caption;i.loading='lazy';a.appendChild(i);f.appendChild(a);f.appendChild(el('figcaption',null,x.caption));vl.appendChild(f)});body.appendChild(vl)}
+vs.forEach(function(x){var f=el('figure');var a=el('a');a.href='https://fast.wistia.net/embed/iframe/'+x.wistiaId;a.rel='noopener';a.target='_blank';var i=document.createElement('img');i.src=x.posterUrl;i.alt=x.caption;i.loading='lazy';a.appendChild(i);f.appendChild(a);f.appendChild(el('figcaption',null,x.caption));vl.appendChild(f)});body.appendChild(vl)}
 if(shown)section.hidden=false}).catch(function(){})})();</script>`;
 }

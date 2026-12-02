@@ -1,8 +1,9 @@
 /**
  * The HTML shell every page is written into: meta, canonical, OG tags, JSON-LD, one inline
  * stylesheet (navy, amber, slate) and the header and footer. Pure string assembly. The only scripts
- * and requests a page makes are the visit counter (analytics.ts) and the form and gallery scripts
- * the page itself carries; there are no fonts and no images.
+ * a page runs are the visit counter (analytics.ts) and the form and showcase scripts the page
+ * itself carries; the showcase script loads gallery, team and video poster images from the public
+ * read. There are no fonts and no images in the markup itself.
  */
 
 import { SEO_BRAND } from './contract';
@@ -35,6 +36,8 @@ export interface LayoutParts {
   ctaHref?: string;
   /** Contextual WhatsApp URL for the Ben sticky. Defaults to the generic message. */
   waHref?: string;
+  /** False leaves the floating WhatsApp button out: it opens a chat with the customer desk. */
+  chatButton?: boolean;
   /** City-specific Google review count for the footer trust line; displayed as "N+". */
 }
 
@@ -187,7 +190,7 @@ section.block h2{font-size:clamp(24px,3.2vw,34px);line-height:1.12;letter-spacin
 .cards li span.txt{font-weight:600;color:var(--ink)}
 
 /* ---- how it works (4 steps) ---- */
-.steps{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.steps{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
 .steps li{position:relative;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px 22px 24px;box-shadow:var(--shadow)}
 .steps li .n{position:relative;width:48px;height:48px;border-radius:50%;background:var(--navy);color:var(--amber);font-weight:800;font-size:20px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 8px 18px -8px rgba(27,42,74,.6)}
 .steps li .n::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(245,166,35,.28)}
@@ -340,6 +343,7 @@ export function renderLayout(parts: LayoutParts): string {
     noindex = false,
     ctaHref = '/',
     waHref,
+    chatButton = true,
   } = parts;
 
   const bookHref = escapeHtml(ctaHref);
@@ -406,9 +410,13 @@ ${analyticsFooter()}
         </div>
     </footer>
     <div class="mcta"><a href="${bookHref}">Get a free quote</a></div>
-    <a class="ben-fab" href="${benWa}" target="_blank" rel="noopener" aria-label="Message us on WhatsApp">
+${
+  chatButton
+    ? `    <a class="ben-fab" href="${benWa}" target="_blank" rel="noopener" aria-label="Message us on WhatsApp">
         <span class="lab"><b>WhatsApp us</b><small>Questions? Tap to message</small></span>
     </a>
-</body>
+`
+    : ''
+}</body>
 </html>`;
 }
