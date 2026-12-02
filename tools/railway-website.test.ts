@@ -155,6 +155,16 @@ describe('the pages', () => {
     }
   });
 
+  it('sets self-employment against the job on the careers page, as the old page did', async () => {
+    const reply = await site('/careers');
+    const left = reply.body.indexOf('Self-employed reality');
+    const right = reply.body.indexOf(`Life at ${CONFIG.brandName}`);
+    expect(left).toBeGreaterThan(0);
+    expect(right).toBeGreaterThan(left);
+    expect(reply.body).toContain('No holidays, no sick pay, no pension');
+    expect(reply.body).toContain('weekends are yours');
+  });
+
   it('sends the video pages to WhatsApp on the main number, with no upload', async () => {
     for (const path of ['/video-quote', '/video-review']) {
       const reply = await site(path);

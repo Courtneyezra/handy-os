@@ -17,6 +17,8 @@ export interface LandingSection {
   items?: { title: string; text?: string }[];
   /** Numbered steps, each a short title and a sentence. */
   steps?: { title: string; text: string }[];
+  /** Two columns side by side, as the old careers page set self-employment against the job. */
+  compare?: { left: { title: string; points: string[] }; right: { title: string; points: string[] } };
   /** The band's colour, as on the old pages; alternating light and soft when left out. */
   tone?: 'light' | 'soft' | 'dark' | 'amber';
 }
@@ -65,6 +67,14 @@ function section(s: LandingSection, index: number): string {
               `<li><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></span><span class="txt">${e(i.title)}${i.text ? `<span class="sub">${e(i.text)}</span>` : ''}</span></li>`,
           )
           .join('')}</ul>`
+      : '',
+    s.compare
+      ? `<div class="compare">${(['left', 'right'] as const)
+          .map(
+            (side) =>
+              `<div class="col ${side}"><h3>${e(s.compare![side].title)}</h3><ul>${s.compare![side].points.map((x) => `<li>${e(x)}</li>`).join('')}</ul></div>`,
+          )
+          .join('')}</div>`
       : '',
     s.steps?.length
       ? `<ol class="steps">${s.steps.map((st, n) => `<li><span class="n">${n + 1}</span><h3>${e(st.title)}</h3><p>${e(st.text)}</p></li>`).join('')}</ol>`

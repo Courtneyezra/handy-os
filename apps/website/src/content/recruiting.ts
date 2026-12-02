@@ -16,6 +16,34 @@ export const RECRUITING_PAGES: LandingPage[] = [
     lede: 'A full diary every day. We handle all the sales and payments, you do the work.',
     sections: [
       {
+        heading: 'Why switch to employment?',
+        lead: 'See how life changes when you stop chasing work and start doing work.',
+        compare: {
+          left: {
+            title: 'Self-employed reality',
+            points: [
+              'Chase leads, quote for free, hope they book',
+              'A van costs £300 or more a month',
+              'No holidays, no sick pay, no pension',
+              'Chase payments and deal with bad debts',
+              'Weekend work to fill gaps',
+              'Feast or famine: quiet months hurt',
+            ],
+          },
+          right: {
+            title: 'Life at {brand}',
+            points: [
+              'A full diary every day: we handle all sales',
+              'A branded company van provided',
+              '28 days holiday, a pension and sick pay',
+              'We handle all payments: you just do the work',
+              'Monday to Friday, 8am to 5pm: weekends are yours',
+              'Consistent work in a growing company',
+            ],
+          },
+        },
+      },
+      {
         heading: 'What you get',
         items: [
           { title: 'A full diary every day', text: 'We handle all sales.' },

@@ -14,13 +14,14 @@ file comes across.
 
 ## What was removed, and why
 
-| Found in the old files                                             | Done                                                                                                          |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| The trading name, main number and addresses                        | read from the deployment's variables (`apps/website/src/config.ts`); none is typed in a page                  |
-| The rating, review count and Google review link                    | not carried over: pages read them from Handy OS's review settings through the public read, hidden while unset |
-| Team members' names and photos, hero and gallery images            | left out; the pages carry no image and no font                                                                |
-| Customer reviews' names, call recordings, job sheets, quote images | left out                                                                                                      |
-| The old site's sign-in, Clerk and analytics scripts                | left out; PostHog only, with an opt-out                                                                       |
+| Found in the old files                                             | Done                                                                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| The trading name, main number and addresses                        | read from the deployment's variables (`apps/website/src/config.ts`); none is typed in a page                                                   |
+| The rating, review count and Google review link                    | not carried over: pages read them from Handy OS's review settings through the public read, hidden while unset                                  |
+| Team members' names and photos, hero and gallery images            | left out; the pages carry no image and no font                                                                                                 |
+| Customer reviews' names, call recordings, job sheets, quote images | left out                                                                                                                                       |
+| The careers page's salary figure and its green theme               | not carried over: the figure is not Handy OS's to state yet; the page keeps the self-employed-against-employed comparison in the shared tokens |
+| The old site's sign-in, Clerk and analytics scripts                | left out; PostHog only, with an opt-out                                                                                                        |
 
 ### Images, one by one
 

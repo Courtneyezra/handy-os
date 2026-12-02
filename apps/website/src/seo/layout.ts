@@ -48,6 +48,17 @@ const INLINE_STYLE = `
 --radius:18px;--radius-lg:28px;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:24px}
+.compare .col{border-radius:var(--radius-lg);padding:24px 26px;border:1px solid #f1c9c9;background:#fdf3f3}
+.compare .col.right{border-color:#bfe3cf;background:#f1faf5}
+.compare h3{margin:0 0 14px;font-size:19px}
+.compare .left h3{color:#b42318}.compare .right h3{color:#157347}
+.compare ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.compare li{padding-left:26px;position:relative}
+.compare li::before{position:absolute;left:0;font-weight:800}
+.compare .left li::before{content:"\\2715";color:#b42318}.compare .right li::before{content:"\\2713";color:#157347}
+@media(max-width:760px){.compare{grid-template-columns:1fr}}
 html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 body{margin:0;font-family:"Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;font-size:17px;-webkit-font-smoothing:antialiased}
 a{color:var(--navy);text-decoration:none}
@@ -148,6 +159,7 @@ header.site .container{gap:12px}
 .btn-wa{background:#25D366;color:#fff;font-weight:800}
 .btn-wa:hover{background:#1eb457}
 
+.hero-inner{padding:56px 20px 64px}
 .hero-split .hero-inner{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center;padding:56px 20px 64px}
 .hero-media{position:relative}
 .hero-media::after{content:"";position:absolute;left:22px;bottom:-14px;right:22px;height:40px;background:rgba(245,166,35,.25);filter:blur(26px);border-radius:50%;z-index:-1}
@@ -284,6 +296,7 @@ footer.site a{color:var(--slate);font-weight:600}
 .ben-fab .lab small{font-size:11px;color:var(--muted);font-weight:600}
 @media(max-width:760px){.ben-fab{bottom:88px;right:12px;padding:6px}.ben-fab .lab{display:none}}
 @media (max-width:760px){
+  .hero-inner{padding:26px 18px 40px}
   .hero-split .hero-inner{grid-template-columns:1fr;gap:22px;padding:26px 18px 40px}
   /* image on top as a capped banner, copy below — keeps the hero short on mobile */
   .hero-split .hero-media{order:1}
