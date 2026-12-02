@@ -1,0 +1,28 @@
+/** /privacy: what the website counts and how to stop it, and where the full privacy notice is. */
+import { analyticsFooter } from '../analytics';
+import { site } from '../config';
+import { BRAND_FACTS } from '../facts';
+import { escapeHtml } from '../html';
+import { renderLayout } from '../seo/layout';
+
+export function renderPrivacy(): string {
+  const { origin, appOrigin, posthogKey } = site();
+  const counting = posthogKey
+    ? `<h2>Counting visits to this website</h2>
+<p>${escapeHtml(BRAND_FACTS.name)} counts visits to this website with PostHog, a service that records which pages are opened, from which page a visitor arrived and what they click. We use it only to see which pages help people and which do not.</p>
+<p>It sets one cookie in your browser to tell one visit from another. It does not record your screen, and it is not used to show you advertising or to follow you to other sites.</p>
+<p>You can stop it now: use the switch below, or turn on the Global Privacy Control or Do Not Track setting in your browser, and the website loads PostHog for you no more.</p>
+<div class="prose">${analyticsFooter().replace('class="futil"', 'class="futil" style="opacity:1;font-size:16px"')}</div>`
+    : '';
+  const body = `<section class="block"><div class="container prose"><h1 style="color:var(--navy)">Privacy</h1>
+<p>The full privacy notice, with who we are, what we keep about customers and how long, who we share it with and how to ask for your information to be corrected or removed, is at <a href="${escapeHtml(appOrigin)}/privacy">${escapeHtml(appOrigin.replace('https://', ''))}/privacy</a>.</p>
+${counting}
+<h2>The form on this website</h2>
+<p>What you type into the quote form or the application form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it only to reply to you and to do the work or consider your application.</p></div></section>`;
+  return renderLayout({
+    title: `Privacy | ${BRAND_FACTS.name}`,
+    metaDescription: `How ${BRAND_FACTS.name}'s website counts visits, and where to read the full privacy notice.`,
+    canonicalUrl: `${origin}/privacy`,
+    bodyHtml: body,
+  });
+}

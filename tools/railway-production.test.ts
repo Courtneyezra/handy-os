@@ -133,6 +133,12 @@ describe('production on Railway', () => {
       API_INTERNAL_URL: 'http://api.railway.internal:3000',
       WORKER_INTERNAL_URL: 'http://worker.railway.internal:3001',
       VITE_CLERK_PUBLISHABLE_KEY: 'shared:CLERK_PUBLISHABLE_KEY',
+      WEBSITE_ADDRESS: 'handyservices.app',
+      SITE_ADDRESS: 'my.handyservices.app',
+      WEBSITE_BRAND_NAME: 'shared:HANDY_BUSINESS_TRADING_NAME',
+      WEBSITE_MAIN_NUMBER: 'shared:TWILIO_FROM_NUMBER',
+      WEBSITE_BUSINESS_ID: 'shared:HANDY_BUSINESS_ID',
+      WEBSITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
   });
@@ -153,7 +159,12 @@ describe('production on Railway', () => {
       // Everything else is a literal this file may hold: nothing secret, nothing of staging's.
       const literals = Object.keys(given).filter((key) => !given[key]!.startsWith('shared:'));
       expect(literals.sort()).toEqual(
-        [...Object.keys(FIXED), 'PORT', ...(name === 'worker' ? ['HANDY_VROOM_URL'] : [])].sort(),
+        [
+          ...Object.keys(FIXED),
+          'WEBSITE_ADDRESS',
+          'PORT',
+          ...(name === 'worker' ? ['HANDY_VROOM_URL'] : []),
+        ].sort(),
       );
       expect(Object.keys(given).filter(stagingNames), name).toEqual([]);
     }

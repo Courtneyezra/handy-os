@@ -113,6 +113,23 @@ export const PROCESSORS: readonly Processor[] = [
       'Confirm terms forbidding training until the scripts are retired; send no production-sourced fixture',
   },
   {
+    id: 'posthog',
+    name: 'PostHog',
+    purpose:
+      'Counting visits to the public website and which pages are read, so we know which pages bring in work. It sets no cookie, records no session and shows no advertising; a visitor can switch it off from any page',
+    data: [
+      'page address and referrer',
+      'approximate location from the connection',
+      'browser type',
+      'a visit identifier kept in the visitor’s browser',
+    ],
+    location: 'EU (PostHog Cloud, eu.posthog.com)',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      "PostHog's data processing agreement accepted for the EU Cloud project before the key is set; visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track",
+  },
+  {
     id: 'stripe',
     name: 'Stripe',
     purpose: 'Card payments in: deposits, balances and refunds',

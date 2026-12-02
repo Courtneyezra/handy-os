@@ -465,7 +465,13 @@ export function createApp(options: AppOptions): Hono<Env> {
       now: auth.now,
       ...(notices && !quotePage.notices ? { notices } : {}),
     });
-    for (const path of ['/public/v1/quotes/*', '/public/v1/invoices/*', '/public/v1/showcase/*', '/q/*', '/webhooks/payments/*'])
+    for (const path of [
+      '/public/v1/quotes/*',
+      '/public/v1/invoices/*',
+      '/public/v1/showcase/*',
+      '/q/*',
+      '/webhooks/payments/*',
+    ])
       app.all(path, (c) => quotes(c.req.raw));
   }
 

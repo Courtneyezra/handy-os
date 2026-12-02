@@ -1,0 +1,376 @@
+/**
+ * The website through the real web service (HAO-203 piece 1): every sitemap page answers with its
+ * own title, an old customer link passes to the old app with its method and query kept, and only the
+ * form route and the public read reach the API from the website's address.
+ */
+import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startWeb } from '../deploy/railway/web.mjs';
+import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
+import { buildSite } from '../apps/website/src/site';
+
+const CONFIG = readSiteConfig({
+  WEBSITE_ADDRESS: 'site.example.invalid',
+  SITE_ADDRESS: 'app.example.invalid',
+  WEBSITE_BRAND_NAME: 'Invented Handy Co',
+  WEBSITE_MAIN_NUMBER: '+447700900123',
+  WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
+  WEBSITE_POSTHOG_KEY: 'phc_invented',
+});
+
+let api: Server;
+let web: Server;
+let siteRoot: string;
+let appRoot: string;
+let port: number;
+let files: Map<string, string>;
+const apiSaw: string[] = [];
+
+interface Reply {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+function get(host: string, path: string, method = 'GET'): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers: { host } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: res.headers,
+          body: Buffer.concat(chunks).toString('utf8'),
+        }),
+      );
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const site = (path: string, method?: string): Promise<Reply> => get(CONFIG.host, path, method);
+
+beforeAll(async () => {
+  useSiteConfig(CONFIG);
+  files = buildSite();
+  siteRoot = await mkdtemp(join(tmpdir(), 'handy-site-'));
+  appRoot = await mkdtemp(join(tmpdir(), 'handy-app-'));
+  for (const [path, body] of files) {
+    await mkdir(dirname(join(siteRoot, path)), { recursive: true });
+    await writeFile(join(siteRoot, path), body);
+  }
+  await writeFile(join(appRoot, 'index.html'), '<main>Invented demo app</main>');
+  api = createServer((req, res) => {
+    apiSaw.push(`${req.method} ${req.url}`);
+    res.end(`api:${req.url}`);
+  }).listen(0, '127.0.0.1');
+  await once(api, 'listening');
+  const apiPort = (api.address() as { port: number }).port;
+  web = startWeb({
+    port: 0,
+    root: appRoot,
+    siteRoot,
+    websiteHost: CONFIG.host,
+    apiUrl: `http://127.0.0.1:${apiPort}`,
+    workerUrl: `http://127.0.0.1:${apiPort}`,
+  });
+  await once(web, 'listening');
+  port = (web.address() as { port: number }).port;
+});
+
+afterAll(async () => {
+  useSiteConfig(null);
+  await Promise.all([
+    new Promise<void>((resolve) => web.close(() => resolve())),
+    new Promise<void>((resolve) => api.close(() => resolve())),
+  ]);
+  await rm(siteRoot, { recursive: true });
+  await rm(appRoot, { recursive: true });
+});
+
+const sitemapPaths = (): string[] =>
+  [...(files.get('sitemap.xml') ?? '').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
+
+describe('the pages', () => {
+  it('lists the 30 pages of the old sitemap, on the website address', () => {
+    const paths = sitemapPaths();
+    expect(paths).toHaveLength(30);
+    expect(files.get('sitemap.xml')).toContain(`https://${CONFIG.host}/nottingham/handyman`);
+    expect(files.get('sitemap.xml')!.replace('http://www.sitemaps.org', '')).not.toContain('www.');
+  });
+
+  it('answers every sitemap path with 200, its own title and its own canonical address', async () => {
+    const titles = new Set<string>();
+    for (const path of sitemapPaths()) {
+      const reply = await site(path);
+      expect(reply.status, path).toBe(200);
+      const title = /<title>([^<]+)<\/title>/.exec(reply.body)?.[1];
+      expect(title, path).toBeTruthy();
+      titles.add(title!);
+      expect(reply.body, path).toContain(
+        `<link rel="canonical" href="https://${CONFIG.host}${path === '/' ? '/' : path}">`,
+      );
+      expect(reply.body, path).toContain('application/ld+json');
+      expect(reply.body, path).not.toContain('noindex');
+    }
+    expect(titles.size).toBe(30);
+  });
+
+  it('writes suburb pages as noindex,follow and keeps them out of the sitemap', async () => {
+    const reply = await site('/nottingham/handyman/beeston');
+    expect(reply.status).toBe(200);
+    expect(reply.body).toContain('noindex,follow');
+    expect(sitemapPaths()).not.toContain('/nottingham/handyman/beeston');
+  });
+
+  it('serves robots.txt, llms.txt and llms-full.txt with the website address', async () => {
+    expect((await site('/robots.txt')).body).toContain(`Sitemap: https://${CONFIG.host}/sitemap.xml`);
+    for (const path of ['/llms.txt', '/llms-full.txt']) {
+      const reply = await site(path);
+      expect(reply.status).toBe(200);
+      expect(reply.body).toContain(CONFIG.host);
+    }
+  });
+
+  it('answers an unknown page with 404 and the not-found page', async () => {
+    const reply = await site('/no-such-page');
+    expect(reply.status).toBe(404);
+    expect(reply.body).toContain('We could not find that page');
+  });
+
+  it('serves each recruiting page with the one application form, and a Sign in link to the app', async () => {
+    for (const path of ['/careers', '/join', '/apply', '/contractors', '/partner', '/partner-info', '/app']) {
+      const reply = await site(path);
+      expect(reply.status, path).toBe(200);
+      expect(reply.body, path).toContain('data-kind="application"');
+      expect(reply.body, path).toContain(`href="${CONFIG.appOrigin}"`);
+    }
+  });
+
+  it('sends the video pages to WhatsApp on the main number, with no upload', async () => {
+    for (const path of ['/video-quote', '/video-review']) {
+      const reply = await site(path);
+      expect(reply.status, path).toBe(200);
+      expect(reply.body, path).toContain(`https://wa.me/${CONFIG.whatsappDigits}`);
+      expect(reply.body, path).not.toContain('type="file"');
+    }
+  });
+});
+
+describe('the number, the brand and the addresses come from the deployment', () => {
+  it('writes the number, the brand and the app address into the pages and never a fixed one', () => {
+    const everything = [...files.values()].join('\n');
+    expect(everything).toContain(CONFIG.phoneDisplay);
+    expect(everything).toContain(CONFIG.brandName);
+    expect(everything).toContain(CONFIG.appOrigin);
+    for (const typed of ['handyservices.app', '7449', '501762', 'Handy Services']) {
+      const at = everything.indexOf(typed);
+      expect(at < 0 ? '' : everything.slice(Math.max(0, at - 40), at + 60), typed).toBe('');
+    }
+  });
+
+  it('refuses to build with the number or an address missing', () => {
+    expect(() =>
+      readSiteConfig({ ...process.env, WEBSITE_ADDRESS: '', WEBSITE_MAIN_NUMBER: '07700 900123' }),
+    ).toThrow(/WEBSITE_ADDRESS.*WEBSITE_MAIN_NUMBER|WEBSITE_MAIN_NUMBER/);
+  });
+});
+
+describe('cookies and scripts', () => {
+  it('sets no cookie and loads no sign-in or outside script apart from PostHog', async () => {
+    const reply = await site('/');
+    expect(reply.headers['set-cookie']).toBeUndefined();
+    expect(reply.body).not.toMatch(/clerk/i);
+    expect(reply.body).not.toContain('fonts.googleapis.com');
+    expect(reply.body).toContain('posthog.init("phc_invented"');
+    expect(reply.body).toContain('disable_session_recording":true');
+  });
+
+  it('counts visits only after checking for the visitor’s opt-out, and offers it in the footer', async () => {
+    const body = (await site('/')).body;
+    expect(body.indexOf('hs_visits_off')).toBeLessThan(body.indexOf('posthog.init('));
+    expect(body).toContain('globalPrivacyControl');
+    expect(body).toContain('Stop counting my visits');
+  });
+
+  it('counts nothing and shows no switch when no project key is set', async () => {
+    useSiteConfig({ ...CONFIG, posthogKey: null });
+    try {
+      const bare = buildSite().get('index.html')!;
+      expect(bare).not.toContain('posthog');
+      expect(bare).not.toContain('Stop counting');
+    } finally {
+      useSiteConfig(CONFIG);
+    }
+  });
+
+  it('posts the home form to the existing form route of the business', async () => {
+    const body = (await site('/')).body;
+    expect(body).toContain(`"/v1/forms/${CONFIG.businessId}/enquiry"`);
+    expect(body).toContain('name="hp"');
+  });
+});
+
+describe('old customer links and forwards', () => {
+  it.each([
+    '/quote/abc',
+    '/quote-link/abc',
+    '/q/abc',
+    '/invoice/abc',
+    '/pay/abc',
+    '/plan/abc',
+    '/plan-preview/abc',
+    '/survey/abc',
+    '/review/abc',
+    '/visit/abc',
+    '/visit-link/abc',
+    '/client/abc',
+    '/confirm-slot/abc',
+    '/booking-confirmed/abc',
+    '/contractor-job/abc',
+    '/dispatch-link/abc',
+    '/my-week/abc',
+    '/admin',
+    '/admin/login',
+    '/contractor/login',
+    '/partner/login',
+    '/auth/callback',
+    '/api/anything',
+    '/v2',
+    '/v2/derby',
+    '/basket',
+    '/booking/date',
+    '/booking/address',
+    '/booking/review',
+  ])('passes %s to the old app, keeping the path and query', async (path) => {
+    const reply = await site(`${path}?utm=1`);
+    expect(reply.status).toBe(301);
+    expect(reply.headers.location).toBe(`https://www.${CONFIG.host}${path}?utm=1`);
+  });
+
+  it('keeps the method of anything but a page view', async () => {
+    const reply = await site('/api/webhook', 'POST');
+    expect([reply.status, reply.headers.location]).toEqual([308, `https://www.${CONFIG.host}/api/webhook`]);
+  });
+
+  it('does not pass the recruiting pages or the contractors page to the old app', async () => {
+    for (const path of ['/contractors', '/partner', '/partner-info', '/app', '/quotes-we-like']) {
+      const reply = await site(path);
+      expect(reply.headers.location, path).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['/landing', '/nottingham'],
+    ['/for-landlords', '/nottingham'],
+    ['/landlord/anything', '/nottingham'],
+    ['/empty-days', '/contractors'],
+    ['/crews', '/contractors'],
+    ['/l/some-ad', '/'],
+    ['/labs/booking', '/'],
+    ['/dispatch-preview', '/'],
+    ['/training', '/'],
+    ['/rewards-terms', '/'],
+    ['/instant-price', '/'],
+    ['/handy/some-name', '/'],
+    ['/pitch/roi', '/'],
+  ])('forwards %s to %s', async (from, to) => {
+    const reply = await site(from);
+    expect([reply.status, reply.headers.location]).toEqual([301, to]);
+  });
+});
+
+describe('what reaches the API from the website address', () => {
+  it('sends the form route and the public read, and nothing else', async () => {
+    apiSaw.length = 0;
+    const form = await site(`/v1/forms/${CONFIG.businessId}/enquiry`, 'POST');
+    const read = await site(`/public/v1/showcase/${CONFIG.businessId}`);
+    expect(await form.body).toBe(`api:/v1/forms/${CONFIG.businessId}/enquiry`);
+    expect(read.body).toBe(`api:/public/v1/showcase/${CONFIG.businessId}`);
+    for (const path of ['/v1/jobs', '/webhooks/clerk', '/public/v1/quotes/x', '/public/v1/privacy-notice']) {
+      const reply = await site(path);
+      expect(reply.body, path).not.toContain('api:');
+    }
+    expect(apiSaw).toHaveLength(2);
+  });
+
+  it('keeps serving the app, with its quote links and API, on its own address', async () => {
+    const shell = await get(CONFIG.appOrigin.replace('https://', ''), '/quote/demo');
+    expect(shell.body).toContain('Invented demo app');
+    expect((await get(CONFIG.appOrigin.replace('https://', ''), '/q/demo')).body).toBe('api:/q/demo');
+  });
+
+  it('never serves the routing list', async () => {
+    const reply = await site('/_routes.json');
+    expect(reply.status).toBe(404);
+  });
+});
+
+describe('the gallery and reviews slot', () => {
+  it('shows the reviews and the work photos the API sends, and stays hidden for an empty answer', async () => {
+    const script = /<script>(\(function\(\)\{\nvar section[\s\S]*?)<\/script>/.exec(
+      (await site('/')).body,
+    )?.[1];
+    expect(script).toBeTruthy();
+    const run = async (answer: unknown): Promise<{ hidden: boolean; texts: string[]; images: string[] }> => {
+      interface Node_ {
+        tag: string;
+        children: Node_[];
+        textContent?: string;
+        src?: string;
+        hidden?: boolean;
+        [key: string]: unknown;
+      }
+      const make = (tag: string): Node_ => {
+        const n: Node_ = { tag, children: [] };
+        (n as { appendChild?: (c: Node_) => Node_ }).appendChild = (c) => (n.children.push(c), c);
+        (n as { setAttribute?: () => void }).setAttribute = () => {};
+        return n;
+      };
+      const section = make('section');
+      section.hidden = true;
+      const body = make('div');
+      const document = {
+        getElementById: (id: string) => (id === 'showcase' ? section : body),
+        createElement: make,
+      };
+      const fetched: string[] = [];
+      const fetch = (url: string) => {
+        fetched.push(url);
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(answer) });
+      };
+      new Function('document', 'fetch', script!)(document, fetch);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetched).toEqual([`/public/v1/showcase/${CONFIG.businessId}`]);
+      const all: Node_[] = [];
+      const walk = (n: Node_): void => (all.push(n), n.children.forEach(walk));
+      walk(body);
+      return {
+        hidden: section.hidden === true,
+        texts: all.map((n) => n.textContent).filter((t): t is string => !!t),
+        images: all.filter((n) => n.tag === 'img').map((n) => n.src!),
+      };
+    };
+    const shown = await run({
+      reviews: {
+        source: 'google',
+        rating: 4.8,
+        count: 61,
+        url: 'https://reviews.example.invalid/x',
+        reviews: [{ stars: 5, text: 'Invented kind words', author: 'Invented Person' }],
+      },
+      workGallery: [{ url: 'https://api.example.invalid/a.webp', media: 'photo', caption: 'A fitted shelf' }],
+    });
+    expect(shown.hidden).toBe(false);
+    expect(shown.texts).toContain('Invented kind words');
+    expect(shown.texts).toContain('4.8 out of 5 from 61 Google reviews');
+    expect(shown.images).toEqual(['https://api.example.invalid/a.webp']);
+    expect((await run({})).hidden).toBe(true);
+  });
+});
