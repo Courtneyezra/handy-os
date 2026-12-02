@@ -13,6 +13,7 @@
 import {
   isUuid,
   partyActor,
+  PROPOSED_TEMPLATES,
   type Actor,
   type MarkContextBody,
   type SetPictureBody,
@@ -106,6 +107,7 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         at: schema.turns.occurredAt,
         direction: schema.turns.direction,
         body: schema.turns.body,
+        templateId: schema.turns.templateId,
       })
       .from(schema.turns)
       .where(
@@ -114,12 +116,27 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
           eq(schema.turns.conversationId, state.conversationId),
         ),
       );
+    const buttons = new Map(
+      channelTurns.flatMap((turn) => {
+        const label = turn.templateId ? PROPOSED_TEMPLATES[turn.templateId]?.buttons?.[0]?.text : undefined;
+        return label ? [[turn.id, label] as const] : [];
+      }),
+    );
     const messages = [
       ...new Map(
         [
           ...channelTurns.map((turn) => ({ ...turn, at: turn.at.toISOString() })),
           ...stored.flatMap((file) => file?.file.turns ?? []),
-        ].map((turn) => [turn.id, { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body }]),
+        ].map((turn) => [
+          turn.id,
+          {
+            id: turn.id,
+            at: turn.at,
+            direction: turn.direction,
+            body: turn.body,
+            ...(buttons.has(turn.id) ? { button: buttons.get(turn.id)! } : {}),
+          },
+        ]),
       ).values(),
     ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
     const whyCases = [];

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, partyActor, systemActor, type ApiRouteKey } from '@handy-os/contracts';
 import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -317,6 +317,52 @@ it.each(['sms', 'email'] as const)(
     expect((await ask('deskTakeThread', { conversationId: received.conversationId })).status).toBe(200);
   },
 );
+
+it("shows the quote link's button on the turn that sent it as a template", async () => {
+  const sent = async (templateId: string | null, body: string) => {
+    const id = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId: seeded.first.conversationId,
+        direction: 'outbound',
+        channel: 'whatsapp',
+        status: 'sent',
+        body,
+        approver: 'system:quote',
+        templateId,
+        retentionClass: 'conversation',
+        occurredAt: new Date(NOW.getTime() + 5000),
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        payload: {
+          conversationId: seeded.first.conversationId,
+          direction: 'outbound',
+          channel: 'whatsapp',
+          sender: 'system.quote',
+        },
+        idempotencyKey: `turn.recorded:${id}`,
+        occurredAt: NOW,
+        channel: 'whatsapp',
+      });
+    });
+    return id;
+  };
+  const withButton = await sent(
+    'quote_ready_picks_v1',
+    'Hi Imogen, your quote for the shed is ready. It has an instant fixed price you can book now.',
+  );
+  const plain = await sent(null, 'Your quote is ready.');
+  const thread = API_ROUTES.deskThread.response.parse(
+    await (await ask('deskThread', { conversationId: seeded.first.conversationId })).json(),
+  );
+  expect(thread.messages.find((m) => m.id === withButton)?.button).toBe('See your quote');
+  expect(thread.messages.find((m) => m.id === plain)?.button).toBeUndefined();
+});
 
 it('preserves the shared conversation reference on no-job complaints', async () => {
   const card = await withBusiness(t.db, seeded.first, async (scope) => {
