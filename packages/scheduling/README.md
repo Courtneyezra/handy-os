@@ -60,7 +60,8 @@ can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 
 `vettedHandymen` lists who Ben has cleared to take work: approved, insured on the day and still
 working with the business. `eligibleForJob` narrows that list to the handymen who cover every skill
-and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newest quote's lines)
+and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newest quote's lines,
+with both options of an either-or pair until the job is booked)
 with the job inside the radius each works from his base. Customer picks in
 `@handy-os/orchestration` matches jobs by it, and the price writer in `@handy-os/quoting` asks it
 before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_offer` card when it is

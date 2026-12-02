@@ -31,7 +31,7 @@ import { tick } from '../../ui/tick';
 import { QuoteTape, timeWords } from '../QuoteTape';
 import { CardMedia, mediaFor } from './CardMedia';
 import { ClaimSlide, ClaimWords, QuoteSlide, useOfferDraft } from './Confirm';
-import { buzz, hoursWords, reducedMotion, usePostUpdate } from './shared';
+import { buzz, hoursWords, partName, reducedMotion, soldMinutes, usePostUpdate } from './shared';
 import './job-card.css';
 
 const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -125,7 +125,7 @@ function Strip({
     <ul className="fj-strip" aria-label="Pictures of the job" ref={row} data-fits={fits || undefined}>
       {shown.map((item, i) => {
         const index = item.part == null ? -1 : parts.findIndex((line) => line.part === item.part);
-        const words = item.caption ?? (index >= 0 ? parts[index]!.title : null);
+        const words = item.caption ?? (index >= 0 ? partName(parts[index]!) : null);
         return (
           <li key={item.documentId}>
             <button
@@ -345,12 +345,12 @@ export function JobCard({
   const timeOf = (part: FeedPostView['parts'][number]) =>
     part.yourMinutes ?? local[part.part] ?? (draft?.part === part.part ? draft.minutes : null);
   const times = parts.map(timeOf);
-  const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
+  const total = soldMinutes(parts, times);
 
   const part = slide >= 1 && slide <= parts.length ? parts[slide - 1]! : null;
   const names = [
     'The job',
-    ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${line.title}`),
+    ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${partName(line)}`),
     action === 'claim' ? 'Check and claim' : 'Your quote',
   ];
 
@@ -592,7 +592,7 @@ export function JobCard({
                     <ol className="fj-parts" aria-label="Parts">
                       {parts.map((line) => (
                         <li key={line.part}>
-                          <span>{line.title}</span>
+                          <span>{partName(line)}</span>
                           {line.detail && <small>{line.detail}</small>}
                         </li>
                       ))}
@@ -607,7 +607,7 @@ export function JobCard({
             ) : part ? (
               <>
                 <div className="fj-body">
-                  <h2 className="fj-title">{part.title}</h2>
+                  <h2 className="fj-title">{partName(part)}</h2>
                   {part.detail && <p className="fj-detail">{part.detail}</p>}
                   {supply && (
                     <p className="fj-supply" data-by={supply.by}>
@@ -684,7 +684,7 @@ export function JobCard({
                 >
                   <QuoteTape
                     key={part.part}
-                    label={part.title}
+                    label={partName(part)}
                     minutes={set ?? 0}
                     band={null}
                     usual={null}
@@ -721,7 +721,7 @@ export function JobCard({
                 </div>
                 <p className="hs-sr" role="status">
                   {set != null &&
-                    `${timeWords(set)} set for ${part.title}.${pausing ? ' Moving on. Touch the tape to stay.' : ''}`}
+                    `${timeWords(set)} set for ${partName(part)}.${pausing ? ' Moving on. Touch the tape to stay.' : ''}`}
                 </p>
               </>
             ) : action === 'offer' ? (

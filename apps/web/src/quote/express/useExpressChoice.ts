@@ -17,6 +17,7 @@ import type {
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
+import { visitLines } from '../eitherOr';
 import {
   calendarDays,
   checkoutRequestFor,
@@ -165,7 +166,7 @@ export function useExpressChoice({
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
   const offer = view.welcomeGift;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
-  const keptLines = quote.lines.filter((line) => !declined.includes(line.key));
+  const keptLines = visitLines(quote.lines, declined);
   const keptPence = keptLines.reduce((sum, line) => sum + line.pricePence, 0);
   const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
   const activeGift = giftOption && !giftPaused ? giftOption.id : null;

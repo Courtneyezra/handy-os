@@ -83,8 +83,8 @@ import {
   flexOptionsOf,
   quotePaymentTerms,
   instantFastTrackPrice,
-  onSiteMinutes,
   quotePricedBy,
+  longestPickMinutes,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -222,7 +222,11 @@ async function readQuote(
       ? await quoteDiary(
           scope,
           assigned.contractorPartyId,
-          onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')),
+          // A day the desk offers has to fit whichever either-or option she keeps.
+          longestPickMinutes(
+            version.lines.filter((line) => line.status !== 'declined'),
+            version.alternatives,
+          ),
           now,
           own,
         )
@@ -234,14 +238,31 @@ async function readQuote(
       ...(assigned && !diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
-      lines: version.lines.map((l) => ({
-        id: l.lineKey,
-        label: l.description,
-        pence: l.linePence,
-        // The customer's answer as the price writer recorded it (`decideQuoteLines`); a line the
-        // handyman approved and the customer has not answered yet is unanswered.
-        status: l.status === 'accepted' || l.status === 'declined' ? l.status : ('unanswered' as const),
-      })),
+      lines: [
+        ...version.lines.map((l) => ({
+          id: l.lineKey,
+          label: l.description,
+          pence: l.linePence,
+          // The customer's answer as the price writer recorded it (`decideQuoteLines`); a line the
+          // handyman approved and the customer has not answered yet is unanswered.
+          status: l.status === 'accepted' || l.status === 'declined' ? l.status : ('unanswered' as const),
+        })),
+        // An either-or option still open, named as one so the desk can give its price without ever
+        // reading it as part of the total.
+        ...version.alternatives.flatMap((option) => {
+          const counted = version.lines.find((l) => l.eitherOr === option.eitherOr);
+          return counted && option.status !== 'declined'
+            ? [
+                {
+                  id: option.lineKey,
+                  label: `Either-or option in place of "${counted.description}", not in the total: ${option.description}`,
+                  pence: option.linePence,
+                  status: 'unanswered' as const,
+                },
+              ]
+            : [];
+        }),
+      ],
       totalPence: version.totalPence,
       depositPence: version.depositPence,
       ...(instant.coverPence

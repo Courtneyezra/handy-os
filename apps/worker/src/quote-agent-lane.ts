@@ -62,6 +62,7 @@ import {
   materialsCatalogue,
   searchMaterialsCatalogue,
   priorAttempt,
+  longestPickMinutes,
   priorityReachEnds,
   similarPastQuotes,
   type DraftedQuote,
@@ -478,6 +479,7 @@ export async function draftWithQuoteAgent(
       pricedForPartyId: job.handyman,
       lines: draft.lines.map((line) => ({
         lineKey: line.lineKey,
+        ...(line.insteadOf ? { insteadOf: line.insteadOf } : {}),
         description: line.description,
         category: line.category,
         notIncluded: line.notIncluded,
@@ -589,7 +591,7 @@ export async function refreshQuoteFlex(
     },
   );
   const config = await withBusiness(db, context, loadFlexConfig);
-  const minutes = version.lines.reduce((sum, l) => sum + l.minutes + l.allowanceMinutes, 0);
+  const minutes = longestPickMinutes(version.lines, version.alternatives);
   const days: FlexDays = {};
   // Priority's days are the diary's when the customer looks, not the route's.
   for (const rule of config.tiers)

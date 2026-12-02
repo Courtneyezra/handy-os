@@ -15,6 +15,7 @@ import { EARLY_START_REQUEST, type QuotePageView } from '@handy-os/contracts';
 import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
+import { visitLines } from '../eitherOr';
 import { pounds } from '../format';
 import { ADDRESS_FORM } from './AddressForm';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
@@ -100,9 +101,8 @@ export function ReviewSheet({
   }, [onClose]);
 
   const who = view.handymanName;
-  const jobs = quote.lines.filter(
-    (line) =>
-      !declined.includes(line.key) && line.answer !== 'declined' && line.giftListPricePence === undefined,
+  const jobs = visitLines(quote.lines, declined).filter(
+    (line) => line.answer !== 'declined' && line.giftListPricePence === undefined,
   );
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;

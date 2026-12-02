@@ -926,8 +926,10 @@ export const HeldException = z.object({
     .object({
       versionId: id,
       reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)),
-      /** What the customer pays booking this price now. */
+      /** What the customer pays booking this price now with the lines its total counts. */
       totalPence: pence,
+      /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
+      dearestTotalPence: pence.optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
@@ -1773,6 +1775,12 @@ export const QuotePageLine = z.object({
   giftListPricePence: pence.optional(),
   /** Set on a line that is a service option the customer chose: which one. */
   serviceOption: z.enum(SERVICE_OPTIONS).optional(),
+  /**
+   * Set while the line is one of an either-or pair the customer has not answered: the two lines of one
+   * `group` show together and the customer keeps one, naming the other as declined. `counted` marks
+   * the one the quote's total holds until they choose.
+   */
+  eitherOr: z.object({ group: lineKey, counted: z.boolean() }).optional(),
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
@@ -1953,6 +1961,12 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /**
+       * The first offered line of each either-or pair the customer has answered with the other one.
+       * It is gone from `lines`, and a later choice still names it among its `declined`. A second
+       * line passed over is never listed: a choice that names neither already keeps the first.
+       */
+      declinedOptions: z.array(lineKey).optional(),
       versionId: z.string().uuid().optional(),
       /**
        * The date tiers on offer, Pick a Day first (PRD requirement 21). Empty where the quote offers
@@ -2871,6 +2885,11 @@ export const HandymanQuoteView = z.object({
   withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
+  /**
+   * The either-or options the customer is offered, each in place of one line above. He times and
+   * approves each like a line; `payPence` leaves them out. Absent when the quote has none.
+   */
+  alternatives: z.array(HandymanQuoteLine.extend({ insteadOfLineKey: z.string() })).optional(),
   /** What the draft could not settle, each with how much it could move the quote (PRD requirement 13). */
   openQuestions: z
     .array(z.object({ question: z.string(), impact: z.enum(OPEN_QUESTION_IMPACTS) }))

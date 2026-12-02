@@ -161,6 +161,7 @@ import {
   quotePicksView,
   closeInstantCheckout,
   instantCheckoutTakes,
+  slotFor,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -268,8 +269,9 @@ import {
   ChoiceRefused,
   chargeChoice,
   chargedDue,
+  declinedOptions,
   optionEconomicsLines,
-  keptFor,
+  pickedFor,
   linesOnPage,
   optionMinutes,
   optionsToAdd,
@@ -280,7 +282,7 @@ import {
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
-import { acceptedKeys, recordedQuoteChoices, type QuoteChoices } from './quote-choices';
+import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { customerMediaOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
@@ -620,8 +622,10 @@ async function quoteOnPage(
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const passedOver = declinedOptions(version);
   return {
     versionId: version.id,
+    ...(passedOver.length ? { declinedOptions: passedOver } : {}),
     adjustments: adjustmentsOnPage(version, accepted),
     presentation: await presentationOfVersion(scope, version),
     explanation: words(choices.explanationOf(version)),
@@ -1423,6 +1427,11 @@ async function startCheckout(
    * honoured and recorded exactly as on any checkout.
    */
   instant = false,
+  /**
+   * Customer picks: a named offer, whose held day is sized for the most work she could keep. The part
+   * of the day booked is the one the work she keeps takes.
+   */
+  namedOffer = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
@@ -1438,22 +1447,23 @@ async function startCheckout(
   const booking = await loadJobBooking(scope, standing.jobId);
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
   const answers = await choices.lineAnswersOf(scope, version);
-  const accepted = keptFor(version, request.declined ?? [], answers);
+  const picked = await pickedFor(scope, version, request.declined ?? [], answers);
+  const { accepted } = picked;
   // The welcome gift is done on the same visit: its minutes are booked with the work, as the
   // service options' are.
   const inProgress = await loadOpenCheckout(scope, standing.jobId);
   const gift = await giftFor(
     scope,
     standing,
-    version,
+    picked.version,
     request.gift,
     accepted,
     inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
   );
   const minutes =
-    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    onSiteMinutes(picked.version.lines.filter((line) => accepted.includes(line.lineKey))) +
     (gift?.minutes ?? 0) +
-    (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
+    (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? [])));
   // The same dates the page offered: kept to the customer's window.
   const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
@@ -1466,7 +1476,7 @@ async function startCheckout(
     scope,
     choices,
     version,
-    request,
+    namedOffer && request.slot ? { ...request, slot: slotFor(request.slot, minutes) } : request,
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
@@ -1493,16 +1503,24 @@ async function startCheckout(
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
   }
-  const checkedEconomics = await customerContribution(scope, version, choice.accepted, choice.charged.lines, {
-    paymentOption: request.paymentOption,
-    commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
-    routeBandPence: choice.charged.routeBandPence,
-    gift,
-    extraLines: optionEconomicsLines(
-      choice.options,
-      serviceOptionVatRateBps(version.lines.filter((line) => choice.accepted.includes(line.lineKey))),
-    ),
-  });
+  const checkedEconomics = await customerContribution(
+    scope,
+    choice.version,
+    choice.accepted,
+    choice.charged.lines,
+    {
+      paymentOption: request.paymentOption,
+      commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+      routeBandPence: choice.charged.routeBandPence,
+      gift,
+      extraLines: optionEconomicsLines(
+        choice.options,
+        serviceOptionVatRateBps(
+          choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
+        ),
+      ),
+    },
+  );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
@@ -1966,36 +1984,39 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       : [...(await choices.lineAnswersOf(scope, version))]
           .filter(([, answer]) => answer === 'declined')
           .map(([key]) => key);
-    const accepted = acceptedKeys(version, left);
+    // The version and kept lines come from the charge itself: where she keeps the other either-or
+    // option, the diary must be sized on that option's time, as the checkout sizes it.
+    let chosen: Awaited<ReturnType<typeof chargeChoice>>;
+    try {
+      chosen = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
+    const { version: picked, accepted, charged } = chosen;
     const window = await windowOf(scope, jobId, now);
     const { dates, nextWorkingDay } = insideWindow(
       await picksDiary(
         scope,
         jobId,
-        onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))),
+        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))),
         now,
       ),
       window,
     );
     const reach = priorityPlaces(
-      await choices.tiersOf(scope, version),
+      await choices.tiersOf(scope, picked),
       dates,
       addDays(ukDay(now), 1),
       nextWorkingDay,
       window?.through ?? null,
     );
     if (!reach) return null;
-    try {
-      const { charged } = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
-      return {
-        ...(await chargedDue(scope, version, charged.lines)),
-        premiumPence: charged.premiumPence,
-        through: reach.through,
-      };
-    } catch (error) {
-      if (error instanceof ChoiceRefused) return null;
-      throw error;
-    }
+    return {
+      ...(await chargedDue(scope, picked, charged.lines)),
+      premiumPence: charged.premiumPence,
+      through: reach.through,
+    };
   }
 
   /**
@@ -2033,15 +2054,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const instantView = view.instant ? { ...view.instant, priority } : null;
         if (!declined.length) return { ...view, instant: instantView };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
-        const kept = async (version: QuoteVersionView) => {
-          const { charged } = await chargeChoice(scope, choices, version, { declined });
+        const kept = async (stored: QuoteVersionView) => {
+          const { version, charged } = await chargeChoice(scope, choices, stored, { declined });
           return { due: await chargedDue(scope, version, charged.lines), charged };
         };
         // Whether the booking would take his price on the kept jobs: the same charge, then the same
         // contribution check the checkout runs before it opens (a new payment, no commitment yet).
-        const keptOffer = async (version: QuoteVersionView) => {
+        const keptOffer = async (stored: QuoteVersionView) => {
           try {
-            const { accepted, charged } = await chargeChoice(scope, choices, version, { declined });
+            const { version, accepted, charged } = await chargeChoice(scope, choices, stored, { declined });
             await customerContribution(scope, version, accepted, charged.lines, {
               paymentOption: 'deposit_then_balance',
               commitment: null,
@@ -2057,7 +2078,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               error instanceof CommercialScopeError ||
               error instanceof CommercialEnvelopeError
             )
-              return { ...(await kept(version).catch(() => null))?.due, bookable: false };
+              return { ...(await kept(stored).catch(() => null))?.due, bookable: false };
             throw error;
           }
         };
@@ -2172,6 +2193,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         now,
         choices,
         payments.name === 'stripe',
+        false,
+        true,
       );
     });
   }
@@ -2699,9 +2722,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const standing = await standingOf(scope, token);
         if (!standing) return null;
         if (!standing.version) throw new CheckoutRefused('quote_changed');
-        const version = standing.version;
-        const answers = await choices.lineAnswersOf(scope, version);
-        const accepted = keptFor(version, declined, answers);
+        const answers = await choices.lineAnswersOf(scope, standing.version);
+        const { version, accepted } = await pickedFor(scope, standing.version, declined, answers);
         const charged = await chargeFor(
           scope,
           choices,

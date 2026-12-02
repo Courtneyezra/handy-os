@@ -1736,6 +1736,10 @@ export const quoteLines = pgTable(
     position: integer('position').notNull(),
     /** The line's identity across the versions of one quote. */
     lineKey: text('line_key').notNull(),
+    /** The pair of an either-or choice, of which the customer keeps one: both lines carry the first offered line's key. Null for an ordinary line. */
+    eitherOr: text('either_or'),
+    /** The option of its pair the version does not count: in no total, booking or charge until the customer keeps it. */
+    spare: boolean('spare').notNull().default(false),
     /** Where the line stands: proposed, approved with its version, or accepted or declined by the customer. */
     status: text('status', { enum: QUOTE_LINE_STATUSES }).notNull().default('proposed'),
     description: text('description').notNull(),
@@ -1811,6 +1815,10 @@ export const quoteLines = pgTable(
     within('quote_lines_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
     unique('quote_lines_position_key').on(t.businessId, t.quoteVersionId, t.position),
     unique('quote_lines_line_key').on(t.businessId, t.quoteVersionId, t.lineKey),
+    uniqueIndex('quote_lines_either_or_counted')
+      .on(t.businessId, t.quoteVersionId, t.eitherOr)
+      .where(sql`${t.eitherOr} is not null and not ${t.spare}`),
+    check('quote_lines_spare_check', sql`not ${t.spare} or ${t.eitherOr} is not null`),
     oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
     oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
     oneOf('quote_lines_status_check', t.status, QUOTE_LINE_STATUSES),
@@ -2440,6 +2448,13 @@ export interface FeedPostPart {
   title: string;
   /** What Handy estimated for this part when it was quoted, in minutes: shown beside the handymen's times. */
   estimateMinutes?: number;
+  /**
+   * Set on an either-or option: the place of the part it would replace. It is timed like any part and
+   * left out of every total, since one of the two is done.
+   */
+  insteadOf?: number;
+  /** On both parts of an either-or pair: the quote line it was made from, read to follow the customer's pick. */
+  lineKey?: string;
 }
 
 /** One photo or video on a post: a document of the one object store. */

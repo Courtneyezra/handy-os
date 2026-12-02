@@ -241,14 +241,17 @@ export const FeedPicksView = z.object({
   suggest: z
     .object({
       /**
-       * Handy's labour price to the customer for each minute of Handy's time on the parts: the
-       * labour in Handy's price (after the minimum charge, any discount and rounding) over Handy's
-       * minutes. Not a whole number; null when Handy has no time on the job to measure from.
+       * Handy's labour price to the customer for each minute of Handy's time on the parts as sold
+       * (no either-or option): the labour in Handy's price (after the minimum charge, any discount
+       * and rounding) over Handy's minutes. Not a whole number; null when Handy has no time on the job to measure from.
        */
       labourPencePerMinute: z.number().nonnegative().nullable(),
       /** The labour in Handy's price: what `band` moves, and what his own times re-suggest. */
       handyLabourPence: pence,
-      /** How many parts the job is sold as: `partMinutes` on his offer has exactly this many. */
+      /**
+       * How many parts there are to time, the job as sold and any either-or option beside it:
+       * `partMinutes` on his offer has exactly this many.
+       */
       parts: count,
     })
     .nullable()

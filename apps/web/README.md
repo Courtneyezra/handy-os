@@ -28,7 +28,9 @@ tracker and the web form:
   name, each part with his time, the materials (opened, he changes them) and what he earns for the
   time. He does not see or set the customer's price: his times set it (his minutes at
   `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
-  the range without a suggested rate), his day is the soonest his diary has and his free extra the
+  the range without a suggested rate), an either-or option is a part of its own, named "Or: …", timed
+  like the rest and added to no total until the customer keeps one of the pair (the post then carries
+  only that one), his day is the soonest his diary has and his free extra the
   first on Handy's list. He slides to send, once every part has a time: `feedPutForward` with
   `partMinutes`; a paper plane leaves, the card says Sent, and the Feed moves down to the next job. A
   paid job has his pay and the customer's day on page one and ends on the same card, claimed by
@@ -96,7 +98,9 @@ tracker and the web form:
   itself where it states none, before that button is active; the ticks are not saved. Animations
   are short and stop when the device asks for reduced motion. The edit limits and read-only rates
   are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
-  by `QuoteApproval.test.tsx` and the iPhone journeys.
+  by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
+  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a one-line
+  note says the pay shown leaves it out, and its sheets and the line pickers name it the same way.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
   material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
@@ -223,7 +227,9 @@ tracker and the web form:
   it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
   [price checked before it goes](../../packages/quoting/README.md#a-price-checked-before-it-goes) has
-  a card on the queue showing why, the figure and each line's time: Ben sends it as it stands, or
+  a card on the queue showing why, the figure and each line's time (an either-or option follows as
+  an “Or:” line, which the figure leaves out, and where keeping it costs more the card says up to how
+  much): Ben sends it as it stands, or
   changes a line's time or removes a line and reads the new price before sending. All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
@@ -348,6 +354,9 @@ tracker and the web form:
   - The customer crosses off any unanswered line to save it for another visit (declining it), and the
     last kept line cannot be crossed off.
     Recorded answers remain fixed when a revision adds new lines.
+  - An either-or pair shows as one choice, "Choose one of these two": a radio for each, the counted
+    one picked, and no cross. The total, the visit and the review follow the pick
+    (`src/quote/eitherOr.ts`).
   - Where the quote offers date tiers, they are tiles under "When suits you?", in the old card's
     "Flexible" style: Pick a Day, Flex (Most popular, the default), Relax and Priority (while the diary
     has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and

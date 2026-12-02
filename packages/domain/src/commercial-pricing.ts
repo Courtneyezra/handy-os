@@ -86,7 +86,7 @@ export interface CommercialSnapshot {
   }>;
 
   /** A refused proposal becomes an explicitly recorded standard offer. */
-  fallbackReason?: 'combined_envelope';
+  fallbackReason?: 'combined_envelope' | 'either_or';
 }
 export const commercialLimits = (profile: CommercialProfile) => ({
   segmentBps: 500,

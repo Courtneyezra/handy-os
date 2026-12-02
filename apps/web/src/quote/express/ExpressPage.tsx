@@ -27,6 +27,7 @@ import { MessageCircle, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { clockLabel, pounds, whatsappLink } from '../format';
+import { declinedKeys, keepOption, visitLines } from '../eitherOr';
 import {
   CHIPS,
   COULD_NOT_PRICE,
@@ -178,13 +179,7 @@ export function ExpressPage({
   /** What the customer had chosen when the wallet took the payment. */
   const paidFor = useRef<PaidFor | null>(null);
 
-  const declined = quote.lines
-    .filter(
-      (line) =>
-        line.answer === 'declined' ||
-        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
-    )
-    .map((line) => line.key);
+  const declined = declinedKeys(quote, chosenDeclines);
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
   // welcome gift (which rides on Handy's checkout) is not offered with it.
@@ -647,10 +642,8 @@ export function ExpressPage({
   const leadTiers = instantOn && !priorityOffer ? tiers.filter((tier) => tier.tier !== 'priority') : tiers;
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
   const strip = bookable.slice(0, STRIP_DAYS);
-  const facts = presentationFacts(
-    quote.lines.filter((line) => !declined.includes(line.key)),
-    state.availability,
-  );
+  const onVisit = visitLines(quote.lines, declined);
+  const facts = presentationFacts(onVisit, state.availability);
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
@@ -847,10 +840,7 @@ export function ExpressPage({
                           }
                         }
                         media={view.customerMedia}
-                        lines={quote.lines.filter(
-                          (line) =>
-                            !declined.includes(line.key) && !line.giftListPricePence && !line.serviceOption,
-                        )}
+                        lines={onVisit.filter((line) => !line.giftListPricePence && !line.serviceOption)}
                       />
                     )}
 
@@ -866,7 +856,7 @@ export function ExpressPage({
                       ))}
                     </div>
                     {state.paymentOption === 'deposit_then_balance' &&
-                      quote.lines.some((line) => (line.materialsPence ?? 0) > 0) && (
+                      onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
                         <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
                           Your deposit covers your materials in full, plus a share of the labour.
                         </p>
@@ -887,6 +877,10 @@ export function ExpressPage({
                         setDeclined(
                           declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
                         );
+                        setProblem(null);
+                      }}
+                      onKeep={(line) => {
+                        setDeclined(keepOption(quote.lines, declined, line));
                         setProblem(null);
                       }}
                       gift={
@@ -992,9 +986,7 @@ export function ExpressPage({
             <PickReviewSheet
               offer={pick}
               day={picks.day}
-              jobs={quote.lines
-                .filter((line) => !declined.includes(line.key))
-                .map((line) => line.description)}
+              jobs={onVisit.map((line) => line.description)}
               busy={picks.busy}
               problem={
                 picks.problem ?? (addressNeeded && addressAsked ? REFUSALS.service_address_required! : null)

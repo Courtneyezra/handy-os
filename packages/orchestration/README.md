@@ -69,9 +69,17 @@ decision). The `offers` table and its events stay as the record of what happened
 A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) closes every offer still
 standing on the job as lapsed (`lapseOffersOfRepricedJob`): each was priced for the old work, so its
 held day is released and the handyman's own price withdrawn, exactly as when its hours run out. The
-job's live Feed post is brought to the new version's lines (`reviseJobPost`, `feed_post.revised`):
+job's live Feed post is brought to the new version's lines, each either-or option after the line it
+would replace (`reviseJobPost`, `feed_post.revised`):
 the one case a post's parts change. A guess already set stays where it is, by position. A re-price
 that charges the same touches neither.
+
+### Once the customer keeps one of an either-or pair
+
+The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the other is not sent, the
+kept one is named plainly, totals and a title made from the parts follow it, and only the parts
+shown need a time. The stored parts do not change; the pick is read from the quote's lines each time.
+Proved by `apps/api/src/picks-kept-lines.test.ts`.
 
 ## Matching, and what proves each
 

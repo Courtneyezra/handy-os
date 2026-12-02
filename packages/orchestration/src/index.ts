@@ -257,6 +257,7 @@ export {
   rehomeClaimHold,
   setFreeExtras,
   choosePicksAlerts,
+  slotFor,
   startInstantBooking,
   startPicksClocks,
   vetHandyman,

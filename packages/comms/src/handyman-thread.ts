@@ -388,6 +388,7 @@ async function quoteFigures(scope: BusinessScope, jobId: string) {
       labourPence: quoteLines.labourPence,
       materialsPence: quoteLines.materialsPence,
       adjustmentPence: quoteLines.adjustmentPence,
+      spare: quoteLines.spare,
     })
     .from(quoteLines)
     .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.versionId)))
@@ -395,7 +396,8 @@ async function quoteFigures(scope: BusinessScope, jobId: string) {
   return [
     ...lines.map((line) => ({
       quoteRef: version.quoteId,
-      line: line.description,
+      // An either-or option not kept is named as one, so it is never read as part of the total.
+      line: line.spare ? `Either-or option, not in the total: ${line.description}` : line.description,
       amount: pounds(line.labourPence + line.materialsPence + line.adjustmentPence),
     })),
     { quoteRef: version.quoteId, line: 'total', amount: pounds(version.totalPence) },

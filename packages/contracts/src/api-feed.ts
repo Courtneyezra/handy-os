@@ -73,8 +73,17 @@ export const FeedGuessView = FeedPerson.extend({ minutes });
 
 /** One part to guess: a line of the job as it was sold, or the whole of a single-part post. */
 export const FeedPartView = z.object({
+  /**
+   * Its place in the post as posted, which a guess names. The one of an either-or pair the customer
+   * passed over is not sent, so the numbers may skip: it is not the part's place in `parts`.
+   */
   part: count,
   title: z.string(),
+  /**
+   * Set on an either-or option until the customer keeps one of the pair: the `part` it would
+   * replace. He times it too, and no total adds it.
+   */
+  insteadOf: count.optional(),
   /** His own time for this part, once set. Locked. */
   yourMinutes: minutes.nullable(),
   /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
