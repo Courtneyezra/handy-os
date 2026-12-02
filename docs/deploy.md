@@ -113,6 +113,8 @@ coerce unknown to failed or replay it to make rollback appear complete.
 
 The same `CLERK_PUBLISHABLE_KEY` is passed into the web build, as `VITE_CLERK_PUBLISHABLE_KEY` on every service that builds the image; `railway.ts` sets it. It is a public key. Secret keys stay in Railway's variables and are not written into the image. The `web` service is given no provider secret at all.
 
+Analytics are optional. Set `VITE_POSTHOG_KEY` (PostHog's public project key, the one the website uses) and, if the project is not on the EU cloud, `VITE_POSTHOG_HOST` as variables of the `web` service; they are build arguments, so redeploy after setting them. With no key the app loads and sends nothing. It sends a page view named by its route with ids left out, never a quote token, name, address or message; recordings stay off unless the person agrees.
+
 ## What is ready, and what is not
 
 Handyman notices use session text while WhatsApp is open. The proposed `handy_handyman_notice`
