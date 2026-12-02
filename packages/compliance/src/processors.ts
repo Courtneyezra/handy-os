@@ -113,23 +113,6 @@ export const PROCESSORS: readonly Processor[] = [
       'Confirm terms forbidding training until the scripts are retired; send no production-sourced fixture',
   },
   {
-    id: 'posthog',
-    name: 'PostHog',
-    purpose:
-      'Counting visits to the public website and which pages are read, so we know which pages bring in work. It sets one cookie to tell one visit from another, records no session and shows no advertising; a visitor can switch it off from any page',
-    data: [
-      'page address and referrer',
-      'approximate location from the connection',
-      'browser type',
-      'a visit identifier kept in the visitor’s browser',
-    ],
-    location: 'United States (PostHog Cloud US); UK International Data Transfer Addendum',
-    noTraining: true,
-    status: 'in_use',
-    agreement:
-      "PostHog's data processing agreement, with the UK addendum, accepted for the US Cloud project before the key is set; visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track",
-  },
-  {
     id: 'stripe',
     name: 'Stripe',
     purpose: 'Card payments in: deposits, balances and refunds',
@@ -239,15 +222,17 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the quote page and the app, to see which pages are used. It records a page name for each visit, never a name, address or message. Screen recordings stay off unless a person agrees',
+      'Counting visits to the public website, the quote page and the app, to see which pages are used and bring in work. The website sets one cookie to tell one visit from another; the quote page and the app record a page name for each visit, never a name, address or message. No advertising. Screen recordings stay off unless a person agrees; a website visitor can switch counting off from any page',
     data: [
       'for every visitor: their IP address, browser details and an anonymous visitor identifier',
-      'for a person who agrees to a screen recording: the screen, with every word and field hidden',
+      'on the website: page address, referrer and approximate location from the connection',
+      'for a person who agrees to a screen recording on the app: the screen, with every word and field hidden',
     ],
-    location: 'European Union (PostHog Cloud EU)',
+    location:
+      'Public website: United States (PostHog Cloud US); quote page and app: European Union (PostHog Cloud EU); UK International Data Transfer Addendum for the US project',
     noTraining: true,
     status: 'in_use',
     agreement:
-      'PostHog DPA; confirm the project is the EU region and that recordings stay off unless a person agrees; the key is set as VITE_POSTHOG_KEY on the web build',
+      "PostHog's data processing agreement, with the UK addendum for the US Cloud project, accepted before the website key is set; the quote page and app use the EU project through VITE_POSTHOG_KEY on the web build, with recordings off unless a person agrees; website visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track",
   },
 ];
