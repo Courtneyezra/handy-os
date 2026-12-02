@@ -1978,6 +1978,16 @@ export const quotePriceLocks = pgTable(
 // ---------------------------------------------------------------- the diary
 
 /**
+ * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
+ * Priority books it: the version and the words shown, and when she made it.
+ */
+export interface EarlyStartRequest {
+  version: number;
+  wording: string;
+  requestedAt: string;
+}
+
+/**
  * A place in a handyman's diary for a job: the days it takes and the part of each day. `held` keeps
  * it until `hold_expires_at` (what for: `BOOKING_STATUSES`); `confirmed` is booked. The one resolver
  * (packages/scheduling) takes both off what his days can offer.
@@ -2017,11 +2027,7 @@ export const bookings = pgTable(
      * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
      * a Priority booking records it: the version and the words shown, and when. Null for any other.
      */
-    earlyStartRequest: jsonb('early_start_request').$type<{
-      version: number;
-      wording: string;
-      requestedAt: string;
-    }>(),
+    earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
      * A move the desk has asked for and that is still open: to another handyman on the same day, or
      * to another day the customer picks. All four are set together and cleared together when the
@@ -2986,6 +2992,16 @@ export const jobClaims = pgTable(
     minutes: integer('minutes').notNull(),
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
+    /**
+     * Her express request to start inside the cancellation period, made with Priority at checkout and
+     * kept on every place the claim holds or books. Null for any other.
+     */
+    earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
+    /**
+     * The last day Priority was sold for: a paid, unclaimed day moves only up to it. Null for any
+     * booking that is not Priority with no day picked.
+     */
+    priorityThrough: date('priority_through'),
     urgent: boolean('urgent').notNull().default(false),
     /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
     openedAt: at('opened_at'),

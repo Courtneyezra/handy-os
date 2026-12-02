@@ -9,7 +9,6 @@ import {
   resolveApprovedTemplate,
   sendMessage,
   sendResultOf,
-  unrecordedInboundSince,
   type GateDeps,
   type OutboundMessage,
   type PreparedThrough,
@@ -237,9 +236,7 @@ async function followUpDue(
   const page = await quotePageStepsOf(scope, versionId);
   if (page.names.has('paid')) return null;
 
-  if (await customerWroteAfter(scope, partyId, anchor.seq)) return null;
-  // A message of theirs that intake kept but could not record is not among the turns above.
-  if (await unrecordedInboundSince(scope, partyId, anchor.at)) return null;
+  if (await customerWroteAfter(scope, partyId, anchor)) return null;
 
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
   const conversation = await conversationOf(scope, partyId);

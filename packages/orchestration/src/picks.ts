@@ -90,6 +90,7 @@ import {
   onSiteMinutes,
   ownPricePayByPound,
   PICKS_APPROVER,
+  priorityPlaces,
   priorityReachEnds,
   proposeOwnPrice,
   reviewReleasedAt,
@@ -631,6 +632,10 @@ export async function benOwnsJob(scope: BusinessScope, jobId: string, now: Date)
   return 'ben';
 }
 
+/** Why an unclaimed paid job is Ben's: a Priority one is due sooner, and his card says so. */
+const unclaimedReason = ({ priorityThrough }: Pick<ClaimRow, 'priorityThrough'>) =>
+  priorityThrough ? ('unclaimed_priority' as const) : ('unclaimed' as const);
+
 /** A paid job still unclaimed thirty minutes after it went up: Ben is alerted. */
 export async function alertUnclaimed(
   scope: BusinessScope,
@@ -643,7 +648,7 @@ export async function alertUnclaimed(
     .from(jobClaims)
     .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId)));
   if (!claim || claim.status !== 'open') return 'skipped';
-  await raiseUnassigned(scope, { jobId: claim.jobId, reason: 'unclaimed', by: PICKS, at: now });
+  await raiseUnassigned(scope, { jobId: claim.jobId, reason: unclaimedReason(claim), by: PICKS, at: now });
   return 'alerted';
 }
 
@@ -1128,20 +1133,10 @@ export async function instantDays(
 }
 
 /**
- * When Handy's price's page says the job can start: the first day it offers to book, and whether that
- * day keeps Handy AI's promise of done within `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today), as
- * the page words it (apps/web's `handyAiWindow`); null when it offers no day. The page's days are its
- * calendar's: the eligible handymen's days for the lines she keeps, kept to her window, and where the
- * version carries date tiers, only the days Flex and Pick a Day offer of them (`tierDays`; Priority's
- * reach is no calendar day), worked out as apps/api's view and apps/web's `calendarDays` do. What the
- * desk says of the page's dates reads this.
+ * What Handy's price's page works its days from: the eligible handymen's diary for the lines she
+ * keeps, kept to her window, and the version's date tiers.
  */
-export async function instantPageStart(
-  scope: BusinessScope,
-  jobId: string,
-  version: QuoteVersionView,
-  now: Date,
-): Promise<{ day: string; withinWindow: boolean } | null> {
+async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
   const diary = await picksDiary(scope, jobId, onSiteMinutes(kept), now);
   const [job] = await scope.tx
@@ -1165,12 +1160,48 @@ export async function instantPageStart(
       })),
     };
   });
-  const firstDay = addDays(ukDay(now), 1);
-  const priorityEnds = priorityReachEnds(
+  return {
+    dates,
     tiers,
-    firstDay,
-    inside(diary.nextWorkingDay) ? diary.nextWorkingDay : null,
+    firstDay: addDays(ukDay(now), 1),
+    nextWorkingDay: inside(diary.nextWorkingDay) ? diary.nextWorkingDay : null,
+    windowEnds: window.whole ? null : window.through,
+  };
+}
+
+/** Whether Handy's price's page offers Priority now (apps/api's view): what the desk may say of it. */
+export async function instantPagePriority(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<boolean> {
+  const { tiers, dates, firstDay, nextWorkingDay, windowEnds } = await instantPageDiary(
+    scope,
+    jobId,
+    version,
+    now,
   );
+  return priorityPlaces(tiers, dates, firstDay, nextWorkingDay, windowEnds) !== null;
+}
+
+/**
+ * When Handy's price's page says the job can start: the first day it offers to book, and whether that
+ * day keeps Handy AI's promise of done within `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today), as
+ * the page words it (apps/web's `handyAiWindow`); null when it offers no day. The page's days are its
+ * calendar's: the eligible handymen's days for the lines she keeps, kept to her window, and where the
+ * version carries date tiers, only the days Flex and Pick a Day offer of them (`tierDays`; Priority's
+ * reach is no calendar day), worked out as apps/api's view and apps/web's `calendarDays` do. What the
+ * desk says of the page's dates reads this.
+ */
+export async function instantPageStart(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<{ day: string; withinWindow: boolean } | null> {
+  const { dates, tiers, firstDay, nextWorkingDay } = await instantPageDiary(scope, jobId, version, now);
+  const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
   const offered = tiers.length
     ? tiers
         .filter((tier) => tier.tier === 'flex' || tier.tier === 'pick_a_day')
@@ -1198,8 +1229,10 @@ export async function offerDaysFor(
   return open.filter((slot) => days.includes(slot.day));
 }
 
-/** The day a claim is for, and how long its work takes. */
-type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes'>;
+/** The day a claim is for, how long its work takes, and her request to start early with it. */
+type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'>;
+/** A claim's day, and the last day Priority promised where it was sold so. */
+type ClaimTerms = ClaimDay & Pick<ClaimRow, 'priorityThrough'>;
 
 /** A paid day stays held past the last day its work could reach, so it never lapses before the visit. */
 const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
@@ -1250,10 +1283,36 @@ async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, un
         minutes,
         by,
         holdMinutes: (until.getTime() - now.getTime()) / MINUTE,
+        ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
       },
       now,
     );
   }
+  return null;
+}
+
+/**
+ * Hold a paid claim's day until somebody has the job: its own day first, in whichever diary can take
+ * it. She picked no day for Priority, so where its own is gone the claim moves to the soonest other
+ * open day up to the last one promised. The claim as it now stands, or null, with nothing changed,
+ * when no diary can keep her to it.
+ */
+async function holdPaidDay(
+  scope: BusinessScope,
+  claim: ClaimRow,
+  by: Actor,
+  now: Date,
+): Promise<ClaimRow | null> {
+  if (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now)) return claim;
+  const { priorityThrough } = claim;
+  if (!priorityThrough) return null;
+  const { dates } = await picksDiary(scope, claim.jobId, claim.minutes, now);
+  for (const { day, slots } of dates.filter((date) => date.day <= priorityThrough))
+    for (const slot of slots) {
+      const moved = { ...claim, day, slot };
+      if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now))
+        return setClaim(scope, claim, { day, slot }, by, now);
+    }
   return null;
 }
 
@@ -1285,8 +1344,9 @@ async function releaseClaimDay(
 
 /**
  * A day shut in the diary holding a paid, unclaimed job's day: hold it in another diary that can take
- * it. Where none can, nothing is left to claim: the claim is cancelled and the job is Ben's, as paid
- * with no date. `not_claim` when no paid claim waits to be claimed.
+ * it, or for Priority on another day it promised (`holdPaidDay`). Where none can, nothing is left to
+ * claim: the claim is cancelled and the job is Ben's, as paid with no date. `not_claim` when no paid
+ * claim waits to be claimed.
  */
 export async function rehomeClaimHold(
   scope: BusinessScope,
@@ -1296,7 +1356,7 @@ export async function rehomeClaimHold(
   await lockJob(scope, jobId);
   const claim = await liveClaimOf(scope, jobId);
   if (claim?.status !== 'open') return 'not_claim';
-  if (await holdClaimDay(scope, claim, PICKS, paidHoldEnds(claim), now)) return 'moved';
+  if (await holdPaidDay(scope, claim, PICKS, now)) return 'moved';
   await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
   await releaseClaimDay(scope, jobId, 'slot_taken', PICKS, now);
   await raisePaidWithoutDate(scope, { jobId, by: PICKS, at: now });
@@ -1311,8 +1371,22 @@ export async function rehomeClaimHold(
  */
 export async function startInstantBooking(
   scope: BusinessScope,
-  /** `minutes`: the on-site time of the lines the customer kept; every line's when not given. */
-  input: { jobId: string; day: string; slot: DiarySlot; by: Actor; minutes?: number; holdMinutes?: number },
+  /**
+   * `minutes`: the on-site time of the lines the customer kept; every line's when not given.
+   * `earlyStartRequest`: Priority's express request to start inside the cancellation period, which
+   * the claim keeps for whichever handyman's place it holds or books.
+   * `priorityThrough`: Priority with no day picked: the last day it promises, which the claim keeps.
+   */
+  input: {
+    jobId: string;
+    day: string;
+    slot: DiarySlot;
+    by: Actor;
+    minutes?: number;
+    holdMinutes?: number;
+    earlyStartRequest?: { version: number; wording: string };
+    priorityThrough?: string | null;
+  },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
   const job = await lockJob(scope, input.jobId);
@@ -1327,9 +1401,12 @@ export async function startInstantBooking(
   const live = await liveClaimOf(scope, input.jobId);
   if (live && live.status !== 'awaiting_payment') throw new PicksBookRefusal('already_accepted');
   const until = new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * MINUTE);
+  const earlyStartRequest = input.earlyStartRequest
+    ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
+    : null;
   const held = await holdClaimDay(
     scope,
-    { jobId: input.jobId, day: input.day, slot, minutes },
+    { jobId: input.jobId, day: input.day, slot, minutes, earlyStartRequest },
     input.by,
     until,
     now,
@@ -1345,6 +1422,8 @@ export async function startInstantBooking(
     day: input.day,
     slot,
     minutes,
+    earlyStartRequest,
+    priorityThrough: input.priorityThrough ?? null,
     createdAt: now,
   });
   await appendEvent(scope, {
@@ -1397,7 +1476,8 @@ async function setClaim(
       bookingId: next.bookingId ?? null,
       barsUntil: next.barsUntil ? next.barsUntil.toISOString() : null,
     },
-    idempotencyKey: `job_claim.changed:${claim.id}:${next.status}:${next.checkoutId ?? '-'}:${now.toISOString()}`,
+    // A moved day is its own change, even at the instant of the claim's last one.
+    idempotencyKey: `job_claim.changed:${claim.id}:${next.status}:${next.checkoutId ?? '-'}:${now.toISOString()}${change.day ? `:${next.day}:${next.slot}` : ''}`,
     occurredAt: now,
     jobId: claim.jobId,
   });
@@ -1491,9 +1571,10 @@ export async function instantBookingPaid(
   const open = { status: 'open', openedAt: now, closedAt: null } as const;
   let dated = false;
   if (!lead) {
-    dated = !!(await holdClaimDay(scope, claim, PICKS, paidHoldEnds(claim), now));
-    if (dated) {
-      await setClaim(scope, claim, open, PICKS, now);
+    const held = await holdPaidDay(scope, claim, PICKS, now);
+    dated = held !== null;
+    if (held) {
+      await setClaim(scope, held, open, PICKS, now);
       await afterOpened(scope, input.jobId, claim.id, now);
       await enqueueJob(
         scope,
@@ -1531,12 +1612,11 @@ async function bookForLead(
   contractorPartyId: string,
   now: Date,
 ): Promise<boolean> {
-  const day = { jobId: claim.jobId, day: claim.day, slot: claim.slot, minutes: claim.minutes };
   let bookingId: string;
   try {
     // A savepoint: a refused day leaves the held one as it was, and the payment still settles.
     bookingId = await scope.tx.transaction((tx) =>
-      bookPaidDay({ ...scope, tx }, { ...day, contractorPartyId, by: PICKS }, now),
+      bookPaidDay({ ...scope, tx }, { claim, contractorPartyId, by: PICKS }, now),
     );
   } catch (error) {
     if (error instanceof SlotUnavailableError) return false;
@@ -1599,18 +1679,7 @@ export async function claimJob(
   // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
   const standing = await loadJobBooking(scope, input.jobId);
   try {
-    bookingId = await bookPaidDay(
-      scope,
-      {
-        jobId: input.jobId,
-        contractorPartyId: input.contractorPartyId,
-        day: claim.day,
-        slot: claim.slot,
-        minutes: claim.minutes,
-        by,
-      },
-      now,
-    );
+    bookingId = await bookPaidDay(scope, { claim, contractorPartyId: input.contractorPartyId, by }, now);
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
@@ -1676,25 +1745,14 @@ export async function dropClaim(
     by,
     now,
   );
-  const repostId = await repostUrgent(
-    scope,
-    {
-      jobId: input.jobId,
-      day: claim.day,
-      slot: claim.slot,
-      minutes: claim.minutes,
-      checkoutId: claim.checkoutId,
-    },
-    by,
-    now,
-  );
+  const repostId = await repostUrgent(scope, claim, by, now);
   return { barredUntil: bars, claimId: repostId };
 }
 
 /** A paid job put back up on the Feed, urgent, on the same day: alerted, timed, and on Ben's list. */
 async function repostUrgent(
   scope: BusinessScope,
-  input: { jobId: string; day: string; slot: DiarySlot; minutes: number; checkoutId: string | null },
+  input: ClaimTerms & Pick<ClaimRow, 'checkoutId'>,
   by: Actor,
   now: Date,
   reason: 'dropped_claim' | 'unclaimed' = 'dropped_claim',
@@ -1709,6 +1767,8 @@ async function repostUrgent(
     slot: input.slot,
     minutes: input.minutes,
     checkoutId: input.checkoutId,
+    earlyStartRequest: input.earlyStartRequest,
+    priorityThrough: input.priorityThrough,
     urgent: true,
     openedAt: now,
     createdAt: now,
@@ -1723,7 +1783,12 @@ async function repostUrgent(
     jobId: input.jobId,
   });
   await afterOpened(scope, input.jobId, repostId, now);
-  await raiseUnassigned(scope, { jobId: input.jobId, reason, by: PICKS, at: now });
+  await raiseUnassigned(scope, {
+    jobId: input.jobId,
+    reason: reason === 'unclaimed' ? unclaimedReason(input) : reason,
+    by: PICKS,
+    at: now,
+  });
   return repostId;
 }
 
@@ -1745,9 +1810,10 @@ export async function putBackOnFeed(
   const live = await liveClaimOf(scope, input.jobId);
   if (job.stage === 'accepted') {
     if (live?.status !== 'open') return null;
-    if (!(await holdClaimDay(scope, live, input.by, paidHoldEnds(live), now))) return null;
-    await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
-    return { claimId: await repostUrgent(scope, live, input.by, now, 'unclaimed') };
+    const held = await holdPaidDay(scope, live, input.by, now);
+    if (!held) return null;
+    await setClaim(scope, held, { status: 'cancelled', closedAt: now }, input.by, now);
+    return { claimId: await repostUrgent(scope, held, input.by, now, 'unclaimed') };
   }
   if (live?.status === 'open') return { claimId: live.id };
   const booking = await loadJobBooking(scope, input.jobId);
@@ -1762,6 +1828,10 @@ export async function putBackOnFeed(
       slot: booking.slot as DiarySlot,
       minutes,
       checkoutId: live?.checkoutId ?? null,
+      earlyStartRequest: booking.earlyStartRequest,
+      // A day moved past Priority's promise since is an ordinary booked day.
+      priorityThrough:
+        live?.priorityThrough && booking.firstDay <= live.priorityThrough ? live.priorityThrough : null,
     },
     input.by,
     now,
@@ -1914,6 +1984,7 @@ export async function feedPicksOf(
     action,
     why,
     urgent: !!claim?.urgent && claim.status === 'open',
+    priority: paid && !!claim.priorityThrough,
     handyPricePence: paid ? null : guide.handyPricePence,
     handyPayPence: guide.handyPayPence,
     day: claim && claim.status !== 'awaiting_payment' ? claim.day : null,
@@ -2130,6 +2201,7 @@ export async function quotePicksView(
       kind: 'instant',
       day: claim.day,
       slot: claim.slot,
+      priority: claim.priorityThrough !== null,
       handyman: holder[0] ? { firstName: greetingFirstName(holder[0].name) ?? 'Your handyman' } : null,
     };
   } else if (lead) {
@@ -2152,6 +2224,7 @@ export async function quotePicksView(
         kind: 'offer',
         day: won.day,
         slot: won.slot,
+        priority: false,
         handyman: { firstName: greetingFirstName(won.name) ?? 'Your handyman' },
       };
   }
@@ -2183,6 +2256,8 @@ export async function quotePicksView(
             fastTrack: instantPrice?.premiumPence ? { premiumPence: instantPrice.premiumPence } : null,
             checkFirst: sale.checkFirst,
             days: await instantDays(scope, jobId, now),
+            // The price page prices it on the lines she keeps (apps/api).
+            priority: null,
           }
         : null,
     guide: instant ? null : { lowPence: guide.lowPence, highPence: guide.highPence },

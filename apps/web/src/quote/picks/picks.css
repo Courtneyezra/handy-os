@@ -196,6 +196,54 @@
   cursor: pointer;
 }
 
+/* Handy's card with two promises: a row each, with its own price. */
+.pk-promises {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pk-promise {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--white) 20%, transparent);
+  background: color-mix(in srgb, var(--white) 6%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pk-promise[aria-checked='true'] {
+  border-color: var(--quote-yellow);
+  background: color-mix(in srgb, var(--quote-yellow) 14%, transparent);
+  font-weight: 700;
+}
+.pk-promise-ring {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--slate-400);
+}
+.pk-promise[aria-checked='true'] .pk-promise-ring {
+  border: 5px solid var(--quote-yellow);
+}
+.pk-promise-words {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+}
+.pk-promise-price {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 /* "Why this price?", inside the instant price's card. */
 .pk-why {
   margin-top: 10px;

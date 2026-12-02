@@ -103,6 +103,37 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await shot(page, info, 'picks-01b-instant-booked');
 });
 
+// The founder's ruling: Priority is a faster Handy's price, done within 48 hours with no day picked,
+// and Review and pay asks for the early start before taking payment. Nothing is booked here, so the
+// test after this one has the same quote to itself.
+test('Handy’s price offers Priority within 48 hours beside the week, with a price each', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
+  const promises = page.getByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
+  const week = promises.getByRole('radio', { name: /^Within 7 days/ });
+  const sooner = promises.getByRole('radio', { name: /^Priority · within 48 hours/ });
+  await expect(week).toBeChecked();
+  await expect(bookBar(page)).toContainText('Within 7 days');
+  await sooner.tap();
+  await expect(sooner).toBeChecked();
+  await expect(bookBar(page)).toContainText('Within 48 hours');
+  await promises.scrollIntoViewIfNeeded();
+  await shot(page, info, 'picks-01f-priority-card');
+
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await expect(review.getByRole('region', { name: 'Done within 48 hours' })).toBeVisible();
+  await expect(pay).toBeDisabled();
+  await review.getByRole('checkbox').check();
+  await expect(pay).toBeEnabled();
+  await shot(page, info, 'picks-01g-priority-review');
+});
+
 // A bug fixed: on a quote with date tiers the page sent Pick a Day without its day, and the
 // booking refused it ("Those dates are no longer on offer").
 test('Handy’s price on a quote with date tiers, booked on the Pick a Day day the sheet shows', async ({

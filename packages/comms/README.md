@@ -70,7 +70,8 @@ the same card for a message whose tries ended without it ([deploy order](../../d
 
 A kept message is not among the turns, so a reader asking whether the customer has written since
 also asks `unrecordedInboundSince`: a row from one of their numbers still waiting or given up on. The
-quote follow-ups do (`apps/worker/src/quote-follow-up.ts`).
+quote follow-ups and Ben's quiet-quote watch both ask it through @handy-os/quoting's
+`customerWroteAfter` (`packages/quoting/src/follow-up-record.ts`).
 
 Proved by `src/inbound.test.ts` ("a message intake could not take in") and
 `apps/api/src/webhooks.test.ts`.

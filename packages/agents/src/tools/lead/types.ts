@@ -273,7 +273,8 @@ export interface QuoteSummary {
 /**
  * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now with no day of her
  * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
- * inside it, otherwise from that day, and with no day at all, none to book online. `guide`: Handy's
+ * inside it, otherwise from that day, and with no day at all, none to book online; its one date option
+ * is Priority, a faster Handy's price, while the page offers it. `guide`: Handy's
  * guide range and the handymen's own prices to pick from. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
  * where the quote carries them).

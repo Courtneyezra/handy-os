@@ -298,9 +298,10 @@ export interface HoldRequest {
   holdMinutes?: number;
   /**
    * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), with
-   * the version and the words they were shown. Kept on the booking with when it was made.
+   * the version and the words they were shown. Kept on the booking with when it was made: `requestedAt`,
+   * or now when the request is made with this hold.
    */
-  earlyStartRequest?: { version: number; wording: string };
+  earlyStartRequest?: { version: number; wording: string; requestedAt?: string };
 }
 
 export interface HeldSlot {
@@ -405,7 +406,11 @@ export async function holdSlot(
     holdExpiresAt,
     startsAt: bookedStart(days[0]!, slot, capacities[0]?.window),
     earlyStartRequest: input.earlyStartRequest
-      ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
+      ? {
+          version: input.earlyStartRequest.version,
+          wording: input.earlyStartRequest.wording,
+          requestedAt: input.earlyStartRequest.requestedAt ?? now.toISOString(),
+        }
       : null,
   });
   await appendEvent(scope, {

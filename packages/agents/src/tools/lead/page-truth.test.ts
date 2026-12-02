@@ -137,6 +137,23 @@ describe("read_quote and the customer's own page", () => {
     }
   });
 
+  // Ruling 284: Priority is offered only with confirmed room, which is the page offering it now.
+  it('lets Priority be sent word for word while the page offers it, and never otherwise', async () => {
+    type Read = { pageSentences: Record<string, string>; note: string };
+    const { ctx } = context({ ...INSTANT, dateOptions: ['priority'] });
+    const offered = (await read(ctx)).result as Read;
+    expect(offered.note).toMatch(/only when they asked for sooner or said it is urgent/);
+    expect(offered.note).toMatch(/send pageSentences\.priority word for word/);
+    const sentence = offered.pageSentences.priority!;
+    expect((await send(ctx, sentence)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(sentence);
+
+    const { ctx: without } = context(INSTANT);
+    const plain = (await read(without)).result as Read;
+    expect(plain.pageSentences.priority).toBeUndefined();
+    expect(plain.note).not.toMatch(/Priority/);
+  });
+
   it('tells the lead to hand a booking on an instant page with no dates online to Ben', async () => {
     const { ctx } = context({ ...INSTANT, windowDays: null, firstDay: null });
     const result = (await read(ctx)).result as { note: string };

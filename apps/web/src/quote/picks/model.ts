@@ -41,6 +41,8 @@ export interface PicksModel {
     checkFirst: boolean;
     /** The days an eligible handyman could start it, soonest first. */
     days: { day: string; slots: QuotePickOffer['slot'][] }[];
+    /** Handy's price done faster, with no day picked: its price and last day. Null where not offered. */
+    priority: NonNullable<QuotePicksView['instant']>['priority'];
   } | null;
   guide: { lowPence: number; highPence: number } | null;
   offers: PickOffer[];
@@ -85,6 +87,7 @@ export function modelOf(view: QuotePicksView): PicksModel {
           fastTrack: view.instant.fastTrack !== null,
           checkFirst: view.instant.checkFirst,
           days: view.instant.days,
+          priority: view.instant.priority,
         }
       : null,
     guide: view.guide,
