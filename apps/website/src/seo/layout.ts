@@ -1,15 +1,8 @@
 /**
- * SEO landing-page HTML shell — the shared document skeleton for all
- * server-rendered T1/T2/T3 pages. Pure string assembly, no I/O.
- *
- * Given the semantic parts of a page (title, meta, canonical, OG tags,
- * JSON-LD blocks, body), it returns a complete, crawlable `<!doctype html>`
- * document with a premium, brand-matched, mobile-first inline stylesheet.
- *
- * The look mirrors the React HandymanLanding page: navy (#1B2A4A) gradient
- * heroes, amber (#F5A623) accents + CTAs, bold large headings, rounded cards,
- * slate neutrals and green for trust/success. Everything is inlined so a page
- * makes zero external requests and renders instantly for crawlers.
+ * The HTML shell every page is written into: meta, canonical, OG tags, JSON-LD, one inline
+ * stylesheet (navy, amber, slate) and the header and footer. Pure string assembly. The only scripts
+ * and requests a page makes are the visit counter (analytics.ts) and the form and gallery scripts
+ * the page itself carries; there are no fonts and no images.
  */
 
 import { SEO_BRAND } from './contract';
@@ -17,8 +10,6 @@ import { analyticsFooter, analyticsHead } from '../analytics';
 import { escapeHtml, jsonLd as serializeJsonLd } from '../html';
 import { site } from '../config';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
-
-export { escapeHtml };
 
 export interface OgTag {
   property: string; // e.g. "og:title", "og:type"
@@ -40,18 +31,11 @@ export interface LayoutParts {
   bodyHtml: string;
   /** When true, emit robots noindex,follow. */
   noindex?: boolean;
-  /**
-   * Absolute URL of the page's hero/social image. When present, emits
-   * og:image + twitter:image (summary_large_image) so shared links preview
-   * with the trade photo. City hub passes the "handyman" hero.
-   */
-  imageUrl?: string;
   /** Quote CTA URL for header / sticky bar. Defaults to "/". */
   ctaHref?: string;
   /** Contextual WhatsApp URL for the Ben sticky. Defaults to the generic message. */
   waHref?: string;
   /** City-specific Google review count for the footer trust line; displayed as "N+". */
-  reviewCount?: number;
 }
 
 const INLINE_STYLE = `
@@ -99,7 +83,9 @@ form.enquiry{max-width:760px;margin:0 auto;display:grid;gap:12px;position:relati
 .form-status.bad{color:#b91c1c}
 .form-note{font-size:13px;color:var(--muted);margin:0}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
-.gallery img,.gallery video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--radius)}
+.gallery img,.gallery video,.team-list img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:var(--radius)}
+.gallery figure,.team-list figure{margin:0}.gallery figcaption,.team-list figcaption{font-size:13px;color:var(--muted);margin-top:6px}
+.team-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}.team-list img{aspect-ratio:1/1}
 .linkbtn{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .signin{font-weight:600;font-size:15px;color:var(--slate);white-space:nowrap}
 .futil a{color:inherit;text-decoration:underline;text-underline-offset:2px}
@@ -162,7 +148,6 @@ header.site .container{gap:12px}
 .btn-wa{background:#25D366;color:#fff;font-weight:800}
 .btn-wa:hover{background:#1eb457}
 
-/* split hero: copy + crisp image card (no muddy scrim) */
 .hero-split .hero-inner{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center;padding:56px 20px 64px}
 .hero-media{position:relative}
 .hero-media::after{content:"";position:absolute;left:22px;bottom:-14px;right:22px;height:40px;background:rgba(245,166,35,.25);filter:blur(26px);border-radius:50%;z-index:-1}
@@ -329,21 +314,19 @@ export function renderLayout(parts: LayoutParts): string {
     jsonLdBlocks = [],
     bodyHtml,
     noindex = false,
-    imageUrl,
     ctaHref = '/',
     waHref,
-    reviewCount,
   } = parts;
-  const footerReviews = reviewCount != null ? `${reviewCount}+` : escapeHtml(SEO_BRAND.reviewCount);
 
   const bookHref = escapeHtml(ctaHref);
   const benWa = escapeHtml(
     waHref || businessWhatsAppUrl('Hi, I have a question about your handyman service'),
   );
 
-  const robots = noindex
-    ? '\n    <meta name="robots" content="noindex,follow">'
-    : '\n    <meta name="robots" content="index,follow">';
+  const robots =
+    noindex || !site().indexable
+      ? '\n    <meta name="robots" content="noindex,follow">'
+      : '\n    <meta name="robots" content="index,follow">';
 
   const ogHtml = ogTags
     .map((t) => `    <meta property="${escapeHtml(t.property)}" content="${escapeHtml(t.content)}">`)
@@ -352,17 +335,6 @@ export function renderLayout(parts: LayoutParts): string {
   const ldHtml = jsonLdBlocks
     .map((block) => `    <script type="application/ld+json">${serializeJsonLd(block)}</script>`)
     .join('\n');
-
-  const imageHtml = imageUrl
-    ? [
-        `    <meta property="og:image" content="${escapeHtml(imageUrl)}">`,
-        `    <meta property="og:image:alt" content="${escapeHtml(title)}">`,
-        '    <meta name="twitter:card" content="summary_large_image">',
-        `    <meta name="twitter:title" content="${escapeHtml(title)}">`,
-        `    <meta name="twitter:description" content="${escapeHtml(metaDescription)}">`,
-        `    <meta name="twitter:image" content="${escapeHtml(imageUrl)}">`,
-      ].join('\n')
-    : '';
 
   const brand = escapeHtml(SEO_BRAND.name);
   const brandMark = `<svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#F5A623"/><path d="M10 8h3.6v6.2h4.8V8H22v16h-3.6v-6.6h-4.8V24H10z" fill="#1B2A4A"/></svg><span class="wordmark">${brand}</span>`;
@@ -385,7 +357,7 @@ export function renderLayout(parts: LayoutParts): string {
     <meta property="og:title" content="${escapeHtml(title)}">
     <meta property="og:description" content="${escapeHtml(metaDescription)}">
     <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
-${ogHtml}${imageHtml ? `\n${imageHtml}` : ''}
+${ogHtml}
     <style>${INLINE_STYLE}</style>
 ${ldHtml}
 ${analyticsHead()}
@@ -403,7 +375,7 @@ ${bodyHtml}
     <footer class="site">
         <div class="container">
             <p class="fbrand">${brandMark}</p>
-            <p><strong style="color:var(--slate)">${escapeHtml(SEO_BRAND.insured)}</strong> &middot; ${escapeHtml(SEO_BRAND.ratingValue)}&#9733; from ${footerReviews} Google reviews &middot; Fixed quotes, no call-out charge.</p>
+            <p><strong style="color:var(--slate)">${escapeHtml(SEO_BRAND.insured)}</strong> &middot; Fixed quotes, no call-out charge.</p>
             <p>&copy; ${year} ${brand}. Serving Nottingham, Derby &amp; the East Midlands. <a href="${bookHref}">Get a free quote</a></p>
             <p class="futil"><a href="/privacy">Privacy</a> &middot; <a href="/cancellation-policy">Cancellation policy</a> &middot; <a href="/sitemap.xml">Sitemap</a> &middot; <a href="/llms.txt">llms.txt</a></p>
 ${analyticsFooter()}

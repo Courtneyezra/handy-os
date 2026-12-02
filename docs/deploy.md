@@ -64,17 +64,19 @@ Two more sets of records go on the same zone, and none of them replaces a record
 `handyservices.app` is the public website (`apps/website`). The same `web` service serves it: the
 image writes the pages at build time into `/srv/site`, and `web.mjs` answers `WEBSITE_ADDRESS` with
 them and every other address with the app. The build is given these names, which the production and
-staging files declare on every service because all four build one image:
+staging files declare on every service because all four build one image. **Until they exist, every
+build of the image stops**, the API's and the worker's included, so set them first.
 
-| Variable                          | Production                                  | Staging                                  |
-| --------------------------------- | ------------------------------------------- | ---------------------------------------- |
-| `WEBSITE_ADDRESS`                 | `handyservices.app`, fixed                  | kept: the second Railway domain of `web` |
-| `SITE_ADDRESS`                    | `my.handyservices.app`, fixed               | kept (already set)                       |
-| `WEBSITE_BRAND_NAME`              | `HANDY_BUSINESS_TRADING_NAME`               | kept                                     |
-| `WEBSITE_MAIN_NUMBER`             | `TWILIO_FROM_NUMBER`                        | kept                                     |
-| `WEBSITE_BUSINESS_ID`             | `HANDY_BUSINESS_ID`                         | kept                                     |
-| `WEBSITE_POSTHOG_KEY`             | a new shared variable: PostHog's public key | kept                                     |
-| `WEBSITE_POSTHOG_HOST` (optional) | default `https://eu.i.posthog.com`          | kept                                     |
+| Variable               | Production                                                       | Staging                                                             |
+| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `WEBSITE_ADDRESS`      | `handyservices.app`, fixed                                       | kept: the second Railway domain of `web`                            |
+| `SITE_ADDRESS`         | `my.handyservices.app`, fixed                                    | kept, and now also given to the `web` service                       |
+| `WEBSITE_BRAND_NAME`   | `HANDY_BUSINESS_TRADING_NAME`                                    | kept                                                                |
+| `WEBSITE_MAIN_NUMBER`  | `TWILIO_FROM_NUMBER`                                             | kept                                                                |
+| `WEBSITE_BUSINESS_ID`  | `HANDY_BUSINESS_ID`                                              | kept                                                                |
+| `WEBSITE_POSTHOG_KEY`  | a new shared variable: the old site's public PostHog project key | kept                                                                |
+| `WEBSITE_POSTHOG_HOST` | `https://us.i.posthog.com`, fixed: the old site's project region | kept                                                                |
+| `WEBSITE_INDEXABLE`    | `true`, fixed: search engines may index the pages                | not set: pages are written noindex, robots.txt disallows everything |
 
 Create `WEBSITE_POSTHOG_KEY` in Railway before the next `railway config apply`, or the plan names a
 reference to nothing. The build stops, and nothing deploys, when the address, name, number or
@@ -82,8 +84,8 @@ business id is missing.
 
 The old shop and the old app's customer links stay on `www.handyservices.app` (`WEBSITE_LEGACY_ORIGIN`
 if it is ever moved). Before the apex address points at `web`, add it to the service in Railway's
-dashboard as the app's address was added above, DNS only. Old links sent to the apex pass to `www`
-with their path and query kept (`apps/website/src/routes.ts`).
+dashboard, with Cloudflare's proxy on as the approved plan says. Old links sent to the apex pass to
+`www` with their path and query kept (`apps/website/src/routes.ts`).
 
 ## Accounts and variables
 

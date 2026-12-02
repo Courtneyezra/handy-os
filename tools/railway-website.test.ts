@@ -20,6 +20,7 @@ const CONFIG = readSiteConfig({
   WEBSITE_MAIN_NUMBER: '+447700900123',
   WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
   WEBSITE_POSTHOG_KEY: 'phc_invented',
+  WEBSITE_INDEXABLE: 'true',
 });
 
 let api: Server;
@@ -150,6 +151,7 @@ describe('the pages', () => {
       expect(reply.status, path).toBe(200);
       expect(reply.body, path).toContain('data-kind="application"');
       expect(reply.body, path).toContain(`href="${CONFIG.appOrigin}"`);
+      expect(reply.body, path).not.toContain('btn btn-wa');
     }
   });
 
@@ -318,12 +320,15 @@ describe('the gallery and reviews slot', () => {
       (await site('/')).body,
     )?.[1];
     expect(script).toBeTruthy();
-    const run = async (answer: unknown): Promise<{ hidden: boolean; texts: string[]; images: string[] }> => {
+    const run = async (
+      answer: unknown,
+    ): Promise<{ hidden: boolean; texts: string[]; images: string[]; hrefs: string[] }> => {
       interface Node_ {
         tag: string;
         children: Node_[];
         textContent?: string;
         src?: string;
+        href?: string;
         hidden?: boolean;
         [key: string]: unknown;
       }
@@ -355,6 +360,7 @@ describe('the gallery and reviews slot', () => {
         hidden: section.hidden === true,
         texts: all.map((n) => n.textContent).filter((t): t is string => !!t),
         images: all.filter((n) => n.tag === 'img').map((n) => n.src!),
+        hrefs: all.filter((n) => n.tag === 'a').map((n) => n.href as string),
       };
     };
     const shown = await run({
@@ -365,12 +371,65 @@ describe('the gallery and reviews slot', () => {
         url: 'https://reviews.example.invalid/x',
         reviews: [{ stars: 5, text: 'Invented kind words', author: 'Invented Person' }],
       },
-      workGallery: [{ url: 'https://api.example.invalid/a.webp', media: 'photo', caption: 'A fitted shelf' }],
+      workGallery: [
+        { url: 'https://api.example.invalid/a.webp', media: 'photo', caption: 'A fitted shelf' },
+        { url: 'https://api.example.invalid/b.webp', media: 'photo', caption: 'A real job', real: true },
+      ],
+      team: [{ firstName: 'Invented', role: 'Handyman', photoUrl: 'https://api.example.invalid/t.webp' }],
+      videos: [
+        {
+          wistiaId: 'abc123',
+          aspect: 1.78,
+          caption: 'A short tour',
+          posterUrl: 'https://api.example.invalid/v.webp',
+        },
+      ],
     });
     expect(shown.hidden).toBe(false);
     expect(shown.texts).toContain('Invented kind words');
     expect(shown.texts).toContain('4.8 out of 5 from 61 Google reviews');
-    expect(shown.images).toEqual(['https://api.example.invalid/a.webp']);
+    expect(shown.images).toEqual([
+      'https://api.example.invalid/a.webp',
+      'https://api.example.invalid/b.webp',
+      'https://api.example.invalid/t.webp',
+      'https://api.example.invalid/v.webp',
+    ]);
+    expect(shown.texts).toContain('Example: A fitted shelf');
+    expect(shown.texts).toContain('A real job');
+    expect(shown.texts).toContain('Invented, Handyman');
+    expect(shown.hrefs).toEqual([
+      'https://reviews.example.invalid/x',
+      'https://fast.wistia.com/medias/abc123',
+    ]);
     expect((await run({})).hidden).toBe(true);
+  });
+});
+
+describe('a build that is not production’s', () => {
+  it('writes every page noindex and refuses every crawler', () => {
+    useSiteConfig({ ...CONFIG, indexable: false });
+    try {
+      const staged = buildSite();
+      expect(staged.get('robots.txt')).toContain('Disallow: /');
+      expect(staged.get('robots.txt')).not.toContain('Allow: /');
+      for (const [path, body] of staged) {
+        if (path.endsWith('.html')) expect(body, path).toContain('content="noindex,follow"');
+      }
+    } finally {
+      useSiteConfig(CONFIG);
+    }
+  });
+
+  it('is indexable only when the deployment says so', () => {
+    const base = {
+      ...process.env,
+      WEBSITE_ADDRESS: 'a.invalid',
+      SITE_ADDRESS: 'b.invalid',
+      WEBSITE_BRAND_NAME: 'X',
+      WEBSITE_MAIN_NUMBER: '+447700900123',
+      WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
+    };
+    expect(readSiteConfig({ ...base, WEBSITE_INDEXABLE: '' }).indexable).toBe(false);
+    expect(readSiteConfig({ ...base, WEBSITE_INDEXABLE: 'true' }).indexable).toBe(true);
   });
 });

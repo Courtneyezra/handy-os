@@ -74,5 +74,3 @@ export const VIDEO_PAGES: LandingPage[] = [
     cta: { headline: 'Send your video on WhatsApp', sub: 'Or call {phone} and we will talk you through it.' },
   },
 ];
-
-export default VIDEO_PAGES;

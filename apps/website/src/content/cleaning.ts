@@ -89,5 +89,3 @@ export const cleaning: LandingPage = {
     sub: 'Nottingham and Derby. Tell us what you need and we will send a fixed quote.',
   },
 };
-
-export default cleaning;

@@ -1,19 +1,8 @@
 /**
- * SEO content module — the concrete implementation of SeoContentApi.
- *
- * Pure data + lookups, no I/O and no db. Cities and service identity come from
- * the authoritative constants in ../contract; the rich per-service copy lives
- * in ./services and the suburb lists in ./suburbs. Exposes both standalone
- * named functions and a bundled `content` object for callers that prefer one
- * injectable dependency.
+ * SEO content lookups: cities from ../contract, per-service copy from ./services and suburb lists
+ * from ./suburbs. Pure data, no I/O.
  */
-import {
-  SEO_CITIES,
-  type SeoCity,
-  type SeoSuburb,
-  type SeoServiceContent,
-  type SeoContentApi,
-} from '../contract';
+import { SEO_CITIES, type SeoCity, type SeoSuburb, type SeoServiceContent } from '../contract';
 import { SEO_SERVICE_CONTENT } from './services';
 import { SEO_SUBURBS } from './suburbs';
 
@@ -48,10 +37,7 @@ export function getService(slug: string): SeoServiceContent | undefined {
   return serviceBySlug.get(slug);
 }
 
-export function listServices(opts?: { deliverability?: 'core' | 'sub' }): SeoServiceContent[] {
-  if (opts?.deliverability) {
-    return SEO_SERVICE_CONTENT.filter((s) => s.deliverability === opts.deliverability);
-  }
+export function listServices(): SeoServiceContent[] {
   return [...SEO_SERVICE_CONTENT];
 }
 
@@ -64,9 +50,9 @@ export function getSuburb(citySlug: string, suburbSlug: string): SeoSuburb | und
   return suburbByCityAndSlug.get(`${citySlug}/${suburbSlug}`);
 }
 
-// ---- Bundled API object -------------------------------------------------
+// ---- Bundled lookups ----------------------------------------------------
 
-export const content: SeoContentApi = {
+export const content = {
   getCity,
   listCities,
   getService,

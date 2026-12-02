@@ -106,6 +106,7 @@ const placed = { numReplicas: 1, restartPolicyType: 'ON_FAILURE', restartPolicyM
  */
 export const WEBSITE_BUILD = [
   'WEBSITE_ADDRESS',
+  'SITE_ADDRESS',
   'WEBSITE_BRAND_NAME',
   'WEBSITE_MAIN_NUMBER',
   'WEBSITE_BUSINESS_ID',

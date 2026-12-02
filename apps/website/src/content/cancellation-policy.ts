@@ -94,5 +94,3 @@ export const cancellationPolicy: LandingPage = {
     sub: 'Message us on WhatsApp or call, the sooner the better.',
   },
 };
-
-export default cancellationPolicy;

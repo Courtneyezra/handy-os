@@ -1,6 +1,6 @@
 /**
  * Reviews, work photos, the team and videos, read from the desk's Quote page settings through the
- * public read. The slot is empty in the written page and stays hidden unless the business has set
+ * public read. A video is a poster that links to Wistia, so no player or its cookies load here. The slot is empty in the written page and stays hidden unless the business has set
  * something: no fallback reviews are written into the page.
  */
 import { site } from '../config';
@@ -22,7 +22,14 @@ var list=el('div','reviews');r.reviews.forEach(function(x){var c=el('div','rev')
 var a=el('a','grev-btn','Read our Google reviews');a.href=r.url;a.rel='noopener';body.appendChild(a)}
 var g=d.workGallery;
 if(g&&g.length){shown=true;body.appendChild(el('h2',null,'Examples of our work'));var w=el('div','gallery');
-g.forEach(function(x){var u=x.url||x.posterUrl;if(!u)return;if(x.media==='video'&&x.url){var v=document.createElement('video');v.src=x.url;v.controls=true;v.preload='none';if(x.posterUrl)v.poster=x.posterUrl;v.setAttribute('aria-label',x.caption||'');w.appendChild(v)}else{var i=document.createElement('img');i.src=u;i.alt=x.caption||'';i.loading='lazy';w.appendChild(i)}});
+g.forEach(function(x){var u=x.url||x.posterUrl;if(!u)return;var f=el('figure');if(x.media==='video'&&x.url){var v=document.createElement('video');v.src=x.url;v.controls=true;v.preload='none';if(x.posterUrl)v.poster=x.posterUrl;v.setAttribute('aria-label',x.caption||'');f.appendChild(v)}else{var i=document.createElement('img');i.src=u;i.alt=x.caption||'';i.loading='lazy';f.appendChild(i)}
+f.appendChild(el('figcaption',null,(x.real?'':'Example: ')+(x.caption||'')));w.appendChild(f)});
 body.appendChild(w)}
+var t=d.team;
+if(t&&t.length){shown=true;body.appendChild(el('h2',null,'Meet the team'));var tm=el('div','team-list');
+t.forEach(function(x){var f=el('figure');var i=document.createElement('img');i.src=x.photoUrl;i.alt=x.firstName;i.loading='lazy';f.appendChild(i);f.appendChild(el('figcaption',null,x.firstName+', '+x.role));tm.appendChild(f)});body.appendChild(tm)}
+var vs=d.videos;
+if(vs&&vs.length){shown=true;body.appendChild(el('h2',null,'Watch our work'));var vl=el('div','gallery');
+vs.forEach(function(x){var f=el('figure');var a=el('a');a.href='https://fast.wistia.com/medias/'+x.wistiaId;a.rel='noopener';a.target='_blank';var i=document.createElement('img');i.src=x.posterUrl;i.alt=x.caption;i.loading='lazy';a.appendChild(i);f.appendChild(a);f.appendChild(el('figcaption',null,x.caption));vl.appendChild(f)});body.appendChild(vl)}
 if(shown)section.hidden=false}).catch(function(){})})();</script>`;
 }

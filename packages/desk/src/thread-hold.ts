@@ -10,7 +10,9 @@
  *
  * The mute is enforced in code twice over: the worker's desk queue reads `threadHold` before a turn
  * and calls no model for a held thread, and the outbound gate refuses every automated send to a
- * held thread (@handy-os/comms `sendMessage`), so a prompt can never be what keeps the agent quiet.
+ * thread a person holds (@handy-os/comms `sendMessage`), so a prompt can never be what keeps the
+ * agent quiet. A thread held only by an open handyman application card (`threadHold` reports it held)
+ * is muted by the desk queue alone: the gate reads the person's flag, not the card.
  */
 import { randomUUID } from 'node:crypto';
 import { lockContact, LIVE_JOB_STAGES, setConversationControl } from '@handy-os/comms';

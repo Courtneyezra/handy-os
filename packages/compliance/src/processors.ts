@@ -116,18 +116,18 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the public website and which pages are read, so we know which pages bring in work. It sets no cookie, records no session and shows no advertising; a visitor can switch it off from any page',
+      'Counting visits to the public website and which pages are read, so we know which pages bring in work. It sets one cookie to tell one visit from another, records no session and shows no advertising; a visitor can switch it off from any page',
     data: [
       'page address and referrer',
       'approximate location from the connection',
       'browser type',
       'a visit identifier kept in the visitor’s browser',
     ],
-    location: 'EU (PostHog Cloud, eu.posthog.com)',
+    location: 'United States (PostHog Cloud US); UK International Data Transfer Addendum',
     noTraining: true,
     status: 'in_use',
     agreement:
-      "PostHog's data processing agreement accepted for the EU Cloud project before the key is set; visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track",
+      "PostHog's data processing agreement, with the UK addendum, accepted for the US Cloud project before the key is set; visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track",
   },
   {
     id: 'stripe',

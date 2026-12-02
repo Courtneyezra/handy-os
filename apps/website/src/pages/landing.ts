@@ -72,14 +72,16 @@ export interface LandingOptions {
   form?: string;
   /** Adds a Sign in button to the hero, to the app's address. */
   signIn?: boolean;
-  /** The WhatsApp message the hero button starts; none hides the call button too. */
+  /** The WhatsApp message the hero button starts. */
   whatsappText?: string;
+  /** False leaves the WhatsApp and Call buttons out of the hero: they reach the customer desk. */
+  contactButtons?: boolean;
 }
 
 export function renderLanding(page: LandingPage, opts: LandingOptions = {}): string {
   const cta0 = opts.cta ?? { href: '/#quote', label: 'Get a free quote' };
   const wa = whatsappUrl(opts.whatsappText ?? `Hi, I'd like a free quote: ${fillTokens(page.eyebrow)}`);
-  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a><a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
+  const hero = `<section class="hero"><div class="container hero-inner" style="padding:56px 20px 64px"><p class="eyebrow">${e(page.eyebrow)}</p><h1>${e(page.h1)}</h1><p class="lede">${e(page.lede)}</p><div class="hero-cta"><a class="btn btn-amber btn-arrow" href="${escapeHtml(cta0.href)}">${escapeHtml(cta0.label)}</a>${opts.contactButtons === false ? '' : `<a class="btn btn-wa" href="${escapeHtml(wa)}" target="_blank" rel="noopener">WhatsApp us</a><a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="tel:${escapeHtml(BRAND_FACTS.phoneE164)}">Call ${escapeHtml(BRAND_FACTS.phoneDisplay)}</a>`}${opts.signIn ? `<a class="btn" style="color:#fff;border:2px solid rgba(255,255,255,.4)" href="${escapeHtml(site().appOrigin)}">Sign in to the app</a>` : ''}</div></div></section>`;
   const faq = page.faq?.length
     ? `<section class="block"><div class="container"><h2>Questions</h2><dl class="faq">${page.faq.map((f) => `<div class="qa"><dt>${e(f.q)}</dt><dd>${e(f.a)}</dd></div>`).join('')}</dl></div></section>`
     : '';

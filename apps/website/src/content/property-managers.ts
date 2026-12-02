@@ -53,5 +53,3 @@ export const propertyManagers: LandingPage = {
     sub: 'From gas safety certificates to leaks, we handle it all. Send us the first job.',
   },
 };
-
-export default propertyManagers;

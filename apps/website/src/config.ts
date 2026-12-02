@@ -10,6 +10,7 @@
  *   WEBSITE_BUSINESS_ID    the business the enquiry form joins (`HANDY_BUSINESS_ID`)
  *   WEBSITE_POSTHOG_KEY    PostHog's public project key; unset, the site counts nothing
  *   WEBSITE_POSTHOG_HOST   PostHog's ingestion host
+ *   WEBSITE_INDEXABLE      `true` on production only; otherwise the pages ask not to be indexed
  */
 export interface SiteConfig {
   /** `https://<WEBSITE_ADDRESS>`. */
@@ -28,6 +29,8 @@ export interface SiteConfig {
   businessId: string;
   posthogKey: string | null;
   posthogHost: string;
+  /** False off production: pages are written noindex and robots.txt refuses every crawler. */
+  indexable: boolean;
 }
 
 export class SiteConfigError extends Error {
@@ -70,7 +73,8 @@ export function readSiteConfig(env: Record<string, string | undefined>): SiteCon
     whatsappDigits: phoneE164.slice(1),
     businessId,
     posthogKey: get('WEBSITE_POSTHOG_KEY') || null,
-    posthogHost: get('WEBSITE_POSTHOG_HOST') || 'https://eu.i.posthog.com',
+    posthogHost: get('WEBSITE_POSTHOG_HOST') || 'https://us.i.posthog.com',
+    indexable: get('WEBSITE_INDEXABLE') === 'true',
   };
 }
 

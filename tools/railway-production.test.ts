@@ -139,6 +139,8 @@ describe('production on Railway', () => {
       WEBSITE_MAIN_NUMBER: 'shared:TWILIO_FROM_NUMBER',
       WEBSITE_BUSINESS_ID: 'shared:HANDY_BUSINESS_ID',
       WEBSITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
+      WEBSITE_POSTHOG_HOST: 'https://us.i.posthog.com',
+      WEBSITE_INDEXABLE: 'true',
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
   });
@@ -162,6 +164,8 @@ describe('production on Railway', () => {
         [
           ...Object.keys(FIXED),
           'WEBSITE_ADDRESS',
+          'WEBSITE_POSTHOG_HOST',
+          'WEBSITE_INDEXABLE',
           'PORT',
           ...(name === 'worker' ? ['HANDY_VROOM_URL'] : []),
         ].sort(),

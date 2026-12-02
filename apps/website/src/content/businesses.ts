@@ -51,5 +51,3 @@ export const businesses: LandingPage = {
     sub: 'Discreet repairs, out-of-hours service and 30-day payment terms.',
   },
 };
-
-export default businesses;

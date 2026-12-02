@@ -6,13 +6,13 @@
  * section last. llms-full.txt carries the fuller text of the same pages.
  *
  * Every link is a page from site-pages.ts, the catalogue the sitemap is built from, so nothing here
- * can point at a page the sitemap does not list; every figure is BRAND_FACTS (shared/brand-facts.ts)
- * or the service pages' own copy through the renderer's token substitution, so nothing here can
- * drift from the pages or the JSON-LD. Served by server/seo-pages-routes.ts; there is no static copy.
+ * can point at a page the sitemap does not list; every figure is BRAND_FACTS or the service pages'
+ * own copy through the renderer's token substitution, so nothing here can drift from the pages or
+ * the JSON-LD.
  */
-import { BRAND_FACTS, BRAND_CITIES, brandSummary, ratingLine } from '../facts';
+import { BRAND_FACTS, BRAND_CITIES, brandSummary } from '../facts';
 import { SEO_BRAND, type SeoCity, type SeoServiceContent } from './contract';
-import { pageFaqs, subst } from './render';
+import { firstSentence, pageFaqs, subst } from './render';
 import { AUDIENCE_PAGES, absUrl, cityPageTitle, launchedCityPages, type CityPages } from './site-pages';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
 
@@ -22,16 +22,10 @@ function tokens(city: SeoCity, service: SeoServiceContent) {
   return { service: service.label, place: city.name, city: city.name };
 }
 
-/** First sentence of a service intro, tokens substituted — the one-line description of its page. */
-function firstSentence(text: string): string {
-  const m = text.match(/^[\s\S]*?[.!?](?=\s|$)/);
-  return (m ? m[0] : text).trim();
-}
-
 function cityHubLine(city: SeoCity): string {
   const areas = BRAND_FACTS.cities[city.slug as keyof typeof BRAND_FACTS.cities];
   const near = areas ? ` across ${areas.neighbourhoods.slice(0, 3).join(', ')} and all of ${city.name}` : '';
-  return `Local handyman in ${city.name}${near}: trusted, vetted handymen for repairs, painting, gutters and home improvements. ${SEO_BRAND.insured}, ${SEO_BRAND.ratingValue}★. Free fixed quote.`;
+  return `Local handyman in ${city.name}${near}: trusted, vetted handymen for repairs, painting, gutters and home improvements. ${SEO_BRAND.insured}. Free fixed quote.`;
 }
 
 function factLines(): string[] {
@@ -40,7 +34,6 @@ function factLines(): string[] {
     `- Brand: ${BRAND_FACTS.name}`,
     `- Cities served: ${cities}`,
     `- Insurance: ${BRAND_FACTS.insuredAmount + ' public-liability insurance'}`,
-    `- Rating: ${ratingLine()}`,
     `- Guarantee: ${BRAND_FACTS.guarantee}`,
     `- Team: ${BRAND_FACTS.vetting}`,
     `- Quotes: fixed price agreed in writing before work starts, no call-out charge; photos of the finished job`,
@@ -93,7 +86,6 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
     '',
     `- [llms-full.txt](${absUrl('llms-full.txt')}): the full text of every page above, for engines that want more than a summary.`,
     `- [Sitemap](${absUrl('sitemap.xml')}): every indexable page.`,
-    `- [Google reviews](${BRAND_FACTS.reviewsUrl}): the ${BRAND_FACTS.reviewCount}+ reviews behind the ${BRAND_FACTS.ratingValue}★ rating.`,
     '',
   );
   return out.join('\n');

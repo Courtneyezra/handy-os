@@ -50,6 +50,7 @@ ARG WEBSITE_MAIN_NUMBER
 ARG WEBSITE_BUSINESS_ID
 ARG WEBSITE_POSTHOG_KEY
 ARG WEBSITE_POSTHOG_HOST
+ARG WEBSITE_INDEXABLE
 RUN node_modules/.bin/tsx apps/website/src/build.ts /app/site
 RUN node tools/bundle-server.mjs /app/dist
 

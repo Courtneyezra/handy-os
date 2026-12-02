@@ -1,13 +1,14 @@
 /**
- * Which programmatic pages are indexable. Publishing another trade page is a change to this list
- * (it was a switch in the old app's admin): a service page outside it is still written, as
- * noindex,follow, and stays out of the sitemap, llms.txt and the home page's link block.
+ * Which programmatic pages are indexable. Publishing another trade page is a change to this list;
+ * a service page outside it is still written, as noindex,follow, and stays out of the sitemap,
+ * llms.txt and the home page's link block.
  */
-import { SEO_CITIES, SEO_SERVICES } from './contract';
+import { SEO_CITIES } from './contract';
+import { SEO_SERVICE_CONTENT } from './content/services';
 
-const ALL_CORE = SEO_SERVICES.filter((s) => s.deliverability === 'core').map((s) => s.slug);
+const ALL_CORE = SEO_SERVICE_CONTENT.map((s) => s.slug);
 
-/** The trades whose page is published for each launched city: what today's sitemap lists. */
+/** The trades whose page is published for each launched city: what the sitemap lists. */
 const PUBLISHED: Record<string, readonly string[]> = {
   nottingham: ALL_CORE,
   derby: ['handyman', 'painter-decorator', 'gutter-cleaning', 'fencing', 'plasterer', 'landscaping'],
@@ -27,8 +28,4 @@ export const PUBLISHED_TRADES: Map<string, Set<string>> = new Map(
 
 export function isTradePublished(city: string, trade: string): boolean {
   return PUBLISHED_TRADES.get(city)?.has(trade) ?? false;
-}
-
-export function isCityLaunched(city: string): boolean {
-  return (PUBLISHED_TRADES.get(city)?.size ?? 0) > 0;
 }

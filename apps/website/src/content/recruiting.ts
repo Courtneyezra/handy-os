@@ -281,5 +281,3 @@ export const RECRUITING_PAGES: LandingPage[] = [
     cta: applyCta('Join the app'),
   },
 ];
-
-export default RECRUITING_PAGES;

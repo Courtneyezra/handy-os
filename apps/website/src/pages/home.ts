@@ -1,6 +1,6 @@
 /** The home page: the Nottingham and Derby handyman landing, with the enquiry form. */
 import { site } from '../config';
-import { BRAND_CITIES, BRAND_FACTS, brandSummary, ratingLine, whatsappUrl } from '../facts';
+import { BRAND_CITIES, BRAND_FACTS, brandSummary, whatsappUrl } from '../facts';
 import { escapeHtml } from '../html';
 import { content } from '../seo/content';
 import { SEO_BRAND } from '../seo/contract';

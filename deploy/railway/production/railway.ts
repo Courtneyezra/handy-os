@@ -118,6 +118,9 @@ function websiteBuild(shared: (name: string) => VariableValue) {
     WEBSITE_MAIN_NUMBER: shared('TWILIO_FROM_NUMBER'),
     WEBSITE_BUSINESS_ID: shared('HANDY_BUSINESS_ID'),
     WEBSITE_POSTHOG_KEY: shared('WEBSITE_POSTHOG_KEY'),
+    // The old site's project region: visits must reach the project the key belongs to.
+    WEBSITE_POSTHOG_HOST: 'https://us.i.posthog.com',
+    WEBSITE_INDEXABLE: 'true',
   };
 }
 

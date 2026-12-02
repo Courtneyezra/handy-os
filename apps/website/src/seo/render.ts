@@ -1,26 +1,14 @@
 /**
- * SEO landing-page RENDERER — implements SeoRenderApi.
- *
- * Pure HTML string generation for the three page tiers:
+ * HTML for the three programmatic page tiers and the sitemap:
  *   T1  renderCityHub        /:city
  *   T2  renderServiceCity    /:city/:service
  *   T3  renderJobSuburb      /:city/:service/:suburb
  *
- * Plus renderSitemapXml. No I/O, no DB — all data comes from the content
- * module (SeoContentApi). Each page emits full content + meta + JSON-LD in the
- * initial HTML so it is crawlable without JS.
- *
- * DESIGN: pages are brand-matched to the React HandymanLanding page — a navy
- * gradient hero with a trade image, amber CTAs, bold headings, rounded benefit
- * cards, styled FAQ blocks, a high-contrast social-proof band, and an
- * internal-link mesh rendered as chips/cards. Three hero LAYOUT VARIANTS
- * (image-right / full-bleed-overlay / image-left) are picked deterministically
- * from the page slug so neighbouring pages are not visually identical. Content
- * is identical across variants — only the hero/section arrangement differs.
+ * Pure string generation from the content module. Each page carries its full content, meta and
+ * JSON-LD in the HTML, so it is crawlable without JavaScript.
  */
 
 import {
-  type SeoRenderApi,
   type RenderResult,
   type SeoCity,
   type SeoServiceContent,
@@ -29,27 +17,24 @@ import {
   SEO_THIN_CONTENT,
 } from './contract';
 import { content } from './content';
-import { renderLayout, escapeHtml, type OgTag } from './layout';
-import { sitePagePaths } from './site-pages';
+import { renderLayout, type OgTag } from './layout';
+import { absUrl, sitePagePaths } from './site-pages';
+import { escapeHtml } from '../html';
+import { showcaseSlot } from '../pages/showcase';
 import { BRAND_FACTS, whatsappUrl as businessWhatsAppUrl } from '../facts';
 
 // ---- small pure helpers -------------------------------------------------
 
-function absUrl(path: string): string {
-  return `${SEO_BRAND.url.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-}
-
-/** First sentence only — a short, punchy hero subhead. The full paragraph lives
- *  in the body (same SEO text, just not crammed into the hero). */
-function firstSentence(text: string): string {
+/** First sentence of a text, for a hero subhead and a page's one-line description. */
+export function firstSentence(text: string): string {
   const m = text.match(/^[\s\S]*?[.!?](?=\s|$)/);
-  return m ? m[0].trim() : text;
+  return (m ? m[0] : text).trim();
 }
 
 /**
- * Substitute {service}/{place}/{city} tokens in a template string, plus the brand-fact tokens
- * {rating}, {reviewCount} and {insuredAmount}, which read shared/brand-facts.ts through SEO_BRAND so
- * a figure quoted in service copy cannot drift from the JSON-LD, llms.txt or the homepage.
+ * Substitute {service}/{place}/{city} tokens in a template string, plus the brand tokens {brand} and
+ * {insuredAmount}, so a figure quoted in service copy cannot drift from
+ * the JSON-LD, llms.txt or the home page.
  */
 export function subst(template: string, v: { service: string; place: string; city: string }): string {
   return template
@@ -57,8 +42,6 @@ export function subst(template: string, v: { service: string; place: string; cit
     .replace(/\{place\}/g, v.place)
     .replace(/\{city\}/g, v.city)
     .replace(/\{brand\}/g, BRAND_FACTS.name)
-    .replace(/\{rating\}/g, SEO_BRAND.ratingValue)
-    .replace(/\{reviewCount\}/g, SEO_BRAND.reviewCount)
     .replace(/\{insuredAmount\}/g, SEO_BRAND.insuredAmount);
 }
 
@@ -74,28 +57,14 @@ function internalLinkCount(html: string): number {
   return m ? m.length : 0;
 }
 
-/**
- * Deterministic hero/section variant from a slug: 'a' (image right),
- * 'b' (full-bleed image with overlay text), or 'c' (image left). Sum of char
- * codes % 3 keeps neighbouring pages visually distinct while a given URL is
- * always the same variant.
- */
-type Variant = 'a' | 'b' | 'c';
-function pickVariant(slug: string): Variant {
-  let sum = 0;
-  for (let i = 0; i < slug.length; i++) sum += slug.charCodeAt(i);
-  return (['a', 'b', 'c'] as const)[sum % 3] ?? 'a';
-}
-
 // ---- shared UI fragments ------------------------------------------------
 
 /** Inline check-in-circle icon used by benefit cards. */
 const CHECK_ICON =
   '<span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></span>';
 
-/** Hero trust strip (on navy): stars + rating, insured, fixed quotes. City-specific review count. */
-function heroTrust(_reviewCount?: number): string {
-  // Rating + count live in the cred row; these are the trust facts, each with its own icon.
+/** The hero's trust strip: insured, vetted, fixed quotes, guaranteed. The rating is in the cred row. */
+function heroTrust(): string {
   const svg = (paths: string) => `<svg class="ti" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
   const items: { icon: string; label: string }[] = [
     {
@@ -126,11 +95,7 @@ function heroTrust(_reviewCount?: number): string {
   ].join('\n');
 }
 
-/**
- * Full-bleed hero band. Renders a navy gradient BEHIND the trade image so a
- * 404 image still looks intentional. `variant` chooses the arrangement.
- */
-/** Quote CTA URL — carries service/city context + UTM attribution to the SPA intake. */
+/** The quote form on the home page; the query keeps the page's service, city and campaign in the visit's address for PostHog. */
 function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string): string {
   const p = new URLSearchParams();
   if (serviceSlug) p.set('service', serviceSlug);
@@ -139,7 +104,7 @@ function quoteHref(citySlug: string, serviceSlug?: string, suburbSlug?: string):
   p.set('utm_source', 'seo');
   p.set('utm_medium', 'organic');
   p.set('utm_campaign', serviceSlug ? `${serviceSlug}-${citySlug}` : citySlug);
-  return `/?${p.toString()}`;
+  return `/?${p.toString()}#quote`;
 }
 
 /** Contextual WhatsApp link for the Ben sticky — includes the source page so Ben knows where it came from. */
@@ -150,43 +115,20 @@ function waLink(placeLabel: string, serviceLabel?: string, sourceUrl?: string): 
   return businessWhatsAppUrl(text);
 }
 
-/** The rating row. The figures are the business's published Google profile. */
-function compactCred(reviewCount: number): string {
-  return [
-    '                    <div class="team">',
-    '                        <div class="team-meta">',
-    `                            <p class="team-rev"><span class="rstars" aria-hidden="true">&#9733;&#9733;&#9733;&#9733;&#9733;</span> <b>${escapeHtml(SEO_BRAND.ratingValue)}</b> &middot; ${reviewCount}+ Google reviews</p>`,
-    '                        </div>',
-    '                    </div>',
-  ].join('\n');
-}
-
-/**
- * Hero — cloned from the React landing's look: amber reviews strip, real team
- * ("Meet your handymen") avatar cluster, bold H1, subhead, amber + WhatsApp
- * CTAs, and the per-trade image as a crisp card (no muddy full-bleed scrim).
- * Split layout on desktop; stacks (capped image on top) on mobile.
- */
-function heroSection(opts: {
-  variant: Variant;
-  eyebrow: string;
-  h1: string;
-  intro: string;
-  reviewCount: number;
-}): string {
-  const { eyebrow, h1, intro, reviewCount } = opts;
+/** The hero: eyebrow, H1, first sentence of the intro, quote and WhatsApp buttons, trust strip. */
+function heroSection(opts: { eyebrow: string; h1: string; intro: string }): string {
+  const { eyebrow, h1, intro } = opts;
   const waText = `Hi, I'd like a free quote — ${eyebrow}`;
   const wa = businessWhatsAppUrl(waText);
   const copy = [
     `                    <p class="eyebrow">${escapeHtml(eyebrow)}</p>`,
     `                    <h1>${escapeHtml(h1)}</h1>`,
     `                    <p class="lede">${escapeHtml(firstSentence(intro))}</p>`,
-    compactCred(reviewCount),
     '                    <div class="hero-cta">',
     '                        <a class="btn btn-amber btn-arrow" href="/">Get a free quote</a>',
     `                        <a class="btn btn-wa" href="${wa}" target="_blank" rel="noopener">WhatsApp us</a>`,
     '                    </div>',
-    heroTrust(reviewCount),
+    heroTrust(),
   ].join('\n');
 
   return [
@@ -325,7 +267,7 @@ function howItWorksSection(): string {
 /**
  * Pricing block — big "from £X" anchor, a scannable "what's included" list
  * (derived from the service benefits), and a one-line "what affects the price"
- * note. AEO-friendly. Only rendered when the service has a priceFrom anchor.
+ * note. Only rendered when the service has a priceFrom anchor.
  */
 function pricingSection(
   service: SeoServiceContent,
@@ -388,45 +330,13 @@ function pricingSection(
     .join('\n');
 }
 
-/**
- * Reviews — honest social proof. We do NOT invent testimonials; this shows the
- * real aggregate rating and links straight to the live Google reviews.
- */
-function reviewsSection(placeName: string, reviewCount: number, reviewsUrl: string): string {
-  const url = escapeHtml(reviewsUrl);
-  return [
-    '        <section class="block">',
-    '            <div class="container">',
-    '                <div class="grev">',
-    '                    <div class="grev-badge">',
-    '                        <div class="rstars" aria-hidden="true">&#9733;&#9733;&#9733;&#9733;&#9733;</div>',
-    `                        <div class="grev-num">${escapeHtml(SEO_BRAND.ratingValue)} / 5</div>`,
-    `                        <div class="grev-count">${reviewCount}+ Google reviews</div>`,
-    '                    </div>',
-    '                    <div class="grev-copy">',
-    '                        <p class="kicker">What our customers say</p>',
-    '                        <h2>Real reviews, not marketing</h2>',
-    `                        <p>We don't write our own testimonials. See exactly what homeowners across ${escapeHtml(placeName)} and the wider area say about ${escapeHtml(SEO_BRAND.name)} — straight from Google.</p>`,
-    `                        <a class="grev-btn" href="${url}" target="_blank" rel="noopener">Read our Google reviews</a>`,
-    '                    </div>',
-    '                </div>',
-    '            </div>',
-    '        </section>',
-  ].join('\n');
-}
-
 /** High-contrast trust-score band built from SEO_BRAND facts. */
-function socialProofBand(placeName: string, reviewCount: number, reviewsUrl: string): string {
+function socialProofBand(placeName: string): string {
   return [
     '        <section class="block">',
     '            <div class="container">',
     '                <div class="proof">',
     '                    <div class="in">',
-    '                        <div class="score">',
-    `                            <div class="num">${escapeHtml(SEO_BRAND.ratingValue)}</div>`,
-    '                            <div class="stars" aria-hidden="true">&#9733;&#9733;&#9733;&#9733;&#9733;</div>',
-    `                            <a class="rc" href="${escapeHtml(reviewsUrl)}" target="_blank" rel="noopener">${reviewCount}+ Google reviews &rsaquo;</a>`,
-    '                        </div>',
     '                        <div>',
     `                            <p class="say">The reliable, fixed-price way to get jobs done around your home in ${escapeHtml(placeName)}.</p>`,
     '                            <ul class="facts">',
@@ -584,29 +494,6 @@ function breadcrumbLd(trail: { name: string; url: string }[]): Record<string, un
   };
 }
 
-// ---- 404 ----------------------------------------------------------------
-
-function notFound(): RenderResult {
-  const bodyHtml = [
-    '        <section class="block">',
-    '            <div class="container prose">',
-    '                <h1 style="color:var(--navy)">Page not found</h1>',
-    '                <p>Sorry, we couldn\'t find that page. <a href="/">Return to ' +
-      BRAND_FACTS.name +
-      '</a> to get a free quote.</p>',
-    '            </div>',
-    '        </section>',
-  ].join('\n');
-  const html = renderLayout({
-    title: `Page not found | ${SEO_BRAND.name}`,
-    metaDescription: 'The page you were looking for could not be found.',
-    canonicalUrl: SEO_BRAND.url,
-    bodyHtml,
-    noindex: true,
-  });
-  return { html, status: 404 };
-}
-
 /** Assemble the final RenderResult, applying the thin-content guard. */
 function finalize(
   parts: {
@@ -616,10 +503,8 @@ function finalize(
     ogTags?: OgTag[];
     jsonLdBlocks: unknown[];
     bodyHtml: string;
-    imageUrl?: string;
     ctaHref?: string;
     waHref?: string;
-    reviewCount?: number;
     /** Rollout gate: when true, force noindex regardless of content depth. */
     forceNoindex?: boolean;
   },
@@ -649,35 +534,30 @@ function finalize(
     jsonLdBlocks: parts.jsonLdBlocks,
     bodyHtml,
     noindex,
-    imageUrl: parts.imageUrl,
     ctaHref: parts.ctaHref,
     waHref: parts.waHref,
-    reviewCount: parts.reviewCount,
   });
 
-  return { html, status: 200, noindexed: noindex };
+  return { html };
 }
 
 // ---- T1: city hub -------------------------------------------------------
 
 export function renderCityHub(citySlug: string, opts?: { indexable?: boolean }): RenderResult {
   const city = content.getCity(citySlug);
-  if (!city) return notFound();
+  if (!city) throw new Error(`no city page for ${citySlug}`);
 
-  const coreServices = content.listServices({ deliverability: 'core' });
+  const coreServices = content.listServices();
   const suburbs = content.getSuburbs(citySlug);
   const canonical = absUrl(citySlug);
-  const variant = pickVariant(citySlug);
 
   const title = `Handyman & Home Services in ${city.name} | ${SEO_BRAND.name}`;
-  const metaDescription = `Trusted handyman, painting, gutter cleaning and home improvement services across ${city.name}, ${city.county}. ${SEO_BRAND.insured}, ${SEO_BRAND.ratingValue}-star rated. Get a free fixed quote.`;
+  const metaDescription = `Trusted handyman, painting, gutter cleaning and home improvement services across ${city.name}, ${city.county}. ${SEO_BRAND.insured}. Get a free fixed quote.`;
 
   const hero = heroSection({
-    variant,
     eyebrow: `${city.name} · ${city.county}`,
     h1: `Handyman & Home Services in ${city.name}`,
     intro: `Reliable local tradespeople for every job around your home in ${city.name} and across ${city.county}. One call, fixed quote, work guaranteed.`,
-    reviewCount: city.reviewCount,
   });
 
   const intro = proseSection([
@@ -710,8 +590,8 @@ export function renderCityHub(citySlug: string, opts?: { indexable?: boolean }):
     intro,
     howItWorksSection(),
     serviceMesh,
-    reviewsSection(city.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
-    socialProofBand(city.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
+    showcaseSlot(),
+    socialProofBand(city.name),
     suburbMesh,
     ctaBlock(
       `Get a fixed quote in ${city.name}`,
@@ -738,8 +618,7 @@ export function renderCityHub(citySlug: string, opts?: { indexable?: boolean }):
       bodyHtml,
       ctaHref: quoteHref(citySlug),
       waHref: waLink(city.name, undefined, canonical),
-      reviewCount: city.reviewCount,
-      // Expansion cities stay noindex until launched (GBP + delivery ready).
+      // A city outside rollout.ts is written noindex.
       forceNoindex: opts?.indexable === false,
     },
     // City hub has no service FAQ; treat as satisfying the FAQ minimum so
@@ -757,11 +636,10 @@ export function renderServiceCity(
 ): RenderResult {
   const city = content.getCity(citySlug);
   const service = content.getService(serviceSlug);
-  if (!city || !service) return notFound();
+  if (!city || !service) throw new Error(`no page for ${citySlug}/${serviceSlug}`);
 
   const v = { service: service.label, place: city.name, city: city.name };
   const canonical = absUrl(`${citySlug}/${serviceSlug}`);
-  const variant = pickVariant(`${citySlug}/${serviceSlug}`);
 
   const title = subst(service.metaTitleTemplate, v);
   const metaDescription = subst(service.metaDescriptionTemplate, v);
@@ -769,14 +647,12 @@ export function renderServiceCity(
   const intro = subst(service.intro, v);
 
   const suburbs = content.getSuburbs(citySlug);
-  const siblings = content.listServices({ deliverability: 'core' }).filter((s) => s.slug !== service.slug);
+  const siblings = content.listServices().filter((s) => s.slug !== service.slug);
 
   const hero = heroSection({
-    variant,
     eyebrow: `${service.label} · ${city.name}`,
     h1,
     intro,
-    reviewCount: city.reviewCount,
   });
 
   const introSection = proseSection([
@@ -817,8 +693,8 @@ export function renderServiceCity(
       `Ready for a fixed ${service.label.toLowerCase()} price in ${city.name}?`,
       'Send a photo and a few details — most quotes come back the same day, with no obligation.',
     ),
-    reviewsSection(city.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
-    socialProofBand(city.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
+    showcaseSlot(),
+    socialProofBand(city.name),
     faqBlocks(faq, v),
     suburbMesh,
     siblingMesh,
@@ -850,7 +726,6 @@ export function renderServiceCity(
       bodyHtml,
       ctaHref: quoteHref(citySlug, serviceSlug),
       waHref: waLink(city.name, service.label, canonical),
-      reviewCount: city.reviewCount,
       // Rollout gate: T2 is indexable only when its trade is published.
       forceNoindex: opts?.indexable === false,
     },
@@ -869,11 +744,10 @@ export function renderJobSuburb(
   const city = content.getCity(citySlug);
   const service = content.getService(serviceSlug);
   const suburb = content.getSuburb(citySlug, suburbSlug);
-  if (!city || !service || !suburb) return notFound();
+  if (!city || !service || !suburb) throw new Error(`no page for ${citySlug}/${serviceSlug}/${suburbSlug}`);
 
   const v = { service: service.label, place: suburb.name, city: city.name };
   const canonical = absUrl(`${citySlug}/${serviceSlug}/${suburbSlug}`);
-  const variant = pickVariant(`${citySlug}/${serviceSlug}/${suburbSlug}`);
 
   const title = subst(service.metaTitleTemplate, v);
   const metaDescription = subst(service.metaDescriptionTemplate, v);
@@ -881,16 +755,12 @@ export function renderJobSuburb(
   const intro = subst(service.intro, v);
 
   const nearby: SeoSuburb[] = content.getSuburbs(citySlug).filter((s) => s.slug !== suburb.slug);
-  const otherServices: SeoServiceContent[] = content
-    .listServices({ deliverability: 'core' })
-    .filter((s) => s.slug !== service.slug);
+  const otherServices: SeoServiceContent[] = content.listServices().filter((s) => s.slug !== service.slug);
 
   const hero = heroSection({
-    variant,
     eyebrow: `${service.label} · ${suburb.name}, ${city.name}`,
     h1,
     intro,
-    reviewCount: city.reviewCount,
   });
 
   const localised = proseSection([
@@ -934,8 +804,8 @@ export function renderJobSuburb(
       `Ready for a fixed ${service.label.toLowerCase()} price in ${suburb.name}?`,
       'Send a photo and a few details — most quotes come back the same day, with no obligation.',
     ),
-    reviewsSection(suburb.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
-    socialProofBand(suburb.name, city.reviewCount, city.reviewsUrl ?? SEO_BRAND.reviewsUrl),
+    showcaseSlot(),
+    socialProofBand(suburb.name),
     faqBlocks(faq, v),
     nearbyMesh,
     otherServicesMesh,
@@ -968,7 +838,6 @@ export function renderJobSuburb(
       bodyHtml,
       ctaHref: quoteHref(citySlug, serviceSlug, suburbSlug),
       waHref: waLink(suburb.name, service.label, canonical),
-      reviewCount: city.reviewCount,
       // Rollout gate: suburb pages ship as noindex,follow until enriched.
       forceNoindex: opts?.indexable === false,
     },
@@ -995,14 +864,3 @@ export function renderSitemapXml(
 ${urls.join('\n')}
 </urlset>`;
 }
-
-// ---- public api ---------------------------------------------------------
-
-export const render: SeoRenderApi = {
-  renderCityHub,
-  renderServiceCity,
-  renderJobSuburb,
-  renderSitemapXml,
-};
-
-export default render;

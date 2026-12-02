@@ -7,9 +7,9 @@
  * Templates carry literal {service}, {place} and {city} tokens; the renderer
  * substitutes them ({place} = a suburb name on T3, or the city name on T2).
  * UK spelling throughout. Copy is distinct per trade — no boilerplate reuse.
- * Trust facts are TOKENS — {rating}, {reviewCount}, {insuredAmount} — substituted by the renderer from
- * shared/brand-facts.ts (through SEO_BRAND), so a figure in this copy can never drift from the JSON-LD,
- * llms.txt or the homepage. Never write the figures out literally here.
+ * Trust facts are TOKENS — {brand}, {insuredAmount} — substituted by the renderer
+ * from facts.ts, so a figure in this copy cannot drift from the JSON-LD, llms.txt or the home page.
+ * Never write the figures out literally here.
  */
 import type { SeoServiceContent } from '../contract';
 
@@ -17,11 +17,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'handyman',
     label: 'Handyman',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — {rating}★, {insuredAmount} Insured',
+    metaTitleTemplate: '{service} in {place} | {brand} — {insuredAmount} Insured',
     metaDescriptionTemplate:
-      'Trusted {service} in {place}. Flat-pack, shelves, TV mounting, repairs and odd jobs done right first time. {rating}★ from {reviewCount} reviews, {insuredAmount} insured. Get a quote.',
+      'Trusted {service} in {place}. Flat-pack, shelves, TV mounting, repairs and odd jobs done right first time. {insuredAmount} insured. Get a quote.',
     intro:
       "A reliable local handyman for the jobs that pile up — the wobbly shelf, the door that won't close, the flat-pack still in its box. We turn up when we say we will, work tidily, and get through your whole list in one visit rather than dragging it out. Every job is backed by our workmanship guarantee.",
     benefits: [
@@ -30,7 +29,7 @@ const SERVICES: SeoServiceContent[] = [
       'Transparent hourly or fixed-price quotes agreed before we start — no surprise add-ons',
       "Punctual arrival windows with a text when we're on the way",
       '{insuredAmount} public liability insurance and a workmanship guarantee on everything we touch',
-      'Rated {rating} stars across {reviewCount} verified customer reviews',
+      'Fully insured, with a fixed price agreed before work starts',
     ],
     faq: [
       {
@@ -55,11 +54,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'painter-decorator',
     label: 'Painting & Decorating',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Clean, Tidy, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Clean, Tidy',
     metaDescriptionTemplate:
-      'Professional painters and decorators in {place}. Interior and exterior painting, wallpapering and full room refreshes with dust-sheeted, tidy prep. {insuredAmount} insured, {rating}★.',
+      'Professional painters and decorators in {place}. Interior and exterior painting, wallpapering and full room refreshes with dust-sheeted, tidy prep. {insuredAmount} insured.',
     intro:
       'Sharp lines, even coverage and proper preparation are what separate a decorator from a bloke with a brush. We fill, sand and mask before a drop of paint goes on, protect your floors and furniture, and leave the room cleaner than we found it. From a single feature wall to a whole house repaint.',
     benefits: [
@@ -93,11 +91,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'gutter-cleaning',
     label: 'Gutter Cleaning',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
     metaTitleTemplate: '{service} in {place} | {brand} — Vacuum + Photo Proof',
     metaDescriptionTemplate:
-      'Gutter cleaning in {place} from the ground with a high-reach vacuum. Before-and-after photos, downpipes cleared, no ladders on your roof. {insuredAmount} insured, {rating}★.',
+      'Gutter cleaning in {place} from the ground with a high-reach vacuum. Before-and-after photos, downpipes cleared, no ladders on your roof. {insuredAmount} insured.',
     intro:
       'Blocked gutters cause damp, stained walls and overflowing during every downpour. We clear yours with a high-reach vacuum system from the safety of the ground — no ladders leaning on your gutters, no walking your roof. You get before-and-after photos so you can see the job was actually done.',
     benefits: [
@@ -131,11 +128,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'fencing',
     label: 'Fencing',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
     metaTitleTemplate: '{service} in {place} | {brand} — Posts Set in Concrete',
     metaDescriptionTemplate:
-      'Fence installation and repair in {place}. Feather-edge, panel and post-and-rail fencing with concrete-set posts. Old fence removed, waste taken away. {insuredAmount} insured, {rating}★.',
+      'Fence installation and repair in {place}. Feather-edge, panel and post-and-rail fencing with concrete-set posts. Old fence removed, waste taken away. {insuredAmount} insured.',
     intro:
       'A fence is only as good as its posts. We set ours in concrete to the correct depth so your fence stays upright through the first winter gale, not just the first summer. From replacing a few storm-damaged panels to a full boundary in feather-edge or closeboard, we take away the old timber and leave the line clean and level.',
     benefits: [
@@ -169,11 +165,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'plasterer',
     label: 'Plastering',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Skim-Ready Walls, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Skim-Ready Walls',
     metaDescriptionTemplate:
-      'Plastering in {place}. Re-skims, patch repairs, ceilings and full renders finished flat and ready to paint. Tidy dust control, {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Plastering in {place}. Re-skims, patch repairs, ceilings and full renders finished flat and ready to paint. Tidy dust control, {insuredAmount} insured.',
     intro:
       "A good skim disappears — you only notice bad plastering. We prep, PVA and float to a genuinely flat, paint-ready finish with no visible trowel lines, blown patches or sunken corners. Whether it's a single water-damaged ceiling, a tired room in need of a re-skim, or bare brick that needs dot-and-dabbing, we leave it smooth and clean.",
     benefits: [
@@ -207,11 +202,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'kitchen-fitting',
     label: 'Kitchen Fitting',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
     metaTitleTemplate: '{service} in {place} | {brand} — Full Fit, One Team',
     metaDescriptionTemplate:
-      'Kitchen fitting in {place}. Units, worktops, appliances and finishing by one coordinated team. Flat-pack or rigid, any supplier. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Kitchen fitting in {place}. Units, worktops, appliances and finishing by one coordinated team. Flat-pack or rigid, any supplier. {insuredAmount} insured.',
     intro:
       "A kitchen fit is really several trades in the right order — strip out, first fix, units, worktops, appliances and finishing. We coordinate the lot so cabinets sit level, doors line up, and worktops meet the wall without gaps. Whether it's a Howdens, Wren, Wickes or IKEA kitchen, we fit it properly and hand it back ready to cook in.",
     benefits: [
@@ -245,11 +239,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'carpenter',
     label: 'Carpentry',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Bespoke Joinery, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Bespoke Joinery',
     metaDescriptionTemplate:
-      'Carpentry and joinery in {place}. Doors, skirting, fitted wardrobes, shelving and bespoke storage cut and fitted on site. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Carpentry and joinery in {place}. Doors, skirting, fitted wardrobes, shelving and bespoke storage cut and fitted on site. {insuredAmount} insured.',
     intro:
       'From hanging a door that finally closes on the latch to building fitted alcove storage that looks like it was always there, good carpentry is about clean joints and patient fitting. We cut and scribe on site so units follow your walls and floors — which are never quite square — and finish flush, level and ready for paint.',
     benefits: [
@@ -283,11 +276,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'tiler',
     label: 'Tiling',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Level, Sealed, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Level, Sealed',
     metaDescriptionTemplate:
-      'Wall and floor tiling in {place}. Bathrooms, kitchens and splashbacks laid flat with even grout lines and proper sealing. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Wall and floor tiling in {place}. Bathrooms, kitchens and splashbacks laid flat with even grout lines and proper sealing. {insuredAmount} insured.',
     intro:
       "Tiling lives or dies on the setting-out. We plan the layout so cut tiles fall in the least visible places, walls are level, and you don't end up with a sliver of tile in the corner. Substrates are prepped and primed, grout lines are even, and wet areas are properly tanked and sealed so water stays where it should.",
     benefits: [
@@ -321,11 +313,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'bathroom-fitting',
     label: 'Bathroom Fitting',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
     metaTitleTemplate: '{service} in {place} | {brand} — Full Refit, One Team',
     metaDescriptionTemplate:
-      'Bathroom fitting in {place}. Full refits, suites, showers and wet rooms plumbed, tiled and finished by one team. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Bathroom fitting in {place}. Full refits, suites, showers and wet rooms plumbed, tiled and finished by one team. {insuredAmount} insured.',
     intro:
       'A bathroom refit touches plumbing, tiling, electrics and joinery, and the order matters. We manage the whole job — strip-out, first-fix pipework, waterproofing, suite, tiling and finishing — so it comes together watertight and level. You deal with one team from empty room to first shower, not five contractors blaming each other.',
     benefits: [
@@ -359,11 +350,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'landscaping',
     label: 'Garden & Landscaping',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Patios, Turf, Beds, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Patios, Turf, Beds',
     metaDescriptionTemplate:
-      'Garden and landscaping in {place}. Patios, turfing, planting, sleeper beds and full garden makeovers with proper drainage and foundations. {insuredAmount} insured, {rating}★.',
+      'Garden and landscaping in {place}. Patios, turfing, planting, sleeper beds and full garden makeovers with proper drainage and foundations. {insuredAmount} insured.',
     intro:
       "A garden that lasts starts below the surface — with proper sub-bases, falls for drainage and edges that hold. We lay patios and paths on the right foundation so they don't sink or pool, turf onto prepared soil so it takes, and build raised beds and boundaries that stay square. From a tidy-up to a full redesign.",
     benefits: [
@@ -397,11 +387,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'pressure-washing',
     label: 'Pressure Washing',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Driveways & Patios, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Driveways & Patios',
     metaDescriptionTemplate:
-      'Pressure washing in {place}. Driveways, patios, decking and paths cleaned back to life, then re-sanded and sealed. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Pressure washing in {place}. Driveways, patios, decking and paths cleaned back to life, then re-sanded and sealed. {insuredAmount} insured.',
     intro:
       'Years of green algae, black spot and moss come off in a single visit with the right kit and technique. We use rotary surface cleaners for an even finish without the zebra-striping a lance leaves behind, then re-sand block paving and can seal it so it stays cleaner for longer. Driveways, patios, paths, decking and render.',
     benefits: [
@@ -435,11 +424,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'decking',
     label: 'Decking',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Timber & Composite, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Timber & Composite',
     metaDescriptionTemplate:
-      'Decking installation in {place}. Timber and composite decks built on solid, ventilated frames with hidden fixings. Old deck removed. {insuredAmount} insured, {rating}★.',
+      'Decking installation in {place}. Timber and composite decks built on solid, ventilated frames with hidden fixings. Old deck removed. {insuredAmount} insured.',
     intro:
       'A deck that flexes or rots underfoot was built on a poor frame. We build ours on properly spaced, ventilated joists set on solid footings, with a slight fall so water runs off and boards stay dry. Whether you want low-maintenance composite or classic softwood, it comes out flat, secure and ready to furnish.',
     benefits: [
@@ -473,11 +461,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'fitted-wardrobes',
     label: 'Fitted Wardrobes',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Bespoke, Wall-to-Wall, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Bespoke, Wall-to-Wall',
     metaDescriptionTemplate:
-      'Fitted wardrobes in {place}. Bespoke hinged and sliding wardrobes built wall-to-wall around chimney breasts and sloping ceilings. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.',
+      'Fitted wardrobes in {place}. Bespoke hinged and sliding wardrobes built wall-to-wall around chimney breasts and sloping ceilings. {insuredAmount} insured.',
     intro:
       'A fitted wardrobe uses every awkward inch a freestanding one wastes — into the eaves, around the chimney breast, floor to ceiling. We build and scribe on site so the carcasses follow your out-of-square walls with no gaps, then hang doors and drawers that run true. Hinged or sliding, painted or foil-wrapped, designed around what you actually hang and fold.',
     benefits: [
@@ -511,11 +498,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'flooring',
     label: 'Flooring',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — LVT, Laminate & Wood, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — LVT, Laminate & Wood',
     metaDescriptionTemplate:
-      'Flooring in {place}. LVT, laminate, engineered wood and vinyl supplied and fitted over a properly prepared, level subfloor. Carpet fitting available. {insuredAmount} insured, {rating}★.',
+      'Flooring in {place}. LVT, laminate, engineered wood and vinyl supplied and fitted over a properly prepared, level subfloor. Carpet fitting available. {insuredAmount} insured.',
     intro:
       'New flooring only looks new if the subfloor under it is flat and dry — otherwise you get lifting joints, hollow spots and creaks within months. We check moisture, level and prep the base, then lay LVT, laminate, engineered wood or vinyl with proper expansion gaps and clean scribed edges. Carpet fitting is available too, so a whole house can be done by one team.',
     benefits: [
@@ -549,11 +535,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'artificial-grass',
     label: 'Artificial Grass',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Pet-Friendly, Draining, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Pet-Friendly, Draining',
     metaDescriptionTemplate:
-      "Artificial grass in {place}. Supply and install low-maintenance, pet-friendly lawns on a free-draining sub-base with joins you can't see. {insuredAmount} insured, {rating}★ from {reviewCount} reviews.",
+      "Artificial grass in {place}. Supply and install low-maintenance, pet-friendly lawns on a free-draining sub-base with joins you can't see. {insuredAmount} insured.",
     intro:
       "A good artificial lawn is invisible engineering — it's the compacted, free-draining sub-base and the hidden seams that separate a lawn that looks real for a decade from one that ripples and puddles in a year. We excavate, lay type-1 and grano, then fit and sand-infill the grass so it drains fast, feels firm and has no visible joins. No more mowing, no mud, pet-friendly.",
     benefits: [
@@ -587,11 +572,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'garage-door',
     label: 'Garage Door Repair',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Springs, Cables, Openers, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Springs, Cables, Openers',
     metaDescriptionTemplate:
-      'Garage door repair in {place}. Broken springs, cables, panels and openers fixed on up-and-over and roller doors. Same-week call-outs. {insuredAmount} insured, {rating}★.',
+      'Garage door repair in {place}. Broken springs, cables, panels and openers fixed on up-and-over and roller doors. Same-week call-outs. {insuredAmount} insured.',
     intro:
       "A garage door that won't lift, jams halfway, or crashes down is nearly always a broken spring, frayed cable or failed opener — not a whole new door. We diagnose the actual fault, carry common springs, cables and rollers to fix most doors in one visit, and only recommend replacement when the door is genuinely beyond repair. Up-and-over, roller, sectional and electric doors.",
     benefits: [
@@ -625,11 +609,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'roof-cleaning',
     label: 'Roof Cleaning',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Soft Wash, No Damage, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Soft Wash, No Damage',
     metaDescriptionTemplate:
-      'Roof cleaning in {place}. Moss removal and soft washing that lifts moss and algae without pressure damage to tiles. Gutters cleared too. {insuredAmount} insured, {rating}★.',
+      'Roof cleaning in {place}. Moss removal and soft washing that lifts moss and algae without pressure damage to tiles. Gutters cleared too. {insuredAmount} insured.',
     intro:
       'Moss holds water against your tiles, works under the laps and blocks gutters with debris every time it rains. We clear it by hand-scraping and soft washing with a biocide that kills regrowth at the root — never a high-pressure lance, which strips the protective surface off tiles and does more harm than the moss. Gutters are cleared of the fallen debris as part of the job.',
     benefits: [
@@ -663,11 +646,10 @@ const SERVICES: SeoServiceContent[] = [
   {
     slug: 'loft-boarding',
     label: 'Loft Boarding',
-    deliverability: 'core',
     h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Raised Boards, Ladder, Light, {rating}★',
+    metaTitleTemplate: '{service} in {place} | {brand} — Raised Boards, Ladder, Light',
     metaDescriptionTemplate:
-      'Loft boarding in {place}. Storage boarding on raised legs over insulation, plus loft ladders and lighting. Keeps insulation working. {insuredAmount} insured, {rating}★.',
+      'Loft boarding in {place}. Storage boarding on raised legs over insulation, plus loft ladders and lighting. Keeps insulation working. {insuredAmount} insured.',
     intro:
       'Boarding straight onto the joists crushes your insulation and can cause condensation — killing the efficiency you paid for. We fit a raised loft-legs system that lifts the boards above the insulation so it keeps working and air still circulates. Add a proper ladder and a light and your loft goes from an awkward crawl space to genuinely usable, safe storage.',
     benefits: [
@@ -697,196 +679,6 @@ const SERVICES: SeoServiceContent[] = [
       },
     ],
     priceFrom: '£450',
-  },
-  {
-    slug: 'ev-charger',
-    label: 'EV Charger Installation',
-    deliverability: 'sub',
-    h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Approved Installer, 7kW, {rating}★',
-    metaDescriptionTemplate:
-      'EV charger installation in {place}. 7kW home charge points fitted by qualified, approved installers to current regs, with OZEV grant help where eligible. {insuredAmount} insured, {rating}★.',
-    intro:
-      'A home charge point should be installed by a qualified, approved EV installer — the connection to your consumer unit, earthing and load protection all have to be right and signed off. We survey your supply, fit a 7kW smart charger to current wiring regulations, and handle the paperwork including OZEV grant eligibility where it applies. Certified, notified and guaranteed.',
-    benefits: [
-      'Qualified, approved EV charge point installers working to current BS 7671 regulations',
-      '7kW smart chargers fitted with the right earthing, load protection and isolation',
-      'Supply and consumer unit assessed first, with any upgrade priced clearly before work',
-      'OZEV grant eligibility checked and the application handled where you qualify',
-      'Cable run planned for a tidy route from board to parking spot, not a trailing mess',
-      '{insuredAmount} insured with certified sign-off and notification of the installation',
-    ],
-    faq: [
-      {
-        q: 'How much does EV charger installation cost in {city}?',
-        a: 'A standard 7kW home install commonly ranges from around £800 to £1,200 before any grant, depending on cable run and whether your board needs work. We quote fixed after a survey.',
-      },
-      {
-        q: 'Am I eligible for the OZEV grant?',
-        a: 'Grant support is limited to certain flats, rental properties and eligible households rather than most homeowners now. We check your eligibility and, where it applies, handle the application for you.',
-      },
-      {
-        q: 'Is the installer qualified and is the work certified?',
-        a: 'Yes — every EV charger we send is fitted by an approved, qualified installer, wired to current regulations and certified with the installation notified as required.',
-      },
-      {
-        q: 'How long does it take to install a charge point?',
-        a: 'A straightforward installation is usually completed in around half a day; longer cable runs or a consumer unit upgrade can extend it to a full day.',
-      },
-    ],
-    priceFrom: '£800',
-  },
-  {
-    slug: 'roofer',
-    label: 'Roofing',
-    deliverability: 'sub',
-    h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Vetted Roofers, {insuredAmount} Insured',
-    metaDescriptionTemplate:
-      'Roofing in {place}. Slipped tiles, leaks, ridge repointing, flat roofs and full re-roofs by vetted, insured roofers. Free inspection and photo report. {rating}★.',
-    intro:
-      'Roof problems only get more expensive the longer they leak, but they also attract more dodgy traders than any other trade. Every roofer we send is vetted, insured and works to a written quote after a proper inspection — with photos of the actual fault, not a scare story. From a single slipped tile to a full re-roof.',
-    benefits: [
-      'Vetted, insured roofers only — no doorstep traders or pressure selling',
-      "Inspection with photos of the real fault so you can see what's being fixed and why",
-      'Slipped and cracked tiles, ridge and verge repointing, and flashing repairs',
-      'Flat roof recovers in EPDM rubber and GRP fibreglass, plus full pitched re-roofs',
-      'Written, itemised quotes — repair options first, replacement only when genuinely needed',
-      '{insuredAmount} insured work with a workmanship guarantee on repairs and re-roofs',
-    ],
-    faq: [
-      {
-        q: 'How much does roof repair cost in {city}?',
-        a: 'A small repair like refixing slipped tiles often starts from around £150 to £250, while larger works are quoted after inspection. We always show you the fault before pricing.',
-      },
-      {
-        q: 'Can you find where my roof is leaking?',
-        a: 'Yes — we trace leaks back from where they show inside to the actual entry point, which is often some distance away, and photograph it so you understand the repair.',
-      },
-      {
-        q: 'Do I need a full new roof or just a repair?',
-        a: "Usually a repair. We only recommend a re-roof when the covering is genuinely at the end of its life, and we'll give you honest repair-versus-replace options in writing.",
-      },
-      {
-        q: 'Are your roofers insured?',
-        a: 'Every roofer we send is vetted and works under {insuredAmount} insurance, with a workmanship guarantee — important for a trade where uninsured cowboys are unfortunately common.',
-      },
-    ],
-    priceFrom: '£150',
-  },
-  {
-    slug: 'locksmith',
-    label: 'Locksmith',
-    deliverability: 'sub',
-    h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Non-Destructive Entry, {rating}★',
-    metaDescriptionTemplate:
-      'Locksmith in {place}. Lockouts, lock changes, uPVC repairs and insurance-grade upgrades by vetted, DBS-checked locksmiths. Non-destructive entry. {insuredAmount} insured.',
-    intro:
-      'Locked out, or worried after a break-in or a lost key? Our vetted locksmiths get you back in without smashing the lock wherever possible, then advise on secure, insurance-approved replacements. Every locksmith is DBS-checked and insured, with clear pricing agreed before work — no inflated on-the-doorstep bills.',
-    benefits: [
-      "Non-destructive entry techniques used first, so you don't always pay for a new lock",
-      "DBS-checked, vetted locksmiths — the security of who's at your door matters",
-      'uPVC door and multipoint mechanism repairs, not just full lock replacement',
-      'Insurance-approved British Standard and anti-snap euro cylinder upgrades',
-      'Clear price agreed before work starts — no doorstep price hikes',
-      '{insuredAmount} insured with a guarantee on parts and fitting',
-    ],
-    faq: [
-      {
-        q: 'How much does a locksmith cost in {city}?',
-        a: 'A standard lockout or lock change commonly starts from around £75 to £120 depending on the lock and time of day. We give a clear price on the phone before attending where possible.',
-      },
-      {
-        q: 'Will you have to drill or break my lock?',
-        a: 'We use non-destructive entry methods first, which open most locks without damage. Drilling is a last resort for high-security or already-faulty locks, and we tell you before doing it.',
-      },
-      {
-        q: 'Can you fit locks that meet my insurance requirements?',
-        a: 'Yes — we fit British Standard BS3621 locks and anti-snap cylinders that satisfy most home insurance policies, and can advise on what your policy needs.',
-      },
-      {
-        q: "My uPVC door won't lock — can you fix it?",
-        a: 'Usually yes. uPVC doors often fail at the multipoint mechanism rather than the barrel, and we can repair or replace the mechanism rather than the whole door.',
-      },
-    ],
-    priceFrom: '£75',
-  },
-  {
-    slug: 'plumber',
-    label: 'Plumbing',
-    deliverability: 'sub',
-    h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Vetted Plumbers, {rating}★',
-    metaDescriptionTemplate:
-      'Plumbing in {place}. Leaks, taps, toilets, radiators and bathroom plumbing by vetted, insured plumbers. Clear pricing, no call-out surprises. {insuredAmount} insured, {rating}★.',
-    intro:
-      'A dripping tap wastes water; a hidden leak wrecks a ceiling. Our vetted plumbers fix the cause, not just the symptom, and price the job clearly before starting rather than watching the meter run. From a running toilet or a new tap to full bathroom pipework and radiator work — done tidily and tested before we leave.',
-    benefits: [
-      'Vetted, insured plumbers who diagnose the actual cause of leaks and low pressure',
-      'Taps, mixers, toilets, ballvalves and waste traps repaired or replaced',
-      'Radiators, valves and towel rails fitted and balanced; airlocks cleared',
-      'Bathroom and kitchen first-fix and second-fix pipework undertaken',
-      'Clear pricing agreed up front — no meter running while you wait',
-      '{insuredAmount} insured with a workmanship guarantee and a test before we leave',
-    ],
-    faq: [
-      {
-        q: 'How much does a plumber cost in {city}?',
-        a: 'Small jobs like a tap or toilet repair commonly start from around £80 to £130 including call-out, with larger work quoted up front. We agree the price before starting.',
-      },
-      {
-        q: "Can you find a leak I can't see?",
-        a: "Yes — we trace concealed leaks back to the source, whether it's pipework, a seal or an overflow, and fix the cause rather than just mopping up the symptom.",
-      },
-      {
-        q: "Do you fit taps and toilets I've bought myself?",
-        a: "Absolutely. We'll fit fixtures you've purchased, check the seals and connections, and test everything for leaks before we leave.",
-      },
-      {
-        q: 'Is your plumbing work guaranteed?',
-        a: 'Yes — every plumber we send is insured and the workmanship is guaranteed. Note that notifiable gas work is handled separately by our Gas Safe registered engineers.',
-      },
-    ],
-    priceFrom: '£80',
-  },
-  {
-    slug: 'electrician',
-    label: 'Electrical',
-    deliverability: 'sub',
-    h1Template: '{service} in {place}',
-    metaTitleTemplate: '{service} in {place} | {brand} — Certified Electricians, {rating}★',
-    metaDescriptionTemplate:
-      'Electrical work in {place}. Sockets, lighting, consumer units, fault-finding and EICR certificates by registered, insured electricians. Certified sign-off. {insuredAmount} insured.',
-    intro:
-      'Electrics are the one trade where a bodge can genuinely be dangerous, which is why every electrician we send is registered and certifies their work. From extra sockets and downlighting to consumer unit upgrades, fault-finding and landlord safety certificates, the job is done to current wiring regulations and signed off with the paperwork to prove it.',
-    benefits: [
-      'Registered, insured electricians working to current BS 7671 wiring regulations',
-      'Sockets, switches, lighting, downlights and outdoor power installed neatly',
-      'Consumer unit (fuse board) upgrades with RCD protection for safety',
-      'Fault-finding for tripping circuits, dead sockets and flickering lights',
-      'EICR reports and landlord electrical safety certificates issued',
-      '{insuredAmount} insured with certified sign-off on all notifiable work',
-    ],
-    faq: [
-      {
-        q: 'How much does an electrician cost in {city}?',
-        a: 'Small jobs like fitting a socket or light commonly start from around £90 to £140 including call-out, with larger work such as a consumer unit quoted after a look. Prices are agreed up front.',
-      },
-      {
-        q: 'Do you provide a certificate for the work?',
-        a: 'Yes — notifiable work is certified and, where required, registered with building control, so you get the paperwork you need for safety and for selling or letting the property.',
-      },
-      {
-        q: 'Can you do an EICR for my rental property?',
-        a: 'We carry out Electrical Installation Condition Reports and issue landlord safety certificates, which are a legal requirement for rented homes in England.',
-      },
-      {
-        q: 'My electrics keep tripping — can you find the fault?',
-        a: 'Yes. We methodically isolate circuits to trace the cause of nuisance tripping — often a faulty appliance, damaged cable or failing RCD — and put it right safely.',
-      },
-    ],
-    priceFrom: '£90',
   },
 ];
 
@@ -1024,44 +816,9 @@ const PRICE_EXAMPLES: Record<string, string[]> = {
     'Lighting & storage combo',
     'Full loft-out',
   ],
-  'ev-charger': [
-    '7kW home charger',
-    'Consumer-unit upgrade',
-    'Cable run & mounting',
-    'Tethered or untethered',
-    'Smart-charger setup',
-  ],
-  roofer: [
-    'Slipped-tile repair',
-    'Flat-roof replacement',
-    'Ridge re-bedding',
-    'Chimney flashing',
-    'Full re-roof',
-  ],
-  locksmith: [
-    'Lock replacement',
-    'Lockout entry',
-    'uPVC mechanism repair',
-    'Snap-safe upgrades',
-    'Key-alike installs',
-  ],
-  plumber: [
-    'Tap & mixer replacement',
-    'Leak repair',
-    'Toilet & cistern fixes',
-    'Radiator swaps',
-    'Outside taps',
-  ],
-  electrician: [
-    'Sockets & switches',
-    'Consumer-unit upgrade',
-    'Downlight installation',
-    'Fault finding',
-    'EICR & testing',
-  ],
 };
 
-/** Indexed for O(1) lookup by the content API. */
+/** The services with their example jobs added. */
 export const SEO_SERVICE_CONTENT: SeoServiceContent[] = SERVICES.map((s) =>
   PRICE_EXAMPLES[s.slug] ? { ...s, priceExamples: PRICE_EXAMPLES[s.slug] } : s,
 );

@@ -41,7 +41,7 @@ export function buildSite(): Map<string, string> {
         cta: { href: '#apply', label: 'Apply now' },
         form: applicationForm(),
         signIn: true,
-        whatsappText: 'Hi, I would like to know about joining as a handyman',
+        contactButtons: false,
       }),
     );
   for (const video of VIDEO_PAGES)
@@ -56,7 +56,7 @@ export function buildSite(): Map<string, string> {
   for (const city of content.listCities()) {
     if (!PUBLISHED_TRADES.has(city.slug)) continue;
     page(city.slug, renderCityHub(city.slug).html);
-    for (const service of content.listServices({ deliverability: 'core' })) {
+    for (const service of content.listServices()) {
       page(
         `${city.slug}/${service.slug}`,
         renderServiceCity(city.slug, service.slug, { indexable: isTradePublished(city.slug, service.slug) })
@@ -71,7 +71,10 @@ export function buildSite(): Map<string, string> {
   }
 
   files.set('sitemap.xml', renderSitemapXml(PUBLISHED_TRADES, { includeSuburbs: ROLLOUT.T3_INDEXABLE }));
-  files.set('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${site().origin}/sitemap.xml\n`);
+  files.set(
+    'robots.txt',
+    `User-agent: *\n${site().indexable ? 'Allow: /' : 'Disallow: /'}\n\nSitemap: ${site().origin}/sitemap.xml\n`,
+  );
   files.set('llms.txt', renderLlmsTxt(PUBLISHED_TRADES));
   files.set('llms-full.txt', renderLlmsFullTxt(PUBLISHED_TRADES));
   files.set('logo.svg', LOGO_SVG);

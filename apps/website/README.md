@@ -12,15 +12,15 @@ It imports only `@handy-os/contracts`, for the form route's path.
 No number, trading name or address is typed in a page. `src/config.ts` reads them from the
 deployment's variables and the build stops when one is missing:
 
-| Variable               | Is                                                            |
-| ---------------------- | ------------------------------------------------------------- |
-| `WEBSITE_ADDRESS`      | the website's own address                                     |
-| `SITE_ADDRESS`         | the app's address (sign-in and quote links)                   |
-| `WEBSITE_BRAND_NAME`   | the trading name (`HANDY_BUSINESS_TRADING_NAME`)              |
-| `WEBSITE_MAIN_NUMBER`  | the main number in E.164 (`TWILIO_FROM_NUMBER`)               |
-| `WEBSITE_BUSINESS_ID`  | the business the form joins (`HANDY_BUSINESS_ID`)             |
-| `WEBSITE_POSTHOG_KEY`  | PostHog's public key; unset, nothing is counted               |
-| `WEBSITE_POSTHOG_HOST` | PostHog's ingestion host (default `https://eu.i.posthog.com`) |
+| Variable               | Is                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| `WEBSITE_ADDRESS`      | the website's own address                                                                    |
+| `SITE_ADDRESS`         | the app's address (sign-in and quote links)                                                  |
+| `WEBSITE_BRAND_NAME`   | the trading name (`HANDY_BUSINESS_TRADING_NAME`)                                             |
+| `WEBSITE_MAIN_NUMBER`  | the main number in E.164 (`TWILIO_FROM_NUMBER`)                                              |
+| `WEBSITE_BUSINESS_ID`  | the business the form joins (`HANDY_BUSINESS_ID`)                                            |
+| `WEBSITE_POSTHOG_KEY`  | PostHog's public key; unset, nothing is counted                                              |
+| `WEBSITE_POSTHOG_HOST` | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region) |
 
 A new brand domain is a change of these variables, not of pages.
 
@@ -35,7 +35,7 @@ forward to the home page.
 
 ## Visit counting
 
-PostHog counts every page with no banner and no cookie, and records no session. It is not loaded for a
+PostHog counts every page with no banner, sets one cookie to tell one visit from another, and records no session. It is not loaded for a
 visitor who chose "Stop counting my visits" in the footer, or who sends Global Privacy Control or Do
 Not Track. It is on the processor register. The statistics exemption it relies on
 (Data (Use and Access) Act 2025) is for the founder's adviser to confirm.

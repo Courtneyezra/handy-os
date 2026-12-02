@@ -1,11 +1,10 @@
 /**
- * The public page catalogue — ONE list of the pages the site tells crawlers about, read by
- * /sitemap.xml (render.ts renderSitemapXml), /llms.txt and /llms-full.txt (llms.ts) and the
- * crawlable homepage's link block (homepage.ts). Because they all read this list, a link in
- * llms.txt is by construction a page in the sitemap, and a trade published in /admin/seo reaches
- * all four at once.
+ * The public page catalogue: the one list of pages the site tells crawlers about, read by the
+ * sitemap (render.ts renderSitemapXml), llms.txt and llms-full.txt (llms.ts) and the home page's
+ * link block. Because they all read it, a link in llms.txt is by construction a page in the
+ * sitemap, and publishing a trade in rollout.ts reaches all of them at once.
  *
- * Pure: the caller passes the published-trades map (server/seo/rollout.ts) it already has.
+ * Pure: the caller passes the published-trades map (rollout.ts).
  */
 import { BRAND_FACTS, landingTitle, type BrandCitySlug } from '../facts';
 import { content } from './content';
@@ -16,8 +15,7 @@ export function absUrl(path: string): string {
 }
 
 /**
- * The city page's own title: the React landing's (shared/landing-seo.ts) for a served city, and a
- * plain name for an expansion city that has only the generated hub.
+ * The city page's own title: the landing title for a served city, and a plain name otherwise.
  */
 export function cityPageTitle(city: SeoCity): string {
   return city.slug in BRAND_FACTS.cities
@@ -25,7 +23,7 @@ export function cityPageTitle(city: SeoCity): string {
     : `Handyman in ${city.name}`;
 }
 
-/** A React landing page written for one audience rather than one trade. */
+/** A landing page written for one audience rather than one trade. */
 export interface AudiencePage {
   path: string;
   title: string;
@@ -36,7 +34,7 @@ export interface AudiencePage {
 }
 
 /**
- * The standard marketing landing pages (the React app's core pages). Listed in the sitemap so
+ * The standard marketing landing pages. Listed in the sitemap so
  * Google discovers them; the SEO city/service pages are additive to these.
  * The homepage is '' and is emitted first; /nottingham and /derby are city hubs, emitted with
  * their city below, so they are not repeated here.
@@ -115,7 +113,7 @@ export interface CityPages {
  * "everything core" (the dev / unseeded fallback rollout.ts also uses).
  */
 export function launchedCityPages(publishedByCity?: Map<string, Set<string>>): CityPages[] {
-  const coreServices = content.listServices({ deliverability: 'core' });
+  const coreServices = content.listServices();
   const allow = (citySlug: string, serviceSlug: string): boolean =>
     !publishedByCity || (publishedByCity.get(citySlug)?.has(serviceSlug) ?? false);
   const launched = (citySlug: string): boolean =>

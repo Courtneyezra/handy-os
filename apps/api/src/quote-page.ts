@@ -726,90 +726,22 @@ async function giftFor(
  * The trust line, only from settings the business has set. An unset claim is left out, so the page
  * cannot print "insured" or a rating that nobody recorded.
  */
-/**
- * The business's Google reviews and its gallery of example work, each absent while the business
- * has set none. A gallery file is served through this link's own address, never a bucket's.
- */
-async function showcaseOnPage(
-  scope: BusinessScope,
-  standing: Standing,
-  apiBase: string,
-): Promise<
-  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
-> {
-  const token = standing.token;
-  const reviews = await loadBusinessReviews(scope);
-  const files = await workGalleryFiles(scope);
-  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
-  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
-  const team = await teamFiles(scope);
-  const videos = (await loadQuoteVideos(scope)).items;
-  return {
-    ...(team.length
-      ? {
-          team: team.map((member) => ({
-            firstName: member.firstName,
-            role: member.role,
-            photoUrl:
-              variantUrl(apiBase, token, member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
-              `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
-          })),
-        }
-      : {}),
-    ...(videos.length
-      ? {
-          videos: videos.map((video) => ({
-            ...video,
-            posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
-          })),
-        }
-      : {}),
-    ...(hero
-      ? heroSizes
-        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
-        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
-      : {}),
-    ...(reviews
-      ? {
-          reviews: {
-            source: reviews.source,
-            rating: reviews.rating,
-            count: reviews.count,
-            url: reviews.url,
-            reviews: reviews.reviews,
-          },
-        }
-      : {}),
-    ...(files.length
-      ? {
-          workGallery: files.map((file) => ({
-            url:
-              (file.media === 'photo' &&
-                variantUrl(apiBase, token, file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
-              `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
-            media: file.media,
-            caption: file.caption,
-            ...(file.real ? { real: true as const } : {}),
-            ...posterOnPage(apiBase, token, file),
-          })),
-        }
-      : {}),
-  };
+/** How a showcase's addresses are built: by quote link on the quote page, by business on the website. */
+interface ShowcaseUrls {
+  /** One of a photo's web-sized copies, or null when it has none of that name. */
+  copy: (documentId: string, variants: ImageVariants, name: ImageVariantName) => string | null;
+  /** The original behind a gallery file or a team photo, for a file with no web-sized copy. */
+  original: (documentId: string, of: 'gallery' | 'team') => string;
 }
 
-/** The showcase the public website reads: `showcaseOnPage`'s parts, addressed by business, never by quote link. */
-async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
-  const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
-  const copy = (documentId: string, variants: ImageVariants, name: ImageVariantName) => {
-    const variant = variants.find((candidate) => candidate.name === name);
-    return variant
-      ? `${base(PUBLIC_SHOWCASE_ROUTES.image)
-          .replace(':documentId', documentId)
-          .replace(':sha256', variant.sha256)}`
-      : null;
-  };
-  const original = (documentId: string) =>
-    base(PUBLIC_SHOWCASE_ROUTES.media).replace(':documentId', documentId);
+/**
+ * The reviews, the gallery of example work, the team and the videos, each absent while the business
+ * has set none. A file is served through the page's own address, never a bucket's.
+ */
+async function showcaseParts(
+  scope: BusinessScope,
+  urls: ShowcaseUrls,
+): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'team' | 'videos'>> {
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
   const team = await teamFiles(scope);
@@ -821,7 +753,8 @@ async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<Pu
             firstName: member.firstName,
             role: member.role,
             photoUrl:
-              copy(member.documentId, member.variants, THUMB_IMAGE_VARIANT) ?? original(member.documentId),
+              urls.copy(member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
+              urls.original(member.documentId, 'team'),
           })),
         }
       : {}),
@@ -847,12 +780,13 @@ async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<Pu
     ...(files.length
       ? {
           workGallery: files.map((file) => {
+            // A photo is its own still; a video's one copy is its poster.
             const poster =
-              file.media === 'video' ? copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
+              file.media === 'video' ? urls.copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
             return {
               url:
-                (file.media === 'photo' && copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
-                original(file.documentId),
+                (file.media === 'photo' && urls.copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
+                urls.original(file.documentId, 'gallery'),
               media: file.media,
               caption: file.caption,
               ...(file.real ? { real: true as const } : {}),
@@ -864,19 +798,73 @@ async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<Pu
   };
 }
 
+/** The quote page's showcase and its hero, all addressed by this quote link. */
+async function showcaseOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  apiBase: string,
+): Promise<
+  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
+> {
+  const token = standing.token;
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
+  return {
+    ...(await showcaseParts(scope, {
+      copy: (documentId, variants, name) => variantUrl(apiBase, token, documentId, variants, name),
+      original: (documentId, of) =>
+        `${apiBase}${(of === 'team' ? QUOTE_PAGE_ROUTES.teamPhoto : QUOTE_PAGE_ROUTES.workExample).replace(':token', token).replace(':documentId', documentId)}`,
+    })),
+    ...(hero
+      ? heroSizes
+        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
+        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
+      : {}),
+  };
+}
+
+/** The showcase the public website reads: the same parts, addressed by business, never by quote link. */
+async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
+  const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
+  return showcaseParts(scope, {
+    copy: (documentId, variants, name) => {
+      const variant = variants.find((candidate) => candidate.name === name);
+      return variant
+        ? base(PUBLIC_SHOWCASE_ROUTES.image)
+            .replace(':documentId', documentId)
+            .replace(':sha256', variant.sha256)
+        : null;
+    },
+    original: (documentId) => base(PUBLIC_SHOWCASE_ROUTES.media).replace(':documentId', documentId),
+  });
+}
+
+/** The stored key of the copy of `documentId` whose hash is `sha256`, among files that hold copies. */
+function copyKeyOf(
+  candidates: ReadonlyArray<{ id: string; storageKey: string; variants: ImageVariants }>,
+  documentId: string,
+  sha256: string,
+): string | null {
+  for (const file of candidates) {
+    if (file.id !== documentId) continue;
+    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
+    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
+  }
+  return null;
+}
+
 /** The stored key of one web-sized copy of a showcase picture (a gallery photo or video poster, or a team face), found by its own hash. */
 async function showcaseImageKey(
   scope: BusinessScope,
   documentId: string,
   sha256: string,
 ): Promise<string | null> {
-  const candidates = [...(await workGalleryFiles(scope)), ...(await teamFiles(scope))];
-  for (const file of candidates) {
-    if (file.documentId !== documentId) continue;
-    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
-    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
-  }
-  return null;
+  const files = [...(await workGalleryFiles(scope)), ...(await teamFiles(scope))];
+  return copyKeyOf(
+    files.map((file) => ({ id: file.documentId, storageKey: file.storageKey, variants: file.variants })),
+    documentId,
+    sha256,
+  );
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -926,17 +914,6 @@ function sceneLinks(
         `${apiBase}${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', standing.token).replace(':slot', slot)}`;
   }
   return Object.keys(scenes).length ? { scenes } : null;
-}
-
-/** A gallery video's poster address, while it has one. A photo has none: it is its own still. */
-function posterOnPage(
-  apiBase: string,
-  token: string,
-  file: { documentId: string; media: string; variants: ImageVariants },
-): { posterUrl?: string } {
-  if (file.media !== 'video') return {};
-  const posterUrl = variantUrl(apiBase, token, file.documentId, file.variants, VIDEO_POSTER_VARIANT);
-  return posterUrl ? { posterUrl } : {};
 }
 
 /** The page's address for one of a photo's web-sized copies, or null when it has none of that name. */
@@ -1001,12 +978,7 @@ async function pageImageKey(
   if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
   for (const member of await teamFiles(scope))
     candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });
-  for (const file of candidates) {
-    if (file.id !== documentId) continue;
-    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
-    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
-  }
-  return null;
+  return copyKeyOf(candidates, documentId, sha256);
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {

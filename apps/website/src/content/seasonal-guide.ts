@@ -44,5 +44,3 @@ export const seasonalGuide: LandingPage = {
     sub: 'Tell us what your home needs and we will send a fixed quote.',
   },
 };
-
-export default seasonalGuide;
