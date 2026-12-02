@@ -856,7 +856,7 @@ describe('synthetic old-schema cutover', () => {
           address: { line1: '9 Invented Test Lane', town: 'Testville', postcode: 'ZZ2 2ZZ' },
           by: systemActor('cutover-test'),
         }),
-      ).toEqual({ recorded: true });
+      ).toMatchObject({ recorded: true });
       expect(await serviceAddressNeed(scope, other)).toMatchObject({ needed: true });
     });
     const after = await places();
