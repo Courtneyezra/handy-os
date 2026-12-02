@@ -156,7 +156,7 @@ export async function seedQuoteFixture(
        * A second way of doing the door, either-or with the third line: the customer keeps one. Naming
        * a category makes it another trade's work.
        */
-      doorOption?: boolean | { category: 'carpentry' };
+      doorOption?: boolean | { category?: 'carpentry'; minutes?: number };
       /** The back door alone, without the tap and the shelves. */
       doorOnly?: boolean;
     };

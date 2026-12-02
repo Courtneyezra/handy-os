@@ -51,9 +51,13 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
+/** Every handyman this file has vetted, so a test about open days can stand the others down. */
+const everyone: string[] = [];
+
 /** A vetted handyman near the property, whose skills cover the fixtures' work. */
 async function vetted(name: string): Promise<string> {
   const handyman = await seedFixtureHandyman(t.db, business, name, NOW);
+  everyone.push(handyman);
   await withBusiness(t.db, business, async (scope) => {
     const [property] = await scope.tx
       .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
@@ -171,7 +175,16 @@ async function offered(
     );
     return { picked, charged: checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0) };
   };
-  return { fixture, handy, pricePence, view, picks, book };
+  /** Handy's own price on the kept lines, booked as the page's Book button does. */
+  const bookInstant = (body: Record<string, unknown>) =>
+    routes(
+      new Request(`${API}${path('bookInstant')}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+  return { fixture, handy, pricePence, view, picks, book, bookInstant };
 }
 
 it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
@@ -503,6 +516,44 @@ it('offers him no half day for a job whose longer way needs a whole one', async 
   );
 
   expect(picks!.days![0]).toEqual({ day: addDays(ukDay(NOW), 2), slot: 'full_day' });
+}, 120_000);
+
+// A bug: Priority was sized on the lines she had not yet swapped, so keeping the longer way showed
+// Priority on a half day that the longer way does not fit, and its checkout then refused it.
+it('shows Priority only where the way she keeps fits the open day, as its checkout does', async () => {
+  const sam = await vettedSam();
+  const { picks, bookInstant } = await offered(sam, PAST_A_HALF_DAY);
+  await withBusiness(t.db, business, async (scope) => {
+    for (const other of everyone.filter((id) => id !== sam))
+      await vetHandyman(
+        scope,
+        { partyId: other, approved: false, insuredUntil: '2027-11-01', by: BY },
+        new Date(NOW.getTime() + 120_000),
+      );
+  });
+  // Tomorrow is his one open day within 48 hours, and a morning only.
+  const [tomorrow, after] = [addDays(ukDay(NOW), 1), addDays(ukDay(NOW), 2)];
+  await withBusiness(t.db, business, async (scope) => {
+    await setTypedDay(
+      scope,
+      { partyId: sam, day: tomorrow, isAvailable: true, startTime: '09:00', endTime: '13:00', by: BY },
+      NOW,
+    );
+    await setTypedDay(scope, { partyId: sam, day: after, isAvailable: false, by: BY }, NOW);
+  });
+  const sold = {
+    tier: 'priority',
+    paymentOption: 'deposit_then_balance',
+    startWithinCancellationPeriod: true,
+  };
+
+  // The half-day way fits the morning.
+  expect((await picks()).instant!.priority).not.toBeNull();
+  // The longer way needs a whole day, which none within 48 hours has: not offered, and not sold.
+  expect((await picks('?declined=line_4')).instant!.priority).not.toBeNull();
+  expect((await picks('?declined=line_3')).instant!.priority).toBeNull();
+  const refused = await bookInstant({ ...sold, declined: ['line_3'] });
+  expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
 }, 120_000);
 
 it('takes no offer from a handyman who cannot do one of the two ways', async () => {

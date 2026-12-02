@@ -282,7 +282,7 @@ import {
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
-import { acceptedKeys, recordedQuoteChoices, type QuoteChoices } from './quote-choices';
+import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { customerMediaOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
@@ -1984,36 +1984,39 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       : [...(await choices.lineAnswersOf(scope, version))]
           .filter(([, answer]) => answer === 'declined')
           .map(([key]) => key);
-    const accepted = acceptedKeys(version, left);
+    // The version and kept lines come from the charge itself: where she keeps the other either-or
+    // option, the diary must be sized on that option's time, as the checkout sizes it.
+    let chosen: Awaited<ReturnType<typeof chargeChoice>>;
+    try {
+      chosen = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
+    const { version: picked, accepted, charged } = chosen;
     const window = await windowOf(scope, jobId, now);
     const { dates, nextWorkingDay } = insideWindow(
       await picksDiary(
         scope,
         jobId,
-        onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))),
+        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))),
         now,
       ),
       window,
     );
     const reach = priorityPlaces(
-      await choices.tiersOf(scope, version),
+      await choices.tiersOf(scope, picked),
       dates,
       addDays(ukDay(now), 1),
       nextWorkingDay,
       window?.through ?? null,
     );
     if (!reach) return null;
-    try {
-      const { charged } = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
-      return {
-        ...(await chargedDue(scope, version, charged.lines)),
-        premiumPence: charged.premiumPence,
-        through: reach.through,
-      };
-    } catch (error) {
-      if (error instanceof ChoiceRefused) return null;
-      throw error;
-    }
+    return {
+      ...(await chargedDue(scope, picked, charged.lines)),
+      premiumPence: charged.premiumPence,
+      through: reach.through,
+    };
   }
 
   /**
