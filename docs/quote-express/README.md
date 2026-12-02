@@ -48,22 +48,22 @@ price" in `apps/api/src/quote-express.test.ts`.
 The [API guide](../../apps/api/README.md#the-express-pages-server-side) owns interaction storage,
 version attribution and deduplication. The event meanings from section 6 are:
 
-| Event                | When                                                                          | Detail                                        |
-| -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------- |
-| `quote_opened`       | The quote is on screen, in either arm of the page test                        |                                               |
-| `skeleton_ms`        | With it                                                                       | How long the skeleton showed                  |
-| `gift_shown`         | The gift card is on the page                                                  |                                               |
-| `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer      |
-| `gift_removed`       | "No thanks"                                                                   |                                               |
-| `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel` or `wallet`        |
-| `panel_opened`       | Change                                                                        |                                               |
-| `addon_toggled`      | An add-on is added or removed                                                 | `id`                                          |
-| `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                           |
-| `nudge_shown`        | The hesitation nudge appears                                                  |                                               |
-| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                               |
-| `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent |
-| `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                               |
-| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`             |
+| Event                | When                                                                          | Detail                                         |
+| -------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
+| `quote_opened`       | The quote is on screen, in either arm of the page test                        |                                                |
+| `skeleton_ms`        | With it                                                                       | How long the skeleton showed                   |
+| `gift_shown`         | The gift card is on the page                                                  |                                                |
+| `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer       |
+| `gift_removed`       | "No thanks"                                                                   |                                                |
+| `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel`, `card` or `wallet` |
+| `panel_opened`       | Change                                                                        |                                                |
+| `addon_toggled`      | An add-on is added or removed                                                 | `id`                                           |
+| `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                            |
+| `nudge_shown`        | The hesitation nudge appears                                                  |                                                |
+| `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                                |
+| `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent  |
+| `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                                |
+| `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`              |
 
 ### From Book to payment
 

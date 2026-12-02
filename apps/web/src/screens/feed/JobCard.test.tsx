@@ -886,6 +886,16 @@ describe('the job card: a paid job', () => {
     expect(await screen.findByRole('region', { name: 'Waiting for jobs' })).toBeVisible();
   });
 
+  // The founder's ruling: a job paid as Priority is due sooner, and the post says so before he claims it.
+  it('marks a job paid as Priority on its first page and on the claim slide', async () => {
+    const { card } = await open(full(feedPicksClaimable({ priority: true }), [120, 90]));
+    expect(within(card).getByRole('group', { name: 'The job' })).toHaveTextContent('Priority');
+    const slide = await toClaim(card);
+    const job = within(slide).getByRole('group', { name: 'Your job' });
+    await within(job).findByText("Test's job");
+    expect(job).toHaveTextContent('Paid · Priority');
+  });
+
   it('can be timed by swiping, and claimed whatever he has timed', async () => {
     const { card, calls } = await open(full(feedPicksClaimable(), [120, null]), {
       [`POST ${claimUrl}`]: full(claimed, [120, null]),

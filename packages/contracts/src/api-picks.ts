@@ -186,6 +186,8 @@ export const FeedPicksView = z.object({
   why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
   /** A dropped claim put back up: show it as urgent. */
   urgent: z.boolean(),
+  /** A job to claim, or held from a claim, that the customer paid for as Priority. */
+  priority: z.boolean(),
   /**
    * Handy's price for the job: what his offer's band is round. Null on a paid job (to claim, or
    * claimed): there he is shown his pay, never the price the customer paid (the founder's decision,
@@ -408,6 +410,14 @@ export const QuotePicksView = z.object({
       checkFirst: z.boolean(),
       /** The days an eligible handyman could start it, soonest first. */
       days: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+      /**
+       * Priority: a faster Handy's price, done by `through` with no day picked. What booking it so
+       * charges on the lines she keeps, `premiumPence` of it the Priority premium. Null while no
+       * eligible handyman has an open day by then, or the quote offers no Priority.
+       */
+      priority: z
+        .object({ totalPence: pence, depositPence: pence, premiumPence: pence, through: day })
+        .nullable(),
     })
     .nullable(),
   guide: z.object({ lowPence: pence, highPence: pence }).nullable(),
@@ -426,6 +436,8 @@ export const QuotePicksView = z.object({
       kind: z.enum(['instant', 'offer']),
       day,
       slot,
+      /** Booked as Priority with no day picked: `day` is the one held for it, inside its promise. */
+      priority: z.boolean(),
       /** Null on an instant booking nobody has claimed yet. */
       handyman: z.object({ firstName: z.string() }).nullable(),
     })
@@ -437,7 +449,8 @@ export type QuotePicksView = z.infer<typeof QuotePicksView>;
  * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
  * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
  * (`tier`, with `days` for one that offers up to some days) is priced and taken as on any checkout.
- * A day and a part of the day, or a tier.
+ * A day and a part of the day, or a tier. Priority names no day: one sent is refused, and the first
+ * open one inside its promise is held.
  */
 export const QuoteBookInstantRequest = z
   .strictObject({

@@ -205,6 +205,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  priorityPlaces,
   QuoteAlreadyAcceptedError,
   QuoteEconomicsError,
   withQuoteEconomics,
@@ -279,7 +280,7 @@ import {
   totalsOf,
   type DiaryDate,
 } from './quote-choice';
-import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
+import { acceptedKeys, recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { customerMediaOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
@@ -1454,11 +1455,12 @@ async function startCheckout(
     (gift?.minutes ?? 0) +
     (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
   // The same dates the page offered: kept to the customer's window.
+  const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
     handyman && !instant
       ? await quoteDiary(scope, handyman.partyId, minutes, now, own)
       : await picksDiary(scope, standing.jobId, minutes, now),
-    await windowOf(scope, standing.jobId, now),
+    window,
   );
   const choice = await resolveChoice(
     scope,
@@ -1468,6 +1470,7 @@ async function startCheckout(
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
+    instant ? { windowEnds: window?.through ?? null } : null,
   );
   // Priority starts inside the 14-day cancellation period: only at the customer's express request
   // (CCR reg 36), which the booking keeps with the words they were shown.
@@ -1537,6 +1540,7 @@ async function startCheckout(
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
                 ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+                priorityThrough: choice.priorityThrough,
               },
               now,
             )
@@ -1946,6 +1950,55 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   // ---------------------------------------------------------------- customer picks
 
   /**
+   * Priority as `startCheckout` would book it now on these lines: the same diary, window, reach and
+   * charge. Null where no eligible handyman has an open day in the reach, or the quote offers none.
+   */
+  async function priorityOnPage(
+    scope: BusinessScope,
+    jobId: string,
+    version: QuoteVersionView,
+    declined: readonly string[],
+    now: Date,
+  ) {
+    // With none named, the lines she has already declined are the ones a booking leaves out.
+    const left = declined.length
+      ? [...declined]
+      : [...(await choices.lineAnswersOf(scope, version))]
+          .filter(([, answer]) => answer === 'declined')
+          .map(([key]) => key);
+    const accepted = acceptedKeys(version, left);
+    const window = await windowOf(scope, jobId, now);
+    const { dates, nextWorkingDay } = insideWindow(
+      await picksDiary(
+        scope,
+        jobId,
+        onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))),
+        now,
+      ),
+      window,
+    );
+    const reach = priorityPlaces(
+      await choices.tiersOf(scope, version),
+      dates,
+      addDays(ukDay(now), 1),
+      nextWorkingDay,
+      window?.through ?? null,
+    );
+    if (!reach) return null;
+    try {
+      const { charged } = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
+      return {
+        ...(await chargedDue(scope, version, charged.lines)),
+        premiumPence: charged.premiumPence,
+        through: reach.through,
+      };
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
+  }
+
+  /**
    * The picks part of the price page: Handy's price or guide range, the named offers, what is booked.
    * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price and each offer
    * on the jobs she keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
@@ -1973,7 +2026,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           now,
           store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
         );
-        if (!view || !declined.length || view.held || !standing.version) return view;
+        if (!view || view.held || !standing.version) return view;
+        const priority = view.instant
+          ? await priorityOnPage(scope, standing.jobId, standing.version, declined, now)
+          : null;
+        const instantView = view.instant ? { ...view.instant, priority } : null;
+        if (!declined.length) return { ...view, instant: instantView };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
         const kept = async (version: QuoteVersionView) => {
           const { charged } = await chargeChoice(scope, choices, version, { declined });
@@ -2016,15 +2074,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
         }
         const instant =
-          view.instant && handy
+          instantView && handy
             ? {
-                ...view.instant,
+                ...instantView,
                 ...handy.due,
                 fastTrack: handy.charged.fastTrackPence
                   ? { premiumPence: handy.charged.fastTrackPence }
                   : null,
               }
-            : view.instant;
+            : instantView;
         return { ...view, instant, offers };
       });
       return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);

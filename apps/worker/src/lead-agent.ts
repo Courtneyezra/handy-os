@@ -72,6 +72,7 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import {
+  instantPagePriority,
   instantPageStart,
   nobodyEligible,
   quotePicksView,
@@ -263,7 +264,8 @@ async function readQuote(
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
  * Handy's fixed price within its window, from its first day or with no day to book online
- * (`instantPageStart`, the page's own days); Handy's guide and the handymen's prices; or the quote
+ * (`instantPageStart`, the page's own days), with Priority while it offers that
+ * (`instantPagePriority`); Handy's guide and the handymen's prices; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -280,11 +282,12 @@ async function quotePageFacts(
     terms.payInFullDiscountBps > 0 ? Math.round(terms.payInFullDiscountBps / 100) : null;
   if (picks && !picks.held) {
     const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
+    const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
       firstDay: start?.day ?? null,
-      dateOptions: [],
+      dateOptions: priority ? ['priority'] : [],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,

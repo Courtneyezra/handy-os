@@ -361,6 +361,7 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   action: 'none',
   why: null,
   urgent: false,
+  priority: false,
   handyPricePence: 20500,
   handyPayPence: 14350,
   day: null,
