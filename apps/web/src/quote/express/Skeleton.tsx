@@ -23,15 +23,13 @@ import './express.css';
 export interface SkeletonReveal {
   /** Handy's row ticks "Ready to book now". */
   tickMs: number;
-  /** The handymen's row rises in. */
-  lobbyMs: number;
   /** The least time the skeleton shows before the quote. */
   minMs: number;
 }
 
-export const SKELETON_REVEAL: SkeletonReveal = { tickMs: 1_300, lobbyMs: 2_500, minMs: 4_000 };
+export const SKELETON_REVEAL: SkeletonReveal = { tickMs: 1_300, minMs: 2_500 };
 /** Under reduced motion: the same stages, no movement, a shorter wait. */
-export const SKELETON_REVEAL_STILL: SkeletonReveal = { tickMs: 500, lobbyMs: 1_000, minMs: 1_500 };
+export const SKELETON_REVEAL_STILL: SkeletonReveal = { tickMs: 500, minMs: 1_000 };
 
 export function prefersReducedMotion(): boolean {
   try {
@@ -41,29 +39,23 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
-/** 0: Handy's row pricing; 1: it is ready; 2: the handymen's prices coming too. */
-type Stage = 0 | 1 | 2;
-
-function useStage(reveal: SkeletonReveal | null): Stage {
-  const [stage, setStage] = useState<Stage>(reveal ? 0 : 2);
+/** Whether Handy's row has ticked from pricing to ready. */
+function useReady(reveal: SkeletonReveal | null): boolean {
+  const [ready, setReady] = useState(!reveal);
   useEffect(() => {
     if (!reveal) return;
-    const tick = setTimeout(() => setStage((s) => (s < 1 ? 1 : s)), reveal.tickMs);
-    const lobby = setTimeout(() => setStage(2), reveal.lobbyMs);
-    return () => {
-      clearTimeout(tick);
-      clearTimeout(lobby);
-    };
+    const tick = setTimeout(() => setReady(true), reveal.tickMs);
+    return () => clearTimeout(tick);
   }, [reveal]);
-  return stage;
+  return ready;
 }
 
 export function ExpressSkeleton({ reveal = null }: { reveal?: SkeletonReveal | null } = {}) {
-  const stage = useStage(reveal);
+  const ready = useReady(reveal);
   const staged = reveal !== null;
   return (
     <div className="cq-tw">
-      <div className="ex ex-skeleton" aria-busy="true" data-stage={stage}>
+      <div className="ex ex-skeleton" aria-busy="true">
         <HeaderPlaceholder />
         <div className="ex-skeleton-head">
           <h1>Hello,</h1>
@@ -84,13 +76,13 @@ export function ExpressSkeleton({ reveal = null }: { reveal?: SkeletonReveal | n
             style={{ height: 10, width: '62%', margin: '0 auto 6px' }}
           />
           {/* Handy's price: pricing, then ready, the first thing she can book. */}
-          <div className="ex-skel-ai" data-ready={stage >= 1} data-staged={staged}>
+          <div className="ex-skel-ai" data-ready={ready} data-staged={staged}>
             <span className="ex-skel-face" aria-hidden="true">
               H
             </span>
             <span className="ex-skel-words" aria-live="polite">
               <b>{HANDY_PRICE_NAME}</b>
-              {stage >= 1 ? (
+              {ready ? (
                 <span className="ex-skel-ready">
                   <span className="ex-skel-tick" aria-hidden="true">
                     <Check size={10} strokeWidth={3.5} />
@@ -103,23 +95,6 @@ export function ExpressSkeleton({ reveal = null }: { reveal?: SkeletonReveal | n
             </span>
             <span className="ex-bone" aria-hidden="true" style={{ width: 46, height: 20, flexShrink: 0 }} />
           </div>
-          {/* The team's prices: on their way, up to three. */}
-          {stage >= 2 ? (
-            <div className="ex-skel-lobby" data-staged={staged}>
-              <span className="ex-skel-ring" aria-hidden="true" />
-              <span className="ex-skel-words">
-                <b>More prices coming</b>
-                <span>Up to 3 from our handymen</span>
-              </span>
-              <span className="ex-skel-faces" aria-hidden="true">
-                <span className="ex-bone" />
-                <span className="ex-bone" />
-                <span className="ex-bone" />
-              </span>
-            </div>
-          ) : (
-            <div className="ex-skel-lobby ex-skel-slot" aria-hidden="true" />
-          )}
           <span className="ex-bone" aria-hidden="true" style={{ height: 56, borderRadius: 16 }} />
           <span className="ex-bone" aria-hidden="true" style={{ height: 56, borderRadius: 16 }} />
         </div>

@@ -1,19 +1,13 @@
 /**
- * A named handyman's offer on a job whose property holds only its postcode, under customer picks
- * (nobody leads the job): the page says the full address is needed before paying, as it does on a
- * job a handyman leads, and once she gives it his booking starts the payment. Invented people; the
- * fake payment provider; no model.
+ * Handy's price on a job whose property holds only its postcode, under customer picks (nobody leads
+ * the job): the page says the full address is needed before paying, as it does on a job a handyman
+ * leads, and once she gives it the booking starts the payment. Invented people; the fake payment
+ * provider; no model.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import {
-  QUOTE_PAGE_ROUTES,
-  QuoteCheckoutStarted,
-  QuotePageView,
-  QuotePicksView,
-  systemActor,
-} from '@handy-os/contracts';
+import { QUOTE_PAGE_ROUTES, QuoteCheckoutStarted, QuotePageView, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -22,8 +16,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { makeOffer, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
-import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import { judgeInstantPrice } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -40,9 +34,9 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-// Intent: a customer who books a named handyman's offer on a job with only a postcode is asked for
-// the address and can pay.
-it('asks for the address on a named offer’s job with only a postcode, then books him', async () => {
+// Intent: a customer who books Handy's price on a job with only a postcode is asked for the address
+// and can pay.
+it('asks for the address on an unled job with only a postcode, then takes the booking', async () => {
   const sam = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
   const [seededProperty] = await t.admin<{ latitude: number; longitude: number }>(
     `select latitude, longitude from properties where business_id = $1 and id = $2`,
@@ -108,23 +102,6 @@ it('asks for the address on a named offer’s job with only a postcode, then boo
       jobId: fixture.jobId,
     });
   });
-  const handy = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
-    .current!;
-  await withBusiness(t.db, business, (scope) =>
-    makeOffer(
-      scope,
-      {
-        jobId: fixture.jobId,
-        contractorPartyId: sam,
-        pricePence: Math.round((handy.totalPence * 1.05) / 100) * 100,
-        day: addDays(ukDay(NOW), 2),
-        slot: 'am',
-        extra: 'Bleed the radiators',
-      },
-      NOW,
-    ),
-  );
-
   const routes = createQuotePageRoutes({
     db: t.db,
     payments: createFakePaymentProvider({ now: () => NOW }),
@@ -145,16 +122,16 @@ it('asks for the address on a named offer’s job with only a postcode, then boo
         body: JSON.stringify(body),
       }),
     );
-  const picks = QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}`))).json());
-  const offer = picks.offers.find((o) => o.handyman.firstName === 'Sam');
-  expect(offer, 'his offer is on her page').toBeDefined();
-  const bookHim = () =>
-    post(path('bookOffer').replace(':offerId', offer!.offerId), { paymentOption: 'deposit_then_balance' });
-
   // The page says the address is needed and fills in the postcode it holds, as on a led job.
   const view = QuotePageView.parse(await (await routes(new Request(`${API}${path('view')}`))).json());
   expect(view.serviceAddress).toEqual({ needed: true, postcode: 'NG1 1AA' });
-  const refused = await bookHim();
+  const bookIt = () =>
+    post(path('bookInstant'), {
+      day: addDays(ukDay(NOW), 2),
+      slot: 'am',
+      paymentOption: 'deposit_then_balance',
+    });
+  const refused = await bookIt();
   expect([refused.status, await refused.json()]).toEqual([409, { error: 'service_address_required' }]);
 
   const saved = await post(path('serviceAddress'), {
@@ -168,7 +145,7 @@ it('asks for the address on a named offer’s job with only a postcode, then boo
     postcode: 'NG1 1AA',
   });
 
-  const booked = await bookHim();
+  const booked = await bookIt();
   expect([booked.status, booked.status === 200 ? null : await booked.clone().text()]).toEqual([200, null]);
   expect(QuoteCheckoutStarted.parse(await booked.json()).payUrl).toBeTruthy();
 }, 120_000);

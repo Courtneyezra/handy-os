@@ -182,8 +182,8 @@ export const HANDYMAN_NOTICE_COPY = {
 } as const;
 
 /**
- * The proposed utility copy of a handyman's alert to a job on the Feed (customer picks): a paid job to
- * claim, or one open for offers (`PROPOSED_TEMPLATES`). Sent by `system.handyman_notice`.
+ * The proposed utility copy of a handyman's alert to a paid job on the Feed that he can claim
+ * (customer picks; `PROPOSED_TEMPLATES`). Sent by `system.handyman_notice`.
  */
 export const PICKS_JOB_ALERT_TEMPLATE = 'picks_job_alert_v1';
 
@@ -196,9 +196,9 @@ export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
-export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v1';
+export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v2';
 
-/** The proposed utility copy of a handyman's price arriving, for a shut window (`PROPOSED_TEMPLATES`). */
+/** Retired: the copy of a handyman's price arriving (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
 /** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
 export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
@@ -253,8 +253,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
  *                            the fixed copy the same invitation goes as by text
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
- *   quote_ready_picks_v1     the customer's quote is ready: the instant price, and handymen's own prices may follow
- *   handyman_price_arrived_v1 a named handyman has sent his own price for the customer's job
+ *   quote_ready_picks_v2     the customer's quote is ready, with the instant price
+ *   handyman_price_arrived_v1 retired: nothing sends it, since no handyman prices a job
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
@@ -285,8 +285,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
   /**
-   * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, the
-   * same reposted urgent, or a job open for offers), {{2}} the job's title, {{3}} the area (town and
+   * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, or the
+   * same reposted urgent), {{2}} the job's title, {{3}} the area (town and
    * outward postcode only), {{4}} the link that opens the job's post on the Feed. Never a price.
    * Inside his 24-hour window the same words go as free text. The founder submits it to Meta.
    */
@@ -354,20 +354,18 @@ export const PROPOSED_TEMPLATES: Readonly<
    * The customer's quote is ready, sold at Handy's instant price (customer picks), for a window that
    * has shut. {{1}} her first name, {{2}} the job's title; the button's {{3}} is the quote link's
    * token. Never a price, never a handyman's timing (the founder, 23 Nov 2026). Inside the window the
-   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Meta has approved it as
-   * utility (read in the business's Twilio account, 1 Dec 2026).
+   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). A change to these words
+   * takes a new name: Meta approves the words, and the old approval must not send the new ones.
    */
   [QUOTE_READY_TEMPLATE]: {
-    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
+    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job', '3': 'link' },
     buttons: [{ type: 'url', text: 'See your quote', url: '{origin}/q/{{3}}' }],
   },
   /**
-   * A handyman has sent his own price for the customer's job, for a window that has shut. {{1}} her
-   * first name, {{2}} his first name; the button's {{3}} is the quote link's token. Never a price.
-   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Meta has
-   * approved it as utility (read in the business's Twilio account, 1 Dec 2026).
+   * Retired: it told the customer a handyman had sent a price. Nothing sends it; the copy Meta
+   * approved is kept so that a message on record still reads.
    */
   [PRICE_ARRIVED_TEMPLATE]: {
     body: 'Hi {{1}}, {{2}} has sent his price for your job.',

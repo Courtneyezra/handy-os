@@ -41,11 +41,11 @@ handyman's price check; the human-check screens below describe the default flow.
 Also in V1, from the same definition and the 6 October additions:
 
 - Customer picks (the founder's decision of 21 Nov 2026, which retired the one-at-a-time offer chain).
-  Handy's price goes to the customer with no handyman approving it. A confident scope is bookable at
-  once as the first available handyman, who claims the paid job from the Feed; otherwise the customer
-  sees Handy's guide range and up to three named offers from handymen within 10% of it. Ben is
-  alerted on a paid job unclaimed at 30 minutes, and on an unclear job with no offers at 10 (he owns
-  it at 30). See [orchestration](packages/orchestration/README.md).
+  Handy's price goes to the customer with no handyman approving it, and it is the only price: no
+  handyman names one of their own (December 2026). A confident scope is bookable at once as the first
+  available handyman, who claims the paid job from the Feed; a guide range with nothing to book is
+  Ben's at once. Ben is alerted on a paid job unclaimed at 30 minutes. See
+  [orchestration](packages/orchestration/README.md).
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
@@ -1077,7 +1077,7 @@ including its variables, retain their punctuation.
 - A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
 - A discount ask gets a polite reply holding the price, naming only a saving her own quote page
   shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
-  (Handy AI's price and handymen's prices) has no Flex or Relax, so its saving is paying in full;
+  (Handy's one price) has no Flex or Relax, so its saving is paying in full;
   Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and

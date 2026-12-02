@@ -3,7 +3,7 @@
  * first, each at most five such alerts a UK day. Invented handymen and jobs only.
  */
 import { PICKS_OFFER_ALERTS_PER_DAY, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -11,6 +11,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { choosePicksAlerts, vetHandyman } from './picks';
 import { addTestHandyman, addTestJob, milesNorth, recordEarlierOfferAlerts, TEST_CENTRE } from './testing';
@@ -47,6 +48,35 @@ afterAll(() => t?.close());
 
 const openJob = () =>
   addTestJob(t.db, business, { customerPartyId: business.parties.customer, skills: ['plumbing'] });
+/** A job with a paid day up to claim. */
+async function paidJob(): Promise<{ jobId: string; claimId: string }> {
+  const jobId = await openJob();
+  const claimId = randomUUID();
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx.insert(schema.jobClaims).values({
+      id: claimId,
+      businessId: scope.businessId,
+      jobId,
+      status: 'open',
+      day: '2026-11-27',
+      slot: 'am',
+      minutes: 90,
+      openedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: claimId,
+      payload: { jobId, urgent: false, status: 'open' },
+      idempotencyKey: `picks-alerts-test:job_claim:${claimId}`,
+    });
+  });
+  return { jobId, claimId };
+}
+const chooseClaimable = (job: { jobId: string; claimId: string }) =>
+  withBusiness(t.db, business, (scope) =>
+    choosePicksAlerts(scope, { jobId: job.jobId, kind: 'claimable', subjectId: job.claimId }, NOW),
+  );
 const choose = (jobId: string, now = NOW) =>
   withBusiness(t.db, business, (scope) =>
     choosePicksAlerts(scope, { jobId, kind: 'offers', subjectId: jobId }, now),
@@ -55,27 +85,42 @@ const choose = (jobId: string, now = NOW) =>
 const ours = (chosen: { contractorPartyId: string }[]) =>
   chosen.map((a) => a.contractorPartyId).filter((id) => Object.values(near).includes(id));
 
-describe('choosePicksAlerts for a job open for offers', () => {
-  it('alerts every eligible handyman under the cap, closest first, and the one at five not at all', async () => {
-    const jobId = await openJob();
-    const chosen = await choose(jobId);
-    expect(ours(chosen)).toEqual([near.close, near.mid, near.far]);
+// Intent: a paid job to claim alerts every eligible handyman, and a retry alerts nobody twice.
+describe('choosePicksAlerts for a paid job to claim', () => {
+  it('alerts every eligible handyman, closest first, whatever he has already heard today', async () => {
+    expect(ours(await chooseClaimable(await paidJob()))).toEqual([
+      near.close,
+      near.capped,
+      near.mid,
+      near.far,
+    ]);
   });
 
   it('chooses nobody new when run again, and answers the same alerts', async () => {
-    const jobId = await openJob();
-    const first = await choose(jobId);
-    const again = await choose(jobId);
-    expect(again).toEqual(first);
+    const job = await paidJob();
+    const first = await chooseClaimable(job);
+    expect(first.length).toBeGreaterThan(0);
+    expect(await chooseClaimable(job)).toEqual(first);
     const rows = await withBusiness(t.db, business, (scope) =>
       scope.tx
         .select({ id: schema.picksAlerts.id })
         .from(schema.picksAlerts)
         .where(
-          and(eq(schema.picksAlerts.businessId, scope.businessId), eq(schema.picksAlerts.subjectId, jobId)),
+          and(
+            eq(schema.picksAlerts.businessId, scope.businessId),
+            eq(schema.picksAlerts.subjectId, job.claimId),
+          ),
         ),
     );
     expect(rows).toHaveLength(first.length);
+  });
+});
+
+describe('choosePicksAlerts for a job open for offers', () => {
+  it('alerts every eligible handyman under the cap, closest first, and the one at five not at all', async () => {
+    const jobId = await openJob();
+    const chosen = await choose(jobId);
+    expect(ours(chosen)).toEqual([near.close, near.mid, near.far]);
   });
 
   it('stops a handyman at five a day, and he hears again the next UK day', async () => {

@@ -662,9 +662,8 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
  *   closedLine      the same moment when the promised time does not fit inside working hours: no
  *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
- *                   customer picks the link still goes at once at any hour, and the handymen's
- *                   own prices may follow the next day, so the line says the price is on its way
- *                   and promises no time.
+ *                   customer picks the link still goes at once at any hour, so the line says the
+ *                   price is on its way and promises no time.
  *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
  *   reviewLine      the price is big or complex and waits for a person's check (ruling 159): one of
  *                   ruling 273's no-promise lines, with no time and no fee.

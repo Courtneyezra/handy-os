@@ -20,7 +20,6 @@ const good = [
   'Hi Mira 👋',
   'Your quote for the *kitchen tap* is ready.',
   "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
-  "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
   `👉 See your quote: ${link}`,
   'Handy Services',
 ].join('\n\n');
@@ -35,7 +34,7 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
       /price/,
     );
     expect(
-      quoteMessageProblems(good.replace('between jobs', 'between jobs this afternoon'), facts).join(),
+      quoteMessageProblems(good.replace('No visit needed.', 'We can come this afternoon.'), facts).join(),
     ).toMatch(/no time/);
     expect(quoteMessageProblems(good.replace('is ready.', 'is on its way.'), facts).join()).toMatch(
       /never say it is coming/,

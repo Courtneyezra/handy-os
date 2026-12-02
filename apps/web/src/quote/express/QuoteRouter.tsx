@@ -22,7 +22,7 @@ import {
   type SkeletonReveal,
 } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
-import { payingThrough, usePicksPage } from '../picks/usePicksPage';
+import { payingThrough, usePicks } from '../picks/usePicks';
 import { trackFailure, useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
 import type { WalletLoader } from './wallet';
@@ -102,11 +102,11 @@ export function QuoteRouter({
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const page = useQuoteView(client, paidAt);
   const view = page.data;
-  const picksRead = usePicksPage(client, onPay);
+  const picksRead = usePicks(client);
   const picks = picksRead ?? null;
   // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
-  const instantDays = picks?.view.instant?.days ?? null;
-  const instantOffered = Boolean(picks?.view.instant);
+  const instantDays = picks?.instant?.days ?? null;
+  const instantOffered = Boolean(picks?.instant);
   const payClient = useMemo(() => payingThrough(client, instantOffered), [client, instantOffered]);
   const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
@@ -205,18 +205,14 @@ export function QuoteRouter({
       />
     ) : null;
   // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
-  if (
-    view?.state === 'accepted' &&
-    picks?.view.booked &&
-    !(view.booking?.slot && view.booking.days.length > 0)
-  )
+  if (view?.state === 'accepted' && picks?.booked && !(view.booking?.slot && view.booking.days.length > 0))
     return (
       <>
         {failureNotice}
         <PicksBooked
           view={view}
-          booked={picks.view.booked}
-          checkFirst={Boolean(picks.view.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
+          booked={picks.booked}
+          checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
         />
       </>
     );

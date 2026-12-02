@@ -1,6 +1,6 @@
 /**
- * The page once the instant price is paid for and no handyman holds the job yet, in the same dark
- * booked screen as a named handyman's: the tick, what she paid, Handy's name and its promise
+ * The page once the instant price is paid for and no handyman holds the job yet, in the dark booked
+ * screen: the tick, what she paid, Handy's name and its promise
  * (her handyman confirming the day within two hours), and what happens next. The promise is worded
  * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): within 48
  * hours for a Priority booking; otherwise done within seven days only while that day is inside

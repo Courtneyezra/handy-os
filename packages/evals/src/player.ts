@@ -146,7 +146,7 @@ export interface ObservedFeedPost {
   reactions: number;
   comments: number;
   /** What he can do with the job on it: claim it, offer for it, or nothing. Absent when the door does not say. */
-  action?: 'claim' | 'offer' | 'none';
+  action?: 'claim' | 'time' | 'none';
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */

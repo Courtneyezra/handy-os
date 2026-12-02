@@ -81,14 +81,12 @@ import { presentationFacts, PresentationAnswers, PresentationLead } from './Pres
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { ChooseHandyman } from '../picks/ChooseHandyman';
-import { PicksBar } from '../picks/PicksBar';
-import { PickReviewSheet } from '../picks/PickReviewSheet';
 import { ProfileHead } from '../picks/ProfileHead';
 import { handyAiWindow, WeekWindow } from '../picks/WeekWindow';
 import { useClock } from '../../lib/clock';
 import { HANDY_PRICE_TAGLINE, handyPriceName } from '../picks/ChooseHandyman';
 import { YourPhotos } from './YourPhotos';
-import { viewAs, type PicksPage } from '../picks/usePicksPage';
+import type { PicksModel } from '../picks/model';
 import { trackFailure, useTrackedFailure, type Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
 import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
@@ -131,8 +129,8 @@ export interface ExpressPageProps {
   /** Back from the card page by its back link: nothing was paid there. */
   leftPaying?: boolean;
   pace?: typeof EXPRESS_PACE;
-  /** The customer-picks model: named offers under Handy's price. Absent where the API has none. */
-  picks?: PicksPage | null;
+  /** The customer-picks model: Handy's price or guide range. Absent where the API has none. */
+  picks?: PicksModel | null;
 }
 
 type WalletSelection = Pick<VisitOption, 'choice' | 'due' | 'rows'> & {
@@ -160,7 +158,6 @@ export function ExpressPage({
   picks = null,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
-  const [pickReview, setPickReview] = useState(false);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
@@ -180,59 +177,22 @@ export function ExpressPage({
   const paidFor = useRef<PaidFor | null>(null);
 
   const declined = declinedKeys(quote, chosenDeclines);
-  // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
-  // A named handyman selected: his price, his diary and his own booking replace Handy's, and the
-  // welcome gift (which rides on Handy's checkout) is not offered with it.
-  // Jobs crossed off: each handyman's price as booking him with those jobs dropped would charge, from
-  // the API (the same charge the booking takes), refreshed as offers arrive.
+  // Priority is priced again for the jobs she keeps, as booking that choice would charge it.
   const kept = useQuery({
     queryKey: ['picks-kept', declined.join(',')],
     queryFn: () => client.picks!(declined),
     enabled: Boolean(picks && declined.length > 0 && client.picks),
-    refetchInterval: 5_000,
+    refetchInterval: 30_000,
     retry: false,
   });
-  const keptPrices = useMemo(
-    () =>
-      new Map(
-        (declined.length > 0 ? (kept.data?.offers ?? []) : []).map((o) => [
-          o.offerId,
-          {
-            pricePence: o.totalPence,
-            depositPence: o.depositPence,
-            unbookable: !o.bookable,
-          },
-        ]),
-      ),
-    [declined.length, kept.data],
-  );
-  const pricedOffer = useCallback(
-    <T extends { id: string; pricePence: number; depositPence: number; unbookable?: boolean }>(o: T): T => {
-      const found = keptPrices.get(o.id);
-      return found ? { ...o, ...found } : o;
-    },
-    [keptPrices],
-  );
-  const picksShown = useMemo(
-    () => (picks ? { ...picks.view, offers: picks.view.offers.map(pricedOffer) } : null),
-    [picks, pricedOffer],
-  );
-  const rawPick = picks?.selection.offer ?? null;
-  const pick = rawPick ? pricedOffer(rawPick) : null;
-  // The handyman she had picked can no longer be booked for the jobs she keeps: back to the instant
-  // price (or to no choice, on a job with no instant price), and his greyed row says why.
-  const pickedOff = Boolean(pick?.unbookable);
-  useEffect(() => {
-    if (pickedOff) picks?.selection.select(null);
-  }, [pickedOff, picks?.selection]);
-  // Ben has kept this job to the guide, or it is not judged yet: no instant price to book, only the
-  // handymen's. The same page, in its range state.
-  const rangeOnly = Boolean(picks && !picks.view.instant);
-  const guide = picks?.view.guide ?? null;
-  // The instant price on an unsure scope, selected: its price is fixed once her photos are checked.
-  const checkFirst = Boolean(picks?.view.instant?.checkFirst);
+  // Ben has kept this job to the guide, or it is not judged yet: no price to book on the page.
+  const rangeOnly = Boolean(picks && !picks.instant);
+  const guide = picks?.guide ?? null;
+  // The instant price on an unsure scope: its price is fixed once her photos are checked.
+  const checkFirst = Boolean(picks?.instant?.checkFirst);
   const clock = useClock();
-  const offer = variation.giftCard === 'shown' && !pick ? view.welcomeGift : undefined;
+  // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
+  const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
     setProblem(GIFT_GONE);
@@ -258,7 +218,7 @@ export function ExpressPage({
   // Priority tier there, it would show the standard price and book Priority.
   const priorityOffer =
     (tierNamed(quote.dateTiers, 'priority') &&
-      (declined.length > 0 ? kept.data?.instant?.priority : picks?.view.instant?.priority)) ||
+      (declined.length > 0 ? kept.data?.instant?.priority : picks?.instant?.priority)) ||
     null;
   const priorityChosen = choice.kind === 'priority_48h';
   const priorityGone = Boolean(picks) && !priorityOffer && (declined.length === 0 || Boolean(kept.data));
@@ -287,7 +247,7 @@ export function ExpressPage({
   const windowDays = (choiceDays.length ? choiceDays : bookable.slice(0, 1).map((cell) => cell.day)).join(
     ',',
   );
-  const instantOn = Boolean(picks?.view.instant);
+  const instantOn = Boolean(picks?.instant);
   const instantWindow = useMemo(
     () => (instantOn ? handyAiWindow(windowDays ? windowDays.split(',') : [], clock()) : null),
     [instantOn, windowDays, clock],
@@ -301,7 +261,7 @@ export function ExpressPage({
     () => (priorityDays ? handyAiWindow(priorityDays.split(','), clock(), priorityThrough) : null),
     [priorityDays, priorityThrough, clock],
   );
-  const handyAi = pick || choice.kind === 'none' ? null : priorityChosen ? priorityWindow : instantWindow;
+  const handyAi = choice.kind === 'none' ? null : priorityChosen ? priorityWindow : instantWindow;
   // No day on offer, once the page knows: Book cannot go anywhere, so the next step is a message.
   const noDays = Boolean(
     !view.checkout &&
@@ -313,9 +273,8 @@ export function ExpressPage({
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
-  // With picks the page is Handy's own until a handyman is picked, then his: the header, "Checked by"
-  // and "Meet your handyman" follow the selection.
-  const shown = picks ? viewAs({ ...view, handymanName: null, skin: null }, pick) : view;
+  // With picks the page is Handy's own: no handyman is named on it.
+  const shown = picks ? { ...view, handymanName: null, skin: null } : view;
   const who = shown.handymanName;
   const offeredOptions = useMemo(
     () =>
@@ -623,19 +582,14 @@ export function ExpressPage({
   }, [walletOnSheet, walletKind, track]);
 
   // ---- the record of where booking got to
-  const pickReviewShown = Boolean(pick && picks?.day && pickReview && !view.checkout);
   useEffect(() => {
     if (review) track({ name: 'review_shown' });
   }, [review, track]);
-  useEffect(() => {
-    if (pickReviewShown) track({ name: 'review_shown', handyman: true });
-  }, [pickReviewShown, track]);
-  const addressOnSheet = (review || pickReviewShown) && addressNeeded;
+  const addressOnSheet = review && addressNeeded;
   useEffect(() => {
     if (addressOnSheet) track({ name: 'address_asked' });
   }, [addressOnSheet, track]);
   useTrackedFailure(track, 'price', state.priceError);
-  useTrackedFailure(track, 'offer', picks?.error);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
   // Under Handy's price the page names Priority only where its card offers it.
@@ -660,7 +614,7 @@ export function ExpressPage({
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
           <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
           <ValueHero view={shown}>
-            {quote.explanation && !picks?.view.instant && <Explanation text={quote.explanation} />}
+            {quote.explanation && !picks?.instant && <Explanation text={quote.explanation} />}
           </ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
@@ -675,16 +629,11 @@ export function ExpressPage({
                     {/* Under customer picks the cards name the price, so the instant price needs no caption. */}
                     {!picks && (
                       <div className="text-slate-400 text-sm mb-1">
-                        {pick
-                          ? `${pick.firstName}’s price`
-                          : view.customerFirstName
-                            ? `${view.customerFirstName}, your quote`
-                            : 'Your quote'}
+                        {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
                       </div>
                     )}
-                    {rangeOnly && !pick ? (
-                      // No instant price on this job (Ben keeps it to the guide): the range, and the
-                      // handymen's prices below are the only things to book.
+                    {rangeOnly ? (
+                      // No price to book on this job (Ben keeps it to the guide): the range only.
                       <>
                         <div className="text-slate-400 text-sm mb-1">Handy&rsquo;s guide for this job</div>
                         <div
@@ -693,32 +642,28 @@ export function ExpressPage({
                         >
                           {guide
                             ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
-                            : 'Prices are coming'}
+                            : 'Price to be confirmed'}
                         </div>
                         <p className="text-xs mt-1 text-slate-300">
-                          Handymen name a fixed price within this guide. Pick one to book.
+                          A guide only: there is no price to book online yet. Message us to take it further.
                         </p>
                       </>
                     ) : (
                       <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
-                        {pick ? pounds(pick.pricePence) : due ? pounds(due.totalPence) : '…'}
+                        {due ? pounds(due.totalPence) : '…'}
                       </div>
                     )}
                     {/* The insurer's cover, straight under the price. */}
                     <CoverBadge trust={view.trust} />
-                    {!(rangeOnly && !pick) && (
+                    {!rangeOnly && (
                       <div className="text-xs mt-1 leading-snug">
                         <span className="font-bold text-white">
-                          {checkFirst && !pick ? 'Fixed once checked' : 'All-in fixed price.'}
+                          {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
                         </span>{' '}
-                        {checkFirst && !pick && due && state.paymentOption !== 'pay_in_full' ? (
+                        {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
                           // Kept to one line on a phone: the photo check takes the room "Just" had.
                           <span style={{ color: 'var(--quote-green)' }}>
                             · {pounds(due.todayPence)} to reserve today
-                          </span>
-                        ) : pick ? (
-                          <span style={{ color: 'var(--quote-green)' }}>
-                            Just {pounds(pick.depositPence)} to reserve today.
                           </span>
                         ) : (
                           due && (
@@ -731,14 +676,8 @@ export function ExpressPage({
                         )}
                       </div>
                     )}
-                    {rangeOnly && pick && guide && (
-                      <p className="pk-guide">
-                        Handy&rsquo;s guide for this job: {pounds(guide.lowPence)} to{' '}
-                        {pounds(guide.highPence)}
-                      </p>
-                    )}
                     {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                    {!pick && !rangeOnly && due && cheapest < due.totalPence && (
+                    {!rangeOnly && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
                     {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
@@ -824,9 +763,7 @@ export function ExpressPage({
 
                     {picks && !view.checkout && (
                       <ChooseHandyman
-                        picks={picksShown ?? picks.view}
-                        selection={picks.selection}
-                        windowOpen={picks.windowOpen}
+                        picks={picks}
                         why={quote.explanation}
                         instantPricePence={due?.totalPence ?? null}
                         instantWindow={instantWindow}
@@ -839,7 +776,6 @@ export function ExpressPage({
                               chooseFrom('card', next ? { kind: 'priority_48h' } : standard.choice),
                           }
                         }
-                        media={view.customerMedia}
                         lines={onVisit.filter((line) => !line.giftListPricePence && !line.serviceOption)}
                       />
                     )}
@@ -897,7 +833,7 @@ export function ExpressPage({
                       options={
                         // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
                         // the total so the list adds up to it.
-                        !pick && state.rows.some(isFeeRow) ? (
+                        state.rows.some(isFeeRow) ? (
                           <ul className="ex-fee-rows" aria-label="Also in your price">
                             {state.rows.filter(isFeeRow).map((row) => (
                               <li key={row.label}>
@@ -969,43 +905,7 @@ export function ExpressPage({
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
 
-          {pick && picks?.day && !view.checkout && !pickReview && (
-            <PicksBar
-              offer={pick}
-              day={picks.day}
-              theme={variation.barTheme}
-              busy={picks.busy}
-              problem={picks.problem}
-              onBook={() => {
-                track({ name: 'book_tapped' });
-                setPickReview(true);
-              }}
-            />
-          )}
-          {pickReviewShown && pick && picks?.day && (
-            <PickReviewSheet
-              offer={pick}
-              day={picks.day}
-              jobs={onVisit.map((line) => line.description)}
-              busy={picks.busy}
-              problem={
-                picks.problem ?? (addressNeeded && addressAsked ? REFUSALS.service_address_required! : null)
-              }
-              address={
-                addressNeeded ? addressForm(shown, `Then pay the deposit to book ${pick.firstName}.`) : null
-              }
-              addressBusy={addressBusy}
-              onPay={() => {
-                track({ name: 'pay_tapped', method: 'card', handyman: true });
-                picks.book(declined, askAddress);
-              }}
-              onClose={() => {
-                track({ name: 'review_left', via: 'close', handyman: true });
-                setPickReview(false);
-              }}
-            />
-          )}
-          {!pick && !rangeOnly && !activeWallet.current && !view.checkout && !review && (
+          {!rangeOnly && !activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
               open={open}
@@ -1040,14 +940,9 @@ export function ExpressPage({
           {(review || activeWallet.current) && (
             <ReviewSheet
               profile={
-                picks?.view.instant ? (
+                picks?.instant ? (
                   <>
-                    <ProfileHead
-                      picture={null}
-                      initial="H"
-                      title={handyPriceName(checkFirst)}
-                      sub={HANDY_PRICE_TAGLINE}
-                    />
+                    <ProfileHead initial="H" title={handyPriceName(checkFirst)} sub={HANDY_PRICE_TAGLINE} />
                     {handyAi && <WeekWindow window={handyAi} />}
                   </>
                 ) : null

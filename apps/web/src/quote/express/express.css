@@ -110,9 +110,8 @@
   background: var(--ex-wash);
 }
 
-/* What is about to arrive: Handy's price ready, then the handymen's on their way. */
-.ex-skel-ai,
-.ex-skel-lobby {
+/* What is about to arrive: Handy's price, ready to book. */
+.ex-skel-ai {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -125,11 +124,6 @@
   border: 1.5px solid var(--quote-yellow);
   background: color-mix(in srgb, var(--quote-yellow) 7%, transparent);
   animation-delay: 150ms;
-}
-.ex-skel-lobby {
-  border: 1px solid var(--ex-line);
-  background: var(--ex-wash);
-  animation-delay: 450ms;
 }
 .ex-skel-face {
   flex: none;
@@ -168,40 +162,6 @@
 }
 .ex-skel-ai .ex-skel-words > span {
   color: var(--ex-green-text);
-}
-.ex-skel-ring {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 3px solid color-mix(in srgb, var(--quote-green) 25%, transparent);
-  border-top-color: var(--quote-green);
-  animation: ex-spin 1.1s linear infinite;
-}
-.ex-skel-faces {
-  display: flex;
-}
-.ex-skel-faces .ex-bone {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 2px solid var(--ex-card);
-  margin-left: -7px;
-}
-@keyframes ex-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-/* The staged reveal on a first open: the lobby rises the moment its stage arrives. */
-.ex-skel-lobby[data-staged='true'] {
-  animation-delay: 0ms;
-}
-/* Where the lobby will arrive, held open so nothing below it jumps. */
-.ex-skel-slot {
-  min-height: 68px;
-  visibility: hidden;
-  animation: none;
 }
 .ex-skel-ai .ex-skel-words > .ex-skel-pricing {
   color: var(--slate-300);
@@ -1884,8 +1844,6 @@ a.ex-book {
   .ex-bone,
   .ex-skeleton-dot,
   .ex-skel-ai,
-  .ex-skel-lobby,
-  .ex-skel-ring,
   .ex-skel-pricing::after,
   .ex-skel-ai[data-staged='true'] .ex-skel-ready,
   .ex-skel-ai[data-staged='true'] .ex-skel-tick,

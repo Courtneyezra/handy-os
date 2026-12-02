@@ -66,7 +66,7 @@ import {
   proposeExtraWork,
   reportProgress,
   setContractorProfile,
-  startPicksClocks,
+  raiseIfNothingToBook,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
@@ -124,7 +124,6 @@ const OBSERVED = new Set<string>([
   'priceShown',
   'namedOffers',
   'heldBy',
-  'offerSlotHeld',
   'payShareOf',
   'refusedWithReason',
 ]);
@@ -316,13 +315,13 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             case 'feed.post_job':
               await withBusiness(t.db, business, async (scope) => {
                 if ((await postJobToFeed(scope, p.jobId!, clock)) === 'posted')
-                  await startPicksClocks(scope, p.jobId!, clock);
+                  await raiseIfNothingToBook(scope, p.jobId!, clock);
               });
               break;
             case 'picks.alert': {
               const input = {
                 jobId: p.jobId!,
-                kind: p.kind as 'claimable' | 'offers',
+                kind: p.kind as 'claimable',
                 subjectId: p.subjectId!,
               };
               const chosen = await withBusiness(t.db, business, (scope) =>
@@ -394,32 +393,17 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
       expect((await response.json()) as { error: string }).toMatchObject({ error: expect.any(String) });
       return true;
     };
-    /** Who holds the job, as a first name, and whether he is paid his share of Handy's price or his own. */
+    /** Who holds the job, as a first name; whoever does is paid his share of Handy's price. */
     const holder = async () => {
       const [lead] = await t.admin<{ party: string }>(
         `select contractor_party_id as party from assignments where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
         [business.businessId, fixture.jobId],
       );
       if (!lead) return { heldBy: null, payShareOf: null };
-      const [version] = await t.admin<{ own: boolean }>(
-        `select (v.pricing ? 'ownPrice') as own from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-            where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
-        [business.businessId, fixture.jobId],
-      );
       return {
         heldBy: lead.party === handyman ? 'Sam' : 'someone else',
-        payShareOf: (version?.own ? 'own_price' : 'handy_price') as 'own_price' | 'handy_price',
+        payShareOf: 'handy_price' as const,
       };
-    };
-    const offerHeld = async () => {
-      const [offer] = await t.admin<{ held: boolean }>(
-        `select (b.status = 'held' and b.offer_hold and b.hold_expires_at > $3) as held
-             from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
-            where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $4
-            order by o.made_at desc limit 1`,
-        [business.businessId, fixture.jobId, clock, handyman],
-      );
-      return !!offer?.held;
     };
     let lastRefused: boolean | undefined;
     const door: JourneyDoor = {
@@ -567,63 +551,21 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
         const emailAt = providers.email.sent.length;
         switch (beat.do) {
           case 'book': {
-            if ('with' in beat && beat.with) {
-              const view = await picks();
-              const offer = view.offers.find((o) => o.handyman.firstName === beat.with);
-              expect(offer, `${beat.with}'s offer is on her page`).toBeDefined();
-              await pay(
-                await post(
-                  QUOTE_PAGE_ROUTES.bookOffer
-                    .replace(':token', fixture.token)
-                    .replace(':offerId', offer!.offerId),
-                  { paymentOption: 'deposit_then_balance' },
-                ),
-              );
-            } else {
-              const view = await picks();
-              expect(view.instant, journey.id).not.toBeNull();
-              // Sam's day off is not offered.
-              expect(view.instant!.days.some((day) => day.day === '2026-10-07')).toBe(false);
-              const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
-              const choice = view.instant!.days.find((day) => day.day >= earliest);
-              expect(choice, journey.id).toBeDefined();
-              await pay(
-                await post(path('bookInstant'), {
-                  day: choice!.day,
-                  slot: choice!.slots[0],
-                  paymentOption: 'deposit_then_balance',
-                }),
-              );
-            }
-            await runQueue();
-            break;
-          }
-          case 'handyman_offer': {
-            const [{ handy }] = (await t.admin<{ handy: number }>(
-              `select v.total_pence as handy from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-                  where q.business_id = $1 and q.job_id = $2 and v.status in ('draft', 'approved') order by v.version_no desc limit 1`,
-              [business.businessId, fixture.jobId],
-            )) as [{ handy: number }];
-            const pricePence =
-              beat.percent === 0 ? handy : Math.round((handy * (100 + beat.percent)) / 100 / 100) * 100;
-            const response = await app.request(
-              `${API}${API_ROUTES.feedPutForward.path.replace(':postId', await postId())}`,
-              {
-                method: 'POST',
-                headers: {
-                  authorization: 'Bearer handyman',
-                  [BUSINESS_HEADER]: business.businessId,
-                  'content-type': 'application/json',
-                },
-                body: JSON.stringify({
-                  pricePence,
-                  day: addDays(ukDay(clock), beat.daysAhead),
-                  slot: 'am',
-                  extra: beat.extra ?? 'Bleed the radiators',
-                }),
-              },
+            if ('with' in beat && beat.with) throw new Error('there is no named offer to book');
+            const view = await picks();
+            expect(view.instant, journey.id).not.toBeNull();
+            // Sam's day off is not offered.
+            expect(view.instant!.days.some((day) => day.day === '2026-10-07')).toBe(false);
+            const earliest = addDays(ukDay(NOW), beat.daysAhead ?? 0);
+            const choice = view.instant!.days.find((day) => day.day >= earliest);
+            expect(choice, journey.id).toBeDefined();
+            await pay(
+              await post(path('bookInstant'), {
+                day: choice!.day,
+                slot: choice!.slots[0],
+                paymentOption: 'deposit_then_balance',
+              }),
             );
-            lastRefused = await refused(response);
             await runQueue();
             break;
           }
@@ -1079,12 +1021,11 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
           booked: (view.booking?.days.length ?? 0) > 0 || shown.booked !== null,
           pricePage: {
             offers: shown.instant ? 'instant' : shown.mode === 'guide' ? 'guide' : null,
-            namedOffers: shown.offers.map((offer) => offer.handyman.firstName),
+            namedOffers: [],
             shown: '',
           },
           heldBy: held.heldBy,
           payShareOf: held.payShareOf,
-          offerSlotHeld: await offerHeld(),
           ...(refusedNow === undefined ? {} : { refusedWithReason: refusedNow }),
           forBen: false,
           notices: [],

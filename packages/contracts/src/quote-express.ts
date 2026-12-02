@@ -109,7 +109,8 @@ export type QuoteAddressField = (typeof QUOTE_ADDRESS_FIELDS)[number];
 
 /**
  * The step on the way to paying where something was refused or failed. `instant` is Handy's price
- * booked at once and `offer` a named handyman's (customer picks); `checkout` is every other booking.
+ * booked at once; `checkout` is every other booking. `offer` was a named handyman's price, retired
+ * and kept so that a step on record still reads.
  */
 export const QUOTE_BOOKING_STEPS = [
   'price',
@@ -145,12 +146,16 @@ export const QUOTE_SERVER_FAILURES = [
   'server_error',
 ] as const;
 
+/** Refusals no route answers any more, kept so that one on record still reads. */
+const QUOTE_RETIRED_REFUSALS = ['offer_gone'] as const;
+
 /** Every reason a `refused` can carry: a route's own refusal, or a failure. */
 export const QuoteRefusalReason = z.union([
   z.enum(QUOTE_CHECKOUT_REFUSALS),
   z.enum(QUOTE_SERVICE_ADDRESS_REFUSALS),
   z.enum(PICKS_BOOK_REFUSALS),
   z.enum(QUOTE_SERVER_FAILURES),
+  z.enum(QUOTE_RETIRED_REFUSALS),
 ]);
 export type QuoteRefusalReason = z.infer<typeof QuoteRefusalReason>;
 

@@ -28,7 +28,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   setContractorProfile,
-  startPicksClocks,
+  raiseIfNothingToBook,
   vetHandyman,
   reportProgress,
   proposeExtraWork,
@@ -551,7 +551,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
         quoted = true;
         await withBusiness(t.db, seeded.first, async (scope) => {
           if ((await postJobToFeed(scope, jobId, NOW)) === 'posted')
-            await startPicksClocks(scope, jobId, NOW);
+            await raiseIfNothingToBook(scope, jobId, NOW);
         });
       } else if (beat.do === 'open_quote') {
         const view = await page();
@@ -649,7 +649,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
                   : shown.mode === 'guide'
                     ? ('guide' as const)
                     : null,
-                namedOffers: shown.offers.map((o) => o.handyman.firstName),
+                namedOffers: [],
                 shown: '',
               },
             }

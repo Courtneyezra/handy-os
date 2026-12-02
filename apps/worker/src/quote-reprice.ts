@@ -17,8 +17,7 @@
  *   an earlier attempt of the same turn already settled, or with null (a person reviews it).
  * - `settle`: what the price writer did. Charging the same (`sameCharge` in @handy-os/quoting), the
  *   standing version was kept: nothing was written, her price lock stands, nothing is frozen and
- *   nothing reaches Ben. Charging differently, the new version superseded the old: the offers that
- *   stood on the old work are lapsed, their held days released (`lapseOffersOfRepricedJob`), and the
+ *   nothing reaches Ben. Charging differently, the new version superseded the old: the
  *   job's Feed post is revised to the new lines (`reviseJobPost`). The new version's own price lock
  *   starts when she next opens it, as a reissue's does: a lock holds one version's price, and the
  *   work is no longer what that price was for. The outcome is recorded once a turn on the decision
@@ -39,7 +38,7 @@ import type { CaseFile, Turn } from '@handy-os/desk';
 import { loadCaseFile, recordAgentDecision, recordScopeAmendment } from '@handy-os/desk';
 import { holdForWhichJob } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { lapseOffersOfRepricedJob, reviseJobPost } from '@handy-os/orchestration';
+import { reviseJobPost } from '@handy-os/orchestration';
 import { loadQuoteVersion, repriceableVersion, revisableVersion } from '@handy-os/quoting';
 import type { RepriceOutcome } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
@@ -145,8 +144,7 @@ async function settle(
     // A revision is not the quote until its handyman approves it: the job stays as it is meanwhile.
     if (version?.status === 'revision') outcome = 'revising';
     else {
-      // The offers that stood were priced for the old work; the Feed shows the work as it now is.
-      await lapseOffersOfRepricedJob(scope, input.jobId, now);
+      // The Feed shows the work as it now is.
       await reviseJobPost(scope, { jobId: input.jobId, versionId: input.versionId, by: REPRICE, now });
       outcome = version?.status === 'approved' ? 'updated' : 'repricing';
     }

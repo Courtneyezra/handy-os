@@ -42,7 +42,7 @@ import {
 import { eligibleForJob } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { liveLead } from './assignments';
-import { lapseOffersOfRepricedJob, openSentJobForOffers } from './picks';
+import { openSentJob } from './picks';
 
 const { exceptions, jobs, quotes, quoteVersions } = schema;
 
@@ -265,7 +265,7 @@ async function sendAsHandysPrice(
       at: now,
     });
   await resolveException(scope, { key: exceptionKey.visitNeeded(jobId), resolution: 'cleared', by, at: now });
-  await openSentJobForOffers(scope, jobId, now);
+  await openSentJob(scope, jobId, now);
 }
 
 /** Record on the card that this version's link will not be carried, whoever presses Send again. */
@@ -293,8 +293,8 @@ export async function noteUndeliverable(
 
 /**
  * Ben's Close: the quote is declined and nothing is sent. The job stays as it is. Where no price is
- * left standing on it, the offers made on the closed one lapse and the cards that were waiting for
- * that price close with it. `gone`: it was no longer there to close.
+ * left standing on it, the cards that were waiting for that price close with it. `gone`: it was no
+ * longer there to close.
  */
 export async function closeUnsentQuote(
   db: Database,
@@ -320,7 +320,6 @@ export async function closeUnsentQuote(
         ),
       );
     if (!standing) {
-      await lapseOffersOfRepricedJob(scope, version.jobId, now);
       await close(exceptionKey.unassigned(version.jobId));
       await close(exceptionKey.quoteWait(version.jobId));
       await close(exceptionKey.visitNeeded(version.jobId));

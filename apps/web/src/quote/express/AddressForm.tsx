@@ -1,6 +1,6 @@
 /**
- * Where the job is: the full service address, asked on Review and pay (Handy's own, or a named
- * handyman's under customer picks) when the API says the job does not have one yet
+ * Where the job is: the full service address, asked on Review and pay
+ * when the API says the job does not have one yet
  * (`serviceAddress.needed`), or a booking was refused for want of it. The customer types the door,
  * the town and the full postcode, the postcode filled in from what we already hold. Saving records
  * it through the API; only then are the ways to pay offered, so the wallet never opens before it is

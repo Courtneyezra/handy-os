@@ -74,6 +74,8 @@ const section = () => screen.getByRole('region', { name: 'Your price' });
 const picksSection = () => screen.getByRole('region', { name: 'How would you like it done?' });
 /** The instant card of a sure scope, by the name a screen reader gives it. */
 const INSTANT = /^Handy’s fixed price, /;
+const handyCard = (name: RegExp = INSTANT) => within(picksSection()).getByRole('group', { name });
+const findHandyCard = (name: RegExp = INSTANT) => screen.findByRole('group', { name });
 const card = (name: RegExp) =>
   within(screen.getByRole('list', { name: 'Handymen' })).getByRole('button', { name });
 const cardNames = () =>
@@ -83,12 +85,11 @@ const cardNames = () =>
     .map((b) => b.getAttribute('aria-label')!.split(',')[0]);
 
 describe('instant price and named offers', () => {
-  it('opens on Handy’s price with the first available handyman, and the bar books it as today', async () => {
+  it('opens on Handy’s price, and the bar books it as today', async () => {
     show(picksView());
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     expect(screen.queryByText(/first available handyman/)).not.toBeInTheDocument();
-    expect(card(INSTANT)).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument());
   });
 
   it('lists the offers soonest date first, each row his name and stars, his days, price and free extra', async () => {
@@ -163,8 +164,6 @@ describe('instant price and named offers', () => {
     // How Handy prices is not given away: no pounds, no labour or materials split.
     const body = why.querySelector('.pk-why-body')!;
     expect(body.textContent!.replace('£2M', '')).not.toMatch(/£\d|Labour/);
-    // Opening the reasons does not change the pick.
-    expect(card(INSTANT)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('holds one open panel while handymen price the job, with no clock and no saving promised', async () => {
@@ -368,9 +367,15 @@ describe('instant price and named offers', () => {
 
 // Intent: a customer who books a named handyman's offer on a job with only a postcode is asked for
 // the address and can pay.
-describe('the job’s address on his Review and pay', () => {
+describe('the job’s address on Review and pay', () => {
   const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
-  const payDev = () => within(sheet()).queryByRole('button', { name: /^Pay £\d+ deposit · book Dev/ });
+  const pay = () => within(sheet()).queryByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  const book = async () => {
+    await findHandyCard();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
+    await screen.findByRole('dialog', { name: 'Review and pay' });
+  };
   const fillAddress = (postcode?: string) => {
     const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
     fireEvent.change(within(form).getByLabelText('Address line 1'), { target: { value: '7 Fiction Row' } });
@@ -379,68 +384,58 @@ describe('the job’s address on his Review and pay', () => {
     fireEvent.click(within(sheet()).getByRole('button', { name: 'Save address' }));
   };
 
-  it('asks for it before he can be paid for, then books him', async () => {
+  it('asks for it before the job can be paid for, then books it', async () => {
     const { api, client, paid } = show(
-      picksView({ offers: [DEV] }),
+      picksView(),
       expressView({ serviceAddress: { needed: true, postcode: 'NG1 1AA' } }),
     );
-    await screen.findByText('Dev');
-    fireEvent.click(card(/^Dev/));
-    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
+    await book();
     const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
-    expect(form).toHaveTextContent(
-      'The full address of the job, so Dev can find you on the day. Then pay the deposit to book Dev.',
-    );
+    expect(form).toHaveTextContent('The full address of the job');
     // The postcode we hold is filled in; the street never is. No way to pay until it is on record.
     expect(within(form).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
     expect(within(form).getByLabelText('Address line 1')).toHaveValue('');
-    expect(payDev()).toBeNull();
+    expect(pay()).toBeNull();
 
     fillAddress();
-    await waitFor(() => expect(payDev()).not.toBeNull());
+    await waitFor(() => expect(pay()).not.toBeNull());
     expect(within(sheet()).queryByRole('form')).toBeNull();
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
-    fireEvent.click(payDev()!);
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
-    expect(client.fake.offerBookings).toEqual([
-      { offerId: 'a1111111-1111-4111-8111-111111111111', paymentOption: 'deposit_then_balance' },
-    ]);
+    fireEvent.click(pay()!);
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(client.fake.instantBookings).toHaveLength(1);
     expect(api.interactions.map((i) => i.name)).toEqual(
       expect.arrayContaining(['address_asked', 'address_saved']),
     );
   });
 
-  it('asks for it when booking him is refused for want of it, never to try again', async () => {
-    const { api, client, paid } = show(picksView({ offers: [DEV] }));
-    const book = client.bookOffer!;
-    client.bookOffer = async () => {
-      client.bookOffer = book;
+  it('asks for it when the booking is refused for want of it, never to try again', async () => {
+    const { api, client, paid } = show(picksView());
+    const bookInstant = client.bookInstant!;
+    client.bookInstant = async () => {
+      client.bookInstant = bookInstant;
       throw new QuoteFailure(409, 'service_address_required');
     };
-    await screen.findByText('Dev');
-    fireEvent.click(card(/^Dev/));
-    fireEvent.click(screen.getByRole('button', { name: 'Book Dev' }));
-    fireEvent.click(payDev()!);
+    await book();
+    fireEvent.click(pay()!);
     expect(await within(sheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
     expect(within(sheet()).getByRole('alert')).toHaveTextContent(
       'We need the full address of the job before you pay. Please add it to carry on.',
     );
-    expect(sheet()).not.toHaveTextContent('We could not book that handyman just now');
 
     // This page was read without the address need, so it holds no postcode to fill in.
     fillAddress('NG1 1AA');
-    await waitFor(() => expect(payDev()).not.toBeNull());
+    await waitFor(() => expect(pay()).not.toBeNull());
     expect(within(sheet()).queryByRole('alert')).toBeNull();
     expect(api.addresses).toHaveLength(1);
-    fireEvent.click(payDev()!);
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/offer']));
+    fireEvent.click(pay()!);
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
   });
 });
 
 describe('fast-track', () => {
-  const fast = (offers: unknown[] = []) =>
+  const fast = () =>
     picksView({
-      offers,
       instant: {
         totalPence: 22_000,
         depositPence: 6_600,
@@ -451,18 +446,17 @@ describe('fast-track', () => {
       },
     });
 
-  it('names the instant card Handy’s fixed price with the fast-track price, its promises kept, and the divider says waiting saves', async () => {
-    show(fast([DEV]));
-    const instant = await screen.findByRole('button', { name: INSTANT });
+  it('names the instant card Handy’s fixed price with the fast-track price, its promises kept', async () => {
+    show(fast());
+    const instant = await findHandyCard();
     expect(instant).toHaveTextContent('£220');
     expect(instant).toHaveTextContent('Vetted local handymen');
     // The fixture's first day on offer is past a week today: the card names it, not seven days.
-    expect(instant).toHaveTextContent('Book now, earliest start Wed 14 Oct');
+    await waitFor(() => expect(instant).toHaveTextContent('Book now, earliest start Wed 14 Oct'));
     expect(instant).toHaveTextContent('Won’t change on the day');
     expect(instant).toHaveTextContent('Handyman confirmed within 2 hours');
     // The premium is in the price, never shown as its own figure on the card.
     expect(instant).not.toHaveTextContent('£20');
-    expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
   });
 
   it('says in Why this price? that it includes fast-track booking', async () => {
@@ -474,9 +468,8 @@ describe('fast-track', () => {
   });
 
   it('reads as today on a job not sold fast-track', async () => {
-    show(picksView({ offers: [DEV] }));
-    await screen.findByRole('button', { name: INSTANT });
-    expect(screen.getByRole('list', { name: 'Prices from the Handy team' })).toBeInTheDocument();
+    show(picksView());
+    await findHandyCard();
     expect(screen.queryByText(/Fast-track/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why this price?' }));
     expect(screen.queryByText(/fast-track booking/)).not.toBeInTheDocument();
@@ -485,7 +478,7 @@ describe('fast-track', () => {
 
 describe('a quote a person approved', () => {
   it('is the ordinary quote page: no picks layout, the day strip and Book as before', async () => {
-    show({ ...picksView({ offers: [DEV] }), held: true });
+    show({ ...picksView(), held: true });
     await screen.findByRole('heading', { name: 'Hi Priya,' });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeInTheDocument());
     expect(screen.queryByText('How would you like it done?')).not.toBeInTheDocument();
@@ -497,18 +490,11 @@ describe('a quote a person approved', () => {
 describe('who the page is from', () => {
   const header = () => document.querySelector('header')!;
   // The founder's choice of 30 Nov 2026: the instant page wears the business's own header.
-  it('is the business while the instant price is selected, and the picked handyman after', async () => {
-    show(picksView({ offers: [DEV] }));
-    await screen.findByText('Dev');
+  it('is the business on the instant price', async () => {
+    show(picksView());
+    await findHandyCard();
     expect(header()).toHaveTextContent('Handy Services');
-    expect(header()).not.toHaveTextContent('Dev');
     expect(document.body).not.toHaveTextContent(/Checked by/i);
-    fireEvent.click(card(/^Dev/));
-    expect(header()).toHaveTextContent('Dev');
-    expect(screen.getByText(/Checked by/i)).toBeInTheDocument();
-    fireEvent.click(card(INSTANT));
-    expect(header()).not.toHaveTextContent('Dev');
-    expect(header()).toHaveTextContent('Handy Services');
   });
 });
 
@@ -533,9 +519,9 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
 
   it('promises seven days when its day is inside them, and books that day', async () => {
     const { client, paid } = show(picksView(), offering(['2026-10-08', '2026-10-09', '2026-10-20']));
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
-    expect(card(INSTANT)).toHaveTextContent('Book and done within 7 days');
+    expect(handyCard()).toHaveTextContent('Book and done within 7 days');
     expect(screen.getByText('Within 7 days')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
     const review = await screen.findByRole('dialog', { name: 'Review and pay' });
@@ -554,10 +540,10 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
   it('names its first day, never seven days, when the days on offer are later, and books those days', async () => {
     // The quote's own tiers: Flex's nearest day, the 14th, is the one chosen, past a week today.
     const { client, paid } = show(picksView());
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
-    expect(card(INSTANT)).toHaveTextContent('Book now, earliest start Wed 14 Oct');
-    expect(card(INSTANT)).not.toHaveTextContent('within 7 days');
+    expect(handyCard()).toHaveTextContent('Book now, earliest start Wed 14 Oct');
+    expect(handyCard()).not.toHaveTextContent('within 7 days');
     expect(screen.getByText('From Wed 14')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
     const review = await screen.findByRole('dialog', { name: 'Review and pay' });
@@ -589,7 +575,7 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
   it('books Pick a Day with the day and part of the day picked', async () => {
     // Flex suggests no nearby day, so the page opens on Pick a Day's first day.
     const { client, paid } = show(picksView(), withoutDays('flex'));
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
     const review = await screen.findByRole('dialog', { name: 'Review and pay' });
@@ -602,8 +588,8 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
 
   it('with no day on offer, promises nothing, sends nothing, and offers a message instead', async () => {
     const { client } = show(picksView(), offering([]));
-    await screen.findByRole('button', { name: INSTANT });
-    await waitFor(() => expect(card(INSTANT)).toHaveTextContent('No dates online yet'));
+    await findHandyCard();
+    await waitFor(() => expect(handyCard()).toHaveTextContent('No dates online yet'));
     expect(document.body).not.toHaveTextContent(/within 7 days/i);
     expect(screen.queryByRole('button', { name: /^(Book|Pick a day)/ })).toBeNull();
     const bar = screen.getByRole('region', { name: 'Book and pay' });
@@ -655,7 +641,7 @@ describe('Priority on Handy’s price', () => {
     expect(promise(/^From Wed 14/)).toHaveTextContent(standard);
     expect(bar()).toHaveTextContent('£71 deposit today');
     expect(bar()).toHaveTextContent('Within 48 hours');
-    expect(card(INSTANT)).toHaveAccessibleName('Handy’s fixed price, priority within 48 hours');
+    expect(handyCard()).toHaveAccessibleName('Handy’s fixed price, priority within 48 hours');
 
     fireEvent.click(promise(/^From Wed 14/));
     await waitFor(() => expect(total()).toHaveTextContent(standard));
@@ -695,7 +681,7 @@ describe('Priority on Handy’s price', () => {
         quote: { ...page.quote!, presentation: { ...page.quote!.presentation, leadWith: 'timing' } },
       }),
     );
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull();
     expect(screen.getByText('When Alex can come')).toBeInTheDocument();
@@ -715,7 +701,7 @@ describe('Priority on Handy’s price', () => {
         },
       }),
     );
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull();
   });
@@ -840,7 +826,7 @@ describe('the lines she keeps', () => {
 
   it('sends them, and her day or tier, with Handy’s price', async () => {
     const { client } = show(picksView());
-    await screen.findByRole('button', { name: INSTANT });
+    await findHandyCard();
     await cross();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Book/ }));
@@ -868,7 +854,7 @@ describe('an unsure scope', () => {
         guide: { lowPence: 18_000, highPence: 22_000 },
       }),
     );
-    const instant = await screen.findByRole('button', { name: /^Handy’s price, / });
+    const instant = await findHandyCard(/^Handy’s price, /);
     expect(instant).toHaveTextContent('£220');
     expect(instant).toHaveTextContent('Price confirmed after a photo check');
     expect(instant).toHaveTextContent('Fixed price once confirmed');
@@ -882,17 +868,14 @@ describe('an unsure scope', () => {
 });
 
 describe('no instant price', () => {
-  it('opens on Handy’s guide, shows the handymen pricing, and offers nothing to book now', async () => {
+  it('opens on Handy’s guide, promises no handyman’s price, and offers nothing to book', async () => {
     show(picksView({ mode: 'guide' }));
-    await screen.findByRole('status', { name: 'Handymen are pricing your job' });
-    expect(screen.getByText('Looking at your photos and video')).toBeInTheDocument();
+    expect(await screen.findByRole('note', { name: 'Handy’s guide' })).toHaveTextContent('£180 to £220');
     expect(screen.getByTestId('quote-guide')).toHaveTextContent('£180 to £220');
     expect(screen.getByText('Handy’s guide for this job')).toBeInTheDocument();
-    expect(screen.queryByText(/first available/i)).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/handymen are pricing|prices are coming|first available/i);
     expect(screen.queryByRole('button', { name: /^Book/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Fix the dripping kitchen tap').length).toBeGreaterThan(0);
-    // One page: Handy's guide, not a price to book.
-    expect(screen.getByRole('note', { name: 'Handy’s guide' })).toHaveTextContent('£180 to £220');
   });
 
   it('keeps the handymen pricing once the window closed with none, and promises no time', async () => {
@@ -941,7 +924,7 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
     ['an unsure scope', picksView({ instant: unsure }), 'Handy’s price'],
   ])('names the price card and the Review and pay sheet for %s', async (_, view, name) => {
     show(view);
-    const button = await screen.findByRole('button', { name: new RegExp(`^${name}, `) });
+    const button = await findHandyCard(new RegExp(`^${name}, `));
     expectNamed(button, name);
     expect(button).toHaveTextContent('Vetted local handymen');
     expectLetterMark(button.querySelector('.pk-face')!);
@@ -959,11 +942,11 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
     expectNoAiName();
   });
 
-  it('names the guide card Handy’s guide, with the range handymen price within', async () => {
+  it('names the guide card Handy’s guide, with the range and that it cannot be booked', async () => {
     show(picksView({ mode: 'guide' }));
     const guide = await screen.findByRole('note', { name: 'Handy’s guide' });
     expectNamed(guide, 'Handy’s guide');
-    expect(guide).toHaveTextContent('£180 to £220. Our handymen price within it.');
+    expect(guide).toHaveTextContent('£180 to £220. A guide, not a price to book.');
     expectLetterMark(guide.querySelector('.pk-face')!);
     expectNoAiName();
   });

@@ -1,32 +1,18 @@
 /**
- * "How would you like it done?": each card is one whole choice, who, when and how much. With an
- * instant price the first card is Handy's own price on its soonest day, labelled with what it is best
- * at (soonest, cheapest), the handyman named once she books; up to three named offers fill in under
- * it as slim rows, soonest date first. A row shows his price, his day, one trust signal (his rating
- * and jobs, or New to Handy) and his free extra, and nothing else; that every handyman is vetted is
- * said once, under the divider.
+ * "How would you like it done?": Handy's own price on its soonest day, the handyman named once she
+ * books. Where Priority is offered, the card holds two promises with a price each, the standard
+ * window and 48 hours, and no day to pick under either. A job with no price to book shows Handy's
+ * guide range alone.
  *
- * Sold fast-track (the founder's decision of 22 Nov 2026) the instant card is the fast-track price
- * and the divider says waiting saves; otherwise it reads as before.
- *
- * Where Priority is offered, Handy's card holds two promises with a price each, the standard window
- * and 48 hours, and no day to pick under either.
- *
- * The section decides nothing: the offers, their order's inputs, every price and every day are what
- * the API answered. It reports which card was tapped.
+ * The section decides nothing: every price and every day are what the API answered.
  */
-import type { QuotePageView } from '@handy-os/contracts';
 import { Check, ChevronDown, Clock3, Lock, RotateCcw, ScanSearch, ShieldCheck, Zap } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { pounds } from '../format';
-import { longDay, shortDay } from '../express/choice';
 import '../express/express.css';
 import { HANDY_AI_WINDOW_DAYS, type HandyAiWindow } from './WeekWindow';
-import { Reviewing } from './Reviewing';
-import { useHoldPlace } from './useHoldPlace';
 import './picks.css';
 import type { PicksModel } from './model';
-import type { PickSelection } from './usePicks';
 
 /** The icons of the instant price's promises. */
 const TRUST_ICONS = {
@@ -49,9 +35,6 @@ export interface PriorityPromise {
   onChoose: (priority: boolean) => void;
 }
 
-/** The most named offers a job shows. */
-const JOB_OFFER_CAP_SHOWN = 3;
-
 /**
  * Handy's own price is named for the business and says nothing of what or who worked it out: AI is
  * named only to a customer who asks (the founder's choice of 30 Nov 2026).
@@ -61,7 +44,7 @@ export const HANDY_PRICE_NAME = 'Handy’s fixed price';
 export const HANDY_PRICE_CHECK_NAME = 'Handy’s price';
 export const handyPriceName = (checkFirst: boolean) =>
   checkFirst ? HANDY_PRICE_CHECK_NAME : HANDY_PRICE_NAME;
-/** The range the handymen price within, on a job with no price of Handy's own to book. */
+/** The range shown on a job with no price of Handy's own to book. */
 export const HANDY_GUIDE_NAME = 'Handy’s guide';
 export const HANDY_PRICE_TAGLINE = 'Vetted local handymen';
 /**
@@ -70,62 +53,18 @@ export const HANDY_PRICE_TAGLINE = 'Vetted local handymen';
  */
 export const HOW_PRICED_WORDS =
   'Our systems work out your price automatically from the work itself: the kind of job and the time and materials it needs.';
-/** What the lobby says while no handyman has priced yet. */
-export const REVIEW_TITLE = 'Handymen are pricing your job';
-/**
- * Under the lobby's animation: when prices come, honestly and with no clock. Handymen are on the
- * tools, so no countdown or timing promise is ever shown (the founder's decision of 23 Nov 2026).
- */
-export const REVIEW_NOTE = 'Our handymen send their prices between jobs, usually the same day.';
-/** The heading over the handymen's prices: they may come in lower or higher, sooner or later. */
-export const LOBBY_TITLE = 'Prices from the Handy team';
-/** Where a customer need not wait: the page and the message both bring her each price. */
-export const MESSAGE_WORDS = 'We’ll message you when a price arrives, so you don’t need to wait here.';
-
-/** "£30 less · 10 days later": a handyman's price and day against the instant price's, honestly either way. */
-export function versusWords(
-  offer: { pricePence: number; day: string },
-  instant: { pricePence: number; day: string | null },
-): string {
-  const diff = offer.pricePence - instant.pricePence;
-  const price = diff === 0 ? 'Same price' : `${pounds(Math.abs(diff))} ${diff < 0 ? 'less' : 'more'}`;
-  if (!instant.day) return price;
-  const days = Math.round(
-    (Date.parse(`${offer.day}T12:00:00Z`) - Date.parse(`${instant.day}T12:00:00Z`)) / 86_400_000,
-  );
-  const when =
-    days === 0
-      ? 'same day'
-      : `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ${days > 0 ? 'later' : 'sooner'}`;
-  return `${price} · ${when}`;
-}
-/** Said once for every handyman on the page, under the divider: each is vetted. */
-export const VETTED_WORDS = 'Every handyman is ID-checked, insured and backed by Handy’s guarantee';
 /** The one line "Why this price?" adds when sold fast-track. */
 export const FAST_TRACK_WHY = 'Includes fast-track booking: book now, no waiting for quotes';
 
-/** "Handy's guide for this job: £185 to £225". */
-export const guideWords = (guide: NonNullable<PicksModel['guide']>) =>
-  `Handy's guide for this job: ${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`;
-
 export function ChooseHandyman({
   picks,
-  selection,
-  windowOpen,
   why = null,
   lines = [],
   instantPricePence = null,
   instantWindow,
   priority = null,
-  media = [],
 }: {
   picks: PicksModel;
-  selection: PickSelection;
-  /**
-   * The offer window has not ended: more prices may still come. Never shown as a time; the lobby
-   * stands whatever it says while no handyman has priced.
-   */
-  windowOpen: boolean;
   /** The quote agent's own words on what the work is and why it costs what it does. */
   why?: string | null;
   /** The jobs the customer is keeping, as the price is built from them. */
@@ -139,10 +78,7 @@ export function ChooseHandyman({
   instantWindow?: HandyAiWindow | null;
   /** Null where Priority is not offered: the card then has its one price. */
   priority?: PriorityPromise | null;
-  /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
-  media?: NonNullable<QuotePageView['customerMedia']>;
 }) {
-  const offers = picks.offers;
   // The instant price's promise, only as far as the offered days keep it.
   const within = instantWindow === undefined || instantWindow?.withinPromise === true;
   const when = within
@@ -156,7 +92,6 @@ export function ChooseHandyman({
       ? `Book and ${when}`
       : `Book now, ${when}`;
   const fastTrack = picks.instant?.fastTrack ?? false;
-  const { offer: selected, day: selectedDay } = selection;
   // With no day outside Priority's 48 hours, there is no standard promise to put beside it.
   const promises: CardPromise[] | undefined = priority
     ? [
@@ -166,9 +101,8 @@ export function ChooseHandyman({
               {
                 label: instantWindow?.short ?? `Within ${HANDY_AI_WINDOW_DAYS} days`,
                 pricePence: priority.standardPence ?? picks.instant?.pricePence ?? instantPricePence ?? null,
-                on: selected === null && !priority.on,
+                on: !priority.on,
                 onTap: () => {
-                  selection.select(null);
                   if (priority.on) priority.onChoose(false);
                 },
               },
@@ -176,25 +110,21 @@ export function ChooseHandyman({
         {
           label: PRIORITY_PROMISE,
           pricePence: priority.pricePence,
-          on: selected === null && priority.on,
+          on: priority.on,
           onTap: () => {
-            selection.select(null);
             if (!priority.on) priority.onChoose(true);
           },
         },
       ]
     : undefined;
-  const waiting = offers.length === 0;
-  const lobby = useRef<HTMLUListElement>(null);
-  useHoldPlace(lobby, true);
   return (
     <section className="pk" aria-labelledby="pk-title">
       <h2 id="pk-title" className="pk-cap">
         How would you like it done?
       </h2>
-      <ul className="pk-list" aria-label="Handymen">
+      <ul className="pk-list" aria-label="Your price">
         {!picks.instant && picks.guide && (
-          // No instant price on this job: its guide, which the handymen price within. Not bookable.
+          // No instant price on this job: its guide only. Not bookable.
           <li>
             <div className="pk-card pk-ai-guide" role="note" aria-label={HANDY_GUIDE_NAME}>
               <div className="pk-head">
@@ -204,8 +134,8 @@ export function ChooseHandyman({
                 <div className="pk-who">
                   <p className="pk-name">{HANDY_GUIDE_NAME}</p>
                   <p className="pk-sub">
-                    {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. Our handymen price
-                    within it.
+                    {pounds(picks.guide.lowPence)} to {pounds(picks.guide.highPence)}. A guide, not a price to
+                    book.
                   </p>
                 </div>
               </div>
@@ -215,14 +145,12 @@ export function ChooseHandyman({
         {picks.instant && (
           <li>
             <Card
-              on={selected === null}
               name={`${handyPriceName(picks.instant.checkFirst)}, ${
                 priority?.on ? 'priority within 48 hours' : (when ?? 'no dates online yet')
               }`}
               title={handyPriceName(picks.instant.checkFirst)}
               pricePence={instantPricePence ?? picks.instant.pricePence}
               promises={promises}
-              sub={HANDY_PRICE_TAGLINE}
               trust={
                 picks.instant.checkFirst
                   ? // An unsure scope: the top of the guide, and her photos checked before anyone goes.
@@ -239,65 +167,11 @@ export function ChooseHandyman({
                       { icon: 'rebook', text: 'If we can’t make it, we rebook free' },
                     ]
               }
-              picture={null}
-              initial="H"
-              onTap={() => selection.select(null)}
             >
               <WhyThisPrice why={why} lines={lines} fastTrack={fastTrack} />
             </Card>
           </li>
         )}
-        {/* One open panel, always: until the first price it is the handymen at work on her job. */}
-        <li className="pk-box-wrap">
-          <ul ref={lobby} className="pk-box" aria-label={LOBBY_TITLE}>
-            {offers.map((offer) => {
-              const on = selected?.id === offer.id;
-              // His held day until she picks another of his days on this row.
-              const day = on && selectedDay ? selectedDay : offer.day;
-              return (
-                <li key={offer.id}>
-                  <HandymanRow
-                    on={on}
-                    name={`${offer.firstName}, ${longDay(day)}`}
-                    firstName={offer.firstName}
-                    stars={offer.newToHandy || offer.rating === null ? 'New' : offer.rating.toFixed(1)}
-                    pricePence={offer.pricePence}
-                    extra={offer.freeExtra}
-                    picture={offer.photoUrl}
-                    initial={offer.firstName.charAt(0).toUpperCase()}
-                    onTap={() => selection.select(offer.id, on ? day : undefined)}
-                    off={offer.unbookable ? `${offer.firstName}’s price is for all your jobs` : null}
-                  >
-                    <DayChips
-                      who={offer.firstName}
-                      days={offer.days.map((d) => d.day)}
-                      on={day}
-                      onPick={(picked) => selection.select(offer.id, picked)}
-                    />
-                  </HandymanRow>
-                </li>
-              );
-            })}
-            {waiting && (
-              <li>
-                <Reviewing title={REVIEW_TITLE} note={REVIEW_NOTE} media={media} />
-              </li>
-            )}
-            {/* After the first price, how many more may come; never when, and only while they may. */}
-            {!waiting && windowOpen && offers.length < JOB_OFFER_CAP_SHOWN && (
-              <li className="pk-loading" role="status">
-                <span className="pk-loading-words">
-                  {comingWords(JOB_OFFER_CAP_SHOWN - offers.length, offers.length)}
-                  <span className="pk-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                </span>
-              </li>
-            )}
-          </ul>
-        </li>
       </ul>
     </section>
   );
@@ -311,48 +185,29 @@ interface CardPromise {
   onTap: () => void;
 }
 
-/** One whole choice: who, when and how much, in one tap; or one tap on a promise where it has two. */
+/** Handy's price: who, when and how much; or a tap on a promise where it has two. */
 function Card({
-  on,
   name,
   title,
   pricePence,
-  sub,
-  extra,
-  dateLine,
-  versus,
   trust,
   promises,
   children,
-  picture,
-  initial,
-  onTap,
 }: {
-  on: boolean;
   /** What a screen reader calls the card, beginning with who. */
   name: string;
   title: string;
   pricePence: number;
-  sub: ReactNode;
-  extra?: string;
-  /** The day on a line of its own, under a title too long to share it. */
-  dateLine?: string;
-  /** His price and day against the instant price's: "£30 less · 10 days later". */
-  versus?: string;
-  /** Short promises with an icon each, in place of the line under the name: the instant price's. */
-  trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
+  /** Short promises with an icon each, under the name. */
+  trust: { icon: keyof typeof TRUST_ICONS; text: string }[];
   /** Rows that take the place of the card's one price and its promise of when. */
   promises?: CardPromise[] | undefined;
-  /** What sits inside the card under the choice itself: the instant price's reasons. */
+  /** What sits inside the card under the price: its reasons. */
   children?: ReactNode;
-  /** His photo; null for the instant price and a handyman with none, who show the initial. */
-  picture: string | null;
-  initial: string;
-  onTap: () => void;
 }) {
   // The rows say when, so the list keeps only the other promises.
-  const shownTrust = promises ? trust?.filter((item) => item.icon !== 'instant') : trust;
-  const trustList = shownTrust && (
+  const shownTrust = promises ? trust.filter((item) => item.icon !== 'instant') : trust;
+  const trustList = (
     <ul className="pk-trust">
       {shownTrust.map(({ icon, text }) => {
         const Icon = TRUST_ICONS[icon];
@@ -366,24 +221,23 @@ function Card({
     </ul>
   );
   return (
-    <div className="pk-card" data-on={on} data-compact={false}>
-      <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
+    <div className="pk-card" data-on="true">
+      <div role="group" aria-label={name}>
         <div className="pk-head">
           <span className="pk-face" aria-hidden="true">
-            {picture ? <img src={picture} alt="" /> : initial}
-            <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
+            H
+            <span className="pk-tick">
+              <Check size={11} strokeWidth={3.5} />
+            </span>
           </span>
           <div className="pk-who">
             <p className="pk-name">{title}</p>
-            {dateLine && <p className="pk-day">{dateLine}</p>}
-            {sub && <p className="pk-sub">{sub}</p>}
-            {versus && <p className="pk-vs">{versus}</p>}
+            <p className="pk-sub">{HANDY_PRICE_TAGLINE}</p>
           </div>
           {!promises && <p className="pk-price">{pounds(pricePence)}</p>}
         </div>
         {!promises && trustList}
-        {extra && <Extra extra={extra} />}
-      </button>
+      </div>
       {promises && (
         <>
           <div className="pk-promises" role="radiogroup" aria-label={`${title}: how soon`}>
@@ -409,120 +263,6 @@ function Card({
       )}
       {children}
     </div>
-  );
-}
-
-/**
- * A handyman's slim row: his name with his stars ("★ 4.9", or "★ New" for one new to Handy) on one
- * line, his days as chips directly under it, his price on the right and his free extra below. The
- * whole row picks him on the day lit; a chip picks him on that day.
- */
-function HandymanRow({
-  on,
-  name,
-  firstName,
-  stars,
-  pricePence,
-  extra,
-  picture,
-  initial,
-  onTap,
-  children,
-  off = null,
-}: {
-  /** Why he cannot be picked as things stand, said on his row in place of his free extra; null when he can. */
-  off?: string | null;
-  on: boolean;
-  /** What a screen reader calls the row: who, and the day picked. */
-  name: string;
-  firstName: string;
-  stars: string;
-  pricePence: number;
-  extra: string;
-  picture: string | null;
-  initial: string;
-  onTap: () => void;
-  /** His days, as chips. */
-  children: ReactNode;
-}) {
-  return (
-    <div className="pk-card" data-on={on} data-compact={true} data-off={off ? 'true' : undefined}>
-      <div className="pk-head">
-        <span className="pk-face" aria-hidden="true">
-          {picture ? <img src={picture} alt="" /> : initial}
-          <span className="pk-tick">{on && <Check size={11} strokeWidth={3.5} />}</span>
-        </span>
-        <div className="pk-who">
-          {/* The row's one choice: stretched over the whole row, under his day chips. */}
-          <button
-            type="button"
-            className="pk-pick pk-row-pick"
-            aria-pressed={on}
-            aria-label={off ? `${name}: ${off}` : name}
-            aria-disabled={off ? true : undefined}
-            onClick={off ? undefined : onTap}
-          >
-            <span className="pk-name">
-              {firstName}
-              <span className="pk-stars">★ {stars}</span>
-            </span>
-          </button>
-          {children}
-        </div>
-        <p className="pk-price">{pounds(pricePence)}</p>
-      </div>
-      {off ? <p className="pk-off">{off}</p> : <Extra extra={extra} />}
-    </div>
-  );
-}
-
-function Extra({ extra }: { extra: string }) {
-  return (
-    <p className="pk-extra">
-      <span>+ Free:</span> {extra}
-    </p>
-  );
-}
-
-/**
- * A handyman's free days from his diary, soonest first (his held day alone when he has no other): one line of small chips, scrolled sideways
- * when they overflow, never wrapped. His held day is lit until she picks another; a tap picks him on it.
- */
-function DayChips({
-  who,
-  days,
-  on,
-  onPick,
-}: {
-  who: string;
-  days: readonly string[];
-  on: string;
-  onPick: (day: string) => void;
-}) {
-  // The lit day is always in view: the row scrolls itself to it, sideways only.
-  const row = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    const list = row.current;
-    const lit = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (list && lit)
-      list.scrollLeft = Math.max(0, lit.offsetLeft - list.clientWidth / 2 + lit.offsetWidth / 2);
-  }, [on]);
-  return (
-    <ul ref={row} className="pk-days" aria-label={`${who}’s days`}>
-      {days.map((day) => (
-        <li key={day}>
-          <button
-            type="button"
-            className="pk-day-chip"
-            aria-pressed={on === day}
-            aria-label={`${longDay(day)} with ${who}`}
-            onClick={() => onPick(day)}
-          >
-            {shortDay(day)}
-          </button>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -618,14 +358,4 @@ function WhyThisPrice({
       )}
     </div>
   );
-}
-
-/**
- * What the loading line says of the places still open: at most three prices show, so it counts
- * down as they arrive. "Up to 3 prices coming", "Up to 2 more coming", "1 more may come".
- */
-export function comingWords(open: number, arrived: number): string {
-  if (open <= 0) return '';
-  if (arrived === 0) return `Up to ${open} prices coming`;
-  return open === 1 ? '1 more may come' : `Up to ${open} more coming`;
 }

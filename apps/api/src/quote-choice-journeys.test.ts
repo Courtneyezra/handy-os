@@ -28,7 +28,7 @@ import {
   claimJob,
   postJobToFeed,
   setContractorProfile,
-  startPicksClocks,
+  raiseIfNothingToBook,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
@@ -141,7 +141,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
           else if (work.type === 'feed.post_job')
             await withBusiness(t.db, business, async (scope) => {
               if ((await postJobToFeed(scope, p.jobId!, NOW)) === 'posted')
-                await startPicksClocks(scope, p.jobId!, NOW);
+                await raiseIfNothingToBook(scope, p.jobId!, NOW);
             });
           else if (work.type === 'picks.tell_customer')
             await sendPicksCustomerNotice(
@@ -384,7 +384,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
           ...(charged !== undefined ? { tierDiscountPence: full - charged } : {}),
           pricePage: {
             offers: shown.instant ? 'instant' : shown.mode === 'guide' ? 'guide' : null,
-            namedOffers: shown.offers.map((o) => o.handyman.firstName),
+            namedOffers: [],
             shown: '',
           },
           heldBy: lead ? (lead.party === handyman ? 'Sam' : 'someone else') : null,

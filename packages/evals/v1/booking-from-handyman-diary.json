@@ -1,62 +1,39 @@
 {
   "id": "booking-from-handyman-diary",
-  "title": "The customer taps the named offer of a handyman, made on a day his diary has free",
+  "title": "The customer books Handy's price on a day the handyman's diary has free, and he claims the paid job",
   "kind": "regression",
   "persona": {
     "name": "Laura Bennett",
-    "about": "A homeowner in Nottingham who wants a named handyman on a day he is free.",
+    "about": "A homeowner in Nottingham who wants the job booked on a day somebody is free.",
     "style": "She uses the quote link."
   },
   "stages": [
     {
       "id": "picks",
-      "title": "Sam offers a free day from his diary and she taps it",
+      "title": "Her page offers no day Sam's diary has off; she books a free one and Sam claims it",
       "beats": [
         {
-          "do": "handyman_offer",
-          "handyman": "Sam",
-          "percent": 0,
-          "daysAhead": 1,
-          "extra": "Bleed the radiators",
-          "checkpoints": [
-            {
-              "id": "day-off-refused",
-              "title": "Sam's offer on a day his diary has off is refused, and he is told why",
-              "refusedWithReason": true,
-              "offerSlotHeld": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Sam",
-          "percent": 0,
-          "daysAhead": 2,
-          "extra": "Bleed the radiators",
-          "checkpoints": [
-            {
-              "id": "free-day-held",
-              "title": "His offer on a free day stands, with that day held in his diary",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            },
-            {
-              "id": "offer-on-page",
-              "title": "Her page shows his named offer",
-              "namedOffers": ["Sam"]
-            }
-          ]
-        },
-        {
           "do": "book",
-          "with": "Sam",
+          "daysAhead": 1,
           "checkpoints": [
             {
               "id": "booked",
-              "title": "Her tap pays the deposit and books his day, with nothing asked of him first",
+              "title": "Her tap pays the deposit and books a free day, with no handyman named yet",
               "booked": true,
-              "quote": "accepted",
-              "heldBy": "Sam"
+              "quote": "accepted"
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "claimed-from-diary",
+              "title": "Sam claims the paid job and holds it, paid the usual pay share of Handy's price",
+              "refusedWithReason": false,
+              "heldBy": "Sam",
+              "payShareOf": "handy_price"
             }
           ]
         }
@@ -64,5 +41,5 @@
     }
   ],
   "fixture": "quote-page",
-  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The diary still decides: a named offer is for a day the handyman is free (his standing week, days off and bank holidays), and that day is held while his offer stands. The fixture has Sam's diary off tomorrow. Sam is the fixture's invented handyman, approved by Ben and insured."
+  "note": "Rewritten 2 December 2026, when handymen's own prices and named offers were removed: a scoped job's price page goes to the customer at once, a confident scope is bookable at Handy's price as the first available handyman, and the paid job is claimed from the Feed. The diary still decides: the page offers only a day an eligible handyman is free (standing week, days off and bank holidays). The fixture has Sam's diary off tomorrow. Sam is the fixture's invented handyman, approved by Ben and insured."
 }

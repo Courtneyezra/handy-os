@@ -49,7 +49,7 @@ const datesOf = (page: QuotePageFacts): string => {
     return 'Your link has no dates to show online just now, so we will find you one here.';
   }
   if (page.kind === 'guide')
-    return "Your link shows Handy's guide for this job, and our handymen's own prices to pick from as they come in.";
+    return "Your link shows Handy's guide for this job. It is a guide, not a price to book online.";
   const cheaper = [
     ...(page.dateOptions.includes('flex') ? ["Flex (a few days when we're nearby)"] : []),
     ...(page.dateOptions.includes('relax') ? ['Relax (we pick the day and tell you ahead)'] : []),

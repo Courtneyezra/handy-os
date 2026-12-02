@@ -6,38 +6,33 @@ tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
   and where he lands. It is his inbox (the founder, 24 Nov 2026): `HandymanFeed.tsx` shows only the
-  jobs he can price or claim, one to a screen, scroll-snapped, and a job leaves once he has. With
+  jobs he can time or claim, one to a screen, scroll-snapped, and a job leaves once he has. With
   none it shows "You are up to date" over the Handy mark. A pull at the top, or a tap on the Feed
   tab, reads the Feed again, and an alert's link (`/feed?post=<id>`) opens it at that job. The posts
   of finished jobs timed for the guessing, their reactions and comments, and Handy's tips are parked
   behind `INBOX_ONLY`: the code that draws them (`Post`) and its tests stay, skipped.
-- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can price or claim. One
+- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can time or claim. One
   card of fixed height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a
   drawn plan, never a blank) and the rest floats over it. A sheet rests low at one height, and a tap
   on the picture clears it away and brings it back. He swipes sideways, with no navigation buttons:
   the picture runs across with the next one beside it, the sheet stays put and its words change in
   place, and one bar pinned to the top of the card fills as he goes. Page one has the title, the
-  district, on a job open for offers what it could pay him across his range and the free slot it
-  fills, and a strip of every picture (one of a part goes to that part); it leans now and again to
-  show the next picture's edge, and does not pull up. Each part has a slide: its name, sizes, supply
-  note and the tape, and pulled up, the description, what is and is not included and what to check
-  on arrival. The tape is the only time control: letting go sets his time and, about two thirds of a
-  second later with a tick, the next slide comes; touching the tape again in that pause stops the
-  move, and a plain tap sets nothing. His time goes to `feedGuess` when the card moves on from the
-  part, and is then locked. The last slide (`Confirm.tsx`) is his quote as Handy hands it over: his
-  name, each part with his time, the materials (opened, he changes them) and what he earns for the
-  time. He does not see or set the customer's price: his times set it (his minutes at
-  `picks.suggest.labourPencePerMinute` plus the materials as charged, inside his range; the middle of
-  the range without a suggested rate), an either-or option is a part of its own, named "Or: …", timed
-  like the rest and added to no total until the customer keeps one of the pair (the post then carries
-  only that one), his day is the soonest his diary has and his free extra the
-  first on Handy's list. He slides to send, once every part has a time: `feedPutForward` with
-  `partMinutes`; a paper plane leaves, the card says Sent, and the Feed moves down to the next job. A
-  paid job has his pay and the customer's day on page one and ends on the same card, claimed by
-  sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from the eye,
-  and the arrow keys move between them, for a keyboard and a screen reader. A quote he has sent is
-  under Work; a job he has claimed is dropped from its own page (`FeedPicks.tsx` keeps the drop
-  warning and the materials at cost).
+  district, on a job nobody has booked about what it would pay him, marked "Not booked yet", and a
+  strip of every picture (one of a part goes to that part); it leans now and again to show the next
+  picture's edge, and does not pull up. Each part has a slide: its name, sizes, supply note and the
+  tape, and pulled up, the description, what is and is not included and what to check on arrival.
+  The tape is the only time control: letting go sets his time and, about two thirds of a second
+  later with a tick, the next slide comes; touching the tape again in that pause stops the move, and
+  a plain tap sets nothing. His time goes to `feedGuess` when the card moves on from the part, and
+  is then locked. The times are blind and set no price: no handyman names one. An either-or option
+  is a part of its own, named "Or: …", timed like the rest and added to no total until the customer
+  keeps one of the pair (the post then carries only that one). The last slide (`Confirm.tsx`) of a
+  job nobody has booked is **Your times**: each part's time beside Handy's, the materials at cost
+  and the total. A paid job has his pay and the customer's day on page one and ends on the claim,
+  made by sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from
+  the eye, and the arrow keys move between them, for a keyboard and a screen reader. A job he has
+  claimed is dropped from its own page (`FeedPicks.tsx` keeps the drop warning and the materials at
+  cost).
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.
@@ -443,7 +438,6 @@ presentation and variation.
 | Wallet                    | `wallet.ts` is the seam and `stripeWallet.ts` is Stripe's Express Checkout Element behind it, loaded only when the API offers a wallet (`express.wallet`): Apple Pay and Google Pay, cards only. Its button is on Review and pay, above the card, once any service address needed is on record. It charges exactly what the sheet shows: the sheet opens on rows the page already holds, the API holds the date and creates the payment from the choice captured when the sheet opened, and the page refuses to confirm an amount different from the sheet's. The wallet asks for no address: its visit-day options (`walletSheet.ts`) need its shipping address, so they are off whatever `walletVisitDays` says. Priority is never offered there as another visit, and a Priority with no day picked shows the wallet's button only once its early-start request is ticked |
 | Priority on Handy's price | While the API gives `instant.priority` and the page's quote has a Priority tier to price it by, Handy's card under customer picks (`ChooseHandyman.tsx`) shows two promises with a price each: the standard one and **Priority · within 48 hours**. Neither names a day. The bar and Review and pay read "Within 48 hours", Review and pay asks for the `EARLY_START_REQUEST` tick and Book waits for it, and the booking sends the tier alone. When the offer goes (the jobs kept leave no place inside it), the choice returns to the standard price. The booked page words its promise from the day booked. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                              |
 | Card path                 | `ReviewSheet.tsx`, Review and pay, for everyone: the visit, the jobs, the price read back row by row, deposit or in full; the service address when the API says the job still needs one (`serviceAddress.needed`: line 1, optional line 2, town and full postcode, the postcode filled in from what is held, `AddressForm.tsx`), whose saving comes before any way to pay; then the wallet's button where the phone has one, and the hosted card page the app has always used. A checkout refused with `service_address_required` asks for the address there again; the older live page still says to message us, having no address step                                                                                                                                                                                                                                     |
-| Named handyman            | `PickReviewSheet.tsx`, a named handyman's Review and pay under customer picks, asks for the service address the same way, with the same form, before its deposit button, and again when booking him is refused with `service_address_required`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Booked                    | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`. While payment is awaited it says it is confirming, and says so plainly after two minutes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Presentation              | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | A/B tests                 | `QuoteRouter.tsx` reads `express.variation`: the Express page or the page that was live before it, a day chosen on arrival or one the customer must pick, the dark bar or the light one, the gift card or no gift. Every test defaults to the baseline; the [API guide](../api/README.md#the-express-pages-server-side) says how a link is assigned                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
