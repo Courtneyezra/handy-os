@@ -223,8 +223,11 @@ these payment links or text/email notices.
 The step recognises opening invoices by their importer event, uses the money package's existing
 balance payment request and stable provider key, and stores the provider reference and
 `balancePayUrl`. It does not change the ledger, job stage or invoice amount, and requires no
-completion photos. The old invoice remains the tax document. It updates the balance presentation
-instant to link creation and moves the due date to 14 days after it, keeping a later date
+completion photos. The old invoice remains the tax document. The first request names the balance,
+its due date, the payment link and the opening invoice's number, and says the balance is what is
+left after the payments on record. It states no paid amount and no VAT figure: the opening invoice
+records neither, and they stay on the old invoice (`openingInvoiceBody`). It updates the balance
+presentation instant to link creation and moves the due date to 14 days after it, keeping a later date
 (`openingBalanceDueOn`), so the first request Handy OS sends never reads as overdue. It records its
 typed event in that transaction and queues the normal days 7, 14, 21 and 30 from that instant. Day
 30 sends nothing. `no_payment_link` clears immediately. If no contact
