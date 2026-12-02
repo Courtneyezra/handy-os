@@ -39,7 +39,7 @@ No rating, review count or review link is written into a page. The pages that ca
 
 ## Visit counting
 
-PostHog counts every page with no banner, sets one cookie to tell one visit from another, and records no session. It is not loaded for a
+PostHog counts every page with no banner, sets one cookie to tell one visit from another (the quote page and the app read the same cookie, which links a website visit to a later quote), and records no session. It is not loaded for a
 visitor who chose "Stop counting my visits" in the footer, or who sends Global Privacy Control or Do
 Not Track. It is on the processor register. The statistics exemption it relies on
 (Data (Use and Access) Act 2025) is for the founder's adviser to confirm.

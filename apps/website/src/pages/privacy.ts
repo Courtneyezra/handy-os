@@ -10,7 +10,7 @@ export function renderPrivacy(): string {
   const counting = posthogKey
     ? `<h2>Counting visits to this website</h2>
 <p>${escapeHtml(BRAND_FACTS.name)} counts visits to this website with PostHog, a service that records which pages are opened, from which page a visitor arrived and what they click. We use it only to see which pages help people and which do not.</p>
-<p>It sets one cookie in your browser to tell one visit from another. It does not record your screen, and it is not used to show you advertising or to follow you to other sites.</p>
+<p>It sets one cookie in your browser to tell one visit from another. Our quote page and app, at ${escapeHtml(appOrigin.replace('https://', ''))}, read the same cookie, so a visit here can be linked to a quote you open later. It does not record your screen, and it is not used to show you advertising or to follow you to other sites.</p>
 <p>You can stop it now: use the switch below, or turn on the Global Privacy Control or Do Not Track setting in your browser, and the website loads PostHog for you no more.</p>
 <div class="prose">${analyticsFooter().replace('class="futil"', 'class="futil" style="opacity:1;font-size:16px"')}</div>`
     : '';

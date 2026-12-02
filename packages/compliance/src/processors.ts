@@ -233,6 +233,6 @@ export const PROCESSORS: readonly Processor[] = [
     noTraining: true,
     status: 'in_use',
     agreement:
-      "PostHog's data processing agreement, with the UK addendum for the US Cloud project, accepted before the key is set; the website, the quote page and the app use that one project (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a website visitor who opts out or sends Global Privacy Control or Do Not Track",
+      "PostHog's data processing agreement, with the UK addendum for the US Cloud project, accepted before the key is set; the website, the quote page and the app use that one project (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; website visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a website visitor who opts out or sends Global Privacy Control or Do Not Track",
   },
 ];
