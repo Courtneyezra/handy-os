@@ -17,22 +17,6 @@ import { answer, renderApp, type Call } from '../test/harness';
 const post = (picks: FeedPicksView | null, over: Partial<FeedPostView> = {}): FeedPostView =>
   feedPost(1, { picks, ...over });
 const picksOf = feedPicks;
-const offerOf = (
-  over: Partial<NonNullable<FeedPicksView['yourOffer']>>,
-): NonNullable<FeedPicksView['yourOffer']> => ({
-  offerId: uuid(60),
-  pricePence: 20500,
-  payPence: 14350,
-  day: '2026-12-03',
-  slot: 'am',
-  extra: 'Bleed the radiators',
-  expiresAt: '2026-11-22T10:00:00.000Z',
-  status: 'standing',
-  outcome: null,
-  wonBy: null,
-  slotHeld: true,
-  ...over,
-});
 const claimed = picksOf({
   state: 'claimed',
   why: 'held_by_you',
@@ -54,33 +38,10 @@ const sent = (calls: Call[], path: string) => calls.filter((c) => c.method === '
 
 describe('customer picks on the Feed', () => {
   // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('put forward: shows it is in and when it expires', async () => {
-    render(post(picksOf({ state: 'put_forward', why: 'already_offered', yourOffer: offerOf({}) })));
-    const bar = await screen.findByRole('status', { name: 'Your offer' });
-    expect(bar).toHaveTextContent('You are in.');
-    expect(bar).toHaveTextContent('£205 to the customer');
-    expect(bar).toHaveTextContent('£143.50 for you');
-    expect(bar).toHaveTextContent('Holds until Sun 22 Nov, 10:00');
-    expect(screen.queryByRole('button', { name: 'Put yourself forward' })).toBeNull();
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
   it.skip('taken: others see it is gone and by whom', async () => {
     render(post(picksOf({ state: 'taken', why: 'taken' })));
     expect(await screen.findByText(/another handyman has it/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Claim this job' })).toBeNull();
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('won by the customer’s pick: he sees it booked', async () => {
-    render(
-      post(
-        picksOf({ state: 'won', why: 'held_by_you', yourOffer: offerOf({ status: 'won', outcome: 'won' }) }),
-      ),
-    );
-    expect(await screen.findByRole('status', { name: 'Booked' })).toHaveTextContent(
-      'The customer picked you',
-    );
   });
 
   // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
@@ -103,22 +64,6 @@ describe('customer picks on the Feed', () => {
     expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(0);
     await userEvent.click(within(sheet).getByRole('button', { name: 'Drop it' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('not picked: who won, and why in a word', async () => {
-    render(
-      post(
-        picksOf({
-          state: 'not_picked',
-          yourOffer: offerOf({ status: 'not_picked', outcome: 'sooner_date', wonBy: 'Dev', slotHeld: false }),
-        }),
-      ),
-    );
-    const bar = (await screen.findByText(/Not picked/)).closest('.hp-bar')!;
-    expect(bar).toHaveTextContent('Not picked');
-    expect(bar).toHaveTextContent('Dev got it');
-    expect(bar).toHaveTextContent('Customer chose a sooner date');
   });
 
   // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).

@@ -24,127 +24,16 @@ import {
 import { sendMessage } from './gate';
 import { receiveMessage } from './inbound';
 import { customerInputSequence } from './inbound-currentness';
-import { jobTopic, offerArrivedWords, offersRoundupWords, picksNoticeKey, ratingWords } from './picks-notice';
+import { jobTopic } from './picks-notice';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 
-const LINK = 'https://app.example.invalid/q/tok123';
-
-describe('offerArrivedWords', () => {
-  it('names the handyman with his rating and asks her to compare it with the instant price', () => {
-    expect(
-      offerArrivedWords({
-        firstName: 'Priya',
-        handyman: 'Joel',
-        rating: 4.8,
-        job: 'kitchen tap',
-        instant: true,
-        link: LINK,
-      }),
-    ).toBe(
-      [
-        'Good news, Priya. *Joel* has looked at your photos and sent his price for your kitchen tap. ⭐ 4.8',
-        `Compare it with your instant price and book whichever suits you:\n👉 ${LINK}`,
-        'Handy Services',
-      ].join('\n\n'),
-    );
-  });
-
-  it('says New for a handyman nobody has rated yet', () => {
-    const words = offerArrivedWords({
-      firstName: 'Priya',
-      handyman: 'Joel',
-      rating: null,
-      job: 'kitchen tap',
-      instant: true,
-      link: LINK,
-    });
-    expect(words).toContain('sent his price for your kitchen tap. ⭐ New\n\n');
-  });
-
-  it('claims no instant price on a job without one, and reads without a name or a job', () => {
-    expect(
-      offerArrivedWords({
-        firstName: null,
-        handyman: 'Joel',
-        rating: 5,
-        job: null,
-        instant: false,
-        link: LINK,
-      }),
-    ).toBe(
-      [
-        'Good news. *Joel* has looked at your photos and sent his price for your job. ⭐ 5.0',
-        `See it on your quote and book it if it suits you:\n👉 ${LINK}`,
-        'Handy Services',
-      ].join('\n\n'),
-    );
-  });
-});
-
-describe('offersRoundupWords', () => {
-  it('says how many of our handymen have priced the job, against the instant price', () => {
-    expect(offersRoundupWords({ firstName: 'Priya', count: 2, instant: true, link: LINK })).toBe(
-      [
-        'Good news, Priya. *2 of our handymen* have now priced your job.',
-        `Compare their prices with your instant price and book whichever suits you:\n👉 ${LINK}`,
-        'Handy Services',
-      ].join('\n\n'),
-    );
-  });
-
-  it('claims no instant price on a job without one', () => {
-    expect(offersRoundupWords({ firstName: null, count: 3, instant: false, link: LINK })).toBe(
-      [
-        'Good news. *3 of our handymen* have now priced your job.',
-        `Compare their prices and book whichever suits you:\n👉 ${LINK}`,
-        'Handy Services',
-      ].join('\n\n'),
-    );
-  });
-
-  it('carries no price, no day and no promise of a time', () => {
-    const all = [
-      offersRoundupWords({ firstName: 'Priya', count: 2, instant: true, link: LINK }),
-      offerArrivedWords({
-        firstName: 'Priya',
-        handyman: 'Joel',
-        rating: 4.2,
-        job: 'kitchen tap',
-        instant: true,
-        link: LINK,
-      }),
-    ];
-    for (const words of all) {
-      expect(words).not.toMatch(/£|\d+p\b/);
-      expect(words).not.toMatch(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|minutes?|today|tomorrow|soon/i);
-      expect(words).not.toContain('—');
-    }
-  });
-});
-
-describe('the cap of two price messages a job', () => {
-  it('keys the handyman message and the roundup each once a job, whichever offer', () => {
-    const jobId = randomUUID();
-    const first = picksNoticeKey({ jobId, kind: 'offer_arrived', subjectId: randomUUID() });
-    expect(picksNoticeKey({ jobId, kind: 'offer_arrived', subjectId: randomUUID() })).toBe(first);
-    const roundup = picksNoticeKey({ jobId, kind: 'offers_roundup', subjectId: jobId });
-    expect(roundup).not.toBe(first);
-    expect(new Set([first, roundup]).size).toBe(2);
-  });
-});
-
-describe('jobTopic and ratingWords', () => {
+describe('jobTopic', () => {
   it('names a job as a title, never as her message', () => {
     expect(jobTopic('Kitchen tap')).toBe('kitchen tap');
     expect(jobTopic('TV bracket')).toBe('TV bracket');
     expect(jobTopic('  ')).toBeNull();
     expect(jobTopic(null)).toBeNull();
     expect(jobTopic('My tap is dripping. Can you look?')).toBeNull();
-  });
-
-  it('reads a rating to one place, or New', () => {
-    expect(ratingWords(4.75)).toBe('4.8');
-    expect(ratingWords(null)).toBe('New');
   });
 });
 
@@ -167,7 +56,6 @@ describe('the proposed templates', () => {
 describe('at the gate', () => {
   const NOW = new Date('2026-11-23T09:00:00Z');
   const LATER = new Date(NOW.getTime() + 25 * 3_600_000);
-  const SID = `HX${'6'.repeat(32)}`;
   const QUOTE_SID = `HX${'5'.repeat(32)}`;
   const TEST = systemActor('test');
   let t: TestDatabase;
@@ -205,61 +93,6 @@ describe('at the gate', () => {
     withBusiness(t.db, business, (scope) =>
       writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value, by: TEST }),
     );
-
-  const offerBody = (rating: number | null) =>
-    offerArrivedWords({
-      firstName: 'Priya',
-      handyman: 'Joel',
-      rating,
-      job: 'kitchen tap',
-      instant: true,
-      link: LINK,
-    });
-
-  const sendOffer = async (at: Date, rating: number | null) =>
-    sendMessage(
-      t.db,
-      business,
-      {
-        sender: 'system.notification',
-        preparedThrough: await withBusiness(t.db, business, (scope) =>
-          customerInputSequence(scope, customer),
-        ),
-        approver: systemActor('notification'),
-        toPartyId: customer,
-        channel: 'whatsapp',
-        body: offerBody(rating),
-        closedWindowTemplate: {
-          id: PRICE_ARRIVED_TEMPLATE,
-          variables: { '1': 'Priya', '2': 'Joel', '3': 'tok123' },
-        },
-        idempotencyKey: randomUUID(),
-      },
-      { providers, now: () => at },
-    );
-
-  it.each([4.8, null])('sends the free text inside her window (rating %j)', async (rating) => {
-    expect(await sendOffer(NOW, rating)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
-    const wire = providers.messaging.sent.at(-1)! as { body: string; template?: unknown };
-    expect(wire.template).toBeUndefined();
-    expect(wire.body).toBe(offerBody(rating));
-  });
-
-  it('is refused outside her window while the template waits on Meta, and sends nothing', async () => {
-    const before = providers.messaging.sent.length;
-    expect(await sendOffer(LATER, 4.8)).toMatchObject({ outcome: 'refused', reason: 'window_shut' });
-    expect(providers.messaging.sent).toHaveLength(before);
-  });
-
-  it('sends the approved template outside her window, naming the handyman, with the link token', async () => {
-    await approve({ [PRICE_ARRIVED_TEMPLATE]: { approved: true, id: SID } });
-    expect(await sendOffer(LATER, 4.8)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
-    expect(providers.messaging.sent.at(-1)).toMatchObject({
-      template: { id: SID, variables: { '1': 'Priya', '2': 'Joel', '3': 'tok123' } },
-      body: 'Hi Priya, Joel has sent his price for your job.',
-    });
-    await approve({});
-  });
 
   it('lets only the quote sender use the quote-ready template once her window has shut', async () => {
     await approve({ [QUOTE_READY_TEMPLATE]: { approved: true, id: QUOTE_SID } });

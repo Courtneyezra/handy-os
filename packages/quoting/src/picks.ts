@@ -3,7 +3,6 @@
  *
  *   guideRangeOf          Handy's price for a job, the band either side of it
  *                         (`quoting.price_band_percent`), and the handyman's pay at Handy's price
- *   listOwnPrices         the handymen's own prices standing on a job (`proposeOwnPrice` writes them)
  *   instantPriceOf        whether Handy's price is sold at once as the first available handyman, and why
  *   judgeInstantPrice     record the quote agent's verdict on the job's scope (the draft calls it)
  *   overrideInstantPrice  Ben's decision for one job, instant or guide only, or cleared
@@ -19,15 +18,15 @@
  *
  * Fast-track (the founder's decision of 22 Nov 2026): on a job sold fast-track Handy's instant
  * price carries a premium for booking now, charged as its own line (`fast_track_fee`, a fee: never
- * the handyman's labour, so his pay stays his share of the base price). The handymen's own-price
- * band stays round the base price, so waiting usually saves.
+ * the handyman's labour, so his pay stays his share of the base price). The guide band is round the
+ * base price.
  *
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): every judged job is sold at once.
  * The verdict now decides whether it is "check first": on a scope the quote agent was unsure of, the
  * price carries the fixed-price guarantee as its own line (`fixed_price_cover_fee`, a fee: never the
  * handyman's labour), `quoting.fixed_price_cover_percent` of Handy's price (15% unless set) to the
- * nearest pound, and the job's photos are checked before a handyman goes. The handymen's band stays
- * round the base price. Ben's override still wins: guide only means no instant price, instant means
+ * nearest pound, and the job's photos are checked before a handyman goes. The guide band is round
+ * the base price. Ben's override still wins: guide only means no instant price, instant means
  * Handy's base price with no check. A job not judged yet stays to the guide range.
  *
  * The verdict and Ben's override sit on the quote row, each against the scope version it was made
@@ -49,7 +48,7 @@ import {
   type InstantJudgedReason,
 } from '@handy-os/domain';
 import { paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { quotePaymentTerms } from './economics';
 import { jobMaterialsOf, materialsMarkupBpsOf, type JobMaterialsLine } from './job-materials';
 import { ownPriceOf, payOf } from './pay';
@@ -59,7 +58,7 @@ import {
   loadFixedPriceCoverPercent,
   loadPriceBandPercent,
 } from './quote-agent-settings';
-import { loadQuoteVersion, partsAsTimed, type QuoteVersionView } from './quotes';
+import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { reviewOf } from './review';
 import { loadPricingSettings } from './settings';
 
@@ -90,7 +89,7 @@ export interface GuideRange {
   versionId: string;
   /** Handy's price: what the customer pays booking the first available handyman. */
   handyPricePence: number;
-  /** The guide range, which is also the band a handyman's own price must sit in. Whole pounds, inclusive. */
+  /** The guide range. Whole pounds, inclusive. */
   lowPence: number;
   highPence: number;
   bandPercent: number;
@@ -99,13 +98,6 @@ export interface GuideRange {
   /** The materials Handy's price allows for, line by line, at cost, and the mark-up they are charged at. */
   materials: JobMaterialsLine[];
   materialsMarkupBps: number;
-  /**
-   * What a price is suggested from when a handyman sets his own times (`ownLabourPencePerMinute`):
-   * the labour in Handy's price (everything that is not materials, the figure the band moves),
-   * Handy's minutes over the parts as sold, and how many parts there are for his times to cover,
-   * either-or options included.
-   */
-  labour: { pence: number; minutes: number; parts: number };
 }
 
 /** Handy's price for the job and the band either side of it; null while the job has no price. */
@@ -117,13 +109,7 @@ export async function guideRangeOf(scope: BusinessScope, jobId: string): Promise
   const { settings } = await loadPricingSettings(scope);
   // The band is on labour only: the materials in Handy's price do not move with it.
   const band = priceBand(version.totalPence, bandPercent, version.materialsPence);
-  const sold = version.lines.filter((line) => line.status !== 'declined');
   return {
-    labour: {
-      pence: version.totalPence - Math.min(version.materialsPence, version.totalPence),
-      minutes: sold.reduce((sum, line) => sum + line.minutes, 0),
-      parts: partsAsTimed(version.lines, version.alternatives).length,
-    },
     versionId: version.id,
     handyPricePence: version.totalPence,
     lowPence: band.lowPence,
@@ -135,53 +121,8 @@ export async function guideRangeOf(scope: BusinessScope, jobId: string): Promise
   };
 }
 
-export interface OwnPriceView {
-  versionId: string;
-  handymanPartyId: string;
-  totalPence: number;
-  depositPence: number;
-  /** His pay at his own price. */
-  payPence: number;
-  createdAt: Date;
-}
-
-/** The handymen's own prices standing on a job, oldest first. */
-export async function listOwnPrices(scope: BusinessScope, jobId: string): Promise<OwnPriceView[]> {
-  if (!isUuid(jobId)) return [];
-  const rows = await scope.tx
-    .select({ id: quoteVersions.id })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        eq(quotes.jobId, jobId),
-        eq(quoteVersions.status, 'proposed'),
-      ),
-    )
-    .orderBy(asc(quoteVersions.createdAt), asc(quoteVersions.versionNo));
-  const { settings } = await loadPricingSettings(scope);
-  const out: OwnPriceView[] = [];
-  for (const row of rows) {
-    const version = await loadQuoteVersion(scope, row.id);
-    if (!version?.pricedFor) continue;
-    out.push({
-      versionId: version.id,
-      handymanPartyId: version.pricedFor.slice('party:'.length),
-      totalPence: version.totalPence,
-      depositPence: version.depositPence,
-      payPence: payOf(version, settings.handymanLabourSharePercent),
-      createdAt: version.createdAt,
-    });
-  }
-  return out;
-}
-
 export interface InstantPrice {
-  /** Sell Handy's price now, as the first available handyman. Otherwise the guide range and named offers only. */
+  /** Sell Handy's price now, as the first available handyman. Otherwise the guide range only. */
   instant: boolean;
   /**
    * Sold at once on a scope the quote agent was unsure of, with no override from Ben: at the top of the
@@ -315,7 +256,7 @@ export class NoQuoteToOverrideError extends Error {
 
 /**
  * Ben decides for one job: `true` sells Handy's price at once whatever the verdict, `false` keeps it
- * to the guide range and named offers, `null` hands it back to the verdict. It stands for the scope
+ * to the guide range, `null` hands it back to the verdict. It stands for the scope
  * the job has now. The caller checks Ben may (the desk's capability).
  */
 export async function overrideInstantPrice(

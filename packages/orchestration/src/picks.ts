@@ -140,7 +140,7 @@ export interface PicksHandyman {
 }
 
 /**
- * The handymen who may offer for or claim this job: vetted on `now`'s day, covering every skill and
+ * The handymen who may claim this job: vetted on `now`'s day, covering every skill and
  * accreditation it needs, and with it inside their radius (`eligibleForJob` in @handy-os/scheduling,
  * which the price writer asks too).
  */
@@ -525,11 +525,6 @@ export async function instantPageStart(
   return { day, withinWindow: day <= addDays(ukDay(now), HANDY_AI_WINDOW_DAYS) };
 }
 
-/**
- * The days he may offer for the job, soonest first: every free slot of the first `OFFER_DAYS_SHOWN`
- * days his diary could start it on over the next `OFFER_DAYS_AHEAD` days. The first is his soonest,
- * the day his offer starts on. Empty when his diary has none.
- */
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
 type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'>;
 /** A claim's day, and the last day Priority promised where it was sold so. */
@@ -684,8 +679,8 @@ export async function rehomeClaimHold(
 
 /**
  * The customer pressed book on Handy's price: the claim waits for their payment, and its day is held
- * in an eligible handyman's diary for `holdMinutes`. Refused when the job sells only named offers, or
- * no eligible handyman could start it then. Each press is a claim of its own, so a checkout names the
+ * in an eligible handyman's diary for `holdMinutes`. Refused when the job is guide only, or no eligible
+ * handyman could start it then. Each press is a claim of its own, so a checkout names the
  * day it was opened for even after another replaces it.
  */
 export async function startInstantBooking(

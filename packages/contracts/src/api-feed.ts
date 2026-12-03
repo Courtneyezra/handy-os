@@ -147,7 +147,7 @@ export const FeedPostView = z.object({
   commentCount: count,
   /** The newest comment, once revealed: the teaser under the media. */
   latestComment: FeedCommentView.nullable(),
-  /** Customer picks: what he can do with the job (claim, put himself forward) and where his offer stands. */
+  /** Customer picks: what he can do with the job (time it or claim it). */
   picks: FeedPicksView.nullable().optional(),
 });
 export type FeedPostView = z.infer<typeof FeedPostView>;
