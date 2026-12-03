@@ -107,7 +107,6 @@ only with `"approved": true`.
   "quote_photos_request_v1": { "id": "HX35d1874ba07d78debdd2026204de40d5", "approved": true },
   "handyman_assigned_v1": { "id": "HXcda4dc439646dc1f79aaff9283e74a06", "approved": true },
   "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true },
-  "quote_ready_picks_v1": { "id": "HX357ea63c4b6fd45dfa823e4753a3b77f", "approved": true },
   "handyman_price_arrived_v1": { "id": "HX765a1d91e5e85790a424dc1e61a072e0", "approved": true },
   "booking_confirmation_v1": { "id": "HXd8bca1691382f350463eaff08294a69f", "approved": true },
   "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true },
@@ -127,11 +126,13 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
-- `quote_ready_picks_v1` and `handyman_price_arrived_v1` (the customer's quote-ready message and a
-  handyman's price arriving, 23 Nov 2026) are **approved by Meta as utility**, each with its URL
-  button (`See your quote`, `Compare prices`) on `<public origin>/q/{{3}}`. A map without the
-  quote-ready one sends a customer outside her window the approved `quote_ready_link`; without the
-  price one, that message is held for Ben outside her window.
+- `quote_ready_picks_v2` (the customer's quote-ready message, naming the instant price) is **not yet
+  submitted**: submit it to Meta as utility with its URL button (`See your quote`) on
+  `<public origin>/q/{{3}}`. Until it is approved and added above, a customer outside her window gets
+  the approved `quote_ready_link`. `quote_ready_picks_v1` is no longer a purpose in code, so the
+  setter refuses a map that names it.
+- `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
+  messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
   **marketing** on 1 Dec 2026 and is in the map above. Its copy is the approved text, in
   [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts): the one space before
