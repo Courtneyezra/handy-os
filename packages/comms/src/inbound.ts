@@ -527,6 +527,9 @@ export interface FormEnquiry {
   elapsedMs?: number | null;
 }
 
+/** The customer's own message in a recorded form, without the postcode line `receiveForm` adds. */
+export const formMessageOf = (body: string): string => body.replace(/\n\nPostcode: [^\n]*$/, '');
+
 /**
  * Take in a web form. It is the one channel that gives a phone number and an email together, and
  * the one whose addresses anybody could have typed. So a typed address finds the party who already
