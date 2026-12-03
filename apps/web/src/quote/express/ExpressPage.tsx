@@ -617,8 +617,56 @@ export function ExpressPage({
                     )}
                     {/* The insurer's cover, straight under the price. */}
                     <CoverBadge trust={view.trust} />
+                    <Lines
+                      afterTotal={
+                        // The ways to pay, as acceptance marks only, under the total: never a button.
+                        <div className="ex-marks">
+                          <CardBrandStrip flat />
+                        </div>
+                      }
+                      // A job is crossed while the quote can still change: never once checkout has begun.
+                      quote={view.checkout ? { ...quote, answerable: false } : quote}
+                      declined={declined}
+                      keptPrices={state.linePrices}
+                      onCross={(key) => {
+                        setDeclined(
+                          declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
+                        );
+                        setProblem(null);
+                      }}
+                      onKeep={(line) => {
+                        setDeclined(keepOption(quote.lines, declined, line));
+                        setProblem(null);
+                      }}
+                      gift={
+                        giftOption && offer
+                          ? {
+                              option: giftOption,
+                              paused: state.giftPaused,
+                              minQuotePence: offer.minQuotePence,
+                            }
+                          : null
+                      }
+                      onRemoveGift={undefined}
+                      giftStillYours={null}
+                      options={
+                        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
+                        // the total so the list adds up to it.
+                        state.rows.some(isFeeRow) ? (
+                          <ul className="ex-fee-rows" aria-label="Also in your price">
+                            {state.rows.filter(isFeeRow).map((row) => (
+                              <li key={row.label}>
+                                <span>{row.label}</span>
+                                <span>{pounds(row.pence)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null
+                      }
+                      totalPence={due ? due.totalPence : null}
+                    />
                     {!rangeOnly && (
-                      <div className="text-xs mt-1 leading-snug">
+                      <div className="text-xs mt-3 leading-snug">
                         <span className="font-bold text-white">
                           {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
                         </span>{' '}
@@ -642,7 +690,6 @@ export function ExpressPage({
                     {!rangeOnly && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
-                    {facts?.oneVisit && <span className="ex-pill">All done in one visit</span>}
 
                     {offer && (
                       <GiftCard
@@ -741,54 +788,6 @@ export function ExpressPage({
                         </p>
                       )}
                     <TeamStrip team={view.team} />
-                    <Lines
-                      afterTotal={
-                        // The ways to pay, as acceptance marks only, under the total: never a button.
-                        <div className="ex-marks">
-                          <CardBrandStrip flat />
-                        </div>
-                      }
-                      // A job is crossed while the quote can still change: never once checkout has begun.
-                      quote={view.checkout ? { ...quote, answerable: false } : quote}
-                      declined={declined}
-                      keptPrices={state.linePrices}
-                      onCross={(key) => {
-                        setDeclined(
-                          declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
-                        );
-                        setProblem(null);
-                      }}
-                      onKeep={(line) => {
-                        setDeclined(keepOption(quote.lines, declined, line));
-                        setProblem(null);
-                      }}
-                      gift={
-                        giftOption && offer
-                          ? {
-                              option: giftOption,
-                              paused: state.giftPaused,
-                              minQuotePence: offer.minQuotePence,
-                            }
-                          : null
-                      }
-                      onRemoveGift={undefined}
-                      giftStillYours={null}
-                      options={
-                        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
-                        // the total so the list adds up to it.
-                        state.rows.some(isFeeRow) ? (
-                          <ul className="ex-fee-rows" aria-label="Also in your price">
-                            {state.rows.filter(isFeeRow).map((row) => (
-                              <li key={row.label}>
-                                <span>{row.label}</span>
-                                <span>{pounds(row.pence)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null
-                      }
-                      totalPence={due ? due.totalPence : null}
-                    />
                     <YourPhotos media={view.customerMedia} />
                     <p className="ex-fixed">
                       <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />

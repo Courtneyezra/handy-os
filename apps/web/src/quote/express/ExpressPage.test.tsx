@@ -306,6 +306,33 @@ describe('the business’s example work', () => {
     expect(within(gallery).getAllByText('Example')).toHaveLength(1);
   });
 
+  it('lists the jobs straight under the insurer’s cover, with no one-visit badge', async () => {
+    // The founder's ruling of 3 December 2026: the line items sit under the insurance badge, and the
+    // "All done in one visit" badge goes.
+    show(
+      expressView({
+        trust: {
+          insured: '£2M public liability',
+          insurance: {
+            insurer: 'AXA',
+            validFrom: '2026-01-01',
+            validUntil: '2027-01-01',
+            limits: ['£2m public liability'],
+          },
+        },
+      }),
+    );
+    await ready();
+    const card = screen.getByRole('region', { name: 'Your price' });
+    const cover = within(card).getByText('· underwritten by AXA');
+    const jobs = within(card).getByRole('list', { name: 'The jobs on your quote' });
+    const between = document.createRange();
+    between.setStartAfter(cover);
+    between.setEndBefore(jobs);
+    expect(between.toString()).toBe('');
+    expect(card).not.toHaveTextContent('All done in one visit');
+  });
+
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
     show();
     await ready();
@@ -2250,7 +2277,6 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(screen.queryByText(/Soonest:/)).toBeNull();
     expect(screen.queryByText(/The soonest date is/)).toBeNull();
     expect(screen.queryByText(/Days Alex is nearby:/)).toBeNull();
-    expect(screen.queryByText('All done in one visit')).toBeNull();
     await act(async () => {
       release();
       await pending;
