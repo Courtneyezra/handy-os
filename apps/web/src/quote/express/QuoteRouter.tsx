@@ -14,13 +14,7 @@ import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
-import {
-  ExpressSkeleton,
-  prefersReducedMotion,
-  SKELETON_REVEAL,
-  SKELETON_REVEAL_STILL,
-  type SkeletonReveal,
-} from './Skeleton';
+import { ExpressSkeleton } from './Skeleton';
 import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicks } from '../picks/usePicks';
 import { trackFailure, useTrack } from './track';
@@ -43,11 +37,6 @@ export interface QuoteRouterProps {
   /** The live page's own props, for the arm that shows it. */
   live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
   pace?: typeof EXPRESS_PACE;
-  /**
-   * The staged reveal the skeleton plays on the first open of a link, or null for none. The default
-   * is the full reveal, or the shorter still one under reduced motion.
-   */
-  reveal?: SkeletonReveal | null;
 }
 
 /** Declined is kept as a word, so "no thanks" survives a reload and the default is not made again. */
@@ -72,29 +61,11 @@ export function QuoteRouter({
   loadWallet,
   live,
   pace,
-  reveal,
 }: QuoteRouterProps) {
   const [walletActive, setWalletActive] = useState(false);
   const [walletFailure, setWalletFailure] = useState<number | null>(null);
   const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
-  // Only the first open of the link plays the reveal: never a return from the card page, never a
-  // link opened before, and once per visit (it is decided once, when the page mounts).
-  const [staged] = useState<SkeletonReveal | null>(() =>
-    firstVisit && !returnedFromPaying && !leftPaying
-      ? reveal !== undefined
-        ? reveal
-        : prefersReducedMotion()
-          ? SKELETON_REVEAL_STILL
-          : SKELETON_REVEAL
-      : null,
-  );
-  const [revealed, setRevealed] = useState(staged === null);
-  useEffect(() => {
-    if (staged === null) return;
-    const timer = setTimeout(() => setRevealed(true), staged.minMs);
-    return () => clearTimeout(timer);
-  }, [staged]);
   /** A payment made here or on the card page whose booking the API has still to confirm: since when. */
   const [paidAt, setPaidAt] = useState<number | null>(() => (returnedFromPaying ? Date.now() : null));
   const [paidFor, setPaidFor] = useState<PaidFor | null>(null);
@@ -115,7 +86,7 @@ export function QuoteRouter({
   // The skeleton stays until the picks read has answered too. The quote usually comes first (the boot
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
   // job's explanation in the hero, for the moment until they come.
-  const ready = revealed && picksRead !== undefined;
+  const ready = picksRead !== undefined;
   // Report opening once per displayed version in either arm, with how long the skeleton showed.
   const loaded = view !== undefined && ready;
   useEffect(() => {
@@ -184,7 +155,7 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
-  if (page.isPending || !ready) return <ExpressSkeleton reveal={staged} />;
+  if (page.isPending || !ready) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
   if (currentOpen) lastOpen.current = currentOpen;

@@ -4,7 +4,7 @@
  * page, "pick any free day"), and could not say what the page does show (its 12-month guarantee, the
  * pay-in-full saving). Each sentence here is written in
  * code from the page's own facts and, where the page has words, in the page's words
- * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, picks/ChooseHandyman.tsx), so page and desk say the same thing. The reply guard lets each through
+ * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/ExpressBar.tsx), so page and desk say the same thing. The reply guard lets each through
  * verbatim, figures and all, as it does the payment sentence; the model never words them itself.
  *
  * What the Fixed-price guarantee line is for is not among them: ruling 140, which the founder held on
@@ -28,7 +28,7 @@ export interface QuotePageSentences {
   priority?: string;
 }
 
-/** A day as the page writes it: "Wed 14 Oct" (apps/web's WeekWindow.tsx). */
+/** A day as the page writes it: "Wed 14 Oct" (apps/web's express/choice.ts). */
 const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
   weekday: 'short',
@@ -37,15 +37,14 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
 });
 
 const datesOf = (page: QuotePageFacts): string => {
-  // ChooseHandyman.tsx: "Book and done within 7 days" only while the first day is inside the week,
-  // otherwise "Book now, earliest start Wed 14 Oct", and with no day "No dates online yet: message us
-  // to book"; express/choice.ts: "We have no dates to show online just now. Message us and we will
-  // find you one."
+  // The instant page offers its days to pick; the seven days are named only while its first day is
+  // inside them. express/choice.ts words a page with no day: "We have no dates to show online just
+  // now. Message us and we will find you one."
   if (page.kind === 'instant') {
     if (page.windowDays && page.firstDay)
-      return `Book it on your link and it's done within ${page.windowDays} days, and we confirm the day with you.`;
+      return `Book it on your link and pick your day there: it can be done within ${page.windowDays} days.`;
     if (page.firstDay)
-      return `Book it on your link: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}, and we confirm the day with you.`;
+      return `Book it on your link and pick your day there: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}.`;
     return 'Your link has no dates to show online just now, so we will find you one here.';
   }
   if (page.kind === 'guide')
@@ -75,7 +74,7 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
     ...(page.payInFullPercent && page.kind !== 'guide'
       ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
       : {}),
-    // ChooseHandyman.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
+    // ExpressBar.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
     ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('priority')
       ? {
           priority:

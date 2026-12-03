@@ -2,8 +2,8 @@ import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 /**
- * The customer's side of the picks model on the quote page, on an iPhone: Handy's one price booked at
- * once as the first available handyman, and a job with only Handy's guide, which nobody can book.
+ * The customer's side of the picks model on the quote page, on an iPhone: the one instant price booked
+ * on her day as the first available handyman, and a job with only a guide, which nobody can book.
  * The booking and the deposit are the real checkout and webhook. `HANDY_E2E_SHOTS=<dir>` also writes
  * each screenshot there.
  */
@@ -31,8 +31,13 @@ async function shot(page: Page, info: TestInfo, step: string, fullPage = false) 
 /** The fixture API keeps its own clock; the page's is held at it. */
 const fixtureClock = (page: Page) => page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
-const choice = (page: Page) => page.getByRole('region', { name: 'How would you like it done?' });
-const handyPrice = (page: Page) => choice(page).getByRole('group', { name: /^Handy’s fixed price, / });
+const price = (page: Page) => page.getByRole('region', { name: 'Your price' }).first();
+const dayStrip = (page: Page) => page.getByRole('list', { name: 'Pick a day' });
+/** The removed cards, their names and any naming of AI: nowhere on the page. */
+const noPriceCard = (page: Page) =>
+  expect(page.locator('body')).not.toContainText(
+    /How would you like it done|Handy’s (fixed price|price|guide)|Handy AI|handymen are pricing|prices are coming/i,
+  );
 
 test('her own photos sit under the job list, and a tap opens one full size', async ({
   page,
@@ -52,18 +57,19 @@ test('her own photos sit under the job list, and a tap opens one full size', asy
   await shot(page, info, 'picks-10-your-photo-full-size');
 });
 
-test('Handy’s price booked at once as the first available handyman', async ({ page, request }, info) => {
+// The captain, 3 Dec 2026: the earlier quote page style, with no "Handy AI" card and no
+// looking-for-handyman-quotes card, and the videos kept.
+test('the instant price booked on a day she picks from the strip', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.instant.token}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  // One price: no handyman's own, and nothing said to be coming.
-  await expect(handyPrice(page)).toBeVisible();
-  await expect(
-    choice(page).getByRole('list', { name: 'Your price' }).getByRole('listitem').first(),
-  ).toBeVisible();
-  await expect(choice(page)).not.toContainText(/handymen are pricing|Joel|Dev/i);
-  await choice(page).scrollIntoViewIfNeeded();
+  await expect(price(page)).toContainText('your quote');
+  const second = dayStrip(page).getByRole('button').nth(1);
+  await second.tap();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await noPriceCard(page);
+  await price(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01-instant');
 
   // The existing deposit and date flow, unchanged.
@@ -73,37 +79,38 @@ test('Handy’s price booked at once as the first available handyman', async ({ 
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('region', { name: /^You’re booked/ });
-  await expect(booked).toContainText('Handy’s fixed price');
-  await expect(booked).toContainText('Done within 7 days');
-  await expect(booked).toContainText('Your handyman confirms the day');
+  await expect(booked).toContainText('Your visit');
+  await expect(booked).toContainText('We confirm your handyman');
+  await expect(booked).not.toContainText(/Handy’s (fixed )?price|within 7 days/i);
   await shot(page, info, 'picks-01b-instant-booked');
 });
 
-// The founder's ruling: Priority is a faster Handy's price, done within 48 hours with no day picked,
+// The founder's ruling: Priority on the instant price is done within 48 hours with no day picked,
 // and Review and pay asks for the early start before taking payment. Nothing is booked here, so the
 // test after this one has the same quote to itself.
-test('Handy’s price offers Priority within 48 hours beside the week, with a price each', async ({
+test('the grown bar offers Priority within 48 hours with its price and no day', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
-  const promises = page.getByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
-  const week = promises.getByRole('radio', { name: /^Within 7 days/ });
-  const sooner = promises.getByRole('radio', { name: /^Priority · within 48 hours/ });
-  await expect(week).toBeChecked();
-  await expect(bookBar(page)).toContainText('Within 7 days');
+  await bookBar(page).getByRole('button', { name: 'Change' }).tap();
+  const sooner = bookBar(page).getByRole('button', { name: /^Priority · within 48 hours/ });
+  await expect(sooner).toContainText(/£\d+/);
   await sooner.tap();
-  await expect(sooner).toBeChecked();
+  await expect(sooner).toHaveAttribute('aria-pressed', 'true');
+  await sooner.scrollIntoViewIfNeeded();
+  await shot(page, info, 'picks-01f-priority-row');
+  await bookBar(page).getByRole('button', { name: 'Done' }).tap();
   await expect(bookBar(page)).toContainText('Within 48 hours');
-  await promises.scrollIntoViewIfNeeded();
-  await shot(page, info, 'picks-01f-priority-card');
 
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
-  await expect(review.getByRole('region', { name: 'Done within 48 hours' })).toBeVisible();
+  await expect(review.getByRole('region', { name: 'Your visit' })).toContainText(
+    'Priority · within 48 hours',
+  );
   await expect(pay).toBeDisabled();
   await review.getByRole('checkbox').check();
   await expect(pay).toBeEnabled();
@@ -112,14 +119,14 @@ test('Handy’s price offers Priority within 48 hours beside the week, with a pr
 
 // A bug fixed: on a quote with date tiers the page sent Pick a Day without its day, and the
 // booking refused it ("Those dates are no longer on offer").
-test('Handy’s price on a quote with date tiers, booked on the Pick a Day day the sheet shows', async ({
+test('the instant price on a quote with date tiers, booked on the Pick a Day day the sheet shows', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.tiered.token}`);
-  await expect(handyPrice(page)).toBeVisible();
+  await expect(dayStrip(page)).toBeVisible();
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   const visit = review.getByRole('region', { name: 'Your visit' });
@@ -140,16 +147,21 @@ test('Handy’s price on a quote with date tiers, booked on the Pick a Day day t
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('region', { name: /^You’re booked/ });
-  await expect(booked).toContainText('Handy’s fixed price');
+  await expect(booked).toContainText(new RegExp(`\\b${shown[2]} Oct`));
   await shot(page, info, 'picks-01e-tiered-booked');
 });
 
-test('the same job sold fast-track says so on Handy’s price', async ({ page, request }, info) => {
+test('the same job sold fast-track reads its premium back on Review and pay', async ({
+  page,
+  request,
+}, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.fastTrack.token}`);
-  await expect(handyPrice(page)).toContainText('Vetted local handymen');
-  await handyPrice(page).scrollIntoViewIfNeeded();
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  await expect(review).toContainText('Fast-track booking');
+  await review.getByText('Fast-track booking').scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-01c-fast-track');
 });
 
@@ -172,42 +184,39 @@ test('a job whose enquiry gave only its postcode asks for the address before it 
   await review.getByRole('button', { name: 'Save address' }).tap();
   await pay.tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('region', { name: /^You’re booked/ })).toContainText('Handy’s fixed price');
+  await expect(page.getByRole('region', { name: /^You’re booked/ })).toContainText('Your visit');
   await shot(page, info, 'picks-04-booked');
 });
 
 // Intent: with one AI price, a guide is never waiting on anybody's price.
-test('a job with only Handy’s guide offers nothing to book and promises no prices', async ({
+test('a job with only a guide offers nothing to book and promises no prices', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.guide.token}`);
-  const price = page.getByRole('region', { name: 'Your price' }).first();
-  await expect(price).toContainText('Handy’s guide for this job');
+  await expect(price(page)).toContainText('Guide price for this job');
   // The guide is a band on the labour only: the materials in the price do not move.
-  await expect(price).toContainText('£185 to £223');
-  await expect(page.locator('body')).not.toContainText(/handymen are pricing|prices are coming/i);
+  await expect(price(page)).toContainText('£185 to £223');
+  await noPriceCard(page);
   await expect(page.getByRole('button', { name: /^Book/ })).toHaveCount(0);
-  await price.scrollIntoViewIfNeeded();
+  await price(page).scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-05-guide');
 });
 
-test('Handy’s price with no day on any diary: no week promised, no dead end, a message instead', async ({
+test('the instant price with no day on any diary: no dead end, a message instead', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);
   await page.goto(`/quote/${fixture.customerPage.noDays.token}`);
-  const ai = handyPrice(page);
-  await expect(ai).toContainText('No dates online yet: message us to book');
-  // The phone's next seven days are never offered as the diary's: nothing promises a week.
-  await expect(page.getByText(/within 7 days/i)).toHaveCount(0);
   await expect(
     page.getByRole('status').filter({ hasText: 'We have no dates to show online just now.' }),
   ).toBeVisible();
+  await expect(page.getByText(/within 7 days/i)).toHaveCount(0);
+  await expect(dayStrip(page)).toHaveCount(0);
   // Book would open a picker with nothing in it: the bar's next step is a message instead.
   await expect(bookBar(page)).toContainText('No dates yet');
   await expect(bookBar(page).getByRole('button', { name: /^(Book|Pick a day)/ })).toHaveCount(0);

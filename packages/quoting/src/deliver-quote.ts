@@ -169,16 +169,16 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 
-/** A day as the page writes it: "Mon 19 Oct" (apps/web's WeekWindow.tsx). */
+/** A day in the message's words: "Mon 19 Oct". */
 export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`${day}T12:00:00Z`));
 
-/** The page's words for a version with no day to book online (apps/web's ChooseHandyman.tsx). */
+/** The words for a version whose page has no day to book online. */
 export const NO_DATES_ONLINE = 'no dates online yet';
 
 /**
- * When an instant price's job is done, in the page's words (apps/web's ChooseHandyman.tsx): "done
- * within 7 days" only while its first day is inside the week, else "earliest start Mon 19 Oct", or
- * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
+ * When an instant price's job can be done, by the days its page offers: "done within 7 days" only
+ * while its first day is inside the week, else "earliest start Mon 19 Oct", or `NO_DATES_ONLINE` when
+ * it offers no day. Null where the page's days were not read.
  */
 export function instantWhenWords(start: InstantPageStart | undefined): string | null {
   if (start === undefined) return null;

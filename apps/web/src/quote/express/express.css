@@ -101,97 +101,6 @@
   background-size: 680px 100%;
   animation: ex-shimmer 1.4s linear infinite;
 }
-.ex-bone-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 16px;
-  background: var(--ex-wash);
-}
-
-/* What is about to arrive: Handy's price, ready to book. */
-.ex-skel-ai {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 16px;
-  text-align: left;
-  animation: ex-rise 420ms ease-out both;
-}
-.ex-skel-ai {
-  border: 1.5px solid var(--quote-yellow);
-  background: color-mix(in srgb, var(--quote-yellow) 7%, transparent);
-  animation-delay: 150ms;
-}
-.ex-skel-face {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 2px solid var(--quote-yellow);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #1d2d3d;
-  color: var(--white);
-  font-size: 16px;
-  font-weight: 800;
-}
-.ex-skel-words {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.ex-skel-words b {
-  font-size: 14px;
-  font-weight: 800;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ex-skel-words > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--slate-400);
-}
-.ex-skel-ai .ex-skel-words > span {
-  color: var(--ex-green-text);
-}
-.ex-skel-ai .ex-skel-words > .ex-skel-pricing {
-  color: var(--slate-300);
-}
-.ex-skel-pricing::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--quote-yellow);
-  animation: ex-pulse 1s ease-in-out infinite;
-}
-.ex-skel-tick {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  border-radius: var(--radius-pill);
-  background: var(--quote-green);
-  color: var(--white);
-}
-.ex-skel-ai[data-staged='true'] .ex-skel-ready {
-  animation: ex-fade 300ms ease-out both;
-}
-.ex-skel-ai[data-staged='true'] .ex-skel-tick {
-  animation: ex-pop 420ms ease-out both;
-}
 
 /* ---------------------------------------------------------------- price card additions */
 .ex-flexhint {
@@ -1843,10 +1752,6 @@ a.ex-book {
 @media (prefers-reduced-motion: reduce) {
   .ex-bone,
   .ex-skeleton-dot,
-  .ex-skel-ai,
-  .ex-skel-pricing::after,
-  .ex-skel-ai[data-staged='true'] .ex-skel-ready,
-  .ex-skel-ai[data-staged='true'] .ex-skel-tick,
   .ex-gift-sweep,
   .ex-toast,
   .ex-nudge,

@@ -80,11 +80,6 @@ import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
-import { ChooseHandyman } from '../picks/ChooseHandyman';
-import { ProfileHead } from '../picks/ProfileHead';
-import { handyAiWindow, WeekWindow } from '../picks/WeekWindow';
-import { useClock } from '../../lib/clock';
-import { HANDY_PRICE_TAGLINE, handyPriceName } from '../picks/ChooseHandyman';
 import { YourPhotos } from './YourPhotos';
 import type { PicksModel } from '../picks/model';
 import { trackFailure, useTrackedFailure, type Track } from './track';
@@ -190,7 +185,6 @@ export function ExpressPage({
   const guide = picks?.guide ?? null;
   // The instant price on an unsure scope: its price is fixed once her photos are checked.
   const checkFirst = Boolean(picks?.instant?.checkFirst);
-  const clock = useClock();
   // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
   const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
@@ -227,41 +221,12 @@ export function ExpressPage({
   const { choose, standard } = state;
   useEffect(() => {
     // The last open place inside the 48 hours went while she was choosing.
-    if (priorityChosen && priorityGone && standardKnown) choose(standard.choice);
-  }, [priorityChosen, priorityGone, standardKnown, standard.choice, choose]);
+    if (priorityChosen && priorityGone && standardKnown) choose(standard);
+  }, [priorityChosen, priorityGone, standardKnown, standard, choose]);
   // Every day the first available handyman can come, as the API offers them: the strip shows the
   // first few. Each is a day the checkout accepts.
   const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
-  // The instant price is done within a window, not on a day she picks: the bar and the sheet say so.
-  // The window is the days its booking carries (the choice, from the API's days), never the clock's
-  // next seven; with nothing chosen yet the card words its promise from the first day on offer.
-  // Relax carries no day (the business picks one in its window), so it is worded from the first day.
-  // With Priority chosen, these are still the standard promise's days: its row keeps its words.
-  const windowOfChoice = priorityChosen ? standard.choice : choice;
-  const choiceDays =
-    windowOfChoice.kind === 'nearby'
-      ? windowOfChoice.days
-      : windowOfChoice.kind === 'day' || windowOfChoice.kind === 'priority'
-        ? [windowOfChoice.day]
-        : [];
-  const windowDays = (choiceDays.length ? choiceDays : bookable.slice(0, 1).map((cell) => cell.day)).join(
-    ',',
-  );
   const instantOn = Boolean(picks?.instant);
-  const instantWindow = useMemo(
-    () => (instantOn ? handyAiWindow(windowDays ? windowDays.split(',') : [], clock()) : null),
-    [instantOn, windowDays, clock],
-  );
-  const priorityThrough = priorityOffer?.through;
-  const priorityDays = (tierNamed(tiers, 'priority')?.days ?? [])
-    .map((d) => d.day)
-    .filter((day) => priorityThrough !== undefined && day <= priorityThrough)
-    .join(',');
-  const priorityWindow = useMemo(
-    () => (priorityDays ? handyAiWindow(priorityDays.split(','), clock(), priorityThrough) : null),
-    [priorityDays, priorityThrough, clock],
-  );
-  const handyAi = choice.kind === 'none' ? null : priorityChosen ? priorityWindow : instantWindow;
   // No day on offer, once the page knows: Book cannot go anywhere, so the next step is a message.
   const noDays = Boolean(
     !view.checkout &&
@@ -273,7 +238,7 @@ export function ExpressPage({
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
   const heldUntil = heldUntilWords(view.priceLockedUntil);
-  // With picks the page is Handy's own: no handyman is named on it.
+  // No handyman holds a job sold at the instant price or kept to a guide, so none is named on it.
   const shown = picks ? { ...view, handymanName: null, skin: null } : view;
   const who = shown.handymanName;
   const offeredOptions = useMemo(
@@ -592,7 +557,7 @@ export function ExpressPage({
   useTrackedFailure(track, 'price', state.priceError);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
-  // Under Handy's price the page names Priority only where its card offers it.
+  // At the instant price Priority is named only where the API offers it for the jobs she keeps.
   const leadTiers = instantOn && !priorityOffer ? tiers.filter((tier) => tier.tier !== 'priority') : tiers;
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
   const strip = bookable.slice(0, STRIP_DAYS);
@@ -613,9 +578,7 @@ export function ExpressPage({
       <div className="cq-tw">
         <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
           <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
-          <ValueHero view={shown}>
-            {quote.explanation && !picks?.instant && <Explanation text={quote.explanation} />}
-          </ValueHero>
+          <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
               <QuoteTimer
@@ -626,8 +589,7 @@ export function ExpressPage({
                 <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
-                    {/* Under customer picks the cards name the price, so the instant price needs no caption. */}
-                    {!picks && (
+                    {!rangeOnly && (
                       <div className="text-slate-400 text-sm mb-1">
                         {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
                       </div>
@@ -635,7 +597,7 @@ export function ExpressPage({
                     {rangeOnly ? (
                       // No price to book on this job (Ben keeps it to the guide): the range only.
                       <>
-                        <div className="text-slate-400 text-sm mb-1">Handy&rsquo;s guide for this job</div>
+                        <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
                         <div
                           className="text-4xl font-black tabular-nums text-white"
                           data-testid="quote-guide"
@@ -680,7 +642,7 @@ export function ExpressPage({
                     {!rangeOnly && due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
-                    {facts?.oneVisit && !picks && <span className="ex-pill">All done in one visit</span>}
+                    {facts?.oneVisit && <span className="ex-pill">All done in one visit</span>}
 
                     {offer && (
                       <GiftCard
@@ -715,7 +677,7 @@ export function ExpressPage({
                         )}
                       </p>
                     )}
-                    {!view.checkout && !picks && strip.length > 0 && (
+                    {!view.checkout && !rangeOnly && strip.length > 0 && (
                       <div className="ex-strip">
                         <p>
                           <strong>Earliest: {longDay(strip[0]!.day)}</strong>
@@ -759,25 +721,6 @@ export function ExpressPage({
                           })}
                         </ul>
                       </div>
-                    )}
-
-                    {picks && !view.checkout && (
-                      <ChooseHandyman
-                        picks={picks}
-                        why={quote.explanation}
-                        instantPricePence={due?.totalPence ?? null}
-                        instantWindow={instantWindow}
-                        priority={
-                          priorityOffer && {
-                            on: priorityChosen,
-                            standardPence: priorityChosen ? standard.totalPence : (due?.totalPence ?? null),
-                            pricePence: priorityOffer.totalPence,
-                            onChoose: (next) =>
-                              chooseFrom('card', next ? { kind: 'priority_48h' } : standard.choice),
-                          }
-                        }
-                        lines={onVisit.filter((line) => !line.giftListPricePence && !line.serviceOption)}
-                      />
                     )}
 
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
@@ -921,41 +864,23 @@ export function ExpressPage({
               onChoose={(next) => chooseFrom('panel', next)}
               onPayOption={payOption}
               onBook={book}
-              handyPrice={instantOn}
+              handyPrice={instantOn ? { priorityPence: priorityOffer?.totalPence ?? null } : null}
               busy={pay.isPending}
               toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
               nudge={
-                // Customer picks shows no "price held" pill on the bar: the price card already says it is locked.
-                !picks && nudge && heldUntil
+                nudge && heldUntil
                   ? giftLabel
                     ? `Your free job is saved · price held till ${heldUntil}`
                     : `Price held till ${heldUntil}`
                   : null
               }
               problem={shownProblem}
-              dayText={handyAi ? handyAi.short : noDays ? 'No dates yet' : null}
+              dayText={noDays ? 'No dates yet' : null}
               noDays={noDays ? { href: noDaysLink } : null}
             />
           )}
           {(review || activeWallet.current) && (
             <ReviewSheet
-              profile={
-                picks?.instant ? (
-                  <>
-                    <ProfileHead initial="H" title={handyPriceName(checkFirst)} sub={HANDY_PRICE_TAGLINE} />
-                    {handyAi && <WeekWindow window={handyAi} />}
-                  </>
-                ) : null
-              }
-              visit={
-                handyAi
-                  ? {
-                      ...handyAi.tile,
-                      when: handyAi.words,
-                      sub: 'Your handyman confirms the day within 2 hours',
-                    }
-                  : null
-              }
               view={view}
               quote={quote}
               state={state}

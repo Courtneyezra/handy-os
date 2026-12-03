@@ -1,20 +1,15 @@
 /**
  * The page once the instant price is paid for and no handyman holds the job yet, in the dark booked
- * screen: the tick, what she paid, Handy's name and its promise
- * (her handyman confirming the day within two hours), and what happens next. The promise is worded
- * from the day booked, as the quote page worded it before she paid (`handyAiWindow`): within 48
- * hours for a Priority booking; otherwise done within seven days only while that day is inside
- * them, else its earliest start. It names no visit until a handyman has taken the job.
+ * screen: the tick, what she paid, the day she booked (or Priority's 48 hours), the handyman
+ * confirming it within two hours, and what happens next. It names no handyman until one has taken
+ * the job.
  */
 import type { QuotePageView } from '@handy-os/contracts';
-import { Check, MessageCircle } from 'lucide-react';
-import { useClock } from '../../lib/clock';
+import { CalendarDays, Check, MessageCircle } from 'lucide-react';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
-import { handyPriceName } from './ChooseHandyman';
 import type { PicksModel } from './model';
-import { handyAiWindow } from './WeekWindow';
 
 export function PicksBooked({
   view,
@@ -30,13 +25,9 @@ export function PicksBooked({
   const paid = view.booking?.paidPence ?? 0;
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
-  const day = handyman ? bookingLabel([booked.day], booked.slot) : null;
-  // `booked` always carries its day, so there is always a window.
-  const promise = handyAiWindow(
-    [booked.day],
-    useClock()(),
-    booked.priority ? booked.day : undefined,
-  )!.heading;
+  const day = bookingLabel([booked.day], booked.slot);
+  // Priority was sold as its 48 hours, with no day picked.
+  const when = booked.priority ? 'Done within 48 hours' : day;
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">
@@ -54,11 +45,11 @@ export function PicksBooked({
           </p>
           <div className="ex-booked-who">
             <span className="ex-avatar" aria-hidden="true">
-              {handyman ? handyman.charAt(0).toUpperCase() : 'H'}
+              {handyman ? handyman.charAt(0).toUpperCase() : <CalendarDays size={22} strokeWidth={2.2} />}
             </span>
             <span className="ex-booked-words">
-              <b>{handyman ? `${handyman} is doing your job` : handyPriceName(checkFirst)}</b>
-              <span>{day ?? promise}</span>
+              <b>{handyman ? `${handyman} is doing your job` : 'Your visit'}</b>
+              <span>{handyman ? day : when}</span>
             </span>
           </div>
           <ol className="ex-steps" aria-label="What happens next">
@@ -87,7 +78,7 @@ export function PicksBooked({
                 {handyman && <Check size={15} strokeWidth={3.2} />}
               </span>
               <span>
-                <b>{handyman ? `${handyman} confirmed for ${day}` : 'Your handyman confirms the day'}</b>
+                <b>{handyman ? `${handyman} confirmed for ${day}` : 'We confirm your handyman'}</b>
                 <span>
                   {handyman
                     ? 'Move it free up to 24 hours before.'
@@ -98,7 +89,7 @@ export function PicksBooked({
             <li>
               <span className="ex-step-mark" aria-hidden="true" />
               <span>
-                <b>{promise}</b>
+                <b>{when}</b>
                 <span>If we can’t make it, we rebook free.</span>
               </span>
             </li>

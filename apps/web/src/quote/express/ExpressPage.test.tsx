@@ -39,7 +39,6 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
-import type { SkeletonReveal } from './Skeleton';
 import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -65,8 +64,6 @@ function show(
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
-    /** The first-open reveal; none unless a test asks for one. */
-    reveal?: SkeletonReveal | null;
   } = {},
 ): Shown {
   const api = options.api ?? fakeApi(page);
@@ -93,7 +90,6 @@ function show(
         loadWallet={options.wallet?.load}
         live={{ intro: false, gift }}
         pace={options.pace ?? SLOW}
-        reveal={options.reveal ?? null}
       />
     );
   }
@@ -150,43 +146,6 @@ describe('loading', () => {
     expect(api.opens).toBe(1);
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
-  });
-
-  const REVEAL = { tickMs: 80, lobbyMs: 200, minMs: 400 };
-  const HELD = { tickMs: 60_000, lobbyMs: 60_000, minMs: 60_000 };
-
-  it('plays a staged reveal on the first open, held past a quick load: ready, then the handymen, then the quote', async () => {
-    const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
-    const skeleton = () => document.querySelector('.ex-skeleton');
-    expect(skeleton()).toHaveAttribute('data-stage', '0');
-    expect(skeleton()).toHaveTextContent('Pricing your job');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
-    // The quote has loaded, but the skeleton stays up until its reveal is played.
-    await waitFor(() => expect(api.opens).toBe(1));
-    expect(skeleton()).not.toBeNull();
-    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
-    expect(skeleton()).toHaveTextContent('Ready to book now');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
-    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
-    expect(skeleton()).toHaveTextContent('More prices coming');
-    await ready();
-    expect(skeleton()).toBeNull();
-    // The skeleton's time is reported once the quote shows: at least the reveal.
-    await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
-    const shown = api.interactions.find((i) => i.name === 'skeleton_ms') as { ms: number };
-    expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
-  });
-
-  it('never holds a return from paying, or a link opened before, for the reveal', async () => {
-    show(EXPRESS_VIEW, { firstVisit: true, returned: true, reveal: HELD });
-    await screen.findByRole('heading', { name: 'Hi Priya,' });
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
-    cleanup();
-    show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
-    // Not a first open: the skeleton shows its last stage at once and leaves with the load.
-    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '2');
-    await ready();
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
   });
 });
 

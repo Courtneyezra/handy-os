@@ -499,13 +499,12 @@ export async function instantPagePriority(
 }
 
 /**
- * When Handy's price's page says the job can start: the first day it offers to book, and whether that
- * day keeps Handy AI's promise of done within `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today), as
- * the page words it (apps/web's `handyAiWindow`); null when it offers no day. The page's days are its
- * calendar's: the eligible handymen's days for the lines she keeps, kept to her window, and where the
- * version carries date tiers, only the days Flex and Pick a Day offer of them (`tierDays`; Priority's
- * reach is no calendar day), worked out as apps/api's view and apps/web's `calendarDays` do. What the
- * desk says of the page's dates reads this.
+ * When the instant price's page can start the job: the first day it offers to book, and whether that
+ * day is inside `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today); null when it offers no day. The
+ * page's days are its calendar's: the eligible handymen's days for the lines she keeps, kept to her
+ * window, and where the version carries date tiers, only the days Flex and Pick a Day offer of them
+ * (`tierDays`; Priority's reach is no calendar day), worked out as apps/api's view and apps/web's
+ * `calendarDays` do. What the desk says of the page's dates reads this.
  */
 export async function instantPageStart(
   scope: BusinessScope,

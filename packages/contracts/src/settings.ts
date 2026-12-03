@@ -640,9 +640,8 @@ export const QUOTE_CALL_LINE =
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
 
 /**
- * How many days Handy AI's instant price promises the job is done within: the window the customer's
- * quote page draws (apps/web/src/quote/picks/WeekWindow.tsx) and the one the desk names (the founder,
- * 26 Nov 2026: the desk talked of Flex and Relax dates on a page that shows only this window).
+ * How many days the instant price is said to be done within, by the desk and the quote-ready
+ * message, while the quote page's first day on offer is inside them.
  */
 export const HANDY_AI_WINDOW_DAYS = 7;
 
