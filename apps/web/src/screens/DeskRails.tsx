@@ -265,7 +265,7 @@ export function JobsPanel({
           <h3 className="hb-label">Waiting on you</h3>
           {queue.isPending ? (
             <Loading label="Loading what needs you" />
-          ) : queue.isError ? (
+          ) : queue.isError && !queue.data ? (
             <Failed what="what needs you" onRetry={() => void queue.refetch()} />
           ) : (
             <>
@@ -435,7 +435,8 @@ export function TeamPanel({
 export const activityLine = (item: DeskHomeView['done'][number]): string =>
   `${DONE_WORDS[item.kind](item.handymanName)} · ${item.title}`;
 
-export function ActivityPanel({ view, now }: { view: DeskHomeView | undefined; now: Date }) {
+export function ActivityPanel({ home, now }: { home: Read<DeskHomeView>; now: Date }) {
+  const view = home.data;
   const done = view?.done ?? [];
   return (
     <Panel
@@ -444,6 +445,11 @@ export function ActivityPanel({ view, now }: { view: DeskHomeView | undefined; n
       about={<Link href="/desk/activity">Live conversations</Link>}
       className="hb-activity"
     >
+      {home.isPending ? (
+        <Loading label="Loading the activity" />
+      ) : (
+        !view && <Failed what="the activity" onRetry={() => void home.refetch()} />
+      )}
       {view && done.length === 0 && <p className="hb-empty">Nothing done for you yet.</p>}
       {done.length > 0 && (
         // The list is laid out from the bottom up, so the newest stays in view without a scroll.

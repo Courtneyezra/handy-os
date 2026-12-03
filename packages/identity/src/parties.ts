@@ -66,6 +66,16 @@ export async function findPartyByAddress(
  * (most recently proven first), then the primary, then the oldest.
  */
 export async function addressesOfParty(scope: BusinessScope, partyId: string): Promise<PartyIdentifier[]> {
+  return (await addressesOfParties(scope, [partyId])).get(partyId) ?? [];
+}
+
+/** `addressesOfParty` for several parties in one read. A party with none is absent from the map. */
+export async function addressesOfParties(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+): Promise<Map<string, PartyIdentifier[]>> {
+  const out = new Map<string, PartyIdentifier[]>();
+  if (!partyIds.length) return out;
   const rows = await scope.tx
     .select({
       identifierId: partyIdentifiers.id,
@@ -75,14 +85,21 @@ export async function addressesOfParty(scope: BusinessScope, partyId: string): P
       provenOn: partyIdentifiers.provenOn,
     })
     .from(partyIdentifiers)
-    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.partyId, partyId)))
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        inArray(partyIdentifiers.partyId, [...new Set(partyIds)]),
+      ),
+    )
     .orderBy(
       sql`${partyIdentifiers.provenAt} desc nulls last`,
       desc(partyIdentifiers.isPrimary),
       asc(partyIdentifiers.createdAt),
       asc(partyIdentifiers.id),
     );
-  return rows.filter((r): r is PartyIdentifier => r.kind === 'phone_e164' || r.kind === 'email');
+  for (const row of rows.filter((r): r is PartyIdentifier => r.kind === 'phone_e164' || r.kind === 'email'))
+    out.set(row.partyId, [...(out.get(row.partyId) ?? []), row]);
+  return out;
 }
 
 /**

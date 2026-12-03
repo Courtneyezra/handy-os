@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 /** What the desk did on its own, at `/desk/activity`, and the ways to it from the overview. */
-import { screen, within } from '@testing-library/react';
+import { API_ROUTES } from '@handy-os/contracts';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyDeskHome, meAs, minutesAgo, uuid } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { LIVE_REFRESH_MS } from '../api/hooks';
+import { answer, refusal, renderApp, type Answers } from '../test/harness';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
@@ -50,5 +52,24 @@ describe('live conversations', () => {
     const links = screen.getAllByRole('link', { name: 'Live conversations' });
     expect(links.length).toBe(2);
     for (const link of links) expect(link).toHaveAttribute('href', '/desk/activity');
+  });
+});
+
+// The report that "Activity" held nothing (2 Dec 2026).
+describe('live conversations when a refresh fails', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps what loaded on screen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answers: Answers = { ...ME, ...answer('deskHome', emptyDeskHome()) };
+    const { calls } = renderApp({ at: '/desk/activity', answers });
+    await screen.findByRole('region', { name: 'Done for you' });
+    const asked = () => calls.filter((one) => one.path === API_ROUTES.deskHome.path).length;
+    const before = asked();
+    answers[API_ROUTES.deskHome.path] = refusal(500, 'internal');
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS + 1_000));
+    expect(asked()).toBeGreaterThan(before);
+    expect(screen.getByRole('region', { name: 'Done for you' })).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { loadQuoteForJob, loadCurrentQuoteVersions, assertQuoteScopeCurrent } from '@handy-os/quoting';
@@ -137,7 +137,9 @@ it.each(['single', 'bulk'] as const)(
   },
 );
 
-it('orders reversed multi-job reads consistently before contact locks', async () => {
+// What a screen reads locks nothing: the reads one screen opens together deadlocked on these rows
+// (the report that "Could not load what needs you", 2 Dec 2026).
+it('neither waits for a held job nor holds one in a multi-job read', async () => {
   const ids = (
     await Promise.all(
       [1, 2].map(() =>
@@ -149,41 +151,36 @@ it('orders reversed multi-job reads consistently before contact locks', async ()
       ),
     )
   ).sort();
-  const held = latch(),
-    resume = latch();
-  const first = withBusiness(t.db, business, async (scope) => {
-    await scope.tx.execute(sql`set local statement_timeout='10s'`);
+  const lockJobs = async (scope: BusinessScope) => {
+    await scope.tx.execute(sql`set local statement_timeout='5s'`);
     await scope.tx
       .select({ id: schema.jobs.id })
       .from(schema.jobs)
-      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, ids[0]!)))
-      .for('no key update');
-    held.release();
-    await resume.promise;
-    return loadCurrentQuoteVersions(scope, ids);
-  });
-  await held.promise;
-  const second = withBusiness(t.db, business, async (scope) => {
-    await scope.tx.execute(sql`set local statement_timeout='10s'`);
-    return loadCurrentQuoteVersions(scope, [...ids].reverse());
-  });
-  try {
-    await expect
-      .poll(
-        async () =>
-          (
-            await t.admin<{ n: number }>(
-              'select count(*)::int n from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
-            )
-          )[0]!.n,
-        { timeout: 5000, interval: 25 },
+      .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, ids)))
+      .for('update');
+    await scope.tx
+      .select({ id: schema.parties.id })
+      .from(schema.parties)
+      .where(
+        and(
+          eq(schema.parties.businessId, scope.businessId),
+          eq(schema.parties.id, business.parties.customer),
+        ),
       )
-      .toBeGreaterThan(0);
-  } finally {
-    resume.release();
-  }
-  const results = await Promise.allSettled([first, second]);
-  expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
-  for (const result of results)
-    if (result.status === 'fulfilled') expect([...result.value.keys()].sort()).toEqual(ids);
+      .for('update');
+  };
+  const read = async (scope: BusinessScope) => {
+    await scope.tx.execute(sql`set local statement_timeout='5s'`);
+    return [...(await loadCurrentQuoteVersions(scope, ids)).keys()].sort();
+  };
+  // A writer holds the rows while the screen reads them.
+  await withBusiness(t.db, business, async (writer) => {
+    await lockJobs(writer);
+    expect(await withBusiness(t.db, business, read)).toEqual(ids);
+  });
+  // A screen has read them and not yet finished while a writer takes them.
+  await withBusiness(t.db, business, async (screen) => {
+    expect(await read(screen)).toEqual(ids);
+    await withBusiness(t.db, business, lockJobs);
+  });
 });

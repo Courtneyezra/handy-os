@@ -100,7 +100,7 @@ export function DeskActivity() {
   const home = useHome();
   const now = useNow();
   if (home.isPending) return <Loading label="Loading the activity" />;
-  if (home.isError) return <Failed what="the activity" onRetry={() => void home.refetch()} />;
+  if (!home.data) return <Failed what="the activity" onRetry={() => void home.refetch()} />;
   return (
     <div className="hs-stack hs-span dh">
       <DeskTabs />

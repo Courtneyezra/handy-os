@@ -76,6 +76,7 @@ export {
 } from './consent';
 export {
   addIdentifier,
+  addressesOfParties,
   addressesOfParty,
   phonesOfParties,
   createParty,
