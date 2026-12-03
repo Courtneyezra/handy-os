@@ -48,11 +48,8 @@ export interface Due {
 export interface ExpressChoice {
   availability: { tiers: Tier[]; dates: QuotePageView['dates'] } | null;
   choice: VisitChoice;
-  /**
-   * The visit the page itself would choose and its price: what the standard promise on Handy's price
-   * card books while Priority is the one chosen there. The price is null while the API is pricing.
-   */
-  standard: { choice: VisitChoice; totalPence: number | null };
+  /** The visit the page itself would choose: where a Priority taken back, or gone, returns to. */
+  standard: VisitChoice;
   /** Set the visit. `byCustomer` is false only for the page's own default. */
   choose: (next: VisitChoice) => void;
   paymentOption: PaymentOption;
@@ -125,7 +122,7 @@ function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressP
     adjustments: [],
     optionPrices: undefined,
     savingPence: 0,
-    standard: { ...current.standard, totalPence: null },
+    standard: current.standard,
   };
 }
 
@@ -383,10 +380,7 @@ export function useExpressChoice({
   const standardChoice = defaultChoice(tiers, dates);
   const prices = selectExpressPrices(
     {
-      standard: {
-        choice: standardChoice,
-        totalPence: priceTierOf(standardChoice, tiers)?.totalPence ?? null,
-      },
+      standard: standardChoice,
       due,
       depositPrice,
       fullPrice,

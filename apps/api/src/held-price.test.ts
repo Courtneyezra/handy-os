@@ -24,7 +24,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { startPicksClocks, vetHandyman } from '@handy-os/orchestration';
+import { feedPicksOf, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import { draftAgentQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createApp } from './app';
@@ -155,6 +155,12 @@ const queued = async (jobId: string) =>
     )
   ).map((row) => row.type);
 
+/** What the job's Feed post offers a handyman of the business; null while it shows no price or picks. */
+const picksOf = (jobId: string) =>
+  withBusiness(t.db, business, (scope) =>
+    feedPicksOf(scope, { jobId }, { partyId: business.parties.contractor, plays: true }, NOW),
+  );
+
 const cardOf = async (key: string) => {
   const view = ExceptionsView.parse(await (await call('deskExceptions')).json());
   return view.items.find((item) => item.id === key);
@@ -223,8 +229,7 @@ it('gives what keeping the dearer option costs beside a price that waits for tha
 
 it('opens nothing to handymen while the price waits', async () => {
   const { jobId } = await heldPrice();
-  await withBusiness(t.db, business, (scope) => startPicksClocks(scope, jobId, NOW));
-  expect(await queued(jobId)).not.toContain('picks.offers_close');
+  expect(await picksOf(jobId)).toBeNull();
   expect(await queued(jobId)).not.toContain('quote.send_link');
 });
 
@@ -237,7 +242,8 @@ it('sends the price Ben saw on his approval, and opens the job to handymen', asy
   );
   expect([response.status, await response.json()]).toEqual([200, { id: key, outcome: 'resolved' }]);
   expect((await versionOf(versionId)).status).toBe('approved');
-  expect(await queued(jobId)).toEqual(expect.arrayContaining(['quote.send_link', 'picks.offers_close']));
+  expect(await queued(jobId)).toContain('quote.send_link');
+  expect(await picksOf(jobId)).not.toBeNull();
   expect(await cardOf(key)).toBeUndefined();
 });
 

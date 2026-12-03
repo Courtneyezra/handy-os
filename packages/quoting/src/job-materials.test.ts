@@ -1,11 +1,11 @@
 /**
  * Materials in quotes (the founder's decisions of 23 Nov 2026): Handy AI's allowance for a part the
  * price list does not hold, a material the customer supplies as a flag, the price list searched by
- * words, and a handyman's own materials on his own price with the band on labour only.
+ * words, and the guide band on labour only.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -14,19 +14,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { lineMaterialsAtMarkup, ownMaterialsDeltaPence, priceBand } from '@handy-os/domain';
+import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { searchMaterialsCatalogue } from './agent-reads';
 import { jobMaterialsOf, materialsMarkupBpsOf } from './job-materials';
 import { guideRangeOf } from './picks';
-import {
-  draftAgentQuote,
-  ownPricePayByPound,
-  proposeOwnPrice,
-  QuoteEditRejectedError,
-  type AgentDraftInput,
-} from './price-writer';
-import { loadQuoteForJob, loadQuoteVersion } from './quotes';
+import { draftAgentQuote, QuoteEditRejectedError, type AgentDraftInput } from './price-writer';
+import { loadQuoteForJob } from './quotes';
 import { loadPricingSettings } from './settings';
 
 const TEST = systemActor('test');
@@ -218,7 +212,7 @@ describe('the price list searched by words', () => {
   });
 });
 
-describe("a handyman's own materials on his own price", () => {
+describe('the materials in Handy’s guide', () => {
   it('shows him the materials at cost, and the band moves the labour only', async () => {
     const business = seeded.first;
     const jobId = await newJob(business);
@@ -239,127 +233,5 @@ describe("a handyman's own materials on his own price", () => {
     expect(range.highPence - range.lowPence).toBeLessThanOrEqual(whole.highPence - whole.lowPence);
     const labour = version.totalPence - version.materialsPence;
     expect(range.highPence).toBe(Math.floor((version.materialsPence + labour * 1.1) / 100) * 100);
-  });
-
-  it('lets him add, remove, change how many and mark customer supplies, with the band moved by the change', async () => {
-    const business = seeded.first;
-    const dev = business.parties.contractor;
-    const jobId = await newJob(business);
-    await draftAgentQuote(t.db, business, draftInput(jobId));
-    const handy = await current(business, jobId);
-    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
-    const markupBps = range.materialsMarkupBps;
-
-    // Two cartridges, and brackets for the shelves that are not on the price list.
-    const tapItems = [{ ref: 'sku:MAT-TAP-CART-35', quantity: 2, unitCostPence: 899 }];
-    const shelfItems = [{ ref: 'Shelf brackets', quantity: 6, unitCostPence: 250 }];
-    const ownPence =
-      lineMaterialsAtMarkup(tapItems, markupBps) + lineMaterialsAtMarkup(shelfItems, markupBps);
-    const delta = ownMaterialsDeltaPence(handy.materialsPence, ownPence);
-    expect(delta).toBeGreaterThan(0);
-    const materials = [
-      { lineKey: 'line-1', items: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 2 }] },
-      { lineKey: 'line-2', items: [{ name: 'Shelf brackets', quantity: 6, unitCostPence: 250 }] },
-    ];
-
-    // Handy's price with his materials on it, labour unmoved, is inside his band; the top of the old band plus the change is its top.
-    const outside = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: range.highPence + delta + 100,
-        materials,
-        by: partyActor(dev),
-      }),
-    );
-    expect(outside).toMatchObject({
-      ok: false,
-      reason: 'above_band',
-      band: { lowPence: range.lowPence + delta, highPence: range.highPence + delta },
-    });
-
-    const shown = (await at(business)((scope) =>
-      ownPricePayByPound(scope, { jobId, handymanPartyId: dev }),
-    ))!;
-    const offer = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: handy.totalPence + delta,
-        materials,
-        by: partyActor(dev),
-      }),
-    );
-    if (!offer.ok) throw new Error(`refused: ${offer.reason}`);
-    const own = (await at(business)((scope) => loadQuoteVersion(scope, offer.versionId)))!;
-    // The lines still add up to his price, and the materials are his.
-    expect(own.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(handy.totalPence + delta);
-    expect(own.materialsPence).toBe(ownPence);
-    const tap = own.lines.find((line) => line.lineKey === 'line-1')!;
-    const shelves = own.lines.find((line) => line.lineKey === 'line-2')!;
-    expect(tap.materials).toMatchObject([{ skuCode: 'MAT-TAP-CART-35', quantity: 2 }]);
-    expect(tap.materialsCostPence).toBe(1798);
-    expect(shelves.materials).toMatchObject([{ name: 'Shelf brackets', quantity: 6, estimate: true }]);
-    expect(shelves.materialsCostPence).toBe(1500);
-    // His labour did not move, so his pay is what the offer form showed him at Handy's price:
-    // materials never move it.
-    expect(offer.payPence).toBe(shown.payByPound[(handy.totalPence - shown.minPence) / 100]);
-    // Handy's own version is untouched.
-    expect((await current(business, jobId)).materialsPence).toBe(handy.materialsPence);
-
-    // Marking the cartridge as the customer's takes its charge off, and the band comes down with it.
-    const joel = business.parties.vatContractor;
-    const supplied = [
-      { lineKey: 'line-1', items: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1, customerSupplies: true }] },
-    ];
-    const down = ownMaterialsDeltaPence(handy.materialsPence, 0);
-    expect(down).toBeLessThan(0);
-    const cheaper = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: joel,
-        pricePence: handy.totalPence + down,
-        materials: supplied,
-        by: partyActor(joel),
-      }),
-    );
-    if (!cheaper.ok) throw new Error(`refused: ${cheaper.reason}`);
-    const theirs = (await at(business)((scope) => loadQuoteVersion(scope, cheaper.versionId)))!;
-    expect(theirs.materialsPence).toBe(0);
-    expect(theirs.lines.find((line) => line.lineKey === 'line-1')!.materials).toMatchObject([
-      { skuCode: 'MAT-TAP-CART-35', customerSupplies: true },
-    ]);
-  });
-
-  it('refuses a material that is not on the price list, a line that is not on the job, and a part with no cost', async () => {
-    const business = seeded.first;
-    const dev = business.parties.contractor;
-    const jobId = await newJob(business);
-    await draftAgentQuote(t.db, business, draftInput(jobId));
-    const handy = await current(business, jobId);
-    const offer = (materials: Parameters<typeof proposeOwnPrice>[1]['materials']) =>
-      at(business)((scope) =>
-        proposeOwnPrice(scope, {
-          jobId,
-          handymanPartyId: dev,
-          pricePence: handy.totalPence,
-          materials,
-          by: partyActor(dev),
-        }),
-      );
-    expect(
-      await offer([{ lineKey: 'line-1', items: [{ ref: 'sku:NOT-A-CODE', quantity: 1 }] }]),
-    ).toMatchObject({
-      ok: false,
-      reason: 'unknown_material',
-    });
-    expect(await offer([{ lineKey: 'line-9', items: [] }])).toMatchObject({
-      ok: false,
-      reason: 'unknown_line',
-    });
-    expect(await offer([{ lineKey: 'line-2', items: [{ name: 'Brackets', quantity: 2 }] }])).toMatchObject({
-      ok: false,
-      reason: 'material_needs_cost',
-    });
   });
 });

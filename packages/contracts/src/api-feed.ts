@@ -12,7 +12,7 @@
  * photos and videos. Never the street, the customer's name, a price, or words the customer wrote
  * beyond the title and lines. About a handyman: his first name and his photo, when the business has one.
  *
- * Customer picks adds `picks` to a job's post and the offer, claim and drop routes (./api-picks).
+ * Customer picks adds `picks` to a job's post and the claim and drop routes (./api-picks).
  *
  * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-picks and zod.
  */
@@ -25,14 +25,7 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
 } from './vocabulary';
-import {
-  FeedFreeExtraRequest,
-  FeedFreeExtraView,
-  FeedMaterialSearchView,
-  FeedMineView,
-  FeedOfferRequest,
-  FeedPicksView,
-} from './api-picks';
+import { FeedMaterialSearchView, FeedMineView, FeedPicksView } from './api-picks';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -154,7 +147,7 @@ export const FeedPostView = z.object({
   commentCount: count,
   /** The newest comment, once revealed: the teaser under the media. */
   latestComment: FeedCommentView.nullable(),
-  /** Customer picks: what he can do with the job (claim, put himself forward) and where his offer stands. */
+  /** Customer picks: what he can do with the job (time it or claim it). */
   picks: FeedPicksView.nullable().optional(),
 });
 export type FeedPostView = z.infer<typeof FeedPostView>;
@@ -246,17 +239,9 @@ export const FEED_ROUTES = {
     body: DeskFeedPostRequest,
     response: FeedPostView,
   },
-  /** He puts himself forward for a job open for offers. Refused with a `PICKS_HANDYMAN_REFUSALS` word. */
-  feedPutForward: {
-    path: '/v1/feed/:postId/offer',
-    method: 'POST',
-    anyOf: ['feed.take_part'],
-    body: FeedOfferRequest,
-    response: FeedPostView,
-  },
   /**
-   * The price list searched by words (`?q=`), for a material to add to his offer or to extra work
-   * on the day. Trade cost only, never a customer price.
+   * The price list searched by words (`?q=`), for a material to add to extra work on the day. Trade
+   * cost only, never a customer price.
    */
   feedMaterialSearch: {
     path: '/v1/handyman/materials',
@@ -280,16 +265,6 @@ export const FEED_ROUTES = {
     body: z.strictObject({}),
     response: FeedPostView,
   },
-  /** The free extra his quotes carry, with Handy's list to choose from: his Me page. */
-  feedFreeExtra: { path: '/v1/feed/free-extra', anyOf: ['feed.take_part'], response: FeedFreeExtraView },
-  /** He chooses it. A line that is not on Handy's list is refused `extra_not_listed`. */
-  feedFreeExtraSet: {
-    path: '/v1/feed/free-extra',
-    method: 'POST',
-    anyOf: ['feed.take_part'],
-    body: FeedFreeExtraRequest,
-    response: FeedFreeExtraView,
-  },
-  /** His offers and claims, newest first, with why he was not picked. */
+  /** The jobs he has claimed, newest first. */
   feedMine: { path: '/v1/feed/mine', anyOf: ['feed.take_part'], response: FeedMineView },
 } as const;

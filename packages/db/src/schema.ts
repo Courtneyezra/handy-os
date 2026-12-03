@@ -2046,9 +2046,8 @@ export const bookings = pgTable(
     moveRequestedAt: at('move_requested_at'),
     moveRequestedBy: text('move_requested_by'),
     /**
-     * Customer picks: a day held in his diary for his standing offer on the job, not the job's own
-     * place. Several handymen's offers may each hold one; it counts against his diary until it ends.
-     * The customer's pick makes the winner's the job's place (false) and frees the others'.
+     * A day held in his diary for his offer on the job, from before offers were retired: not the
+     * job's own place. It counts against his diary until it ends.
      */
     offerHold: boolean('offer_hold').notNull().default(false),
     createdAt: createdAt(),

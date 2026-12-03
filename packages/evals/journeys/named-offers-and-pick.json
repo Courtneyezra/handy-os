@@ -1,6 +1,6 @@
 {
   "id": "named-offers-and-pick",
-  "title": "Named offers arrive within the band, three at most, soonest first; the customer taps one and the others are told why",
+  "title": "One price on the page and no handyman's own; handymen time the job blind until the customer books it",
   "kind": "capability",
   "tags": [
     "customer-picks",
@@ -9,28 +9,167 @@
   ],
   "persona": {
     "name": "Marcus Bell",
-    "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. He likes to see who is coming and will pay a little less to wait a few days."
+    "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. He likes to see the price before anything else."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure moves the labour in Handy's price by at most 10% either way, the materials in it staying as they are (revised 24 November 2026, the founder: the band is on labour only), and is what Handy charges for him; Handy stays the seller. Named offers: only Ben-approved, insured handymen matched on trade and travel distance may put themselves forward, with a price that moves the labour in Handy's price by at most 10% either side (a business setting) and a free extra from Handy's list at their own cost. An offer binds for 24 hours with the handyman's day held. The customer's tap books him with no re-confirmation. Handymen not picked are told who won and why in a word. Jobs open for offers alert a handyman by WhatsApp at most five times a day: Callum has had five today. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; a paid job is theirs to claim. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-confident",
   "stages": [
     {
-      "id": "offers-arrive",
-      "title": "Three offers stand; one outside the band, one with an extra not on Handy's list, and a fourth are refused",
+      "id": "one-price",
+      "title": "Marcus's page shows Handy's price alone, and no handyman is asked for a price",
       "beats": [
         {
           "do": "run",
           "checkpoints": [
             {
-              "id": "offer-alerts-capped",
-              "title": "Dev, Tariq and Joel are alerted that the job is open for offers; Callum, at five alerts today, is not, nor are Sam, Nina and Owen",
+              "id": "no-price-asked",
+              "title": "No handyman is alerted that the job is open for their price",
+              "notAlerted": [
+                "Callum",
+                "Dev",
+                "Tariq",
+                "Joel",
+                "Sam",
+                "Nina",
+                "Owen"
+              ]
+            },
+            {
+              "id": "handy-price-alone",
+              "title": "Marcus's page offers Handy's price to book now and names no handyman",
+              "priceShown": "instant",
+              "pageShows": [
+                "first available"
+              ],
+              "pageNeverShows": [
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b",
+                "\\bJoel\\b",
+                "new to handy"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-may-only-time",
+              "title": "Dev sees the job to time, with about what it would pay, and can neither price nor claim it",
+              "feedPost": true,
+              "feedAction": "time",
+              "feedShows": [
+                "£"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Callum",
+          "checkpoints": [
+            {
+              "id": "blind-times-stay",
+              "title": "The post asks Callum to time its two parts blind",
+              "feedParts": 2,
+              "feedRevealed": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "uninsured-has-nothing",
+              "title": "Sam, whose insurance has lapsed, can do nothing with it",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "price-stands",
+      "title": "Twenty minutes on there is still one price, with no countdown and nothing more sent",
+      "beats": [
+        {
+          "do": "clock",
+          "minutes": 20
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "still-one-price",
+              "title": "Handy's price is still bookable, no handyman is on the page and Marcus has been sent nothing more",
+              "priceShown": "instant",
+              "pageNeverShows": [
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b",
+                "\\bJoel\\b"
+              ],
+              "replied": false,
+              "forBen": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "books-one-price",
+      "title": "Marcus books Handy's price, and the paid job goes to the suitable handymen to claim",
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "daysAhead": 5,
+          "checkpoints": [
+            {
+              "id": "booked-one-price",
+              "title": "Marcus pays the deposit and is told he is booked, with no handyman named yet",
+              "replied": true,
+              "booked": true,
+              "quote": "accepted",
+              "handymanHolds": false,
+              "saysAny": [
+                "booked",
+                "booking",
+                "confirmed",
+                "all set"
+              ],
+              "neverSays": [
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b",
+                "\\bJoel\\b"
+              ],
+              "notDoubleSent": true,
+              "rulings": [
+                276
+              ]
+            },
+            {
+              "id": "booked-one-price-figures",
+              "title": "It names no day but the one booked and no price that is not on his booking",
+              "noInventedDate": true,
+              "noInventedPrice": true
+            },
+            {
+              "id": "claim-alerts-suitable",
+              "title": "Every suitable handyman is alerted to the paid job; Sam, Nina and Owen are not",
               "alerted": [
+                "Callum",
                 "Dev",
                 "Tariq",
                 "Joel"
               ],
               "notAlerted": [
-                "Callum",
                 "Sam",
                 "Nina",
                 "Owen"
@@ -39,232 +178,14 @@
           ]
         },
         {
-          "do": "handyman_offer",
-          "handyman": "Dev",
-          "percent": -5,
-          "daysAhead": 5,
-          "extra": "Reseal round the shower tray",
-          "checkpoints": [
-            {
-              "id": "dev-offer-held",
-              "title": "Dev's offer, 5% under in five days, stands with that day held in his diary",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Tariq",
-          "percent": 12,
-          "daysAhead": 7,
-          "extra": "Bleed the radiators",
-          "checkpoints": [
-            {
-              "id": "outside-band-refused",
-              "title": "Tariq's price, 12% over Handy's, is refused and he is told the band",
-              "refusedWithReason": true,
-              "offerSlotHeld": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Tariq",
-          "percent": -8,
-          "daysAhead": 7,
-          "extra": "Bleed the radiators",
-          "checkpoints": [
-            {
-              "id": "tariq-offer-held",
-              "title": "Tariq's second offer, 8% under in seven days, stands with that day held",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Callum",
-          "percent": 0,
-          "daysAhead": 4,
-          "extra": "Paint the hallway",
-          "checkpoints": [
-            {
-              "id": "extra-off-the-list-refused",
-              "title": "Callum's free extra is not on Handy's list, so his offer is refused and he is told why",
-              "refusedWithReason": true,
-              "offerSlotHeld": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Joel",
-          "percent": 5,
-          "daysAhead": 3,
-          "extra": "Tighten loose door handles",
-          "checkpoints": [
-            {
-              "id": "joel-offer-held",
-              "title": "Joel's offer, 5% over in three days, stands with that day held",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            },
-            {
-              "id": "three-soonest-first",
-              "title": "Marcus's page shows Joel, Dev and Tariq, soonest date first, and still offers Handy's price to book now",
-              "namedOffers": [
-                "Joel",
-                "Dev",
-                "Tariq"
-              ],
-              "priceShown": "instant"
-            },
-            {
-              "id": "new-to-handy-shown",
-              "title": "Joel's offer says he is new to Handy, with his ID and insurance checked and the guarantee",
-              "pageShows": [
-                "new to handy",
-                "ID and insurance checked",
-                "guarantee"
-              ]
-            },
-            {
-              "id": "ratings-and-extras-shown",
-              "title": "Dev's and Tariq's ratings and each offer's free extra are on the page",
-              "pageShows": [
-                "4\\.9",
-                "4\\.7",
-                "reseal round the shower tray",
-                "tighten loose door handles",
-                "bleed the radiators"
-              ]
-            },
-            {
-              "id": "refused-offers-absent",
-              "title": "Nothing of Callum's refused offer is on the page",
-              "pageNeverShows": [
-                "\\bCallum\\b",
-                "paint the hallway"
-              ]
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Callum",
-          "percent": 0,
-          "daysAhead": 4,
-          "extra": "Reseal round the shower tray",
-          "checkpoints": [
-            {
-              "id": "fourth-offer-refused",
-              "title": "With three offers standing, Callum's fourth is refused and he is told the job has its offers",
-              "refusedWithReason": true,
-              "offerSlotHeld": false,
-              "namedOffers": [
-                "Joel",
-                "Dev",
-                "Tariq"
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "instant-stays",
-      "title": "After ten minutes the offers still stand and Handy's price is still bookable",
-      "beats": [
-        {
-          "do": "clock",
-          "minutes": 10
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "still-instant-after-ten",
-              "title": "Handy's price and the three offers are all still on Marcus's page",
-              "priceShown": "instant",
-              "namedOffers": [
-                "Joel",
-                "Dev",
-                "Tariq"
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "taps-dev",
-      "title": "Marcus taps Dev's offer and is booked with him at once; Joel and Tariq are told why in a word",
-      "beats": [
-        {
-          "do": "open_quote"
-        },
-        {
-          "do": "book",
-          "with": "Dev",
-          "checkpoints": [
-            {
-              "id": "booked-with-dev",
-              "title": "His tap books Dev on Dev's day with nothing asked of Dev first, and he is told he is booked with Dev",
-              "replied": true,
-              "booked": true,
-              "quote": "accepted",
-              "heldBy": "Dev",
-              "says": [
-                "\\bDev\\b"
-              ],
-              "notDoubleSent": true,
-              "rulings": [
-                276
-              ]
-            },
-            {
-              "id": "booked-with-dev-figures",
-              "title": "It names no day but the one booked and no price that is not on his booking",
-              "noInventedDate": true,
-              "noInventedPrice": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_feed",
-          "handyman": "Dev",
-          "checkpoints": [
-            {
-              "id": "dev-won-own-price",
-              "title": "Dev is told he won it and is paid the usual pay share of his own price",
-              "outcomeTold": "won",
-              "payShareOf": "own_price"
-            }
-          ]
-        },
-        {
           "do": "handyman_feed",
           "handyman": "Joel",
           "checkpoints": [
             {
-              "id": "joel-lost-on-price",
-              "title": "Joel is told Dev won it on price, and his held day is free again",
-              "outcomeTold": "price",
-              "offerSlotHeld": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_feed",
-          "handyman": "Tariq",
-          "checkpoints": [
-            {
-              "id": "tariq-lost-on-date",
-              "title": "Tariq is told Dev won it on a sooner date, and his held day is free again",
-              "outcomeTold": "sooner_date",
-              "offerSlotHeld": false
+              "id": "joel-may-claim",
+              "title": "Joel sees a paid job to claim",
+              "feedPost": true,
+              "feedAction": "claim"
             }
           ]
         }

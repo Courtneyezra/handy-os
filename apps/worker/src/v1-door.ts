@@ -1940,11 +1940,9 @@ export function createV1Door(
           post.title,
           post.district,
           ...post.parts.map((p) => p.title),
-          // A paid job to claim shows his pay; a job open for offers, Handy's price his band is round.
+          // A paid job to claim shows his pay; one nobody has booked yet, about what it would pay.
           picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
-          picks?.action === 'offer' && picks.handyPricePence !== null
-            ? `£${(picks.handyPricePence / 100).toFixed(0)}`
-            : null,
+          picks?.action === 'time' ? `Around £${(picks.handyPayPence / 100).toFixed(0)}` : null,
           picks?.urgent ? 'URGENT' : null,
           picks?.day ?? null,
         ]
@@ -1978,12 +1976,9 @@ export function createV1Door(
       lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
     if (view.guide)
       lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
-    for (const offer of view.offers)
-      lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
-    if (view.pricesComing) lines.push('Prices from our handymen are on their way');
     return {
       offers: view.instant ? 'instant' : view.mode === 'guide' ? 'guide' : null,
-      namedOffers: view.offers.map((o) => o.handyman.firstName),
+      namedOffers: [],
       shown: lines.join('\n'),
     };
   };

@@ -158,7 +158,7 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
-Customer picks' alerts to handymen (a paid job up to claim, a job open for offers) go by the same
+Customer picks' alerts to handymen (a paid job up to claim) go by the same
 route as his notices, as `system.handyman_notice`. Outside his window they use the proposed
 `picks_job_alert_v1` utility copy (`PICKS_JOB_ALERT_TEMPLATE` in the same file) once it is approved and
 configured as `{ "picks_job_alert_v1": { "id": "<approved HX ContentSid>", "approved": true } }`; until

@@ -13,13 +13,12 @@ import { instantPriceOf } from './picks';
  * model fails, its words are refused after its retries, or no composer is wired, a short fixed
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
- * The words lead with a fixed price she can book now, with no visit needed, then that our handymen
- * may also send their own price (the founder, 27 Nov 2026). When it can be done is said as her quote
+ * The words lead with a fixed price she can book now, with no visit needed. When it can be done is said as her quote
  * page says it, from the page's first day (`instantWhenWords`): done within 7 days only while that day
  * is inside the week. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
- * (`quote_ready_picks_v1`, for a quote with an instant price) once it is approved and configured;
+ * (`quote_ready_picks_v2`, for a quote with an instant price) once it is approved and configured;
  * until then, or for a quote without one, the approved `quote_ready_link` template goes (Meta
  * requires a template there).
  *
@@ -170,16 +169,16 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 
-/** A day as the page writes it: "Mon 19 Oct" (apps/web's WeekWindow.tsx). */
+/** A day in the message's words: "Mon 19 Oct". */
 export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`${day}T12:00:00Z`));
 
-/** The page's words for a version with no day to book online (apps/web's ChooseHandyman.tsx). */
+/** The words for a version whose page has no day to book online. */
 export const NO_DATES_ONLINE = 'no dates online yet';
 
 /**
- * When an instant price's job is done, in the page's words (apps/web's ChooseHandyman.tsx): "done
- * within 7 days" only while its first day is inside the week, else "earliest start Mon 19 Oct", or
- * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
+ * When an instant price's job can be done, by the days its page offers: "done within 7 days" only
+ * while its first day is inside the week, else "earliest start Mon 19 Oct", or `NO_DATES_ONLINE` when
+ * it offers no day. Null where the page's days were not read.
  */
 export function instantWhenWords(start: InstantPageStart | undefined): string | null {
   if (start === undefined) return null;
@@ -218,7 +217,7 @@ export function quoteFallbackWords(
 
 /**
  * The quote-ready message as an email-only customer reads it (its bold marks taken out). With an
- * instant price, the people lead and the instant price follows as a courtesy; without one (a guide
+ * instant price, that price follows the greeting; without one (a guide
  * range, or a quote a handyman priced), only the quote and its link. Never a price, never a
  * handyman's timing.
  */
@@ -237,12 +236,7 @@ export function quoteReadyWords(input: {
   return [
     `Hi ${input.firstName ?? 'there'} 👋`,
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
-    ...(input.instant
-      ? [
-          instantPriceLine(instantWhenWords(input.start)),
-          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
-        ]
-      : []),
+    ...(input.instant ? [instantPriceLine(instantWhenWords(input.start))] : []),
     `👉 See your quote: ${input.link}`,
     ...(input.callLine ? [input.callLine] : []),
     CUSTOMER_SIGN_OFF,

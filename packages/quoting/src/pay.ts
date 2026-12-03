@@ -11,8 +11,9 @@
  * as before. Either way he keeps Pick a Day's route band the booking charged,
  * net of its VAT (`pricing.dateRouteChosen`; the captain's Q1 of 27 Oct 2026, "handyman keeps premium").
  *
- * A handyman's own price (customer picks, 21 Nov 2026; `pricing.ownPrice`) moves the labour by what he
- * set it above or below Handy's, so his share and his tiers are taken of the labour as he priced it.
+ * A handyman's own price on record (`pricing.ownPrice`, made before they were retired) moved the
+ * labour by what he set it above or below Handy's, so his share and his tiers are taken of the labour
+ * as he priced it.
  * An hourly card is not a share of a price, so it pays as it always did.
  */
 import {
@@ -59,8 +60,7 @@ export function ownPriceOf(pricing: unknown): OwnPriceRecord | null {
  * The lines as his pay is reckoned on them: the labour as the handyman priced it (his own price's
  * move on each, none at Handy's price), and the time as Handy had it. On a version whose lines carry
  * his own times, the time his pay is worked from is still Handy's (`ownPrice.handyMinutes`), so an
- * hourly pay card or a tier's hourly floor pays what it paid before he could set his own time, and
- * the pay he was shown for each price (`ownPricePayByPound`) is the pay his offer is written at.
+ * hourly pay card or a tier's hourly floor pays what it paid on Handy's time.
  */
 export function labourAsPriced<L extends { lineKey: string; labourPence: number; minutes?: number }>(
   pricing: unknown,
