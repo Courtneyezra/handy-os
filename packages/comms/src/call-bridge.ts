@@ -530,8 +530,8 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
 }
 
 /**
- * The handyman who takes the job's inbound calls: its live lead. Under customer picks he took it
- * himself (a claim), was picked by the customer, or was placed by Ben; every way is his to answer.
+ * The handyman who takes the job's inbound calls: its live lead. Under customer picks a payment
+ * booked him, he claimed it, the customer picked him, or Ben placed him; every way is his to answer.
  */
 const acceptedLead = liveLead;
 

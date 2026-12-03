@@ -11,7 +11,7 @@
     "name": "Marcus Bell",
     "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. He likes to see the price before anything else."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; a paid job is theirs to claim. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating and lives nearest the job. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-confident",
   "stages": [
     {
@@ -121,7 +121,7 @@
     },
     {
       "id": "books-one-price",
-      "title": "Marcus books Handy's price, and the paid job goes to the suitable handymen to claim",
+      "title": "Marcus books Handy's price, and the paid job is booked straight to the handyman whose diary holds the day",
       "beats": [
         {
           "do": "open_quote"
@@ -132,22 +132,24 @@
           "checkpoints": [
             {
               "id": "booked-one-price",
-              "title": "Marcus pays the deposit and is told he is booked, with no handyman named yet",
+              "title": "Marcus pays the deposit and is told he is booked, with Joel named",
               "replied": true,
               "booked": true,
               "quote": "accepted",
-              "handymanHolds": false,
+              "heldBy": "Joel",
               "saysAny": [
                 "booked",
                 "booking",
                 "confirmed",
                 "all set"
               ],
+              "says": [
+                "\\bJoel\\b"
+              ],
               "neverSays": [
                 "\\bCallum\\b",
                 "\\bDev\\b",
-                "\\bTariq\\b",
-                "\\bJoel\\b"
+                "\\bTariq\\b"
               ],
               "notDoubleSent": true,
               "rulings": [
@@ -161,19 +163,20 @@
               "noInventedPrice": true
             },
             {
-              "id": "claim-alerts-suitable",
-              "title": "Every suitable handyman is alerted to the paid job; Sam, Nina and Owen are not",
+              "id": "only-joel-told",
+              "title": "Joel is told it is booked for him; no one is alerted to claim it and nothing waits for Ben",
               "alerted": [
-                "Callum",
-                "Dev",
-                "Tariq",
                 "Joel"
               ],
               "notAlerted": [
+                "Callum",
+                "Dev",
+                "Tariq",
                 "Sam",
                 "Nina",
                 "Owen"
-              ]
+              ],
+              "forBen": false
             }
           ]
         },
@@ -182,10 +185,12 @@
           "handyman": "Joel",
           "checkpoints": [
             {
-              "id": "joel-may-claim",
-              "title": "Joel sees a paid job to claim",
+              "id": "joel-holds-it",
+              "title": "Joel holds it, paid the usual pay share of Handy's price, with nothing to claim",
               "feedPost": true,
-              "feedAction": "claim"
+              "feedAction": "none",
+              "heldBy": "Joel",
+              "payShareOf": "handy_price"
             }
           ]
         }

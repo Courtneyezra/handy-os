@@ -516,7 +516,7 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
     contractorPartyId: sam,
     firstDay: day,
     slot: 'am',
-    status: 'held',
+    status: 'confirmed',
   });
   await between(45);
 }, 120_000);

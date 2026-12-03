@@ -51,14 +51,15 @@ post down from `/desk/feed`.
 
 Its second test plays customer picks on that Feed through the real code, with no route stand-ins, as a
 handyman of its own (`picks-fixtures.ts`: Ravi, approved by Ben, insured, plumbing and shelving, a free
-diary; he signs in through the stub provider as `picks`). Three jobs nobody holds are drafted under
-`quoting.customer_picks` (on only while they are drafted, then back off, so no other journey's quotes
-change), posted with `postJobToFeed` well before the other posts, and exposed on `/__e2e/fixture` as
-`picks`: one not booked yet and two paid at Handy's price (the customer books them through the price page's
-`bookInstant` route and the fake provider's signed payment webhook). He times the parts of the unbooked
-job, sees his times beside Handy's with no price to set or send, claims both paid jobs by sliding and
-drops each from `/jobs/:jobId` (both start inside 48 hours, so the real code bars him for a week). The
-queue is not consumed here, so no alert or notice is sent.
+diary, with Dev as a second eligible handyman; both sign in through the stub provider as `picks` and
+`picksRival`). Three jobs nobody holds are drafted under `quoting.customer_picks` (on only while they are
+drafted, then back off, so no other journey's quotes change), posted with `postJobToFeed` well before the
+other posts, and exposed on `/__e2e/fixture` as `picks`: one not booked yet and two paid at Handy's price
+(the customer books them through the price page's `bookInstant` route and the fake provider's signed
+payment webhook, which books each to Dev, the nearer, who hands it back through the Feed's own route). He
+times the parts of the unbooked job, sees his times beside Handy's with no price to set or send, claims
+both paid jobs by sliding and drops each from `/jobs/:jobId` (both start inside 48 hours, so the real code
+bars him for a week). The queue is not consumed here, so no alert or notice is sent.
 
 A fourth job is there to be looked at, not played: `picks.priced` on `/__e2e/fixture`, the three-part
 job of `seedFeedJobFixture` (decking tiles, a door and a hallway floor), not booked yet, with every field

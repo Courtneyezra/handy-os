@@ -31,8 +31,10 @@ tracker and the web form:
   and the total. A paid job has his pay and the customer's day on page one and ends on the claim,
   made by sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from
   the eye, and the arrow keys move between them, for a keyboard and a screen reader. A job he has
-  claimed is dropped from its own page (`FeedPicks.tsx` keeps the drop warning and the materials at
-  cost).
+  claimed, or was booked straight into, is given back from its own page (`FeedPicks.tsx`, which also
+  keeps the materials at cost): while his time to hand a booked job back runs, the control says Hand
+  it back, names the time and carries no penalty; after it, or on a claimed job, it is Drop this job
+  with its warning. A sheet left open past the time sends nothing until he has seen the warning.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
   with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
   gallery), and takes any post down after asking once.

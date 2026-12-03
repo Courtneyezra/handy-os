@@ -100,7 +100,7 @@ drafted quote. The V1 journeys that told only that story are deleted; those whos
 (an enquiry to a booked day, the diary, the money after the visit, Ben's manual price) are rewritten for
 customer picks and carry `pending` (always starting `Customer picks: `) until their door plays them.
 The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claimed` are a job scoped with confidence, one
-whose scope is not, and a paid instant booking two days out claimed by Dev, each with the same invented cast of
+whose scope is not, and a paid instant booking two days out that Dev holds, his time to hand it back over, each with the same invented cast of
 handymen described in the journeys' notes; `apps/api/src/picks-journeys.test.ts` builds them.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
@@ -409,8 +409,9 @@ Ben's sign-off on the property, and an invoice delivered after STOP.
 collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
 and a verified bank transfer recorded once and visible in the handyman's app. These quote-page
 journeys, `ben-manual-quote-to-deposit` and the end-to-end journeys are pending under customer picks:
-each now starts from Handy's price page and a handyman's claim (`booking-from-handyman-diary` on a
-day the handyman's diary has free), and their doors still play the old approval.
+each now starts from Handy's price page, whose payment books the paid day (in
+`booking-from-handyman-diary`, to the handyman whose diary has the day free), and their doors still play
+the old approval.
 
 The call journey also verifies the masked caller identity and that the transcript turn carries
 the job ID. The inbound journey drives the assignee and business fallback callbacks before

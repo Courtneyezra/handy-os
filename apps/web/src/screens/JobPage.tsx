@@ -2,7 +2,7 @@
  * The handyman's one page for a job, at /jobs/:jobId, which is where the WhatsApp and push links
  * land. A handyman sees the quote to check when he has a draft of his, else the job sheet; anyone
  * else (or a viewer who is not the handyman) is the job sheet, unchanged. A job he claimed from the
- * Feed carries a way to give it back at the bottom.
+ * Feed, or that a payment booked him, carries a way to give it back at the bottom.
  */
 import { useRoute } from '../api/hooks';
 import { DropClaim } from './FeedPicks';
@@ -23,7 +23,7 @@ export function JobPage({
   canDecide?: boolean;
 }) {
   const sheet = <JobSheet jobId={jobId} backHref={backHref} canDecide={canDecide} />;
-  // A job he claimed from the Feed: he can give it back from here, with the same warning.
+  // A job he holds from the Feed: he can give it back from here, with the same warning.
   const mine = useRoute('feedMine', undefined, { enabled: handyman });
   const claim = mine.data?.items.find(
     (item) => item.picks.jobId === jobId && item.picks.state === 'claimed' && item.picks.yourClaim,
@@ -35,7 +35,7 @@ export function JobPage({
       {body}
       {claim?.picks.yourClaim && (
         <div className="hs-stack hp-jobdrop">
-          <DropClaim postId={claim.postId} dropBars={claim.picks.yourClaim.dropBars} />
+          <DropClaim postId={claim.postId} claim={claim.picks.yourClaim} />
         </div>
       )}
     </>

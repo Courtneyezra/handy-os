@@ -1,10 +1,11 @@
 /**
- * Who holds a job: the one writer of a job's lead, for customer picks (a handyman claims a paid job
- * or is picked by the customer, `./picks`) and for Ben placing a job by hand.
+ * Who holds a job: the one writer of a job's lead, for customer picks (a paid job booked to the
+ * handyman holding its day, claimed by one, or picked by the customer, `./picks`) and for Ben
+ * placing a job by hand.
  *
  *   assignLead        make a handyman the job's lead, with everything that comes with it
  *   releaseLead       let the lead go, and return contact to the desk when nothing else holds it
- *   bookPaidDay       book the day a paid claim holds in the diary of the handyman who takes it
+ *   bookPaidDay       book the day a paid claim holds in the diary of the handyman who gets it
  *   assignByOperator  Ben places a job with a handyman himself
  *
  * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
@@ -118,6 +119,8 @@ export async function liveLead(scope: BusinessScope, jobId: string): Promise<str
 export interface AssignLeadOptions {
   /** Tell the customer his first name now (ruling 276). False while the customer is still paying. */
   tellCustomer?: boolean;
+  /** Send him the notice that someone else placed him. False when a fuller notice goes instead. */
+  tellHandyman?: boolean;
 }
 
 /**
@@ -187,7 +190,7 @@ export async function assignLead(
     now,
   );
   // He took it himself (a claim): nothing to tell him. Placed by Ben or picked by the customer: told.
-  if (input.by !== partyActor(input.contractorPartyId))
+  if (options.tellHandyman !== false && input.by !== partyActor(input.contractorPartyId))
     await enqueueJob(
       scope,
       {
