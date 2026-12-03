@@ -2598,7 +2598,13 @@ export async function startManualQuote(
  * it at that price and is asked nothing.
  */
 async function priceDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
-  if (!(await liveLeadPartyId(scope, jobId))) {
+  if (await liveLeadPartyId(scope, jobId)) {
+    // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
+    // the operator its `quote_economics` card.
+    const { pricing } = (await loadQuoteVersion(scope, versionId))!;
+    const record = pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
+    if (record.marginCheckPassed === false && record.economics?.grandfathered !== true) return;
+  } else {
     // The draft goes when Ben places the job (`sendHandyPrice`).
     const card = await openException(scope, exceptionKey.unassigned(jobId));
     if (card?.reason === 'nobody_to_offer') return;
@@ -3653,6 +3659,7 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
     idempotencyKey: `quote.version_approved:${versionId}`,
     occurredAt: now,
   });
+  await flagReceiptsOnVersion(scope, versionId, current.jobId, PICKS_APPROVER);
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
 }

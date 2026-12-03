@@ -12,7 +12,7 @@ import {
 } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor, type JobStage } from '@handy-os/contracts';
+import { partyActor, systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -31,6 +31,7 @@ import {
   decideHeldQuote,
   acceptOfferedQuote,
   approveForPicks,
+  setQuotingSetting,
 } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import {
@@ -58,6 +59,11 @@ const now = () => at;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  // Handy's price goes as its draft lands. These tests need drafts still undelivered, so every price
+  // is over the line Ben checks first.
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setQuotingSetting(scope, 'quoting.review_line_pence', 10_000, systemActor('test')),
+  );
   reset = await snapshotTestDatabase(t);
 });
 beforeEach(async () => {
@@ -277,11 +283,7 @@ it.each([
   ).toEqual([{ scope: expectedScope, lifted_at: null }]);
 });
 
-/**
- * The seeded handyman holds the job, so a draft waits for him to approve it rather than going out
- * at once at Handy's price (customer picks sends a draft on a job nobody holds with nobody
- * approving it). Holding it twice changes nothing.
- */
+/** The seeded handyman holds the job. Holding it twice changes nothing. */
 async function holdJob(jobId: string) {
   await withBusiness(t.db, seeded.first, async (scope) => {
     const [held] = await scope.tx
@@ -398,7 +400,7 @@ function model(
           },
           {
             tool: 'submit_build',
-            input: { lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }] },
+            input: { lines: [{ lineIndex: 0, time: { minutes: 240, confidence: 'high' }, materials: [] }] },
           },
           await fakePrice.structured({
             task: 'price_lines',
@@ -448,7 +450,7 @@ it.each([
   const approved = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, version.id));
   expect(approved).toMatchObject({
     status: 'approved',
-    approvedBy: partyActor(seeded.first.parties.contractor),
+    approvedBy: partyActor(seeded.first.parties.operator),
   });
   expect(
     await deliverApprovedQuote(t.db, seeded.first, {
@@ -1076,11 +1078,23 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
     let version = quote!.current!;
     if (status === 'held') {
       await holdJob(version.jobId);
-      const held = await approveOrEditQuote(t.db, seeded.first, {
+      await approveOrEditQuote(t.db, seeded.first, {
         versionId: version.id,
         byPartyId: seeded.first.parties.operator,
-        edit: { lines: [{ lineKey: version.lines[0]!.lineKey, minutes: 400 }] },
-        sentToOperator: [version.lines[0]!.lineKey],
+      });
+      const held = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: version.id,
+        byPartyId: seeded.first.parties.contractor,
+        kind: 'extra_work',
+        edit: {
+          lines: [
+            {
+              lineKey: 'extra_1',
+              add: { title: 'Fit another blind', category: 'curtain_blinds', minutes: 40 },
+            },
+          ],
+        },
+        sentToOperator: ['extra_1'],
       });
       expect(held.status).toBe('held');
       version = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, held.versionId)))!;

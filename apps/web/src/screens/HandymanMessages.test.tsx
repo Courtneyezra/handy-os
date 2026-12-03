@@ -3,11 +3,11 @@ import type { HandymanConversation } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { job, meAs, minutesAgo, offerCard } from '../test/fixtures';
+import { meAs, minutesAgo, offerCard } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('contractor'));
-const WORK = answer('handymanWork', { offers: [offerCard(1)], toApprove: [], quoted: [], booked: [] });
+const WORK = answer('handymanWork', { offers: [offerCard(1)], quoted: [], booked: [] });
 const JOB = '00000000-0000-4000-8000-000000000004';
 const row = (over: Partial<HandymanConversation> = {}): HandymanConversation => ({
   jobId: JOB,
@@ -109,16 +109,14 @@ describe('Messages inbox', () => {
     expect(within(bar).queryByLabelText(/need a reply/)).not.toBeInTheDocument();
   });
 
-  it('counts current offers and quotes, excludes expired offers, and opens My work from its tab', async () => {
+  it('counts current offers, excludes expired offers, and opens My work from its tab', async () => {
     const expired = offerCard(2, { expiresAt: minutesAgo(1) });
-    const quote = { ...job(3), customerName: 'Test Customer', assignedAt: minutesAgo(30) };
     const { path } = renderApp({
       at: '/messages',
       answers: {
         ...ME,
         ...answer('handymanWork', {
           offers: [offerCard(1), expired],
-          toApprove: [quote],
           quoted: [],
           booked: [],
         }),
@@ -126,7 +124,7 @@ describe('Messages inbox', () => {
       },
     });
     expect(await screen.findByText('No conversations yet')).toBeInTheDocument();
-    expect(screen.getByLabelText('2 need you')).toHaveTextContent('2');
+    expect(screen.getByLabelText('1 need you')).toHaveTextContent('1');
     await userEvent.click(
       within(screen.getByRole('navigation', { name: 'Your app' })).getByRole('link', { name: /Work$/ }),
     );
@@ -142,23 +140,5 @@ describe('Messages inbox', () => {
       expect(calls.map((call) => call.path)).toEqual(['/v1/me']);
       unmount();
     }
-  });
-
-  it('opens the quote check from the card of a customer whose quote is drafted', async () => {
-    const drafted = row({ needsReply: false, quoteToCheck: true });
-    const other = row({
-      jobId: '00000000-0000-4000-8000-000000000005',
-      customerName: 'Jordan Sample',
-      needsReply: false,
-    });
-    renderApp({
-      at: '/messages',
-      answers: { ...ME, ...WORK, ...answer('handymanInbox', { conversations: [drafted, other] }) },
-    });
-    const open = await screen.findByRole('link', { name: /Your quote to Alex Sample is drafted/ });
-    expect(open).toHaveTextContent('Open quote');
-    expect(open).toHaveAttribute('href', `/jobs/${JOB}`);
-    // Only the customer with a draft waiting carries it.
-    expect(screen.getAllByRole('link', { name: /is drafted/ })).toHaveLength(1);
   });
 });

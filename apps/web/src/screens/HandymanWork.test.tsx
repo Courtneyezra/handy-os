@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The handyman's work: his offers, quotes, and booked jobs in groups, each card opening the one job page. */
+/** The handyman's work: their quoted and booked jobs in groups, each card opening the one job page. */
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -9,9 +9,8 @@ import { ukDayOf } from '../quote/format';
 import { weekDays } from './WeekStrip';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
-/** Which of the three fixed tabs a group sits under. */
+/** Which of the two fixed tabs a group sits under. */
 const TAB_OF: Record<string, string> = {
-  'Quotes to check': 'To do',
   Quoted: 'Waiting',
   'With the customer': 'Waiting',
   'With Handy': 'Waiting',
@@ -32,32 +31,9 @@ const section = (name: string) => {
   return screen.getByRole('region', { name });
 };
 const work = (over: Partial<Parameters<typeof answer<'handymanWork'>>[1]> = {}) =>
-  answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [], ...over });
+  answer('handymanWork', { offers: [], quoted: [], booked: [], ...over });
 
 describe('the handyman’s work', () => {
-  it.each([
-    ['nothing waiting', [], 'Nothing needs you.'],
-    ['quote to check', [assigned(2)], '1 need you'],
-  ] as const)('keeps today’s booking in the glance line with %s', async (_label, toApprove, lead) => {
-    renderApp({
-      at: '/work',
-      answers: {
-        ...ME,
-        ...work({
-          toApprove: [...toApprove],
-          booked: [
-            assigned(4, {
-              title: 'Fit a worktop',
-              bookingDay: ukDayOf(new Date()),
-              bookingDays: [ukDayOf(new Date())],
-            }),
-          ],
-        }),
-      },
-    });
-    expect(await screen.findByText(`${lead} · today, fit a worktop`)).toBeInTheDocument();
-  });
-
   it.each([true, false])(
     'uses booked-day membership for the glance and date badge (working today: %s)',
     async (workingToday) => {
@@ -86,12 +62,12 @@ describe('the handyman’s work', () => {
       const card = within(section('Booked')).getByRole('link');
       const badge = within(card).getByLabelText(workingToday ? today : firstDay);
       if (workingToday) {
-        expect(screen.getByText('Nothing needs you. · today, fit a worktop')).toBeInTheDocument();
+        expect(screen.getByText('Today, fit a worktop')).toBeInTheDocument();
         expect(badge).toHaveTextContent('Today');
         expect(badge).toHaveTextContent(String(new Date(`${today}T12:00:00Z`).getUTCDate()));
         expect(badge).toHaveClass('today');
       } else {
-        expect(screen.getByText('Nothing needs you.')).toBeInTheDocument();
+        expect(screen.getByText('Nothing booked today.')).toBeInTheDocument();
         expect(badge).not.toHaveTextContent('Today');
         expect(badge).not.toHaveClass('today');
       }
@@ -182,33 +158,15 @@ describe('the handyman’s work', () => {
     expect(days[1]).toHaveClass('t-booked', 'b-booked');
   });
 
-  it('groups quotes to check and booked jobs, and each card opens the job page', async () => {
-    const quote = assigned(2, { title: 'Fix the dripping kitchen tap' });
+  // The captain, 3 Dec 2026: only Handy's AI or Ben prices, so nothing here waits on a handyman.
+  it('opens on booked jobs, keeps quoted ones under Waiting, and each card opens the job page', async () => {
     const booked = assigned(4, { title: 'Fit a new kitchen worktop' });
     const quoted = assigned(3, { title: 'Re-grout the bathroom tiles' });
-    renderApp({
-      at: '/work',
-      answers: {
-        ...ME,
-        ...work({ toApprove: [quote], booked: [booked], quoted: [quoted] }),
-      },
-    });
+    renderApp({ at: '/work', answers: { ...ME, ...work({ booked: [booked], quoted: [quoted] }) } });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
-    // Three tabs that never move, each with its count; To do is open first.
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'To do1',
-      'Waiting1',
-      'Booked1',
-    ]);
-    expect(screen.getByRole('tab', { name: /^To do/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
-      'Quotes to check1',
-    ]);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Booked1', 'Waiting1']);
+    expect(screen.getByRole('tab', { name: /^Booked/ })).toHaveAttribute('aria-selected', 'true');
 
-    expect(within(section('Quotes to check')).getByRole('link')).toHaveAttribute(
-      'href',
-      `/jobs/${quote.jobId}`,
-    );
     expect(within(section('Booked')).getByRole('link')).toHaveAttribute('href', `/jobs/${booked.jobId}`);
     expect(within(section('With the customer')).getByRole('link')).toHaveAttribute(
       'href',
@@ -301,16 +259,13 @@ describe('the handyman’s work', () => {
       answers: {
         ...ME,
         ...work({
-          toApprove: [assigned(2, { title: 'Quote check', thumbnailUrl: '/quote.jpg' })],
           booked: [later, earlier],
-          verifying: [verifying],
+          verifying: [{ ...verifying, thumbnailUrl: '/check.jpg' }],
         }),
       },
     });
 
     await screen.findByRole('tablist', { name: 'My work' });
-    const quotes = within(section('Quotes to check'));
-    expect(quotes.getByRole('link').querySelector('img')).toHaveAttribute('src', '/quote.jpg');
     const booked = within(section('Booked'));
     expect(booked.getAllByRole('link').map((link) => link.textContent)).toEqual([
       expect.stringContaining('Earlier booking'),
@@ -319,52 +274,29 @@ describe('the handyman’s work', () => {
     expect(booked.getByRole('link', { name: /Earlier booking/ })).toHaveTextContent(
       'Morning · Nottingham NG2',
     );
-    expect(within(section('Done · being paid')).getByRole('link')).toHaveTextContent('Payment check');
+    const checking = within(section('Done · being paid')).getByRole('link');
+    expect(checking).toHaveTextContent('Payment check');
+    expect(checking.querySelector('img')).toHaveAttribute('src', '/check.jpg');
   });
 
-  it('lists what is already his when nothing is offered, with the customer named', async () => {
+  // The captain, 3 Dec 2026: only Handy's AI or Ben prices.
+  it('lists a job still to be priced as with Handy, beside what is booked', async () => {
     renderApp({
       at: '/work',
       answers: {
         ...ME,
         ...work({
-          toApprove: [
-            assigned(2, {
-              title: 'Fix the dripping kitchen tap',
-              estimatedMinutes: 90,
-              photoCount: 1,
-              materialCount: 0,
-            }),
-          ],
+          withDesk: [assigned(2, { title: 'Fix the dripping kitchen tap', quoteAttention: 'pricing' })],
           booked: [assigned(4, { title: 'Fit a new kitchen worktop' })],
         }),
       },
     });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
-    const toCheck = within(section('Quotes to check')).getByRole('listitem');
-    expect(toCheck).toHaveTextContent('Fix the dripping kitchen tap');
-    expect(toCheck).toHaveTextContent('Ready for your check');
-    expect(within(toCheck).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
     expect(within(section('Booked')).getByRole('listitem')).toHaveTextContent('Fit a new kitchen worktop');
+    const waiting = within(section('With Handy')).getByRole('listitem');
+    expect(waiting).toHaveTextContent('Fix the dripping kitchen tap');
+    expect(waiting).toHaveTextContent('Handy is pricing this. The customer does not have it yet.');
     expect(screen.queryByRole('region', { name: 'With the customer' })).not.toBeInTheDocument();
-  });
-
-  it('shows a drafted quote as a card: who it is for, the jobs, the area and what he would earn', async () => {
-    const drafted = assigned(2, {
-      title: 'Extractor fan, wardrobe door, smoke alarms',
-      customerName: 'Sam Sample',
-      area: 'Sherwood NG5',
-      quoteDraft: { lineCount: 3, payPence: 10800 },
-    });
-    renderApp({ at: '/work', answers: { ...ME, ...work({ toApprove: [drafted] }) } });
-    // The same card as every other job: the job as its title, then who, how many and where, then his pay.
-    const card = await screen.findByRole('link', { name: /Extractor fan, wardrobe door, smoke alarms/ });
-    expect(card).toHaveAttribute('href', `/jobs/${drafted.jobId}`);
-    expect(card).toHaveTextContent('Sam Sample · 3 jobs · Sherwood NG5');
-    expect(card).toHaveTextContent("You'd earn £108.00");
-    // His pay is the only money on it.
-    expect(card.textContent?.match(/£/g)).toHaveLength(1);
-    expect(card).not.toHaveTextContent(/deposit|VAT|total/i);
   });
 
   it('says so when there is nothing at all, and offers his day', async () => {
@@ -398,14 +330,14 @@ describe('the handyman’s work', () => {
     const answers: Record<string, unknown> = { ...ME, '/v1/handyman/work': refusal(500, 'internal') };
     renderApp({ at: '/work', answers });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your work.');
-    Object.assign(answers, work({ toApprove: [assigned(2)] }));
+    Object.assign(answers, work({ booked: [assigned(4)] }));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(
-      await within(await screen.findByRole('region', { name: 'Quotes to check' })).findByRole('listitem'),
+      await within(await screen.findByRole('region', { name: 'Booked' })).findByRole('listitem'),
     ).toBeInTheDocument();
     cleanup();
   });
-  it('keeps held and undelivered quotes with Handy without counting them as needing the handyman', async () => {
+  it('keeps held and undelivered quotes with Handy', async () => {
     renderApp({
       at: '/work',
       answers: {
@@ -421,11 +353,6 @@ describe('the handyman’s work', () => {
     const group = await found('With Handy');
     expect(group).toHaveTextContent('Ben is checking a change. The customer does not have it yet.');
     expect(group).toHaveTextContent('Approved · customer link not sent. Handy needs to send the link.');
-    expect(
-      within(group)
-        .getAllByRole('link')
-        .every((link) => link.getAttribute('href')?.endsWith('/quote')),
-    ).toBe(true);
-    expect(screen.getByText('Nothing needs you.')).toBeInTheDocument();
+    expect(within(group).getAllByRole('link')).toHaveLength(2);
   });
 });

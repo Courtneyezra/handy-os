@@ -16,7 +16,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { openException } from '@handy-os/desk';
 import { PermissionDeniedError } from '@handy-os/identity';
 import { contributionSales, loadVatAccounting, pricedLine } from '@handy-os/money';
@@ -41,6 +41,7 @@ import {
   QuotingSettingError,
   setQuotingSetting,
   loadPriceFactors,
+  DEFAULT_REVIEW_LINE_PENCE,
 } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
@@ -190,7 +191,7 @@ describe('the quote agent’s draft', () => {
     expect(drafted).toMatchObject({ created: true, versionNo: 1 });
   });
 
-  it('is priced at his rate card, carries its open questions and each tier’s price and days, and waits for him', async () => {
+  it('is priced at his rate card, carries its open questions and each tier’s price and days, and goes to the customer', async () => {
     const jobId = await newJob(seeded.first);
     const drafted = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
     expect(drafted).toMatchObject({ versionNo: 1, created: true });
@@ -199,7 +200,8 @@ describe('the quote agent’s draft', () => {
     ))!;
     // 1.5 hours at plumbing's £77 and a £8.99 cartridge at 27%: £115.50 + £11.42, to the pound.
     expect(version).toMatchObject({
-      status: 'draft',
+      status: 'approved',
+      approvedBy: PICKS_APPROVER,
       totalPence: 12700,
       labourPence: 11550,
       materialsPence: 1142,
@@ -234,12 +236,12 @@ describe('the quote agent’s draft', () => {
       windowDays: 14,
     });
     expect(flex.tiers[2]!.days[0]!.routeReason).toMatch(/adds about 6 minutes' drive/);
-    // He holds the job, so the draft goes to him to approve.
+    // The captain, 3 Dec 2026: only Handy's AI or Ben prices, so a held job's price goes as any other.
     const queued = await t.admin<{ dedupe_key: string }>(
       'select dedupe_key from queue.jobs where business_id = $1',
       [seeded.first.businessId],
     );
-    expect(queued.map((q) => q.dedupe_key)).toContain(`handyman.quote_to_approve:${drafted.versionId}`);
+    expect(queued.map((q) => q.dedupe_key)).toContain(`quote.send_link:${drafted.versionId}`);
 
     // The same attempt again writes nothing.
     const again = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
@@ -665,10 +667,6 @@ describe('the quote agent’s draft', () => {
         flexDays: { pick_a_day: offered, flex: offered, relax: offered },
       }),
     );
-    await approveOrEditQuote(t.db, seeded.first, {
-      versionId: draft.versionId,
-      byPartyId: seeded.first.parties.operator,
-    });
     let previous = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, draft.versionId),
     ))!;
@@ -733,8 +731,13 @@ describe('the quote agent’s draft', () => {
     }
   });
 
-  it('marks every line approved when the handyman approves it', async () => {
+  it('marks every line approved when Ben approves a price held for them', async () => {
     const jobId = await newJob(seeded.first);
+    const reviewLine = (pence: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
+      );
+    await reviewLine(10_000);
     const drafted = await draftAgentQuote(
       t.db,
       seeded.first,
@@ -750,6 +753,7 @@ describe('the quote agent’s draft', () => {
         ],
       }),
     );
+    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     // Nothing is sent for a version nobody approved.
     const providers = createFakeProviders();
     expect(
@@ -795,6 +799,12 @@ describe('the quote agent’s draft', () => {
       now,
     );
     expect(approved.status).toBe('approved');
+    const reserve = (reserveBps: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps }, TEST),
+      );
+    // With the whole price reserved the longer edit falls short of its costs, so it is held.
+    await reserve(10_000);
     const held = await approveOrEditQuote(
       t.db,
       seeded.first,
@@ -802,10 +812,10 @@ describe('the quote agent’s draft', () => {
         versionId: approved.versionId,
         byPartyId: seeded.first.parties.operator,
         edit: { lines: [{ lineKey: 'line-1', minutes: 180 }] },
-        sentToOperator: ['line-1'],
       },
       now,
     );
+    await reserve(DEFAULT_COST_ASSUMPTIONS.reserveBps);
     expect(held.status).toBe('held');
     const refresh = (versionId: string, minutes: number) =>
       retainQuoteFlexDays(
@@ -999,14 +1009,29 @@ describe('a change to the work on a quote a handyman once approved', () => {
     ).map((v) => [v.id, v.status]);
   const inScope = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business(), work);
 
+  /** A version's row as an earlier release left it, written with the event every change carries. */
+  async function asRecorded(versionId: string, columns: SQL) {
+    await inScope(async (scope) => {
+      const view = (await loadQuoteVersion(scope, versionId))!;
+      await scope.tx.execute(
+        sql`update quote_versions set ${columns} where business_id = ${scope.businessId} and id = ${versionId}`,
+      );
+      await appendEvent(scope, {
+        type: 'quote.clarified',
+        actor: TEST,
+        subjectId: versionId,
+        jobId: view.jobId,
+        payload: { quoteId: view.quoteId, versionNo: view.versionNo },
+        idempotencyKey: `test:recorded:${versionId}:${randomUUID()}`,
+      });
+    });
+  }
+
   /** A price its job's handyman approved while handymen still priced, as the record keeps it. */
   async function approvedQuote() {
     const jobId = await newJob(business());
     const drafted = await draftAgentQuote(t.db, business(), draftInput(jobId, { openQuestions: [] }));
-    await t.admin('update quote_versions set approved_by = $1 where id = $2', [
-      partyActor(business().parties.contractor),
-      drafted.versionId,
-    ]);
+    await asRecorded(drafted.versionId, sql`approved_by = ${partyActor(business().parties.contractor)}`);
     return { jobId, approvedId: drafted.versionId };
   }
 
@@ -1054,12 +1079,22 @@ describe('a change to the work on a quote a handyman once approved', () => {
 
   it('is Ben’s to approve where it was left waiting beside that price, and the handyman is refused', async () => {
     const { jobId, approvedId } = await approvedQuote();
-    const left = await draftAgentQuote(t.db, business(), withHandle(jobId, approvedId, 'change-1'));
-    // The two versions as the record held them while a handyman was still to decide the change.
-    await t.admin("update quote_versions set status = 'revision', approved_by = null where id = $1", [
-      left.versionId,
-    ]);
-    await t.admin("update quote_versions set status = 'approved' where id = $1", [approvedId]);
+    // The two versions as the record held them while a handyman was still to decide the change: it was
+    // written beside the approved price, which it had not replaced.
+    await asRecorded(approvedId, sql`status = 'superseded'`);
+    const reviewLine = (pence: number) =>
+      withBusiness(t.db, business(), (scope) =>
+        setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
+      );
+    // Nor had it been approved: held here for Ben's check, so nothing approves it as it is written.
+    await reviewLine(10_000);
+    const left = await draftAgentQuote(t.db, business(), {
+      ...withHandle(jobId, approvedId, 'change-1'),
+      sourceVersionId: undefined,
+    });
+    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
+    await asRecorded(left.versionId, sql`status = 'revision', approved_by = null, approved_at = null`);
+    await asRecorded(approvedId, sql`status = 'approved'`);
 
     await expect(
       approveOrEditQuote(t.db, business(), {
@@ -1205,6 +1240,7 @@ describe('the final economic issue gate', () => {
       const before = (await withBusiness(t.db, seeded.first, (scope) =>
         loadQuoteVersion(scope, draft.versionId),
       ))!;
+      expect(before.status).toBe('draft');
       expect(before.pricing).toMatchObject({
         marginCheckPassed: false,
         economics: { base: { passed: false, assumptions: DEFAULT_COST_ASSUMPTIONS } },
@@ -1362,12 +1398,8 @@ it('falls back from an uneconomic draft bundle discount to its standard price an
 
 it('holds a non-viable newly priced extra-work offer for the desk without replacing the agreed quote', async () => {
   const draft = await draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first)));
-  const approved = await approveOrEditQuote(t.db, seeded.first, {
-    versionId: draft.versionId,
-    byPartyId: seeded.first.parties.operator,
-  });
   const original = (await withBusiness(t.db, seeded.first, (scope) =>
-    loadQuoteVersion(scope, approved.versionId),
+    loadQuoteVersion(scope, draft.versionId),
   ))!;
   try {
     await withBusiness(t.db, seeded.first, (scope) =>
@@ -1378,7 +1410,7 @@ it('holds a non-viable newly priced extra-work offer for the desk without replac
       ),
     );
     const held = await approveOrEditQuote(t.db, seeded.first, {
-      versionId: approved.versionId,
+      versionId: draft.versionId,
       byPartyId: seeded.first.parties.contractor,
       kind: 'extra_work',
       edit: {
@@ -1406,7 +1438,7 @@ it('holds a non-viable newly priced extra-work offer for the desk without replac
       }),
     ).rejects.toBeInstanceOf(QuoteEconomicsError);
     const stillAgreed = (await withBusiness(t.db, seeded.first, (scope) =>
-      loadQuoteVersion(scope, approved.versionId),
+      loadQuoteVersion(scope, draft.versionId),
     ))!;
     expect(stillAgreed.status).toBe('approved');
     expect(stillAgreed.totalPence).toBe(original.totalPence);

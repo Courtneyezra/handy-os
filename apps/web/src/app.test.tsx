@@ -26,7 +26,7 @@ const navLabels = () =>
     .getAllByRole('link')
     .map((link) => link.textContent);
 
-const EMPTY_WORK = answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] });
+const EMPTY_WORK = answer('handymanWork', { offers: [], quoted: [], booked: [] });
 const EMPTY_QUEUE = {
   ...answer('deskExceptions', { items: [] }),
   ...answer('deskHome', emptyDeskHome()),
@@ -243,7 +243,7 @@ describe('signing out', () => {
       at: '/me',
       answers: {
         ...answer('me', meAs('contractor')),
-        ...answer('handymanWork', { offers: [offerCard(1)], toApprove: [], quoted: [], booked: [] }),
+        ...answer('handymanWork', { offers: [offerCard(1)], quoted: [], booked: [] }),
       },
     });
     expect(await screen.findByRole('heading', { name: 'Me' })).toBeInTheDocument();

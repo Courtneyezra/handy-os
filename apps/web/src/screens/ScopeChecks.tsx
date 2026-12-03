@@ -1,4 +1,4 @@
-/** Intake assumptions and exclusions the handyman should verify before sending the quote. */
+/** Intake assumptions and exclusions, for whoever reads the job sheet. */
 import type { JobSheet } from '@handy-os/contracts';
 
 type ScopeLine = NonNullable<JobSheet['scope']['lines']>[number];
@@ -9,14 +9,14 @@ export function ScopeChecks({ lines }: { lines?: readonly ScopeLine[] }) {
 
   return (
     <section className="hs-stack" aria-labelledby="scope-checks-title">
-      <h2 id="scope-checks-title">Check before sending</h2>
-      <p>Verify these intake notes before you send the quote.</p>
+      <h2 id="scope-checks-title">What the price assumes</h2>
+      <p>Noted when the job was taken in.</p>
       {checked.map((line) => (
         <div className="hs-stack" key={line.description}>
           <h3>{line.description}</h3>
           {line.assumptions.length > 0 && (
             <div>
-              <b>Assumptions to check</b>
+              <b>Assumptions</b>
               <ul>
                 {line.assumptions.map((note) => (
                   <li key={note}>{note}</li>

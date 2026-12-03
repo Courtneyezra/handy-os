@@ -192,6 +192,7 @@ async function draftedJob(
   business: SeededBusiness = seeded.first,
   llm: FakeModel = goodModel(),
   job: Parameters<typeof newJob>[1] = {},
+  { heldForBen = true } = {},
 ) {
   const jobId = await newJob(business, job);
   // Handy's price goes as its draft lands, so a draft that waits for a decision is one over the line
@@ -200,7 +201,7 @@ async function draftedJob(
     withBusiness(t.db, business, (scope) =>
       setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
     );
-  await reviewLine(10_000);
+  if (heldForBen) await reviewLine(10_000);
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
@@ -209,6 +210,26 @@ async function draftedJob(
   );
   await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   return { jobId, ...drafted, llm };
+}
+
+/** Handy's price as it goes to the customer: the quote that stands on a job where extra work is found. */
+const standingQuote = () => draftedJob(seeded.first, goodModel(), {}, { heldForBen: false });
+
+/** The operator's change that leaves the price short of its costs: a change of the quote itself waits. */
+async function heldChange(versionId: string, lines: unknown[]) {
+  const { settings } = await withBusiness(t.db, seeded.first, loadPricingSettings);
+  try {
+    await setPricingSetting(seeded.first, 'handymanLabourSharePercent', 100);
+    const held = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.operator,
+      edit: { lines },
+    });
+    expect(held.status).toBe('held');
+    return held;
+  } finally {
+    await setPricingSetting(seeded.first, 'handymanLabourSharePercent', settings.handymanLabourSharePercent);
+  }
 }
 
 const version = (business: SeededBusiness, versionId: string) =>
@@ -315,6 +336,7 @@ describe('the engine’s draft', () => {
     expect(await eventsAbout(quoteId)).toEqual([{ type: 'quote.opened', actor: 'agent:pricing-engine' }]);
     expect(await eventsAbout(versionId)).toEqual([
       { type: 'quote.version_drafted', actor: 'agent:pricing-engine' },
+      { type: 'quote.version_held_for_review', actor: 'agent:picks' },
     ]);
     for (const line of draft.lines)
       expect(await eventsAbout(line.id)).toEqual([
@@ -417,7 +439,7 @@ describe('the engine’s draft', () => {
     expect((await jobQuote(seeded.first, first.jobId))?.current?.id).toBe(rescoped.versionId);
   });
 
-  it('still drafts when the estimator fails: reference-rate prices, every line flagged, nothing the handyman can approve himself', async () => {
+  it('still drafts when the estimator fails: reference-rate prices, every line flagged, and the price goes', async () => {
     const jobId = await newJob(seeded.first);
     const llm = createFakeModel();
     const drafted = await draftQuoteFromIntake(
@@ -435,14 +457,7 @@ describe('the engine’s draft', () => {
     ]);
     expect(draft.lines[0]?.checkReason).toMatch(/^estimator failed: the model is down/);
 
-    // No line has an AI estimate, so approving it is beyond the handyman: it is held for the operator.
-    const decision = await approveOrEditQuote(t.db, seeded.first, {
-      versionId: drafted.versionId,
-      byPartyId: seeded.first.parties.operator,
-    });
-    expect(decision.status).toBe('held');
-    expect(decision.envelope.breaches.map((b) => b.kind)).toEqual(['no_ai_estimate', 'no_ai_estimate']);
-    expect(decision.totalPence).toBe(draft.totalPence);
+    expect(draft).toMatchObject({ status: 'approved', approvedBy: 'agent:picks' });
   });
 
   it('refuses a job this business does not have', async () => {
@@ -484,6 +499,7 @@ describe('Ben approves or edits', () => {
     });
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
+      'quote.version_held_for_review',
       'quote.version_approved',
     ]);
     // There is nothing left to approve.
@@ -492,7 +508,7 @@ describe('Ben approves or edits', () => {
     ).rejects.toThrow(/already approved/);
   });
 
-  it('changes a time by one step and the materials: the engine recalculates, and the edit is approved', async () => {
+  it('changes a time and the materials: the engine recalculates, and the edit is approved', async () => {
     const { jobId, versionId, llm } = await draftedJob();
     const asked = llm.calls.length;
     const decision = await approveOrEditQuote(t.db, seeded.first, {
@@ -526,7 +542,7 @@ describe('Ben approves or edits', () => {
     expect(tap).toMatchObject({
       minutes: 75,
       aiMinutes: 60,
-      timeSource: 'handyman',
+      timeSource: 'operator',
       priceBasis: 'scaled',
       suggestedPence: 10_875,
       labourPence: 10_900,
@@ -538,7 +554,7 @@ describe('Ben approves or edits', () => {
       ['MAT-PTFE', 2],
       ['MAT-TAP-CART-35', 1],
     ]);
-    // The line he did not touch is exactly what it was.
+    // The line they did not touch is exactly what it was.
     expect(shelves).toMatchObject({
       minutes: 90,
       timeSource: 'model',
@@ -547,8 +563,8 @@ describe('Ben approves or edits', () => {
     });
     expect(edited).toMatchObject({
       status: 'approved',
-      createdBy: partyActor(handyman()),
-      approvedBy: partyActor(handyman()),
+      createdBy: partyActor(operator()),
+      approvedBy: partyActor(operator()),
       supersedesVersionId: versionId,
       envelopeCheck: 'inside',
       labourPence: 22_900,
@@ -567,10 +583,11 @@ describe('Ben approves or edits', () => {
     expect((await jobQuote(seeded.first, jobId))?.current?.id).toBe(decision.versionId);
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
+      'quote.version_held_for_review',
       'quote.version_superseded',
     ]);
     expect(await eventsAbout(decision.versionId)).toEqual([
-      { type: 'quote.version_approved', actor: partyActor(handyman()) },
+      { type: 'quote.version_approved', actor: partyActor(operator()) },
     ]);
   });
 
@@ -809,13 +826,13 @@ describe('the operator decides', () => {
   const operator = () => seeded.first.parties.operator;
   const heldJob = async () => {
     const drafted = await draftedJob();
-    const held = await approveOrEditQuote(t.db, seeded.first, {
-      versionId: drafted.versionId,
-      byPartyId: seeded.first.parties.operator,
-      edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
-      sentToOperator: ['line_1'],
-    });
-    expect(held.status).toBe('held');
+    const held = await heldChange(drafted.versionId, [
+      { lineKey: 'line_1', minutes: 120 },
+      {
+        lineKey: 'extra_1',
+        add: { title: 'Ease the sticking back door', category: 'door_fitting', minutes: 60 },
+      },
+    ]);
     return { ...drafted, heldVersionId: held.versionId };
   };
 
@@ -877,7 +894,7 @@ describe('the operator decides', () => {
     const quote = await jobQuote(seeded.first, jobId);
     expect(quote).toMatchObject({ current: { id: heldVersionId }, held: null });
     expect(await eventsAbout(heldVersionId)).toEqual([
-      { type: 'quote.version_held', actor: partyActor(handyman()) },
+      { type: 'quote.version_held', actor: partyActor(operator()) },
       { type: 'quote.version_approved', actor: partyActor(operator()) },
     ]);
     expect(
@@ -1064,7 +1081,7 @@ describe('extra work found on site', () => {
   it.each(['operator', 'customer', 'withdraw-held', 'withdraw-offered'] as const)(
     'closes only the terminal proposal economics exception on %s',
     async (path) => {
-      const { versionId, jobId } = await draftedJob();
+      const { versionId, jobId } = await standingQuote();
       const initial = (await withBusiness(t.db, seeded.first, loadPricingSettings)).settings;
       const held = path === 'operator' || path === 'withdraw-held';
       let proposal;
@@ -1118,7 +1135,7 @@ describe('extra work found on site', () => {
       expect(after.pricing).toEqual(before.pricing);
       expect(after.totalPence).toBe(before.totalPence);
       expect(after.lines).toEqual(before.lines);
-      expect((await version(seeded.first, versionId)).status).toBe('draft');
+      expect((await version(seeded.first, versionId)).status).toBe('approved');
       await withBusiness(t.db, seeded.first, async (scope) => {
         expect(await openException(scope, `quote_economics:${proposal.versionId}`)).toBeNull();
         expect(await openException(scope, `quote_economics:${versionId}`)).not.toBeNull();
@@ -1128,7 +1145,7 @@ describe('extra work found on site', () => {
   );
 
   it('offers a new line inside his time steps and leaves the quote that stands', async () => {
-    const { versionId, jobId } = await draftedJob();
+    const { versionId, jobId } = await standingQuote();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
@@ -1138,7 +1155,7 @@ describe('extra work found on site', () => {
     expect(decision.status).toBe('offered');
     expect(decision.envelope.check).toBe('inside');
     expect(await jobQuote(seeded.first, jobId)).toMatchObject({
-      current: { id: versionId, status: 'draft' },
+      current: { id: versionId, status: 'approved' },
       held: null,
     });
     expect(await version(seeded.first, decision.versionId)).toMatchObject({
@@ -1151,7 +1168,7 @@ describe('extra work found on site', () => {
   });
 
   it('holds extra work when he sends a line to Ben, and does not replace the quote that stands', async () => {
-    const { versionId, jobId } = await draftedJob();
+    const { versionId, jobId } = await standingQuote();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
@@ -1165,13 +1182,13 @@ describe('extra work found on site', () => {
       breaches: [{ kind: 'sent_to_operator', lineKey: 'line_1' }],
     });
     expect(await jobQuote(seeded.first, jobId)).toMatchObject({
-      current: { id: versionId, status: 'draft' },
+      current: { id: versionId, status: 'approved' },
       held: { id: decision.versionId, status: 'held' },
     });
   });
 
   it('offers the operator’s extra work too: inside his steps it still waits for the customer', async () => {
-    const { versionId, jobId } = await draftedJob();
+    const { versionId, jobId } = await standingQuote();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: operator(),
@@ -1183,16 +1200,14 @@ describe('extra work found on site', () => {
       status: 'offered',
       approvedBy: partyActor(operator()),
     });
-    expect((await jobQuote(seeded.first, jobId))?.current).toMatchObject({ id: versionId, status: 'draft' });
+    expect((await jobQuote(seeded.first, jobId))?.current).toMatchObject({
+      id: versionId,
+      status: 'approved',
+    });
   });
 
   it('lets the customer accept it, once: the handyman stays the approver and the old quote is superseded', async () => {
-    const { versionId, jobId } = await draftedJob();
-    const standing = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: seeded.first.parties.operator,
-    });
-    expect(standing.status).toBe('approved');
+    const { versionId, jobId } = await standingQuote();
     const offered = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
@@ -1231,8 +1246,7 @@ describe('extra work found on site', () => {
   });
 
   it('lets the customer decline it and leaves the quote that stands', async () => {
-    const { versionId, jobId } = await draftedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: seeded.first.parties.operator });
+    const { versionId, jobId } = await standingQuote();
     const offered = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
@@ -1255,7 +1269,7 @@ describe('extra work found on site', () => {
     const { versionId } = await draftedJob();
     const offered = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
-      byPartyId: handyman(),
+      byPartyId: operator(),
       kind: 'extra_work',
       edit: found('extra-open', 30),
     });
@@ -1360,13 +1374,7 @@ describe('calibration', () => {
     expect(await adjustmentsFor(seeded.first, materials.jobId)).toEqual([]);
 
     const outside = await draftedJob();
-    const held = await approveOrEditQuote(t.db, seeded.first, {
-      versionId: outside.versionId,
-      byPartyId: seeded.first.parties.operator,
-      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
-      sentToOperator: ['line_1'],
-    });
-    expect(held.status).toBe('held');
+    const held = await heldChange(outside.versionId, [{ lineKey: 'line_1', minutes: 90 }]);
     expect(await adjustmentsFor(seeded.first, outside.jobId)).toEqual([
       {
         lineKey: 'line_1',
@@ -1381,7 +1389,6 @@ describe('calibration', () => {
 });
 
 describe('a receipt', () => {
-  const handyman = () => seeded.first.parties.contractor;
   const withReceipt = (documentId: string, minutes?: number) => ({
     lines: [
       {
@@ -1434,7 +1441,7 @@ describe('a receipt', () => {
     await expect(
       approveOrEditQuote(t.db, seeded.first, {
         versionId,
-        byPartyId: handyman(),
+        byPartyId: seeded.first.parties.operator,
         edit: withReceipt(randomUUID()),
       }),
     ).rejects.toBeInstanceOf(QuoteEditRejectedError);
@@ -1443,13 +1450,7 @@ describe('a receipt', () => {
   it('keeps the flag when the quote is held for Ben and he later approves it', async () => {
     const { jobId, versionId } = await draftedJob();
     const documentId = await fileReceipt(seeded.first, jobId);
-    const held = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: seeded.first.parties.operator,
-      edit: withReceipt(documentId, 90),
-      sentToOperator: ['line_1'],
-    });
-    expect(held.status).toBe('held');
+    const held = await heldChange(versionId, withReceipt(documentId, 90).lines);
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         openException(scope, exceptionKey.receiptToCheck(documentId)),

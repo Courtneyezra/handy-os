@@ -146,9 +146,9 @@ export async function quoteWaitFor(
     return { promise: 'review', line: wait.reviewLine };
   if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   // A draft is still to go, and so is Handy's own price, approved by the system, until its link has:
-  // where the desk's turn sends it as its own reply (the founder, 26 Nov 2026), this line never goes beside it (`deliverQuote` in
-  // @handy-os/agents' desk turn); it is said only when that send could not be made on the turn. No
-  // line is said once any version of the quote has gone to her.
+  // where the desk's turn sends it as its own reply (the founder, 26 Nov 2026), this line never goes
+  // beside it (`deliverQuote` in @handy-os/agents' desk turn); it is said only when that send could
+  // not be made on the turn. No line is said once any version of the quote has gone to her.
   if (!version || version.jobId !== input.jobId) return null;
   const onItsWay =
     version.status === 'approved' &&

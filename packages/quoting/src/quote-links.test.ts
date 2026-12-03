@@ -7,7 +7,12 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agentActor, exceptionKey, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { openException, hasPendingQuoteInput, recordAgentDecision } from '@handy-os/desk';
+import {
+  openException,
+  hasPendingQuoteInput,
+  raiseOutsideGuardrails,
+  recordAgentDecision,
+} from '@handy-os/desk';
 import { receiveMessage, holdForWhichJob } from '@handy-os/comms';
 import {
   createTestDatabase,
@@ -18,6 +23,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
+import { DEFAULT_COST_ASSUMPTIONS, setCostAssumptions } from './economics';
 import type { IntakeLine } from './estimator';
 import { approveOrEditQuote, reissueQuote, reviewQuoteScope } from './price-writer';
 import {
@@ -108,11 +114,7 @@ async function approvedQuote(business: SeededBusiness = seeded.first) {
       retryDelayMs: 0,
     },
   );
-  const approved = await approveOrEditQuote(t.db, business, {
-    versionId: drafted.versionId,
-    byPartyId: business.parties.operator,
-  });
-  return { jobId, quoteId: drafted.quoteId, versionId: approved.versionId };
+  return { jobId, quoteId: drafted.quoteId, versionId: drafted.versionId };
 }
 
 const version = (versionId: string, business: SeededBusiness = seeded.first) =>
@@ -260,13 +262,35 @@ describe('reissuing a lapsed quote', () => {
 
   it('replaces an edit held for the operator, and takes its card off the queue', async () => {
     const { versionId } = await approvedQuote();
+    const reserve = (reserveBps: number) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps }, systemActor('test')),
+      );
+    // With the whole price reserved the edit falls short of its costs, so it is held.
+    await reserve(10_000);
     const held = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: seeded.first.parties.operator,
       edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
-      sentToOperator: ['line_1'],
     });
+    await reserve(DEFAULT_COST_ASSUMPTIONS.reserveBps);
     expect(held.status).toBe('held');
+    // The card a held edit left on the queue while a handyman could still send one.
+    const { jobId } = await version(held.versionId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseOutsideGuardrails(scope, {
+        jobId,
+        versionId: held.versionId,
+        handymanPartyId: seeded.first.parties.contractor,
+        estimatedMinutes: 60,
+        proposedMinutes: 120,
+        stepMinutes: 15,
+        maxSteps: 2,
+        reason: 'sent_to_operator',
+        lineKeys: ['line_1'],
+        by: TEST,
+      }),
+    );
     const card = () =>
       withBusiness(t.db, seeded.first, (scope) =>
         openException(scope, exceptionKey.outsideGuardrails(held.versionId)),

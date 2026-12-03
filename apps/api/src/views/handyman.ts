@@ -147,7 +147,7 @@ export async function handymanWork(
       } else if (version?.status === 'approved') {
         list = sentVersions.has(version.id) ? 'quoted' : 'withDesk';
         if (list === 'withDesk') quoteAttention = 'approved_not_sent';
-      } else if (version?.status === 'draft') {
+      } else if (list === 'unquoted' && version?.status === 'draft') {
         list = 'withDesk';
         quoteAttention = 'pricing';
       }

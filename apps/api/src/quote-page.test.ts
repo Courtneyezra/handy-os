@@ -1455,7 +1455,7 @@ describe('the price lock', () => {
 
 describe('book and pay in one step', () => {
   it('holds the date and starts one payment for the deposit', async () => {
-    const { token, jobId } = await quoted();
+    const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
     expect(started).toEqual({
       payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,

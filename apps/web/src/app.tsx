@@ -280,6 +280,7 @@ function ScreenRoutes({
           <HandymanStatements />
         </Gate>
       </Route>
+      <Route path="/jobs/:jobId/quote">{({ jobId }) => <Redirect to={`/jobs/${jobId}`} replace />}</Route>
       <Route path="/jobs/:jobId/messages">
         {({ jobId }) => (
           <Gate me={me} route="handymanThread">

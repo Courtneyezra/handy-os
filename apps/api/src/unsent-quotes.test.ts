@@ -516,7 +516,12 @@ describe('a quote left in draft', () => {
     const [card] = await cardsFor(job.jobId);
     await decide(card!.id, 'sent');
 
-    expect(await versionRow(job.versionId)).toMatchObject({
+    // The approval writes a successor that pays whoever holds the job.
+    const [standing] = await t.admin<{ id: string }>(
+      'select id from quote_versions where business_id = $1 and quote_id = $2 order by version_no desc limit 1',
+      [business.businessId, job.quoteId],
+    );
+    expect(await versionRow(standing!.id)).toMatchObject({
       status: 'approved',
       approved_by: `party:${business.parties.operator}`,
     });

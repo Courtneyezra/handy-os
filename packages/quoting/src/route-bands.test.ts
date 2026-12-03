@@ -28,7 +28,6 @@ import {
 } from './flex-options';
 import { dateRouteChosenOf, payOf } from './pay';
 import {
-  approveOrEditQuote,
   decideQuoteLines,
   draftAgentQuote,
   QuoteLinesFixedError,
@@ -281,15 +280,9 @@ describe("the price writer and Pick a Day's route bands", () => {
   });
 
   it('records the band a booking charges for his pay, clears it for another choice, and refuses a day with none', async () => {
-    const { versionId: draftId } = await drafted({
+    const { versionId } = await drafted({
       pick_a_day: [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)],
     });
-    const { versionId } = await approveOrEditQuote(
-      t.db,
-      business,
-      { versionId: draftId, byPartyId: business.parties.operator },
-      NOW,
-    );
     const customer = partyActor(business.parties.customer);
     await withBusiness(t.db, business, (scope) =>
       decideQuoteLines(scope, { versionId, declined: [], by: customer }),

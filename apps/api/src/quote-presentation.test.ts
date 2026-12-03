@@ -78,8 +78,9 @@ async function served(token: string): Promise<{ body: string; view: QuotePageVie
 }
 const page = async (token: string) => (await served(token)).view;
 
-const quoted = () =>
+const quoted = (options: { heldForBen?: boolean } = {}) =>
   seedQuoteFixture(t.db, business, {
+    ...options,
     handyman,
     choice: { explanation: 'A tap, three shelves and a sticking door, in one visit.', now: NOW },
   });
@@ -212,8 +213,8 @@ describe("the quote page's presentation", () => {
     expect(after.quote!.lines).toEqual(before.quote!.lines);
   }, 120_000);
 
-  it("keeps the draft's directives on the version a handyman's edit made from it", async () => {
-    const fixture = await quoted(false);
+  it("keeps the draft's directives on the version Ben's edit made from it", async () => {
+    const fixture = await quoted({ heldForBen: true });
     await caseWithPicture(fixture);
     await keepDirectives(fixture, fixture.versionId);
     const edited = await approveOrEditQuote(
