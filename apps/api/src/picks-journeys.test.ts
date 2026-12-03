@@ -1723,7 +1723,7 @@ describe('a paid instant job keeps its day', () => {
             ],
             openQuestions: [],
             explanation: 'We will put up your other shelf.',
-            flexDays: [],
+            flexDays: {},
             sourceVersionId: stood.versionId,
             attemptKey: `picks-journey:revision:${jobId}`,
           },
