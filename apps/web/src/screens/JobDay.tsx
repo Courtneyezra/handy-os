@@ -92,7 +92,7 @@ function RunningLate({ jobId }: { jobId: string }) {
             : [
                 report.data.told && `${people(report.data.told)} being told the new time.`,
                 report.data.toMove &&
-                  `${people(report.data.toMove)} being offered another day, as the visit no longer fits.`,
+                  `${people(report.data.toMove)} being told the visit no longer fits the day.`,
               ]
                 .filter(Boolean)
                 .join(' ')}

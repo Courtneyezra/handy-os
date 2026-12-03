@@ -3306,7 +3306,7 @@ const CompleteResponse = z.object({ step: z.literal('complete'), words: z.string
 const RunningLateResponse = z.object({
   /** Today's customers who are being told their new arrival time. */
   told: z.number().int().min(0),
-  /** Today's customers whose visit no longer fits his hours, who are being offered another day. */
+  /** Today's customers whose visit no longer fits his hours: sent the date picker, or told Handy will be in touch. */
   toMove: z.number().int().min(0),
 });
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;

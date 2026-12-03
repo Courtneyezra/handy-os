@@ -366,7 +366,7 @@ describe('the job sheet', () => {
     expect(calls.find((call) => call.path.endsWith('/running-late'))?.body).toEqual({ minutes: 90 });
     expect(
       await within(day).findByText(
-        '2 customers are being told the new time. 1 customer is being offered another day, as the visit no longer fits.',
+        '2 customers are being told the new time. 1 customer is being told the visit no longer fits the day.',
       ),
     ).toBeInTheDocument();
 
