@@ -3919,8 +3919,8 @@ describe('a handyman whose diary is only typed days', () => {
   });
 });
 
-// HAO-257, the captain's answer "Every job with parts we supply, such as a tap": it keeps 30 minutes
-// in the diary for a materials trip, at the same price.
+// Intent (ruled 3 Dec 2026): every job with parts we supply, such as a tap, keeps 30 minutes in the
+// diary for a materials trip, at the same price.
 describe('a quote with parts we supply', () => {
   /** The tap, whose cartridge we supply: alone, or beside shelves and a door that need no part of ours. */
   const job = async (tapMinutes: number, tapOnly = true) => {

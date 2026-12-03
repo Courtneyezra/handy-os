@@ -1025,7 +1025,7 @@ describe('the handyman approves or edits', () => {
   });
 });
 
-// HAO-257: the materials trip mark is the diary's alone. The engine's collection fee, which reads a
+// Intent (ruled 3 Dec 2026): the materials trip comes at the same price. The mark is the diary's alone. The engine's collection fee, which reads a
 // field of the same name, is never fed it, so a marked line costs what it did.
 describe('the materials trip mark and the collection fee', () => {
   it('charges no collection fee when a marked quote is edited with the fee switched on', async () => {

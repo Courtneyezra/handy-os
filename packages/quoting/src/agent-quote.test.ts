@@ -1213,8 +1213,8 @@ describe('the quote agent’s draft', () => {
   });
 });
 
-// HAO-257, the captain's answer "Every job with parts we supply, such as a tap": the line keeps diary
-// time for a materials trip. The diary reads the mark; what it books is proved in apps/api.
+// Intent (ruled 3 Dec 2026): every job with parts we supply, such as a tap, keeps diary time for a
+// materials trip. The diary reads the mark on the line; what it books is proved in apps/api.
 describe('the materials trip mark on a quote line', () => {
   // Built inside a test: the draft names the seeded handyman, who exists only once the suite runs.
   const tap = () => draftInput('unused').lines[0]!;
@@ -1280,7 +1280,7 @@ describe('the materials trip mark on a quote line', () => {
     expect(await marksOf(next.versionId)).toEqual([true, false]);
   });
 
-  // Out of the plan's scope: the time of extra work found on site is what the handyman sets.
+  // Extra work is found on site, and its time is what the handyman sets: no trip is added for it.
   it('marks no line added as extra work, and leaves the standing lines as they were', async () => {
     const { versionId } = await draft([shelves]);
     await edit(versionId, []);

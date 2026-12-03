@@ -20,7 +20,8 @@ const facts = (over: Partial<DayFacts> = {}): DayFacts => ({
   ...over,
 });
 
-// HAO-257's plan: the materials trip is added to the minutes, and a lone four-hour job still fits.
+// Intent (ruled 3 Dec 2026): the materials trip is added to the minutes, and a lone four-hour job
+// is still sold as a half day.
 describe('the materials trip on a job’s minutes', () => {
   it.each([
     [120, 150],
