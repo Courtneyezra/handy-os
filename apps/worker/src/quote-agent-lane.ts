@@ -68,7 +68,7 @@ import {
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
-import { addDays, capacityOverDays, ukDay, collectionTripMinutes } from '@handy-os/scheduling';
+import { addDays, capacityOverDays, ukDay, diaryMinutes } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
 export interface QuoteAgentLaneDeps {
@@ -592,12 +592,14 @@ export async function refreshQuoteFlex(
   );
   const config = await withBusiness(db, context, loadFlexConfig);
   const minutes = longestPickMinutes(version.lines, version.alternatives);
-  const trip = await withBusiness(db, context, (scope) => collectionTripMinutes(scope, version));
+  const visitMinutes = await withBusiness(db, context, (scope) =>
+    diaryMinutes(scope, minutes, [...version.lines, ...version.alternatives]),
+  );
   const days: FlexDays = {};
   // Priority's days are the diary's when the customer looks, not the route's.
   for (const rule of config.tiers)
     if (!rule.premium)
-      days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, minutes + trip)).days;
+      days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, visitMinutes)).days;
   const write =
     mode === 'renew' ? renewQuoteFlexDays : retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
   return write(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);

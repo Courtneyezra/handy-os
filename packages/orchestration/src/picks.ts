@@ -89,7 +89,7 @@ import {
   SlotUnavailableError,
   ukDay,
   ukInstant,
-  collectionTripMinutes,
+  diaryMinutes,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
@@ -450,12 +450,7 @@ export async function instantDays(
  */
 async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const diary = await picksDiary(
-    scope,
-    jobId,
-    onSiteMinutes(kept) + (await collectionTripMinutes(scope, version)),
-    now,
-  );
+  const diary = await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe })
     .from(jobs)

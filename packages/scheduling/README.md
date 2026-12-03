@@ -28,13 +28,17 @@ A half day holding a job keeps room before another: `scheduling.between_jobs_min
 set, 0 to 240) comes off that half's free minutes for each booking or live hold already in it, so a
 second job needs its own minutes plus that room and a job alone in its half needs none. A morning
 holding a 2-hour job offers a second of up to 75 minutes. A full-day booking keeps the room in both
-halves. A quote whose price includes a materials collection trip (`includesCollectionTrip` in
-`@handy-os/quoting`) takes `scheduling.collection_minutes` (30 unless set, 0 to 240) of diary time on
-top of its time on site, and its price does not change (`collectionTripMinutes`; `jobNeeds` includes
-it). Neither setting moves a booking already made: a place whose job gets shorter keeps its days and a
+halves. A job with parts we supply, such as a tap, takes `scheduling.collection_minutes` (30 unless
+set, 0 to 240) of diary time for a materials trip on top of its time on site, and its price does not
+change. The price writer marks such a line (`quote_lines.requires_material_collection`; the
+[quoting guide](../quoting/README.md)), and the trip is kept while the customer keeps a marked line
+(`collectionTripMinutes`). It stops at four hours for work that fits a half day and at the end of the
+last day for longer work (`withCollectionTrip`). `diaryMinutes` adds it wherever a booking is sized
+from a quote's lines, and `jobNeeds` includes it. Neither setting moves a booking already made: a place whose job gets shorter keeps its days and a
 payment keeps the day held for it, while a new place, or one whose job grows, must leave the room.
 Proved by `src/capacity.test.ts`, `src/bookings.test.ts`, `apps/api/src/quote-page.test.ts` and
-`apps/api/src/picks-kept-lines.test.ts`.
+`apps/api/src/picks-kept-lines.test.ts`; the mark by `packages/quoting/src/agent-quote.test.ts` and
+`packages/quoting/src/price-writer.test.ts`.
 
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
 denominator on fully booked days. The room kept between jobs is in neither as booked time, so it

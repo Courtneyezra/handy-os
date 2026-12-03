@@ -6,13 +6,13 @@
  *   handyman is asked whether his usual week still stands (./week-nudge.ts).
  * - `scheduling.between_jobs_minutes` is 45: the drive and spare time a half day keeps between two
  *   jobs (./resolver.ts).
- * - `scheduling.collection_minutes` is 30: the diary time of a materials collection trip the quote
- *   charges for. It adds time and no money.
+ * - `scheduling.collection_minutes` is 30: the diary time of a materials collection trip, kept for a
+ *   job with parts we supply. It adds time and no money.
  */
 import { inArray, and, eq } from 'drizzle-orm';
 import type { Actor } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { includesCollectionTrip } from '@handy-os/quoting';
+import { daysNeeded } from './capacity';
 import { SLOT_CAPACITY_MIN } from './slot-times';
 import { DEFAULT_VOUCH_DAYS } from './standing-availability';
 
@@ -117,15 +117,45 @@ export async function betweenJobsMinutes(scope: BusinessScope): Promise<number> 
   return (value as number | undefined) ?? DEFAULT_BETWEEN_JOBS_MINUTES;
 }
 
+interface TripLine {
+  requiresMaterialCollection: boolean;
+  status: string;
+}
+
 /**
- * The diary time a quote version's collection trip adds to its lines' time on site: none when its
- * price includes no trip. Whatever sizes a place in the diary from a quote's lines adds this.
+ * The diary time of the materials trip for the lines given: none unless one the customer has not left
+ * out is marked for it (`quote_lines.requires_material_collection`, set by the price writer). One
+ * trip serves the whole job.
  */
 export async function collectionTripMinutes(
   scope: BusinessScope,
-  version: { pricing: unknown },
+  lines: readonly TripLine[],
 ): Promise<number> {
-  if (!includesCollectionTrip(version.pricing)) return 0;
+  if (!lines.some((line) => line.requiresMaterialCollection && line.status !== 'declined')) return 0;
   const value = (await stored(scope)).get(AVAILABILITY_SETTING_KEYS.collectionMinutes);
   return (value as number | undefined) ?? DEFAULT_COLLECTION_MINUTES;
+}
+
+/**
+ * Work with its materials trip added. The trip stops where the work's own place in the diary ends, a
+ * half day or the last of its whole days: it never asks for another half day or day.
+ */
+export function withCollectionTrip(workMinutes: number, tripMinutes: number): number {
+  const room =
+    workMinutes <= SLOT_CAPACITY_MIN.am
+      ? SLOT_CAPACITY_MIN.am
+      : daysNeeded(workMinutes) * SLOT_CAPACITY_MIN.full_day;
+  return Math.min(workMinutes + tripMinutes, room);
+}
+
+/**
+ * The diary minutes of a piece of work from a quote's lines. Whatever sizes a place in the diary from
+ * them reads it here, passing everything else done on the visit in `workMinutes`: the trip is added last.
+ */
+export async function diaryMinutes(
+  scope: BusinessScope,
+  workMinutes: number,
+  lines: readonly TripLine[],
+): Promise<number> {
+  return withCollectionTrip(workMinutes, await collectionTripMinutes(scope, lines));
 }

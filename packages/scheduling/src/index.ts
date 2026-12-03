@@ -126,6 +126,8 @@ export {
   availabilityVouchDays,
   betweenJobsMinutes,
   collectionTripMinutes,
+  diaryMinutes,
+  withCollectionTrip,
   DEFAULT_BETWEEN_JOBS_MINUTES,
   DEFAULT_COLLECTION_MINUTES,
   DEFAULT_NUDGE_UK_TIME,
