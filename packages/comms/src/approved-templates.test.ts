@@ -96,6 +96,18 @@ describe('approved templates at the outbound gate', () => {
     expect(providers.messaging.sent.at(-1)).toMatchObject({ template: { variables: { '2': said } } });
   });
 
+  // Seen live on 3 December 2026: a web form's acknowledgement never went, as its value had a line break.
+  it('sends a message typed over several lines as one line, as WhatsApp takes no other', async () => {
+    const said = 'My kitchen tap is dripping.\n\n\tIt is a mixer tap.\r\nCan you take      a look?';
+    expect(await send({ '1': 'Alex', '2': said }, seeded.first, 'web_enquiry_ack_context')).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+    });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      template: { variables: { '2': 'My kitchen tap is dripping. It is a mixer tap. Can you take a look?' } },
+    });
+  });
+
   it('reads the ContentSid override for exactly one business', async () => {
     const sid = 'HX00000000000000000000000000000001';
     await withBusiness(t.db, seeded.first, async (scope) => {
