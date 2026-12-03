@@ -255,6 +255,7 @@ export async function draftTestQuote(
   scope: BusinessScope,
   jobId: string,
   lines: readonly TestQuoteLine[],
+  at?: Date,
 ): Promise<{ quoteId: string; versionId: string; amountsPence: number[] }> {
   const { draftQuoteInTestScope } = await import('./price-writer');
   const { priceEstimate } = await import('./estimate-pricing');
@@ -355,6 +356,7 @@ export async function draftTestQuote(
       llm: createFakeModel({ priceFor: (lineId) => chosen[Number(lineId.slice(5)) - 1]?.suggested ?? 1 }),
       retryDelayMs: 0,
     },
+    at,
   );
   const { loadQuoteVersion } = await import('./quotes');
   const view = await loadQuoteVersion(scope, drafted.versionId);
