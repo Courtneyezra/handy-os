@@ -9,7 +9,7 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { receiveMessage, setConversationControl, linkConversationJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { createFakePaymentProvider, createFakeDocumentStore, accountBalance } from '@handy-os/money';
-import { QUOTE_PAGE_ROUTES, partyActor } from '@handy-os/contracts';
+import { QUOTE_PAGE_ROUTES, partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -34,6 +34,8 @@ import {
   reissueQuote,
   decideHeldQuote,
   deliverApprovedQuote,
+  setCostAssumptions,
+  DEFAULT_COST_ASSUMPTIONS,
 } from '@handy-os/quoting';
 
 let t: TestDatabase;
@@ -499,12 +501,21 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   ]);
   let sibling: Awaited<ReturnType<typeof loadQuoteVersion>> | null = null;
   if (mixed) {
+    const reserve = (reserveBps: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps }, systemActor('test')),
+      );
+    // The operator's own edit is held only when the new money misses the contribution floor.
+    await reserve(10_000);
     const held = await approveOrEditQuote(t.db, business, {
       versionId: quoted.versionId,
       byPartyId: business.parties.operator,
-      edit: { lines: [{ lineKey: history!.lines[0]!.lineKey, minutes: history!.lines[0]!.minutes + 120 }] },
-      sentToOperator: [history!.lines[0]!.lineKey],
+      // A new line, because the lines already approved keep their price whatever the costs.
+      edit: {
+        lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 120 } }],
+      },
     });
+    await reserve(DEFAULT_COST_ASSUMPTIONS.reserveBps);
     expect(held.status).toBe('held');
     sibling = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, held.versionId));
     expect(sibling!.scopeVersion).toBe(history!.scopeVersion);
