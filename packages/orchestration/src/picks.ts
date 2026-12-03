@@ -857,9 +857,10 @@ export async function closeInstantCheckout(
 }
 
 /**
- * The instant booking is paid. Its day is held until somebody has the job, it goes up on the Feed to
- * claim, the customer is told they are booked (no name yet), and Ben's clock starts. A payment that
- * lands after its checkout closed reopens the claim the same way. Where Ben has placed the job while
+ * The instant booking is paid. Its day is booked to the handyman whose diary holds it, and the dated
+ * confirmation names him. Where only a barred man's diary can take it, it goes up on the Feed to
+ * claim instead, the customer is told they are booked (no name yet), and Ben's clock starts. A payment
+ * that lands after its checkout closed is treated the same way. Where Ben has placed the job while
  * she paid, the day is booked for his handyman and its dated confirmation is her one message. When no
  * diary can take the day, nothing goes up: the job is Ben's as paid with no date (`dated` false).
  * Null when no claim waits for this payment.

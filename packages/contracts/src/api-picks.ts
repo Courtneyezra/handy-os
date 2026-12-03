@@ -190,7 +190,7 @@ export const QuotePicksView = z.object({
       slot,
       /** Booked as Priority with no day picked: `day` is the one held for it, inside its promise. */
       priority: z.boolean(),
-      /** Null on an instant booking nobody has claimed yet. */
+      /** Null on an instant booking no handyman holds. */
       handyman: z.object({ firstName: z.string() }).nullable(),
     })
     .nullable(),

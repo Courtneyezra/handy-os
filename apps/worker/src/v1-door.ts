@@ -417,7 +417,7 @@ const CONFIDENT_TAP_DRAFT: QuoteAgentOutput = {
 
 /**
  * The end-to-end journeys: one input type each (WhatsApp text, a photo, the web form, SMS, Ben's
- * call), then customer picks to a booked day in the diary of the handyman who claims it.
+ * call), then customer picks to a paid day booked straight into a handyman's diary.
  */
 const E2E_DIARY_JOURNEYS = [
   'e2e-whatsapp-text-to-diary',
@@ -430,7 +430,8 @@ const E2E_DIARY_JOURNEYS = [
 
 /**
  * Customer picks (the founder's decision of 21 Nov 2026): the scoped job's price link goes with
- * nobody approving it, the job posts to the Feed, and a paid instant booking is claimed from it.
+ * nobody approving it, the job posts to the Feed, and a paid instant booking goes straight to the
+ * handyman whose diary holds its day.
  * These play on the real clock (`preparePicks`), since the price writer queues the link at once.
  */
 const PICKS_JOURNEYS = [

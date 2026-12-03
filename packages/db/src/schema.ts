@@ -2847,7 +2847,8 @@ export const checkouts = pgTable(
     quoteVersionId: uuid('quote_version_id').notNull(),
     /**
      * The held place this payment books. Null for an instant booking at Handy's price (customer
-     * picks): the day is on its `job_claims` row, and a handyman's place is booked when he claims it.
+     * picks): the day is on its `job_claims` row, and a handyman's place is booked only once the money
+     * has arrived, or later by whoever claims the job.
      */
     bookingId: uuid('booking_id'),
     paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
@@ -3017,7 +3018,7 @@ export const jobClaims = pgTable(
      */
     priorityThrough: date('priority_through'),
     urgent: boolean('urgent').notNull().default(false),
-    /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
+    /** When it was paid for, or reposted to claim. Null while the customer is paying. */
     openedAt: at('opened_at'),
     contractorPartyId: uuid('contractor_party_id'),
     claimedAt: at('claimed_at'),

@@ -20,7 +20,7 @@ export interface PicksModel {
     priority: NonNullable<QuotePicksView['instant']>['priority'];
   } | null;
   guide: { lowPence: number; highPence: number } | null;
-  /** Once booked: who and when. No handyman on an instant booking nobody has claimed yet. */
+  /** Once booked: who and when. No handyman on an instant booking nobody holds. */
   booked: QuotePicksView['booked'];
 }
 
