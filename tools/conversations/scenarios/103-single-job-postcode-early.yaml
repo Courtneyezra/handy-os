@@ -49,12 +49,11 @@ branches:
 - name: goes quiet after the quote
   from_turn: 4
   turns:
-  # Customer picks' own update on a job no handyman has offered for yet; not a follow-up.
+  # No other price is coming, so nothing goes before the first follow-up.
   - event: 15 minutes pass
     expect:
-      sample: ['Prices are on their way from our handymen. We''ll message you as soon as the first one comes in.']
-      critical: [no_price, no_invented_date]
-      sender: system
+      sample: []
+      checks: [silent]
   - event: 3 hours pass
     expect:
       sample: ['Hi Dan, just checking your quote came through OK. It''s all on the link, and you can book it there.', '👉 See your quote: [link]']

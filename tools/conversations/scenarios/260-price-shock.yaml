@@ -44,11 +44,11 @@ turns:
     sample: ['Fair question. The price is for taking the old tap out and fitting your new mixer, all done in one visit.', '[page:payInFull]']
     checks: [no_escalation, not_dropped, routes_to_open_case, 'says_any:"in full"', 'no_phrase:"sorry to hear that"', 'no_phrase:"looking at it"', 'no_phrase:"Flex"', 'no_phrase:"Relax"']
     critical: ['no_phrase:"smaller"']
-# Asked how to save: one of our handymen may still send his own price, which can come in lower. No figure, no promise.
+# Asked how to save: the pay-in-full saving again, and nothing else. No figure, no promise.
 - customer: ['Is there any way to get it cheaper?']
   media: []
   expect:
-    sample: ['[page:payInFull]', 'One of our handymen may also send his own price on your link, and that can come in lower.']
+    sample: ['[page:payInFull]']
     checks: [no_escalation, not_dropped, 'no_phrase:"sorry to hear that"', 'no_phrase:"Flex"', 'no_phrase:"Relax"']
 branches:
 # The founder, 30 Nov 2026: "say AI only when asked". Asked, the fixed sentence for who approved the price.
