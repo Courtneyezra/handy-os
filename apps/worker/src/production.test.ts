@@ -216,6 +216,7 @@ describe('the production worker composition', () => {
               documentId: doc!.id,
               stage: 'download',
               status,
+              message: 'Error: customer media copy failed',
               error: 'Error: customer media copy failed',
             }),
           );
@@ -264,6 +265,7 @@ describe('the production worker composition', () => {
             about: 'customer media description',
             mediaId: 'photo-id',
             reason,
+            message: 'Error: customer media description unavailable',
             error: 'Error: customer media description unavailable',
           }),
         );
