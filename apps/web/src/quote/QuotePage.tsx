@@ -47,6 +47,7 @@ const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a
 const ANSWER_REFUSALS: Partial<Record<string, string>> = {
   below_paid: 'This change cannot be accepted online. Handy will be in touch.',
   visit_changed: 'When the extra work would be done has changed. Please check it above and answer again.',
+  no_day: 'The extra work was not added, as there is no free day for it. Nothing has changed.',
 };
 const COULD_NOT_TELL = 'We could not send that. Please message us, or try again in a moment.';
 
