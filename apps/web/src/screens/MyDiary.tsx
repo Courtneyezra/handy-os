@@ -32,6 +32,8 @@ const NOON = clockOf(MIDDAY);
 /** How long after his last tap the days he changed are saved, so a run of taps is one save. */
 const SAVE_AFTER_MS = 600;
 export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const WEEK_LAPSED =
+  'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
@@ -131,9 +133,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
   const today = ukToday(now);
   const days = fortnight(today);
 
+  const weekRow = (day: string) => view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
   /** His standing hours for a weekday, when somebody has vouched for them. */
   const usual = (day: string): Hours | null => {
-    const row = view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
+    const row = weekRow(day);
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
       ? { startTime: row.startTime, endTime: row.endTime }
       : null;
@@ -141,7 +144,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
   /** The hours a day is open, as saved: a typed day wins over his standing week. */
   const storedHours = (day: string): Hours | null => {
     const typed = view.typedDays.find((item) => item.day === day);
-    if (!typed) return usual(day);
+    if (!typed) return weekRow(day)?.lapsed ? null : usual(day);
     return typed.isAvailable && typed.startTime && typed.endTime
       ? { startTime: typed.startTime, endTime: typed.endTime }
       : null;
@@ -209,6 +212,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
           </OutlineIcon>
         </Link>
       </header>
+      {view.week.some((row) => row.lapsed) && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
       <div className="hs-diary-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, index) => (
           <span key={NAMES[index]} className="hs-diary-dn" aria-hidden="true">

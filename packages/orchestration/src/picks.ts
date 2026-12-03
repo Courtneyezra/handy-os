@@ -1243,9 +1243,16 @@ const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
 /**
  * Hold a claim's day in the diary of one eligible handyman who can claim it, until `until`: the one
  * already holding it first, then the nearest. Null, with nothing changed, when no such diary can take
- * the day.
+ * the day. `paid`: the days the job already holds are sold, so its holder's lapsed week keeps them.
  */
-async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, until: Date, now: Date) {
+async function holdClaimDay(
+  scope: BusinessScope,
+  claim: ClaimDay,
+  by: Actor,
+  until: Date,
+  now: Date,
+  paid = false,
+) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
   const own = await loadJobBooking(scope, jobId);
@@ -1262,6 +1269,7 @@ async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, un
   for (const { partyId: contractorPartyId } of candidates) {
     const bar = await barredUntil(scope, contractorPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
+    const soldDays = paid && contractorPartyId === own?.contractorPartyId ? own.days : undefined;
     // Asked first: `holdSlot` gives up the job's old place before it looks, and keeps one it already
     // has without looking at a day since shut.
     const capacities = await capacityOverDays(
@@ -1271,6 +1279,7 @@ async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, un
         from: day,
         days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS,
         ...(own ? { ignoreBookingId: own.id } : {}),
+        soldDays,
       },
       now,
     );
@@ -1284,6 +1293,7 @@ async function holdClaimDay(scope: BusinessScope, claim: ClaimDay, by: Actor, un
         slot,
         minutes,
         by,
+        soldDays,
         holdMinutes: (until.getTime() - now.getTime()) / MINUTE,
         ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
       },
@@ -1305,14 +1315,14 @@ async function holdPaidDay(
   by: Actor,
   now: Date,
 ): Promise<ClaimRow | null> {
-  if (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now)) return claim;
+  if (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true)) return claim;
   const { priorityThrough } = claim;
   if (!priorityThrough) return null;
   const { dates } = await picksDiary(scope, claim.jobId, claim.minutes, now);
   for (const { day, slots } of dates.filter((date) => date.day <= priorityThrough))
     for (const slot of slots) {
       const moved = { ...claim, day, slot };
-      if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now))
+      if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true))
         return setClaim(scope, claim, { day, slot }, by, now);
     }
   return null;

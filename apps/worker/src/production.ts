@@ -57,7 +57,7 @@ import {
   s3ObjectStore,
   documentStoreFromObjectStore,
 } from '@handy-os/money';
-import { scheduleBookingReminders } from '@handy-os/scheduling';
+import { scheduleBookingReminders, scheduleWeekNudges } from '@handy-os/scheduling';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
@@ -276,6 +276,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
   await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
+  await scheduleWeekNudges(handle.db, { businessId: config.businessId }, new Date());
   if (materialsImport)
     await scheduleMaterialsImport(handle.db, { businessId: config.businessId }, new Date());
   // The prompt cache is warmed once per deploy (decision 8), off the critical path: a prompt that
