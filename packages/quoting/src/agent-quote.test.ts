@@ -1216,7 +1216,8 @@ describe('the quote agent’s draft', () => {
 // HAO-257, the captain's answer "Every job with parts we supply, such as a tap": the line keeps diary
 // time for a materials trip. The diary reads the mark; what it books is proved in apps/api.
 describe('the materials trip mark on a quote line', () => {
-  const [tap] = draftInput('unused').lines;
+  // Built inside a test: the draft names the seeded handyman, who exists only once the suite runs.
+  const tap = () => draftInput('unused').lines[0]!;
   const shelves = {
     lineKey: 'line-2',
     description: 'Put up two shelves',
@@ -1247,26 +1248,24 @@ describe('the materials trip mark on a quote line', () => {
     });
 
   it('marks a line with a part we supply, and no line she supplies the parts for or that has none', async () => {
-    const { versionId } = await draft([tap!, shelves, basin]);
+    const { versionId } = await draft([tap(), shelves, basin]);
     expect(await marksOf(versionId)).toEqual([true, false, false]);
   });
 
   it('keeps the mark through a change of time, and follows a change of materials', async () => {
-    const { versionId } = await draft([tap!, shelves]);
+    const { versionId } = await draft([tap(), shelves]);
     const timed = await edit(versionId, [{ lineKey: 'line-1', minutes: 105 }]);
     expect(await marksOf(timed.versionId)).toEqual([true, false]);
-    const supplied = await edit(timed.versionId, [
-      { lineKey: 'line-1', materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1, customerSupplies: true }] },
-    ]);
-    expect(await marksOf(supplied.versionId)).toEqual([false, false]);
-    const ours = await edit(supplied.versionId, [
+    const removed = await edit(timed.versionId, [{ lineKey: 'line-1', materials: [] }]);
+    expect(await marksOf(removed.versionId)).toEqual([false, false]);
+    const ours = await edit(removed.versionId, [
       { lineKey: 'line-2', materials: [{ skuCode: 'MAT-PTFE', quantity: 1 }] },
     ]);
     expect(await marksOf(ours.versionId)).toEqual([false, true]);
   });
 
   it('keeps the mark on a reissued quote', async () => {
-    const { versionId } = await draft([tap!, shelves]);
+    const { versionId } = await draft([tap(), shelves]);
     await edit(versionId, []);
     const opened = new Date('2026-11-04T10:00:00Z');
     await withBusiness(t.db, seeded.first, async (scope) =>
