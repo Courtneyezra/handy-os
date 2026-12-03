@@ -413,6 +413,7 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   // Review and pay is the one thing that still moves here: a short fade, with nothing sliding or
   // shrinking (the approved preview: "With Reduce Motion on, use a short fade, not nothing").
   await expect(page.locator('.ex-sheet')).toHaveCSS('animation-name', 'ex-fade');
+  await expect(page.locator('.ex-sheet')).toHaveCSS('animation-duration', '0.2s');
   await still(page.locator('.ex-sheet-body'));
   await still(page.locator('.ex-sheet-foot'));
   await still(page.locator('.ex-visit'));
@@ -421,14 +422,15 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   const leaving = await page.evaluate(`new Promise((resolve) => {
     document.querySelector('[aria-label="Close and go back to your quote"]').click();
     requestAnimationFrame(() =>
-      resolve(
-        ['.ex-sheet', '.ex-sheet-body'].map(
+      resolve([
+        ...['.ex-sheet', '.ex-sheet-body'].map(
           (part) => getComputedStyle(document.querySelector(part)).animationName,
         ),
-      ),
+        getComputedStyle(document.querySelector('.ex-sheet')).animationDuration,
+      ]),
     );
   })`);
-  expect(leaving).toEqual(['ex-fade-away', 'none']);
+  expect(leaving).toEqual(['ex-fade-away', 'none', '0.2s']);
   await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await page.goto(`/quote/${fixture.welcome.token}?paid=1`);
   const tick = page.locator('.ex-booked-tick[data-waiting="true"]');

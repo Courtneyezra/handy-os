@@ -1928,6 +1928,11 @@ a.ex-book {
   .ex-sheet[data-leaving] {
     animation: ex-fade-away 0.2s ease both;
   }
+  /* The quote pages' stylesheet (tailwind.css) cuts every animation under .cq-tw to almost nothing
+     here, and this fade is the one to be seen. */
+  .cq-tw .ex-sheet {
+    animation-duration: 0.2s !important;
+  }
   .ex-bar,
   .ex-gift-tile {
     transition: none;
