@@ -479,6 +479,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
         scope,
         jobId,
         lines.map((l) => ({ title: l.title, category: l.category, pricePence: l.pricePence! })),
+        kit.now(),
       ),
     );
     if (drafted.amountsPence.some((a, i) => a !== lines[i]!.pricePence))
