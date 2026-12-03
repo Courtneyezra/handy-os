@@ -31,6 +31,7 @@ import {
   type LeadState,
   type StateConfigEntry,
 } from '@handy-os/contracts';
+import { formMessageOf } from '@handy-os/comms';
 import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } from '@handy-os/domain';
 import {
   RE_AFFIRMS,
@@ -1559,7 +1560,8 @@ async function leadTurn(
           id: result.reply.template,
           variables: {
             '1': party.name ?? 'there',
-            '2': result.reply.template === 'web_enquiry_ack_context' ? turn.body : jobTopic(file),
+            '2':
+              result.reply.template === 'web_enquiry_ack_context' ? formMessageOf(turn.body) : jobTopic(file),
           },
         }
       : null;

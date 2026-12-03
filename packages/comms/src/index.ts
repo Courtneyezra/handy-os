@@ -163,6 +163,7 @@ export {
 } from './gate';
 export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
+  formMessageOf,
   receiveEmail,
   receiveForm,
   receiveMessage,
