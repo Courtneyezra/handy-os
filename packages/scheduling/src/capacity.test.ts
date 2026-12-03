@@ -3,6 +3,7 @@
  * the near miss that shows it is that rule deciding.
  */
 import { describe, expect, it } from 'vitest';
+import { withCollectionTrip } from './availability-settings';
 import { dayFits, daysNeeded, resolveDay, startDays, type DayCapacity, type DayFacts } from './capacity';
 import { dayHalves, halfCapacity, timeRangeCoversSlot } from './slot-times';
 import { addDays, isDay, weekdayOf } from './uk-time';
@@ -17,6 +18,22 @@ const facts = (over: Partial<DayFacts> = {}): DayFacts => ({
   typed: null,
   standing: FULL,
   ...over,
+});
+
+// HAO-257's plan: the materials trip is added to the minutes, and a lone four-hour job still fits.
+describe('the materials trip on a job’s minutes', () => {
+  it.each([
+    [120, 150],
+    [225, 240],
+    [240, 240],
+    [270, 300],
+    [470, 480],
+    [480, 480],
+    [500, 530],
+    [960, 960],
+  ])('%i minutes of work with a 30 minute trip take %i of the diary', (work, booked) => {
+    expect(withCollectionTrip(work, 30)).toBe(booked);
+  });
 });
 
 describe('one day', () => {

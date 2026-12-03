@@ -253,7 +253,7 @@ import {
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
-  collectionTripMinutes,
+  diaryMinutes,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
@@ -1242,9 +1242,8 @@ async function pageBody(
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
-  const minutes =
-    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
-    (await collectionTripMinutes(scope, version));
+  const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const minutes = await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines);
   // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
   const diary = !payable
     ? NO_DIARY
@@ -1506,11 +1505,14 @@ async function startCheckout(
     accepted,
     inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
   );
-  const minutes =
-    onSiteMinutes(picked.version.lines.filter((line) => accepted.includes(line.lineKey))) +
-    (await collectionTripMinutes(scope, picked.version)) +
-    (gift?.minutes ?? 0) +
-    (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? [])));
+  const keptLines = picked.version.lines.filter((line) => accepted.includes(line.lineKey));
+  const minutes = await diaryMinutes(
+    scope,
+    onSiteMinutes(keptLines) +
+      (gift?.minutes ?? 0) +
+      (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? []))),
+    keptLines,
+  );
   // The same dates the page offered: kept to the customer's window.
   const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
@@ -2051,14 +2053,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     }
     const { version: picked, accepted, charged } = chosen;
     const window = await windowOf(scope, jobId, now);
+    const keptLines = picked.lines.filter((line) => accepted.includes(line.lineKey));
     const { dates, nextWorkingDay } = insideWindow(
-      await picksDiary(
-        scope,
-        jobId,
-        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))) +
-          (await collectionTripMinutes(scope, picked)),
-        now,
-      ),
+      await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines), now),
       window,
     );
     const reach = priorityPlaces(
@@ -2721,11 +2718,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
-        const minutes =
-          onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
-          (await collectionTripMinutes(scope, version)) +
-          (gift?.minutes ?? 0) +
-          (await optionMinutes(scope, version, adding));
+        const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
+        const minutes = await diaryMinutes(
+          scope,
+          onSiteMinutes(keptLines) + (gift?.minutes ?? 0) + (await optionMinutes(scope, version, adding)),
+          keptLines,
+        );
         const { dates, nextWorkingDay } = insideWindow(
           standing.handyman
             ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)

@@ -1213,6 +1213,100 @@ describe('the quote agent’s draft', () => {
   });
 });
 
+// HAO-257, the captain's answer "Every job with parts we supply, such as a tap": the line keeps diary
+// time for a materials trip. The diary reads the mark; what it books is proved in apps/api.
+describe('the materials trip mark on a quote line', () => {
+  const [tap] = draftInput('unused').lines;
+  const shelves = {
+    lineKey: 'line-2',
+    description: 'Put up two shelves',
+    category: 'shelving' as const,
+    minutes: 60,
+    materials: [],
+    confidence: 0.9,
+    assumptions: [],
+  };
+  const basin = {
+    ...shelves,
+    lineKey: 'line-3',
+    description: 'Fit the basin tap she has bought',
+    category: 'plumbing_minor' as const,
+    allowances: [{ name: 'Basin mixer tap', quantity: 1, unitCostPence: 0, customerSupplies: true }],
+  };
+  const marksOf = async (versionId: string) =>
+    (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!.lines.map(
+      (line) => line.requiresMaterialCollection,
+    );
+  const draft = async (lines: AgentDraftInput['lines']) =>
+    draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first), { lines }));
+  const edit = (versionId: string, lines: unknown[]) =>
+    approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.contractor,
+      edit: { lines },
+    });
+
+  it('marks a line with a part we supply, and no line she supplies the parts for or that has none', async () => {
+    const { versionId } = await draft([tap!, shelves, basin]);
+    expect(await marksOf(versionId)).toEqual([true, false, false]);
+  });
+
+  it('keeps the mark through a change of time, and follows a change of materials', async () => {
+    const { versionId } = await draft([tap!, shelves]);
+    const timed = await edit(versionId, [{ lineKey: 'line-1', minutes: 105 }]);
+    expect(await marksOf(timed.versionId)).toEqual([true, false]);
+    const supplied = await edit(timed.versionId, [
+      { lineKey: 'line-1', materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1, customerSupplies: true }] },
+    ]);
+    expect(await marksOf(supplied.versionId)).toEqual([false, false]);
+    const ours = await edit(supplied.versionId, [
+      { lineKey: 'line-2', materials: [{ skuCode: 'MAT-PTFE', quantity: 1 }] },
+    ]);
+    expect(await marksOf(ours.versionId)).toEqual([false, true]);
+  });
+
+  it('keeps the mark on a reissued quote', async () => {
+    const { versionId } = await draft([tap!, shelves]);
+    await edit(versionId, []);
+    const opened = new Date('2026-11-04T10:00:00Z');
+    await withBusiness(t.db, seeded.first, async (scope) =>
+      recordQuoteOpened(scope, (await loadQuoteVersion(scope, versionId))!, opened),
+    );
+    const next = await reissueQuote(
+      t.db,
+      seeded.first,
+      { versionId, by: TEST },
+      new Date(opened.getTime() + 49 * 3600000),
+    );
+    expect(await marksOf(next.versionId)).toEqual([true, false]);
+  });
+
+  // Out of the plan's scope: the time of extra work found on site is what the handyman sets.
+  it('marks no line added as extra work, and leaves the standing lines as they were', async () => {
+    const { versionId } = await draft([shelves]);
+    await edit(versionId, []);
+    const offered = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: seeded.first.parties.contractor,
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: {
+              title: 'Replace the leaking trap',
+              category: 'plumbing_minor',
+              minutes: 30,
+            },
+            materials: [{ skuCode: 'MAT-PTFE', quantity: 1 }],
+          },
+        ],
+      },
+    });
+    expect(await marksOf(offered.versionId)).toEqual([false, false]);
+  });
+});
+
 describe('a change to the work on a quote her handyman approved (the captain, 30 Nov 2026)', () => {
   const business = () => seeded.first;
   const statusesOf = async (jobId: string) =>

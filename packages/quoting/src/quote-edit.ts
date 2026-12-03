@@ -219,7 +219,6 @@ export interface BaseLine {
   /** What the work is, step by step; carried to the next version as it stands. */
   scopeSteps?: string[];
   unresolved: string | null;
-  requiresMaterialCollection: boolean;
   aiLabourPence: number | null;
   labourPence: number;
   materials: PricedMaterial[];
@@ -399,7 +398,6 @@ export async function planEdit(
         timeEstimateMinutes: minutes + line.allowanceMinutes,
         labour: labourBasisOf(line),
         materials,
-        requiresMaterialCollection: line.requiresMaterialCollection,
         fixedTier: line.fixedTier,
       },
       facts: {

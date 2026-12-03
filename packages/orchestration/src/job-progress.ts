@@ -60,7 +60,7 @@ import {
   rewalkBooking,
   sendJobNotice,
   ukDateWords,
-  collectionTripMinutes,
+  diaryMinutes,
 } from '@handy-os/scheduling';
 import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
@@ -887,14 +887,13 @@ export async function acceptExtraWork(
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
     const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
-    // The booking grows by everything the offer changes: the new line, any line he re-timed, and a
-    // collection trip the new price takes on.
-    const minutes =
-      open.bookedMinutes +
-      onSiteMinutes(offered.lines.filter((line) => line.status !== 'declined')) +
-      (await collectionTripMinutes(scope, offered)) -
-      onSiteMinutes(standing.lines.filter((line) => line.status !== 'declined')) -
-      (await collectionTripMinutes(scope, standing));
+    // The booking grows by everything the offer changes: the new line and any line he re-timed. Time
+    // booked beyond the standing quote's own, such as a gift's, stays. A materials trip that was cut
+    // short to fit the old work's place is counted in full again where the longer work has room.
+    const kept = offered.lines.filter((line) => line.status !== 'declined');
+    const stood = standing.lines.filter((line) => line.status !== 'declined');
+    const beyond = open.bookedMinutes - (await diaryMinutes(scope, onSiteMinutes(stood), stood));
+    const minutes = await diaryMinutes(scope, onSiteMinutes(kept) + beyond, kept);
     const actor = partyActor(input.byPartyId);
     const moved = await rewalkBooking(
       scope,
