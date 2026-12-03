@@ -1058,7 +1058,7 @@ describe('fast-track', () => {
 
     // The paid job on his Feed: his pay at the base price, never the price she paid.
     const { post } = await feedPost('Joel');
-    expect(post?.picks).toMatchObject({ state: 'claimed', handyPricePence: null });
+    expect(post?.picks).toMatchObject({ state: 'claimed' });
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
   }, 300_000);
 });

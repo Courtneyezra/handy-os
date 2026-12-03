@@ -1,6 +1,6 @@
 /**
- * Customer picks: Handy's price, booked on the price page and claimed on the Feed, and what the desk
- * sees.
+ * Customer picks: Handy's price, booked on the price page, what the Feed shows of a job, and what the
+ * desk sees.
  *
  * Handy's price is the only price (December 2026). Paying for a booking at it books it to the
  * handyman whose diary holds the day, who has a set time to hand it back; a paid job up to claim on

@@ -1,6 +1,6 @@
 /**
  * Customer picks (the founder's decision of 21 Nov 2026), with Handy's price the only price (December
- * 2026): the customer books it, and eligible handymen claim the paid job on the Feed.
+ * 2026): the customer books it, and paying books the job to the handyman holding the day.
  *
  *   ELIGIBLE      approved by Ben, insured on the day, still working with the business, covering
  *                 every skill the job needs, and with the job inside the radius he works from his
