@@ -12,6 +12,7 @@ RUN corepack enable && corepack prepare pnpm@12.9.1 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/website/package.json apps/website/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/agents/package.json packages/agents/package.json
 COPY packages/comms/package.json packages/comms/package.json
@@ -40,6 +41,17 @@ ARG VITE_POSTHOG_HOST
 ENV VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST
 RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY"
 RUN pnpm web:build
+# The website is written at build time from these names; the build stops if one the pages need is
+# missing. The key is public, and without it the pages count no visits.
+ARG WEBSITE_ADDRESS
+ARG SITE_ADDRESS
+ARG WEBSITE_BRAND_NAME
+ARG WEBSITE_MAIN_NUMBER
+ARG WEBSITE_BUSINESS_ID
+ARG WEBSITE_POSTHOG_KEY
+ARG WEBSITE_POSTHOG_HOST
+ARG WEBSITE_INDEXABLE
+RUN node_modules/.bin/tsx apps/website/src/build.ts /app/site
 RUN node tools/bundle-server.mjs /app/dist
 
 FROM node:24-bookworm-slim AS runtime
@@ -55,6 +67,7 @@ RUN corepack enable && corepack prepare pnpm@12.9.1 --activate \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/website/package.json apps/website/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY packages/agents/package.json packages/agents/package.json
 COPY packages/comms/package.json packages/comms/package.json
@@ -78,6 +91,7 @@ RUN printf '\nnodeLinker: hoisted\n' >> /app/pnpm-workspace.yaml && pnpm install
 COPY --from=build /app/dist /app/dist
 COPY packages/db/migrations /app/migrations
 COPY --from=build /app/apps/web/dist /srv/web
+COPY --from=build /app/site /srv/site
 COPY deploy/railway/web.mjs /app/deploy/railway/web.mjs
 ENV NODE_ENV=production
 ENV HANDY_HOST=production

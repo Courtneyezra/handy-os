@@ -59,6 +59,34 @@ Two more sets of records go on the same zone, and none of them replaces a record
 - **Clerk.** The production Clerk instance is created for `my.handyservices.app`. Clerk's dashboard lists the records it needs on its Domains page; add each exactly as shown, **DNS only**: Clerk's own check fails behind a proxy.
 - **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on, so never add one to a name that already receives mail. If the domain production will send from is already verified in the same Resend account, no new record is needed: only a production mailbox address, key and webhook.
 
+## The public website
+
+`handyservices.app` is the public website (`apps/website`). The same `web` service serves it: the
+image writes the pages at build time into `/srv/site`, and `web.mjs` answers `WEBSITE_ADDRESS` with
+them and every other address with the app. The build is given these names, which the production and
+staging files declare on every service because all four build one image. **Until they exist, every
+build of the image stops**, the API's and the worker's included, so set them first.
+
+| Variable               | Production                                                                                                                                                                                                                                           | Staging                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `WEBSITE_ADDRESS`      | `handyservices.app`, fixed                                                                                                                                                                                                                           | kept: the second Railway domain of `web`                            |
+| `SITE_ADDRESS`         | `my.handyservices.app`, fixed                                                                                                                                                                                                                        | kept, and now also given to the `web` service                       |
+| `WEBSITE_BRAND_NAME`   | `HANDY_BUSINESS_TRADING_NAME`                                                                                                                                                                                                                        | kept                                                                |
+| `WEBSITE_MAIN_NUMBER`  | `TWILIO_FROM_NUMBER`                                                                                                                                                                                                                                 | kept                                                                |
+| `WEBSITE_BUSINESS_ID`  | `HANDY_BUSINESS_ID`                                                                                                                                                                                                                                  | kept                                                                |
+| `WEBSITE_POSTHOG_KEY`  | a new shared variable: the public project key from PostHog's project settings (the key bundled in the old site is rejected by PostHog on both its US and EU hosts, so do not copy it)                                                                | not set: staging counts no visits                                   |
+| `WEBSITE_POSTHOG_HOST` | `https://us.i.posthog.com`, fixed in code: the host the old site was built with. A key made on PostHog's EU cloud needs this value, `VITE_POSTHOG_HOST` for the app, the website's default and the processor register changed in code before release | kept                                                                |
+| `WEBSITE_INDEXABLE`    | `true`, fixed: search engines may index the pages                                                                                                                                                                                                    | not set: pages are written noindex, robots.txt disallows everything |
+
+Create `WEBSITE_POSTHOG_KEY` in Railway before the next `railway config apply`, or the plan names a
+reference to nothing. The build stops, and nothing deploys, when the address, name, number or
+business id is missing.
+
+The old shop and the old app's customer links stay on `www.handyservices.app` (`WEBSITE_LEGACY_ORIGIN`
+if it is ever moved). Before the apex address points at `web`, add it to the service in Railway's
+dashboard, with Cloudflare's proxy on as the approved plan says. Old links sent to the apex pass to
+`www` with their path and query kept (`apps/website/src/routes.ts`).
+
 ## Accounts and variables
 
 Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
@@ -113,7 +141,7 @@ coerce unknown to failed or replay it to make rollback appear complete.
 
 The same `CLERK_PUBLISHABLE_KEY` is passed into the web build, as `VITE_CLERK_PUBLISHABLE_KEY` on every service that builds the image; `railway.ts` sets it. It is a public key. Secret keys stay in Railway's variables and are not written into the image. The `web` service is given no provider secret at all.
 
-Analytics are optional. Set `VITE_POSTHOG_KEY` (PostHog's public project key, the one the website uses) and, if the project is not on the EU cloud, `VITE_POSTHOG_HOST` as variables of the `web` service; they are build arguments, so redeploy after setting them. With no key the app loads and sends nothing. It sends a page view named by its route with ids left out, never a quote token, name, address or message; recordings stay off unless the person agrees.
+Analytics are optional. `railway.ts` gives the `web` service `VITE_POSTHOG_KEY` from the shared `WEBSITE_POSTHOG_KEY` (the one PostHog project the website uses) and `VITE_POSTHOG_HOST` with the website's host; do not set them by hand, because a variable that is not in the file is shown for removal by the next plan. They are build arguments, so redeploy after changing the shared key. Staging sets neither. With no key the app loads and sends nothing. It sends a page view named by its route with ids left out, never a quote token, name, address or message; recordings stay off unless the person agrees.
 
 ## What is ready, and what is not
 

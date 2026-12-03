@@ -30,6 +30,9 @@ export const PRODUCTION_ENVIRONMENT = 'production';
 /** The address in every quote link sent. It is permanent: docs/deploy.md. */
 export const SITE_ADDRESS = 'my.handyservices.app';
 
+/** The public website's address (apps/website). It is permanent too. */
+export const WEBSITE_ADDRESS = 'handyservices.app';
+
 /** Amsterdam, the region the processor register names (docs/compliance/processors.md). */
 export const REGION = 'europe-west4-drams3a';
 
@@ -101,6 +104,29 @@ const placed = {
   multiRegionConfig: { [REGION]: { numReplicas: 1 } },
 } as const;
 
+/** The one PostHog project's ingestion host: the website and the app count into the same project. */
+const POSTHOG_HOST = 'https://us.i.posthog.com';
+
+/**
+ * What the image writes the public website from at build time, and the web service reads to tell the
+ * website's address from the app's. The image is one build for every service, so each is given them.
+ * The number is the business's own sending number; none is typed in the website's code.
+ * `WEBSITE_POSTHOG_KEY` is the public project key for counting visits: create it as a shared variable.
+ */
+function websiteBuild(shared: (name: string) => VariableValue) {
+  return {
+    WEBSITE_ADDRESS,
+    SITE_ADDRESS,
+    WEBSITE_BRAND_NAME: shared('HANDY_BUSINESS_TRADING_NAME'),
+    WEBSITE_MAIN_NUMBER: shared('TWILIO_FROM_NUMBER'),
+    WEBSITE_BUSINESS_ID: shared('HANDY_BUSINESS_ID'),
+    WEBSITE_POSTHOG_KEY: shared('WEBSITE_POSTHOG_KEY'),
+    // The old site's project region: visits must reach the project the key belongs to.
+    WEBSITE_POSTHOG_HOST: POSTHOG_HOST,
+    WEBSITE_INDEXABLE: 'true',
+  };
+}
+
 export default defineRailway((ctx) => {
   if (!ctx.isEnvironment(PRODUCTION_ENVIRONMENT)) {
     throw new Error(
@@ -114,6 +140,7 @@ export default defineRailway((ctx) => {
     ...Object.fromEntries([...SHARED, ...OPTIONAL_SHARED].map((name) => [name, shared(name)])),
     // The image builds the web app, so every build of it needs the public Clerk key.
     VITE_CLERK_PUBLISHABLE_KEY: shared('CLERK_PUBLISHABLE_KEY'),
+    ...websiteBuild(shared),
   };
 
   const api = service('api', {
@@ -166,6 +193,10 @@ export default defineRailway((ctx) => {
       API_INTERNAL_URL: privateUrl('api', PORTS.api),
       WORKER_INTERNAL_URL: privateUrl('worker', PORTS.worker),
       VITE_CLERK_PUBLISHABLE_KEY: shared('CLERK_PUBLISHABLE_KEY'),
+      ...websiteBuild(shared),
+      // The app's page views go to the website's project; the web build reads these two.
+      VITE_POSTHOG_KEY: shared('WEBSITE_POSTHOG_KEY'),
+      VITE_POSTHOG_HOST: POSTHOG_HOST,
     },
   });
 

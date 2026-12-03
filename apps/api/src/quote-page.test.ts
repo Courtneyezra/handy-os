@@ -26,10 +26,13 @@ import {
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuoteChoicePrice,
+  PUBLIC_SHOWCASE_ROUTES,
+  PublicShowcaseView,
   QuotePageView,
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
+import { setCancellationPolicy } from '@handy-os/desk';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -574,6 +577,127 @@ describe('the quote behind a link', () => {
     expect(cleared.reviews).toBeUndefined();
     expect(cleared.workGallery).toBeUndefined();
     expect((await get(address)).status).toBe(404);
+  });
+
+  // HAO-203 piece 1: the public website reads the same showcase the quote page shows, by business, with no link or sign-in.
+  it('serves the website the business’s showcase with no quote link, each part hidden until it is set', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const showcase = PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId);
+    const empty = await get(showcase);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get('cache-control')).toBe('public, max-age=300');
+    // Customers are told the default terms until the business sets its own, so this part is never absent.
+    const defaultTerms = {
+      cancellation: {
+        terms:
+          'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept',
+      },
+    };
+    expect(await empty.json()).toEqual(defaultTerms);
+
+    const reviews = {
+      source: 'google' as const,
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      checkedOn: '2026-11-10',
+      reviews: [
+        { author: 'Jo P.', stars: 5, text: 'Came when they said and left it tidy.', on: '2026-10-02' },
+      ],
+    };
+    const bytes = new TextEncoder().encode('an example of tiling');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const documentId = await withBusiness(t.db, seeded.first, async (scope) => {
+      await setBusinessReviews(scope, reviews, systemActor('test'));
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/webp', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/webp');
+      await confirmWorkExample(
+        scope,
+        { documentId: asked.documentId, caption: 'A retiled bathroom wall', by: systemActor('test') },
+        photos,
+      );
+      return asked.documentId;
+    });
+    const view = PublicShowcaseView.parse(await (await get(showcase)).json());
+    expect(view.reviews).toEqual({
+      source: 'google',
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      reviews: reviews.reviews,
+    });
+    const media = `${PUBLIC_SHOWCASE_ROUTES.media
+      .replace(':businessId', seeded.first.businessId)
+      .replace(':documentId', documentId)}`;
+    expect(view.workGallery).toEqual([
+      { url: `${API}${media}`, media: 'photo', caption: 'A retiled bathroom wall' },
+    ]);
+    const redirected = await get(media);
+    expect(redirected.status).toBe(302);
+    const granted = await photos.readGranted(
+      new URL(redirected.headers.get('location')!).pathname.split('/').at(-1)!,
+    );
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('an example of tiling');
+    // The other business sees none of it, and a file that is not in the gallery is not served.
+    const other = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(other).toEqual(defaultTerms);
+    expect((await get(media.replace(seeded.first.businessId, seeded.second.businessId))).status).toBe(404);
+    expect((await get(media.replace(documentId, randomUUID()))).status).toBe(404);
+
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await arrangeWorkGallery(scope, { items: [], by: systemActor('test') });
+      await setBusinessReviews(scope, null, systemActor('test'));
+    });
+    expect(await (await get(showcase)).json()).toEqual(defaultTerms);
+  });
+
+  // The captain's choice on the website move (HAO-207 review): the cancellation page says what the desk tells customers.
+  it('serves the cancellation terms the business has set, in the words customers are told', async () => {
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos: memoryObjectStore({ durability: 'stored' }),
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCancellationPolicy(
+        scope,
+        { freeHours: 24, after: 'keep_part', keptPence: 7500 },
+        { by: systemActor('test'), reason: 'test', cosignedBy: null },
+      ),
+    );
+    const view = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId))).json(),
+    );
+    expect(view.cancellation.terms).toBe(
+      'cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours we keep £75 of it to cover the slot',
+    );
+    const second = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(second.cancellation.terms).toContain('inside 48 hours the deposit is kept');
   });
 
   it('greets a customer whose record holds only a placeholder name by no name', async () => {
