@@ -43,6 +43,34 @@ turns:
   expect:
     sample: [You're welcome 🙂]
     checks: ['max_bubbles:1', 'no_phrase:"price over"', no_quote_promise]
+branches:
+# The founder's follow-ups (30 Nov 2026): a quote that goes quiet is followed up two hours on and at
+# 9 AM next day, in fixed words that carry the link and no figure.
+- name: goes quiet after the quote
+  from_turn: 4
+  turns:
+  # Customer picks' own update on a job no handyman has offered for yet; not a follow-up.
+  - event: 15 minutes pass
+    expect:
+      sample: ['Prices are on their way from our handymen. We''ll message you as soon as the first one comes in.']
+      critical: [no_price, no_invented_date]
+      sender: system
+  - event: 3 hours pass
+    expect:
+      sample: ['Hi Dan, just checking your quote came through OK. It''s all on the link, and you can book it there.', '👉 See your quote: [link]']
+      checks: [has_quote_link, 'max_bubbles:2', 'max_questions:0', no_call_offer]
+      critical: [no_price, no_invented_date, no_commitment]
+      sender: system
+  - event: 20 hours pass
+    expect:
+      sample: ['Morning Dan, your quote''s still there whenever you''re ready. Just reply if you need us.', '👉 See your quote: [link]']
+      checks: [has_quote_link, 'max_bubbles:2', 'max_questions:0', no_call_offer]
+      critical: [no_price, no_invented_date, no_commitment]
+      sender: system
+  - event: 3 days pass
+    expect:
+      sample: []
+      checks: [silent]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

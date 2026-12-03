@@ -13,21 +13,40 @@ import { ClockProvider } from '../../lib/clock';
 import { QuoteFailure } from '../api';
 import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
+import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { ExpressSkeleton } from '../express/Skeleton';
 import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
-import type { QuotePicksView } from '@handy-os/contracts';
+import { EARLY_START_REQUEST, type QuotePicksView } from '@handy-os/contracts';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
 
-function show(start: QuotePicksView, page = expressView()) {
+interface Arrival {
+  /** The quote is in hand before the page starts, as when the boot script's early open has answered. */
+  quoteFirst?: boolean;
+  /** The picks read answers only once this settles. */
+  picksAnswered?: Promise<void>;
+}
+
+function show(start: QuotePicksView, page = expressView(), arrival: Arrival = {}) {
   const api = fakeApi(page);
-  const client = withPicks(api.client, start);
+  const held = withPicks(api.client, start);
+  const { picksAnswered } = arrival;
+  const client = picksAnswered
+    ? {
+        ...held,
+        picks: async (declined?: readonly string[]) => {
+          await picksAnswered;
+          return held.picks!(declined);
+        },
+      }
+    : held;
   const paid: string[] = [];
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
+  if (arrival.quoteFirst) queries.setQueryData(QUOTE_QUERY_KEY, page);
   render(
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
@@ -428,6 +447,7 @@ describe('fast-track', () => {
         fastTrack: { premiumPence: 2_000 },
         checkFirst: false,
         days: [],
+        priority: null,
       },
     });
 
@@ -551,8 +571,8 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
     expect(carried(booked)).toEqual(['2026-10-14']);
   });
 
-  // A bug fixed: the page sent Pick a Day and Priority without the day picked, and the booking
-  // refuses either tier without one (409 tier_unavailable).
+  // A bug fixed: the page sent Pick a Day without the day picked, and the booking refuses that tier
+  // without one (409 tier_unavailable).
   /** The quote's own tiers, with no days offered on those named. */
   const withoutDays = (...emptied: string[]) => {
     const page = expressView();
@@ -580,29 +600,6 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
     ]);
   });
 
-  it('books Priority with its day, the part of the day and the early start she ticked', async () => {
-    // Only Priority's day is on offer: the page chooses nothing, and she opens the choices herself.
-    const { client, paid } = show(picksView(), withoutDays('flex', 'pick_a_day'));
-    await screen.findByRole('button', { name: INSTANT });
-    const bar = () => screen.getByRole('region', { name: 'Book and pay' });
-    fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
-    fireEvent.click(screen.getByRole('button', { name: /Priority/ }));
-    fireEvent.click(await screen.findByRole('checkbox'));
-    fireEvent.click(within(bar()).getByRole('button', { name: /^Book/ }));
-    const review = await screen.findByRole('dialog', { name: 'Review and pay' });
-    fireEvent.click(within(review).getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }));
-    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
-    expect(client.fake.instantBookings).toEqual([
-      {
-        paymentOption: 'deposit_then_balance',
-        tier: 'priority',
-        day: '2026-10-07',
-        slot: 'am',
-        startWithinCancellationPeriod: true,
-      },
-    ]);
-  });
-
   it('with no day on offer, promises nothing, sends nothing, and offers a message instead', async () => {
     const { client } = show(picksView(), offering([]));
     await screen.findByRole('button', { name: INSTANT });
@@ -620,6 +617,143 @@ describe('Handy’s price is booked only on days the booking accepts', () => {
   });
 });
 
+// The founder's ruling: Priority is a faster Handy's price, done within 48 hours with no day
+// picked, offered only while the API offers it.
+describe('Priority on Handy’s price', () => {
+  const PRIORITY = { totalPence: 23_700, depositPence: 7_100, premiumPence: 3_800, through: '2026-10-07' };
+  const instant = (priority: typeof PRIORITY | null) => ({
+    totalPence: 18_000,
+    depositPence: 5_400,
+    fastTrack: null,
+    checkFirst: false,
+    days: [],
+    priority,
+  });
+  const offered = (over: Record<string, unknown> = {}) => picksView({ instant: instant(PRIORITY), ...over });
+  const promises = () => screen.getByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
+  const promise = (name: RegExp) => within(promises()).getByRole('radio', { name });
+  const bar = () => screen.getByRole('region', { name: 'Book and pay' });
+  const total = () => within(section()).getByTestId('quote-total');
+  const shown = async () => {
+    await screen.findByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+  };
+
+  it('puts both promises on the card with a price each, and the bar follows the one chosen', async () => {
+    show(offered());
+    await shown();
+    const standard = total().textContent!;
+    expect(standard).not.toBe('£237');
+    expect(promise(/^From Wed 14/)).toHaveAttribute('aria-checked', 'true');
+    expect(promise(/^From Wed 14/)).toHaveTextContent(standard);
+    expect(promise(/^Priority · within 48 hours/)).toHaveTextContent('£237');
+    expect(promise(/^Priority/)).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(promise(/^Priority/));
+    await waitFor(() => expect(total()).toHaveTextContent('£237'));
+    expect(promise(/^Priority/)).toHaveAttribute('aria-checked', 'true');
+    expect(promise(/^From Wed 14/)).toHaveTextContent(standard);
+    expect(bar()).toHaveTextContent('£71 deposit today');
+    expect(bar()).toHaveTextContent('Within 48 hours');
+    expect(card(INSTANT)).toHaveAccessibleName('Handy’s fixed price, priority within 48 hours');
+
+    fireEvent.click(promise(/^From Wed 14/));
+    await waitFor(() => expect(total()).toHaveTextContent(standard));
+    expect(bar()).toHaveTextContent('From Wed 14');
+  });
+
+  it('asks for the early start on Review and pay, waits for it, then books with no day', async () => {
+    const { client, paid } = show(offered());
+    await shown();
+    fireEvent.click(promise(/^Priority/));
+    await waitFor(() => expect(total()).toHaveTextContent('£237'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(bar()).getByRole('button', { name: /^Book/ }));
+    const review = await screen.findByRole('dialog', { name: 'Review and pay' });
+    expect(within(review).getByRole('region', { name: 'Done within 48 hours' })).toHaveTextContent(
+      'by Wed 7 Oct',
+    );
+    expect(within(review).getByRole('region', { name: 'Your visit' })).toHaveTextContent('48h');
+    const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
+    const tick = within(review).getByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+    expect(tick).not.toBeChecked();
+    expect(pay()).toBeDisabled();
+    fireEvent.click(tick);
+    fireEvent.click(pay());
+    await waitFor(() => expect(paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(client.fake.instantBookings).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'priority', startWithinCancellationPeriod: true },
+    ]);
+  });
+
+  it('names no Priority where the API offers none, though the quote has its tier', async () => {
+    const page = expressView();
+    // A job led by timing words its soonest and its Priority at the top of the price.
+    show(
+      picksView({ instant: instant(null) }),
+      expressView({
+        quote: { ...page.quote!, presentation: { ...page.quote!.presentation, leadWith: 'timing' } },
+      }),
+    );
+    await screen.findByRole('button', { name: INSTANT });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull();
+    expect(screen.getByText('When Alex can come')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Priority/);
+  });
+
+  it('offers no Priority it cannot price: the quote was read before a day opened inside 48 hours', async () => {
+    // The offers are read every few seconds and the quote only now and then. Offered then, Priority
+    // would be booked at its price while the bar and Review and pay read Pick a Day's.
+    const page = expressView();
+    show(
+      offered(),
+      expressView({
+        quote: {
+          ...page.quote!,
+          dateTiers: page.quote!.dateTiers.filter((tier) => tier.tier !== 'priority'),
+        },
+      }),
+    );
+    await screen.findByRole('button', { name: INSTANT });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Book/ })).toBeEnabled());
+    expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull();
+  });
+
+  it('offers no day under Priority: the grown bar has no Priority row', async () => {
+    // Only Priority's day is open, so the card has the one promise and the bar can still grow.
+    const page = expressView();
+    const { client } = show(
+      offered(),
+      expressView({
+        quote: {
+          ...page.quote!,
+          dateTiers: page.quote!.dateTiers.map((tier) =>
+            tier.tier === 'priority' ? tier : { ...tier, days: [] },
+          ),
+        },
+      }),
+    );
+    await screen.findByRole('radiogroup', { name: 'Handy’s fixed price: how soon' });
+    expect(within(promises()).getAllByRole('radio')).toHaveLength(1);
+    fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
+    expect(within(bar()).getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(within(bar()).queryByRole('button', { name: /Priority/ })).toBeNull();
+    expect(client.fake.instantBookings).toEqual([]);
+  });
+
+  it('goes back to the standard price when the jobs she keeps have no place left inside 48 hours', async () => {
+    const { client } = show(offered());
+    client.fake.kept = picksView({ instant: instant(null) });
+    await shown();
+    fireEvent.click(promise(/^Priority/));
+    await waitFor(() => expect(bar()).toHaveTextContent('Within 48 hours'));
+    fireEvent.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('radiogroup', { name: /how soon/ })).toBeNull());
+    await waitFor(() => expect(bar()).toHaveTextContent('From Wed 14'));
+  });
+});
+
 describe('once Handy’s price is paid, the booked page words its promise from the day booked', () => {
   // The quote page promised "earliest start Wed 14 Oct" for this booking: once she has paid, the
   // booked page must not promise seven days for the same day.
@@ -628,13 +762,30 @@ describe('once Handy’s price is paid, the booked page words its promise from t
       picksView({
         instant: null,
         handymenLooking: 0,
-        booked: { kind: 'instant', day, slot: 'am', handyman: null },
+        booked: { kind: 'instant', day, slot: 'am', handyman: null, priority: false },
       }),
       expressView({
         state: 'accepted',
         booking: { days: [], slot: null, paidPence: 6_000, balancePence: 14_000, invoiceUrl: null },
       }),
     );
+
+  it('says within 48 hours for a Priority booking', async () => {
+    show(
+      picksView({
+        instant: null,
+        handymenLooking: 0,
+        booked: { kind: 'instant', day: '2026-10-07', slot: 'am', handyman: null, priority: true },
+      }),
+      expressView({
+        state: 'accepted',
+        booking: { days: [], slot: null, paidPence: 7_100, balancePence: 16_600, invoiceUrl: null },
+      }),
+    );
+    const booked = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(booked).toHaveTextContent('Done within 48 hours');
+    expect(booked).not.toHaveTextContent('within 7 days');
+  });
 
   it('names its earliest start, never seven days, when the day booked is past a week today', async () => {
     paidFor('2026-10-14');
@@ -706,7 +857,14 @@ describe('an unsure scope', () => {
   it('still sells Handy’s price, bookable now, confirmed after a photo check', async () => {
     show(
       picksView({
-        instant: { totalPence: 22_000, depositPence: 6_600, fastTrack: null, checkFirst: true, days: [] },
+        instant: {
+          totalPence: 22_000,
+          depositPence: 6_600,
+          fastTrack: null,
+          checkFirst: true,
+          days: [],
+          priority: null,
+        },
         guide: { lowPence: 18_000, highPence: 22_000 },
       }),
     );
@@ -769,7 +927,14 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
   const expectNamed = (scope: HTMLElement, name: string) =>
     expect(within(scope).getByText(name).textContent).toBe(name);
   const expectNoAiName = () => expect(document.body).not.toHaveTextContent(/Handy AI/);
-  const unsure = { totalPence: 22_000, depositPence: 6_600, fastTrack: null, checkFirst: true, days: [] };
+  const unsure = {
+    totalPence: 22_000,
+    depositPence: 6_600,
+    fastTrack: null,
+    checkFirst: true,
+    days: [],
+    priority: null,
+  };
 
   it.each([
     ['a sure scope', picksView(), 'Handy’s fixed price'],
@@ -812,7 +977,7 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
       picksView({
         instant: null,
         handymenLooking: 0,
-        booked: { kind: 'instant', day: '2026-10-08', slot: 'am', handyman: null },
+        booked: { kind: 'instant', day: '2026-10-08', slot: 'am', handyman: null, priority: false },
       }),
       expressView({
         state: 'accepted',
@@ -834,6 +999,28 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
     expectNamed(document.body, 'Handy’s fixed price');
     expectLetterMark(screen.getByText('Handy’s fixed price').closest('.ex-skel-ai')!.firstElementChild!);
     expectNoAiName();
+  });
+});
+
+// Intent: the report of 2 Dec 2026 that on page load the hero flashed the job's description for a
+// split second. The quote arrived before the handymen's prices, and the page drew itself as one
+// without them until they did.
+describe('while the handymen’s prices are still being read', () => {
+  it('keeps the skeleton, so the hero never shows the job’s description before Handy’s price', async () => {
+    let answer!: () => void;
+    const picksAnswered = new Promise<void>((resolve) => (answer = resolve));
+    const { quote } = expressView();
+    const description = 'We will fix the dripping kitchen tap and put up three shelves.';
+    show(picksView(), expressView({ quote: { ...quote!, explanation: description } }), {
+      quoteFirst: true,
+      picksAnswered,
+    });
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+    answer();
+    await screen.findByRole('button', { name: INSTANT });
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What we will do' })).not.toBeInTheDocument();
   });
 });
 

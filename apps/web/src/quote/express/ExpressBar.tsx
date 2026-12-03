@@ -44,6 +44,8 @@ export interface ExpressBarProps {
   onClose: () => void;
   state: ExpressChoice;
   handymanName: string | null;
+  /** Handy's price is on offer: Priority is chosen on its card, so the grown bar offers none. */
+  handyPrice?: boolean;
   /** The priced add-ons on offer. Empty when there are none, or once some are lines of the quote. */
   offered: readonly ServiceOptionOffer[];
   onToggleOption: (option: ServiceOption) => void;
@@ -81,7 +83,7 @@ export function ExpressBar(props: ExpressBarProps) {
   const bookText = open
     ? state.blocker === 'day'
       ? 'Pick a day'
-      : state.blocker === 'early_start'
+      : state.blocker === 'early_start' && state.choice.kind === 'priority'
         ? 'Tick to confirm'
         : `Book · ${today}`
     : 'Book';
@@ -162,10 +164,11 @@ function Panel({
   searched,
   datesEmpty = false,
   client,
+  handyPrice = false,
 }: ExpressBarProps) {
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
-  const priority = tierNamed(tiers, 'priority');
+  const priority = handyPrice ? null : tierNamed(tiers, 'priority');
   const relax = tierNamed(tiers, 'relax');
   const flex = tierNamed(tiers, 'flex');
   const priorityDay = priority?.days[0];

@@ -1,9 +1,10 @@
 /**
  * The desk's one navigation: Today, the one screen Ben works from, and a More menu holding every
  * other desk page once. Builder tools sit apart at the bottom of More. Every item is gated by the
- * route it opens, so nobody is offered a screen they cannot ask for.
+ * route it opens, so nobody is offered a screen they cannot ask for. Today wears its own top bar
+ * (`DeskShell`), which offers the same pages.
  */
-import { routeOpenTo, type ApiRouteKey } from '@handy-os/contracts';
+import { routeOpenTo, type ApiRouteKey, type Capability } from '@handy-os/contracts';
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useRoute } from '../api/hooks';
@@ -42,6 +43,12 @@ const BUILDER: readonly Item[] = [
   { href: '/founder/scoreboard', label: 'Scoreboard', route: 'founderEvals' },
 ];
 
+/** The pages More offers this person, the builder's tools apart. */
+export function deskPages(capabilities: readonly Capability[]) {
+  const open = (item: Item) => routeOpenTo(item.route, capabilities);
+  return { more: MORE.filter(open), builder: BUILDER.filter(open) };
+}
+
 export function DeskTabs() {
   const [location] = useLocation();
   const me = useRoute('me');
@@ -52,8 +59,7 @@ export function DeskTabs() {
   }, [location]);
   if (!me.data) return null;
   const { capabilities } = me.data;
-  const more = MORE.filter((item) => routeOpenTo(item.route, capabilities));
-  const builder = BUILDER.filter((item) => routeOpenTo(item.route, capabilities));
+  const { more, builder } = deskPages(capabilities);
   const current = more.find((item) => location === item.href || location.startsWith(`${item.href}/`));
   return (
     <nav aria-label="Desk" className="hs-desk-nav">

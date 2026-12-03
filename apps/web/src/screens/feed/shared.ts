@@ -11,6 +11,16 @@ export const hoursWords = (minutes: number): string => {
   return hours === 0 ? `${rest} min` : rest ? `${hours}h ${rest}m` : `${hours}h`;
 };
 
+type Part = FeedPostView['parts'][number];
+
+/** A part's name, saying so when it is the either-or option for the part before it. */
+export const partName = (part: Part): string =>
+  part.insteadOf === undefined ? part.title : `Or: ${part.title}`;
+
+/** The minutes over a post's parts, an either-or option left out: one of the pair is done. */
+export const soldMinutes = (parts: readonly Part[], times: readonly (number | null | undefined)[]): number =>
+  parts.reduce((sum, part, at) => (part.insteadOf === undefined ? sum + (times[at] ?? 0) : sum), 0);
+
 /** A short buzz where the phone can give one (Android; iOS gives a web page none). */
 export const buzz = (ms: number) => {
   try {

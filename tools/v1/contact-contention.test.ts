@@ -2,7 +2,7 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Real backend sessions and pg_blocking_pids prove lock contention, rather than interleaved mocks. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   placeBenCall,
   receiveMessage,
@@ -15,9 +15,11 @@ import { createFakeVoiceProvider, createFakeProviders, setTestSetting } from '@h
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { seedTestBusinesses, type TestDatabase, type SeededBusiness } from '@handy-os/db/testing';
+import { transitionJobStage } from '@handy-os/desk';
 import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
-import { assignByOperator, assignLead, releaseLead } from '@handy-os/orchestration';
+import { assignByOperator, assignLead, moveBookedJob, releaseLead } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { confirmBooking, holdSlot } from '@handy-os/scheduling';
 import { handleInboundTurn } from '@handy-os/worker';
 import { realPostgres } from './postgres';
 
@@ -41,12 +43,16 @@ const latch = () => {
   });
   return { promise, release };
 };
-async function contended() {
+/** Until a session waits on a lock: any lock, or one held by the backend `blocker`. */
+async function contended(blocker?: number) {
   await expect
     .poll(
       async () => {
         const rows = await t.admin<{ waiting: number }>(
-          'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+          blocker === undefined
+            ? 'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0'
+            : 'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and $1=any(pg_blocking_pids(pid))',
+          blocker === undefined ? [] : [blocker],
         );
         return rows[0]!.waiting;
       },
@@ -289,6 +295,189 @@ it('placing a job with a standing draft never deadlocks against a send settling 
   expect(await transfer).toMatchObject({ assignmentId: expect.any(String) });
   await settling;
   expect(await f.receive()).toMatchObject({ outcome: 'recorded' });
+});
+
+/**
+ * The same order on a paid job nobody has claimed: Ben's Place books its paid day and moves the job to
+ * scheduled while a send settles on it. The stage move must not ask for a job lock the send's share lock
+ * refuses.
+ */
+it('placing a paid unclaimed job books its day without deadlocking against a send settling on it', async () => {
+  const f = await fixture();
+  await inside(f.answer);
+  const sent = await sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle-paid',
+    },
+    { providers: createFakeProviders(randomUUID()), now: () => NOW },
+  );
+  if (sent.outcome !== 'sent') throw new Error('No send to settle');
+  const claimId = randomUUID();
+  await inside(async (scope) => {
+    await releaseLead(scope, f.jobId, partyActor(f.handyman), NOW, 'reassigned');
+    await transitionJobStage(scope, { jobId: f.jobId, to: 'accepted', by: BY, evidence: `claim:${claimId}` });
+    await scope.tx.insert(schema.jobClaims).values({
+      id: claimId,
+      businessId: scope.businessId,
+      jobId: f.jobId,
+      status: 'open',
+      day: '2026-10-12',
+      slot: 'am',
+      minutes: 60,
+      openedAt: NOW,
+      createdAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: claimId,
+      payload: { jobId: f.jobId, urgent: false, status: 'open' },
+      idempotencyKey: `job_claim.opened:${claimId}`,
+      jobId: f.jobId,
+    });
+  });
+  const held = latch(),
+    release = latch();
+  const placing = inside(async (scope) => {
+    await lockContact(scope, f);
+    held.release();
+    await release.promise;
+    const by = (await loadPrincipal(scope, business.parties.operator))!;
+    return assignByOperator(scope, { jobId: f.jobId, contractorPartyId: f.next, by }, NOW);
+  });
+  await held.promise;
+  const settling = inside((scope) =>
+    appendEvent(scope, {
+      type: 'turn.sent',
+      actor: partyActor(f.handyman),
+      subjectId: sent.turnId,
+      payload: { channel: 'whatsapp', providerCodes: [] },
+      idempotencyKey: `turn.sent:${sent.turnId}:settling-behind-place`,
+      channel: 'whatsapp',
+      jobId: f.jobId,
+      partyId: f.customer,
+    }),
+  );
+  try {
+    await contended();
+  } finally {
+    release.release();
+  }
+  expect(await placing).toMatchObject({ assignmentId: expect.any(String) });
+  await settling;
+  const booked = await inside((scope) =>
+    scope.tx
+      .select({ contractor: schema.bookings.contractorPartyId, status: schema.bookings.status })
+      .from(schema.bookings)
+      .where(and(eq(schema.bookings.businessId, scope.businessId), eq(schema.bookings.jobId, f.jobId))),
+  );
+  expect(booked).toEqual([{ contractor: f.next, status: 'confirmed' }]);
+});
+
+/**
+ * The same order on a booked job Ben moves to another handyman, with the gate's own send: the move holds
+ * the job and the customer (as releasing the lead does) while the handyman's message settles, its
+ * turn.sent row share-locking the job and waiting on the customer. Putting the job back on the Feed must
+ * not ask for a job lock that share lock refuses, or Postgres kills one side: Ben's move fails, or the
+ * message has gone out with its result unrecorded.
+ */
+it('moving a booked job to another handyman never deadlocks against a send settling on it', async () => {
+  const f = await fixture();
+  await inside(f.answer);
+  await inside(async (scope) => {
+    const by = partyActor(f.handyman);
+    const { bookingId } = await holdSlot(
+      scope,
+      { jobId: f.jobId, contractorPartyId: f.handyman, day: '2026-10-12', slot: 'am', minutes: 60, by },
+      NOW,
+    );
+    await confirmBooking(scope, { bookingId, by }, NOW);
+    await transitionJobStage(scope, {
+      jobId: f.jobId,
+      to: 'scheduled',
+      by: BY,
+      evidence: `booking:${bookingId}`,
+    });
+  });
+  const providers = createFakeProviders(randomUUID());
+  const delivering = latch(),
+    delivered = latch();
+  const deliver = providers.messaging.sendWhatsApp.bind(providers.messaging);
+  providers.messaging.sendWhatsApp = async (message) => {
+    delivering.release();
+    await delivered.promise;
+    return deliver(message);
+  };
+  const sending = sendHandymanMessage(
+    t.db,
+    business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      text: 'I can help with your tap.',
+      idempotencyKey: 'settle-move',
+    },
+    { providers, now: () => NOW },
+  );
+  await delivering.promise;
+  // The settlement's first lock is its turn's row: held here, it starts only once the move holds the
+  // job and the customer, so it reaches the customer second whichever session the scheduler runs first.
+  const turnHeld = latch(),
+    settleMayStart = latch();
+  const holdingTurn = inside(async (scope) => {
+    const [turn] = await scope.tx
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.jobId, f.jobId),
+          eq(schema.turns.direction, 'outbound'),
+          eq(schema.turns.status, 'pending'),
+        ),
+      )
+      .for('update');
+    if (!turn) throw new Error('No send in flight');
+    turnHeld.release();
+    await settleMayStart.promise;
+    return turn.id;
+  });
+  await turnHeld.promise;
+  const held = latch(),
+    release = latch();
+  let mover = 0;
+  const moving = inside(async (scope) => {
+    const self = await scope.tx.execute(sql`select pg_backend_pid() as pid`);
+    mover = (self as { rows: { pid: number }[] }).rows[0]!.pid;
+    // The provider call holds the job and the customer: the move takes them once it has finished.
+    await lockContact(scope, f);
+    held.release();
+    await release.promise;
+    const by = (await loadPrincipal(scope, business.parties.operator))!;
+    return moveBookedJob(scope, { jobId: f.jobId, to: 'handyman', reason: 'desk', by }, NOW);
+  });
+  delivered.release();
+  await held.promise;
+  settleMayStart.release();
+  const turnId = await holdingTurn;
+  try {
+    await contended(mover);
+  } finally {
+    release.release();
+  }
+  expect(await moving).toMatchObject({ to: 'handyman', claimId: expect.any(String) });
+  expect(await sending).toMatchObject({ outcome: 'sent' });
+  expect(
+    await t.admin(
+      "select count(*)::integer n from events where business_id=$1 and type='turn.sent' and subject_id=$2",
+      [business.businessId, turnId],
+    ),
+  ).toEqual([{ n: 1 }]);
 });
 
 it('transfer wins over stale AI delivery and concurrent delivery callbacks settle only once', async () => {

@@ -32,7 +32,7 @@ import { FeedPicksBar } from './FeedPicks';
 import { tradesWords } from './handymanWords';
 import { JobCard, jobToAct } from './feed/JobCard';
 import { usePinchZoom } from './feed/pinch';
-import { buzz, hoursWords, usePostUpdate } from './feed/shared';
+import { buzz, hoursWords, partName, soldMinutes, usePostUpdate } from './feed/shared';
 import { QuoteTape, timeWords } from './QuoteTape';
 import handyMark from '../assets/handy-mark.png';
 import './quote-review.css';
@@ -303,9 +303,7 @@ function Settled({
 }) {
   const others = post.totals.filter((person) => !person.you).map((person) => person.minutes);
   const estimates = post.parts.map((part) => part.estimateMinutes);
-  const handy = estimates.every((minutes) => minutes != null)
-    ? estimates.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0)
-    : null;
+  const handy = estimates.every((minutes) => minutes != null) ? soldMinutes(post.parts, estimates) : null;
   // One figure: how far over or under he was. Against the real time once there is one; until
   // then against the middle of what the others said, or Handy's own estimate.
   const middle = middleOf(others);
@@ -421,7 +419,7 @@ function Lines({
           className={`hf-line${index === shown ? ' active' : ''}`}
           aria-current={index === shown ? 'true' : undefined}
         >
-          <span>{line.title}</span>
+          <span>{partName(line)}</span>
           <b>{times[index] != null ? timeWords(times[index]!) : ''}</b>
         </p>
       ))}
@@ -507,8 +505,9 @@ function Post({ post }: { post: FeedPostView }) {
   const multi = post.parts.length > 1;
   const next = post.parts.find((part) => part.yourMinutes == null && sent?.part !== part.part);
   // The line he is on: the one just let go of while it is sent, else the first without his time.
-  const shown = sent?.part ?? next?.part ?? post.parts.length - 1;
-  const part = post.parts[shown]!;
+  // Found by number: the post leaves out the option the customer passed over.
+  const sending = post.parts.find((line) => line.part === sent?.part);
+  const part = sending ?? next ?? post.parts.at(-1)!;
   const set = part.yourMinutes ?? (sent?.part === part.part ? sent.minutes : null);
   const locked = set != null;
   const shownTime = set ?? (live > 0 ? live : null);
@@ -522,9 +521,9 @@ function Post({ post }: { post: FeedPostView }) {
         {multi && (
           <Lines
             parts={post.parts}
-            shown={shown}
+            shown={post.parts.indexOf(part)}
             times={post.parts.map((line) =>
-              line.part === shown
+              line === part
                 ? shownTime
                 : (line.yourMinutes ?? (sent?.part === line.part ? sent.minutes : null)),
             )}
@@ -534,7 +533,7 @@ function Post({ post }: { post: FeedPostView }) {
           {!multi && (set ?? live) > 0 && timeWords(set ?? live)}
         </div>
         <QuoteTape
-          label={part.title}
+          label={partName(part)}
           minutes={set ?? 0}
           band={null}
           usual={null}

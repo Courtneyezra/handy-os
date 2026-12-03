@@ -3,7 +3,8 @@
  * then see where everyone else's guesses landed, and the real time once the job is done, then react and comment.
  *
  * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
- * the job's first quote version and run by the worker): its customer's photos and videos, its
+ * the job's first quote version and run by the worker; a quote carried over from the old app waits
+ * for its next version): its customer's photos and videos, its
  * title, its lines (one part each to guess) and its postcode district. Handymen time it while it is
  * live; the real time, from his `arrived` tap to his `complete` tap, is added when its handyman
  * marks it complete (`feed.post_job` again, queued with the completion). Never the street, the customer's name, a price, or anything the customer wrote
@@ -12,9 +13,16 @@
  * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
  *
- * A guess is one per handyman per part, locked once set, and kept for estimates later. On a job he
- * is still quoting or claiming, his time is the price's and his to change until he sends, and
- * Handy's times stay hidden until then. Once he has a time on every part the post is revealed to him: the real time
+ * A customer's photos and videos are sent only to the desk and to a handyman who holds the job or may
+ * take it now; anyone else's post comes without them.
+ *
+ * An either-or option is a part of its own, left out of every total; once the customer keeps one of
+ * the pair the post shows that one alone (./feed-kept).
+ *
+ * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
+ * prices from it. On a job he is still quoting or claiming, his time is the price's and his to
+ * change until he sends, and Handy's times stay hidden until then. Once he has a time on every part
+ * of a finished job the post is revealed to him: the real time
  * against the total of his parts, everyone's guesses, reactions (one of three per handyman, only
  * now) and comments (only now). The handyman who did the job cannot guess it and sees it revealed.
  * There are no points.
@@ -28,6 +36,7 @@
  * apps/api/src/feed-journey.test.ts.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   greetingFirstName,
   isUuid,
@@ -44,10 +53,12 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
+import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
-import { feedPicksOf } from './picks';
+import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
+import { feedPicksOf, holdsOrMayTake } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
@@ -97,8 +108,6 @@ type FeedPostPart = (typeof feedPosts.$inferSelect)['parts'][number];
 const PAGE = 10;
 const FEED = systemActor('feed');
 const PAGE_MAX = 20;
-/** About what fits on one line of a phone at the Feed's title size. */
-const FEED_TITLE_LINE = 40;
 const CUSTOMER_MEDIA = ['customer_photo', 'customer_video'] as const;
 
 // ---------------------------------------------------------------- posting
@@ -141,31 +150,11 @@ async function leadOf(scope: BusinessScope, jobId: string): Promise<string | nul
   return lead?.partyId ?? null;
 }
 
-/** A job nobody has titled yet: its title says nothing, so the Feed makes one from its parts. */
-const UNTITLED = 'New enquiry';
-
-/** A title or a part as the Feed shows it: trimmed, and starting with a capital. */
-const worded = (text: string): string => {
-  const trimmed = text.trim();
-  return trimmed.slice(0, 1).toUpperCase() + trimmed.slice(1);
-};
-
-/**
- * The post's one-line title: the job's own when it has one that fits, otherwise its first part,
- * with a count when there are more.
- */
-function titleOf(jobTitle: string, parts: readonly FeedPostPart[]): string {
-  const own = jobTitle.trim();
-  const named = own !== '' && own.toLowerCase() !== UNTITLED.toLowerCase();
-  if (named && (parts.length <= 1 || own.length <= FEED_TITLE_LINE)) return worded(own);
-  const first = parts[0]!.title;
-  return parts.length > 1 ? `${first.slice(0, FEED_TITLE_LINE)} +${parts.length - 1} more` : first;
-}
-
 /**
  * The parts to time, each with Handy's own estimate when there is one: the job's tasks once it is
- * booked; before that the lines of its newest quote version, less any the customer declined. A job
- * with neither has nothing to time, and is not posted.
+ * booked; before that the lines of its newest quote version, less any the customer declined, each
+ * followed by the either-or option beside it. A job with neither has nothing to time, and is not
+ * posted.
  */
 async function partsOf(scope: BusinessScope, jobId: string, versionId?: string): Promise<FeedPostPart[]> {
   const part = (title: string, minutes: number | null): FeedPostPart => ({
@@ -192,15 +181,19 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
     ? await scope.tx
         .select({
           title: quoteLines.description,
+          lineKey: quoteLines.lineKey,
           status: quoteLines.status,
           minutes: quoteLines.minutes,
           aiMinutes: quoteLines.aiMinutes,
+          eitherOr: quoteLines.eitherOr,
+          spare: quoteLines.spare,
         })
         .from(quoteLines)
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
-  const sold = lines.filter((line) => line.status !== 'declined' && line.title.trim());
+  const titled = lines.filter((line) => line.title.trim());
+  const sold = titled.filter((line) => !line.spare && line.status !== 'declined');
   const booked = await scope.tx
     .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
     .from(tasks)
@@ -211,7 +204,14 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
       // A task carries no estimate of its own until it is verified: its quote line's stands in.
       part(task.title, task.minutes ?? (booked.length === sold.length ? estimateOf(sold[index]!) : null)),
     );
-  return sold.map((line) => part(line.title, estimateOf(line)));
+  return partsAsTimed(
+    sold,
+    titled.filter((line) => line.spare),
+  ).map(({ line, insteadOf }, at, all) => ({
+    ...part(line.title, estimateOf(line)),
+    ...(insteadOf === null ? {} : { insteadOf }),
+    ...(insteadOf !== null || all.some((other) => other.insteadOf === at) ? { lineKey: line.lineKey } : {}),
+  }));
 }
 
 /** Handy's estimate for a quote line: the one it made itself, before anyone changed it. */
@@ -248,9 +248,12 @@ export async function tidyJobPost(
     ...((held.estimateMinutes ?? (same ? now[index]!.estimateMinutes : undefined))
       ? { estimateMinutes: held.estimateMinutes ?? now[index]!.estimateMinutes }
       : {}),
+    ...(held.insteadOf === undefined ? {} : { insteadOf: held.insteadOf }),
+    ...(held.lineKey === undefined ? {} : { lineKey: held.lineKey }),
   }));
   const title = titleOf(job.title, same ? now : parts);
-  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  // By value: the database returns a part's keys in its own order.
+  if (title === post.title && isDeepStrictEqual(parts, post.parts)) return 'unchanged';
   await scope.tx
     .update(feedPosts)
     .set({ title, parts })
@@ -298,7 +301,7 @@ export async function reviseJobPost(
   const parts = await partsOf(scope, input.jobId, input.versionId);
   if (!job || !parts.length) return 'unchanged';
   const title = titleOf(job.title, parts);
-  if (title === post.title && JSON.stringify(parts) === JSON.stringify(post.parts)) return 'unchanged';
+  if (title === post.title && isDeepStrictEqual(parts, post.parts)) return 'unchanged';
   await scope.tx
     .update(feedPosts)
     .set({ title, parts })
@@ -651,7 +654,8 @@ const quoting = (picks: FeedPicksView | null): boolean =>
 /** Whether the post is revealed to him: his own job, a tip, or a time on every part. */
 async function revealedTo(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
   if (!reader.plays || post.parts.length === 0 || post.doneByPartyId === reader.partyId) return true;
-  return (await yourParts(scope, post.id, reader.partyId)).size >= post.parts.length;
+  const { parts } = await shownPost(scope, post);
+  return timedAll(await yourParts(scope, post.id, reader.partyId), parts);
 }
 
 /** Set his time for one part. The same time again is accepted; another is refused, locked. */
@@ -897,6 +901,8 @@ async function mediaOf(
   post: PostRow,
   files: FeedFiles,
   told: JobPostWords | null,
+  /** The parts `told` speaks of, in its order. */
+  parts: readonly ShownPart[],
 ): Promise<FeedPostView['media']> {
   if (!post.media.length) return [];
   const rows = await scope.tx
@@ -923,16 +929,28 @@ async function mediaOf(
     const row = byId.get(item.documentId);
     if (!row || row.erasedAt) continue;
     const signed = await signDocumentRead(files.store, row);
+    const said = told?.media.get(item.documentId);
     out.push({
       documentId: item.documentId,
       media: item.media,
       url: signed ? link(signed) : null,
       // A job's pictures say what they show and which part they are of, when the desk knows.
-      ...(told ? (told.media.get(item.documentId) ?? { caption: null, part: null }) : {}),
+      ...(told
+        ? { caption: said?.caption ?? null, part: said?.part == null ? null : parts[said.part]!.part }
+        : {}),
     });
   }
   // A video says more than a photo, so videos come first; within each the order they were sent in.
   return [...out.filter((item) => item.media === 'video'), ...out.filter((item) => item.media !== 'video')];
+}
+
+/**
+ * Whether this reader is sent the post's pictures. Handy's own are everyone's. A customer's go to the
+ * desk, and to a handyman who holds the job or may take it: a past job is nobody's to take.
+ */
+async function seesPictures(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
+  if (!reader.plays || post.kind === 'tip' || post.kind === 'staged') return true;
+  return !!post.jobId && (await holdsOrMayTake(scope, post.jobId, reader.partyId, new Date()));
 }
 
 /** One post as this reader sees it. */
@@ -981,15 +999,16 @@ async function viewOf(
   const mine = new Map(
     guesses.filter((g) => g.partyId === reader.partyId).map((g) => [g.part, g.minutes] as const),
   );
-  const partCount = post.parts.length;
-  const guessed = !reader.plays || yours || mine.size >= partCount;
+  const shown = await shownPost(scope, post);
+  const guessed = !reader.plays || yours || timedAll(mine, shown.parts);
   const picks =
     post.kind === 'job' && reader.plays && post.status === 'live'
       ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
       : null;
+  const revealed = guessed;
   // While the job is still his to quote or claim, his times are his to change, so Handy's times stay
-  // hidden until he has sent (the founder, 27 Nov 2026). A finished job's guessing is as it was.
-  const revealed = guessed && !quoting(picks);
+  // hidden until he has sent (the founder, 27 Nov 2026). The rest of the reveal is as it was.
+  const handyTimes = revealed && !quoting(picks);
   // Who has a time on every part, and their total.
   const byParty = new Map<string, Map<number, number>>();
   for (const g of guesses) {
@@ -997,7 +1016,9 @@ async function viewOf(
     held.set(g.part, g.minutes);
     byParty.set(g.partyId, held);
   }
-  const complete = [...byParty.entries()].filter(([, parts]) => partCount > 0 && parts.size >= partCount);
+  const complete = [...byParty.entries()].filter(
+    ([, times]) => shown.parts.length > 0 && timedAll(times, shown.parts),
+  );
   const people = await peopleOf(
     scope,
     [...byParty.keys(), ...(revealed ? comments.map((c) => c.partyId) : [])],
@@ -1007,30 +1028,32 @@ async function viewOf(
   const counts = { laugh: 0, cowboy: 0, bullseye: 0 };
   for (const r of reactions) if (r.kind) counts[r.kind] += 1;
   const latest = comments[0];
-  const yourTotal =
-    partCount > 0 && mine.size >= partCount ? [...mine.values()].reduce((a, b) => a + b, 0) : null;
+  const yourTotal = totalOf(mine, shown.parts);
   // What the job knows about each part, read from the job as it stands now (./feed-job).
-  const told = post.status === 'live' ? await jobPostWords(scope, post) : null;
+  const told = post.status === 'live' ? await jobPostWords(scope, { ...post, parts: shown.parts }) : null;
 
   return {
     id: post.id,
     kind: post.kind,
     status: post.status,
-    title: post.title,
+    title: shown.title,
     body: post.body,
     district: post.district,
     ...(told ? { summary: told.summary } : {}),
     postedAt: post.postedAt.toISOString(),
-    media: await mediaOf(scope, post, files, told),
-    parts: post.parts.map((part, index) => ({
-      part: index,
+    media: (await seesPictures(scope, post, reader))
+      ? await mediaOf(scope, post, files, told, shown.parts)
+      : [],
+    parts: shown.parts.map((part, index) => ({
+      part: part.part,
       title: part.title,
+      ...(part.insteadOf === undefined ? {} : { insteadOf: part.insteadOf }),
       ...told?.parts[index],
-      estimateMinutes: revealed ? (part.estimateMinutes ?? null) : null,
-      yourMinutes: mine.get(index) ?? null,
+      estimateMinutes: handyTimes ? (part.estimateMinutes ?? null) : null,
+      yourMinutes: mine.get(part.part) ?? null,
       guesses: revealed
         ? guesses
-            .filter((g) => g.part === index)
+            .filter((g) => g.part === part.part)
             .map((g) => ({ ...people.person(g.partyId), minutes: g.minutes }))
         : [],
     })),
@@ -1043,7 +1066,7 @@ async function viewOf(
     totals: revealed
       ? complete.map(([partyId, parts]) => ({
           ...people.person(partyId),
-          minutes: [...parts.values()].reduce((a, b) => a + b, 0),
+          minutes: totalOf(parts, shown.parts)!,
         }))
       : [],
     reactions: revealed
@@ -1058,7 +1081,7 @@ async function viewOf(
         ? {
             id: latest.id,
             by: people.person(latest.partyId),
-            saidMinutes: totalOf(byParty.get(latest.partyId), partCount),
+            saidMinutes: totalOf(byParty.get(latest.partyId), shown.parts),
             body: latest.body,
             at: latest.createdAt.toISOString(),
           }
@@ -1088,9 +1111,17 @@ async function passOf(
   return row ? { reason: row.reason ?? null } : null;
 }
 
-/** A handyman's total, once he has a time on every part. */
-const totalOf = (parts: Map<number, number> | undefined, partCount: number): number | null =>
-  parts && partCount > 0 && parts.size >= partCount ? [...parts.values()].reduce((a, b) => a + b, 0) : null;
+const timedAll = (times: Map<number, number>, parts: readonly ShownPart[]): boolean =>
+  parts.every(({ part }) => times.has(part));
+
+/**
+ * A handyman's total, once he has a time on every part. An either-or option is left out of it: one of
+ * the pair is done.
+ */
+const totalOf = (times: Map<number, number> | undefined, parts: readonly ShownPart[]): number | null =>
+  times && parts.length > 0 && timedAll(times, parts)
+    ? parts.reduce((sum, { part, insteadOf }) => (insteadOf === undefined ? sum + times.get(part)! : sum), 0)
+    : null;
 
 const cursorOf = (post: Pick<PostRow, 'postedAt' | 'id'>) => `${post.postedAt.toISOString()}_${post.id}`;
 
@@ -1205,10 +1236,11 @@ export async function listFeedComments(
     held.set(g.part, g.minutes);
     byParty.set(g.partyId, held);
   }
+  const { parts } = await shownPost(scope, post);
   return rows.map((row) => ({
     id: row.id,
     by: people.person(row.partyId),
-    saidMinutes: totalOf(byParty.get(row.partyId), post.parts.length),
+    saidMinutes: totalOf(byParty.get(row.partyId), parts),
     body: row.body,
     at: row.createdAt.toISOString(),
   }));

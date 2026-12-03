@@ -46,6 +46,7 @@ import {
   type OpenException,
 } from '@handy-os/desk';
 import {
+  dearestPickPence,
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
@@ -127,6 +128,10 @@ async function conversationCustomers(
     );
   return new Map(rows.map((row) => [row.id, { name: row.name, partyId: row.partyId }]));
 }
+
+/** An either-or option says so on Ben's cards, as on the handyman's screen: no total adds it. */
+const namedOnCard = ({ description, spare }: { description: string; spare: boolean }) =>
+  spare ? `Or: ${description}` : description;
 
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope, now) => {
@@ -242,11 +247,21 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     const { quoteVersionId, reasons } = row.context.review;
     const version = await loadQuoteVersion(scope, quoteVersionId);
     if (!version) continue;
+    const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
+    const dearestTotalPence = await dearestPickPence(scope, version);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
-      totalPence: (await instantFastTrackPrice(scope, version)).totalPence,
-      lines: version.lines
+      totalPence,
+      ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
+      // The open either-or options follow the lines: his pass sends them too, and he may change them.
+      lines: [
+        ...version.lines,
+        ...version.alternatives.map((option) => ({
+          ...option,
+          description: namedOnCard({ ...option, spare: true }),
+        })),
+      ]
         .filter((line) => line.status !== 'declined')
         .map((line) => ({
           lineKey: line.lineKey,
@@ -263,7 +278,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     const { quoteVersionId, lineKey, why } = row.context.visit;
     const [line] = lineKey
       ? await scope.tx
-          .select({ description: schema.quoteLines.description })
+          .select({ description: schema.quoteLines.description, spare: schema.quoteLines.spare })
           .from(schema.quoteLines)
           .where(
             and(
@@ -273,7 +288,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ),
           )
       : [];
-    visits.set(row.key, { why, ...(line ? { lineDescription: line.description } : {}) });
+    visits.set(row.key, { why, ...(line ? { lineDescription: namedOnCard(line) } : {}) });
   }
   // A quote card shows the quote as it stands now, so Ben decides on what would go.
   const unsentQuotes = new Map<
@@ -304,7 +319,16 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       draftedAt: row.context.unsentQuote.draftedAt,
       state: standing.state,
       totalPence: standing.version.totalPence,
-      lines: standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+      // The open either-or options follow the lines: he sends or approves them with the quote.
+      lines: [
+        ...standing.version.lines.map((line) => ({ description: line.description, pence: line.linePence })),
+        ...standing.version.alternatives
+          .filter((option) => option.status !== 'declined')
+          .map((option) => ({
+            description: namedOnCard({ ...option, spare: true }),
+            pence: option.linePence,
+          })),
+      ],
       ...(openQuestions.length ? { openQuestions: openQuestions.map(({ question }) => question) } : {}),
       ...(lead ? { handymanName: lead.name } : {}),
     });
@@ -367,7 +391,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open) {
     if (row.kind !== 'outside_guardrails' || !row.context.lineKeys?.length) continue;
     const lines = await scope.tx
-      .select({ description: quoteLines.description })
+      .select({ description: quoteLines.description, spare: quoteLines.spare })
       .from(quoteLines)
       .where(
         and(
@@ -377,11 +401,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         ),
       )
       .orderBy(quoteLines.position);
-    if (lines.length)
-      markedLines.set(
-        row.key,
-        lines.map((line) => line.description),
-      );
+    if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
   return open
     .flatMap((row) => {

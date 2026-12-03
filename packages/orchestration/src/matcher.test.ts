@@ -143,6 +143,10 @@ describe('skills', () => {
       skills: [skill],
       accreditations: [],
       minutes: 90,
+      // Either-or booking: tasks leave no choice open, so the most it may come to is what it comes to.
+      longestMinutes: 90,
+      // Tasks alone, with no quote: no collection trip to make time for.
+      tripMinutes: 0,
       location: milesNorth(2),
       locationFromDistrict: false,
     });

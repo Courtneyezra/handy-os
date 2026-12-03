@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CALL_ALERT_KINDS, PICKS_ALERT_KINDS, PICKS_CUSTOMER_NOTICE_KINDS } from './vocabulary';
+import {
+  CALL_ALERT_KINDS,
+  PICKS_ALERT_KINDS,
+  PICKS_CUSTOMER_NOTICE_KINDS,
+  QUOTE_FOLLOW_UP_STEPS,
+} from './vocabulary';
 
 /**
  * The work the queue can carry: closed, like the event vocabulary.
@@ -119,6 +124,8 @@ export const QUEUE_REGISTRY = {
       caseFileId: id,
       fromTurnId: id,
       afterNudge: z.number().int().min(1).max(5).optional(),
+      /** The approved reply answers what the customer asked, so the quote's follow-ups run from it. */
+      answers: z.literal(true).optional(),
     }),
   },
   'communication.confirm_preference': {
@@ -246,6 +253,23 @@ export const QUEUE_REGISTRY = {
    */
   'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
   /**
+   * One follow-up to a customer who has a quote link and has not booked. `anchorTurnId` is the
+   * message it is timed from: the quote link, or the desk's latest answer to them since. The handler
+   * repeats every check when it runs, queues itself again for a later time, or sends nothing.
+   * `deferred` marks that its one 30-minute wait, for a customer busy with us, has been used.
+   */
+  'quote.follow_up': {
+    payload: z.strictObject({
+      jobId: id,
+      versionId: id,
+      anchorTurnId: id,
+      step: z.enum(QUOTE_FOLLOW_UP_STEPS),
+      deferred: z.literal(true).optional(),
+      /** The morning a send due out of hours was moved to. */
+      movedTo: z.iso.datetime().optional(),
+    }),
+  },
+  /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does
    * nothing once that has gone.
@@ -258,6 +282,12 @@ export const QUEUE_REGISTRY = {
   'booking.reminder_run': { payload: z.strictObject({ day: z.iso.date() }) },
   /** One booking's reminder of its visit on `day`; nothing once that day is no longer tomorrow's. */
   'booking.reminder': { payload: z.strictObject({ bookingId: id, day: z.iso.date() }) },
+  /** The weekly question's day: queues one `availability.nudge` each and the next week's run. */
+  'availability.nudge_run': { payload: z.strictObject({ day: z.iso.date() }) },
+  /** One handyman's question whether his usual days still stand; nothing once `day` has passed. */
+  'availability.nudge': { payload: z.strictObject({ partyId: id, day: z.iso.date() }) },
+  /** His Yes was recorded: the line back to him, keyed on the message that said it. */
+  'availability.week_confirmed': { payload: z.strictObject({ partyId: id, turnId: id }) },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

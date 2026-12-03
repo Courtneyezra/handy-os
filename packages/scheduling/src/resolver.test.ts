@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { assignRole, revokeRole } from '@handy-os/identity';
 import { blockDate, setStandingDay, setTypedDay, unblockDate } from './availability';
+import { setAvailabilitySetting } from './availability-settings';
 import { quoteDiary } from './quote-diary';
 import { capacityOverDays, dayCapacity, isEngaged, standingWeek } from './resolver';
 
@@ -242,14 +243,44 @@ describe('a handyman’s diary', () => {
     expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: true, basis: 'standing_pattern' });
   });
 
-  it('a standing week nobody has looked at in a quarter keeps offering, and is reported stale', async () => {
+  // The founder's ask: prices go out with nobody checking them, so only current availability is sold.
+  it('a standing week confirmed more than 14 days ago offers nothing until it is confirmed again', async () => {
     const handyman = await newHandyman();
-    await weekdays(handyman, [4], new Date('2026-06-01T09:00:00Z'));
-    expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: true });
+    await weekdays(handyman, [4], new Date('2026-09-21T09:00:00Z'));
+    expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: false, basis: 'nothing' });
     expect(await inFirst((scope) => standingWeek(scope, handyman, NOW))).toMatchObject({
-      state: 'published',
-      isStale: true,
+      state: 'lapsed',
+      lapsedDays: [4],
     });
+
+    await weekdays(handyman, [4]);
+    expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: true, basis: 'standing_pattern' });
+  });
+
+  it('a day he typed himself stays open when his week has lapsed', async () => {
+    const handyman = await newHandyman();
+    await weekdays(handyman, [4], new Date('2026-09-01T09:00:00Z'));
+    await inFirst((scope) =>
+      setTypedDay(
+        scope,
+        { partyId: handyman, day: '2026-10-15', isAvailable: true, startTime: '09:00', endTime: '18:00', by },
+        new Date('2026-09-01T09:00:00Z'),
+      ),
+    );
+    expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: false });
+    expect(await on(handyman, '2026-10-15')).toMatchObject({ offered: true, basis: 'typed_day' });
+  });
+
+  it('the business sets how many days a confirmation lasts', async () => {
+    const handyman = await newHandyman();
+    await weekdays(handyman, [4], new Date('2026-09-21T09:00:00Z'));
+    const setting = (value: unknown) =>
+      inFirst((scope) => setAvailabilitySetting(scope, 'availability.vouch_days', value, TEST));
+    await setting(30);
+    expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: true });
+    // Shorter than the weekly question would shut every week between two of them.
+    expect(await failure(setting(3))).toMatch(/availability\.vouch_days takes a whole number of days/);
+    await setting(14);
   });
 
   it('retiring a handyman shuts his diary, typed days and all', async () => {

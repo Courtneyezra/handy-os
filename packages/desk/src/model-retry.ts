@@ -6,7 +6,13 @@
  * that card ran the turn again, so a customer waited on someone noticing. Now the hold also schedules
  * `case.model_retry`: a few minutes later the item is released by rule and the turn runs again through
  * the same path a person's release takes (`case.released`, the desk's `released`). Released, the item's
- * card is cleared with it (`raiseConversationHolds`).
+ * card is cleared with it (`raiseConversationHolds`). No person answered anything, so the desk runs it
+ * as the customer's own turn, where a person's release answers the one question held.
+ *
+ * A turn the customer has written past, and been answered on, is not run again (`newerMessageAnswered`):
+ * that reply was written with the failed message in the thread, so running it again would send a second
+ * reply to a message the conversation has moved past. The questions the case router read in it go to Ben
+ * instead, on a card that holds nothing (the desk's `released`).
  *
  * The retries are bounded a customer's turn: after `MODEL_RETRY_LIMIT` automatic runs of the same
  * turn, nothing more is scheduled and the card stays for Ben. The count is of the TURN, never of the
@@ -27,7 +33,7 @@
  */
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, type BusinessScope } from '@handy-os/db';
-import type { ApproverSlot, CaseFile, HoldRelease } from './case-file';
+import { coveredByReply, type ApproverSlot, type CaseFile, type HoldRelease } from './case-file';
 import { loadCaseFile, saveCaseFile } from './database-store';
 
 /**
@@ -84,6 +90,9 @@ const byRule = (release: HoldRelease, rule: Rule): boolean =>
 /** Whether a release asks for the draft alone to be run again, with no turn to answer. */
 export const isDraftRetry = (release: HoldRelease): boolean => byRule(release, RULES.draft);
 
+/** Whether a release asks for the customer's turn to be run again, with nobody's answer in it. */
+export const isModelRetry = (release: HoldRelease): boolean => byRule(release, RULES.turn);
+
 /** Each rule's release with the turn it ran again: kept on the release, or read from the flag its item was raised with. */
 function ruleReleases(
   file: Pick<CaseFile, 'releases' | 'flags'>,
@@ -117,6 +126,20 @@ function runsOf(file: Pick<CaseFile, 'releases' | 'flags'>, rule: Rule): Map<str
 
 export const modelRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => runsOf(file, RULES.turn);
 export const draftRetriesOf = (file: Pick<CaseFile, 'releases' | 'flags'>) => runsOf(file, RULES.draft);
+
+/**
+ * Whether the customer has written since a turn and a reply has answered that newer message: the
+ * desk's reply to it, or a person's own words after it. A reply to the turn itself does not count, so a
+ * turn whose reply went before a later pass of it failed is still run again.
+ */
+export function newerMessageAnswered(file: CaseFile, turnId: string): boolean {
+  const at = file.turns.findIndex((turn) => turn.id === turnId);
+  if (at < 0) return false;
+  const { partyId } = file.turns[at]!;
+  return file.turns
+    .slice(at + 1)
+    .some((turn) => turn.direction === 'inbound' && turn.partyId === partyId && coveredByReply(file, turn));
+}
 
 /**
  * Whether the draft owed to a turn is no longer the desk's to run again by itself: the case has a
@@ -182,7 +205,8 @@ function capRuleReleases(file: CaseFile, rule: Rule, turnId: string): void {
 
 /**
  * Release a held item by rule so it can be run again. Refuses (returns false) when the item is no
- * longer held for another reason: a person answered it, or the customer's next message moved the case on.
+ * longer held: a person answered it. Whether the customer's newer message has overtaken the turn is the
+ * desk's to read as it runs (`newerMessageAnswered`), since the customer may write while the run waits.
  *
  * Refuses too when the turn's runs are already spent, which only a job queued before the limit was
  * counted a turn can find, and when a draft is superseded: the item stays held, any surplus releases
@@ -212,6 +236,7 @@ async function releaseByRule(
   const release: HoldRelease = {
     itemId: item.id,
     turnId: item.turnId,
+    ...(rule === RULES.turn && item.modelFailure?.asksNothing ? { asksNothing: true } : {}),
     approver,
     words: rule.words,
     at: input.at.toISOString(),

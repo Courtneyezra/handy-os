@@ -246,6 +246,7 @@ export {
   priceFactorBasis,
   priceWithFactors,
   replayPriceFactors,
+  withAlternatives,
   tierCapacityDiscounts,
   type FactorLineInput,
   type FactoredLinePrice,
@@ -253,6 +254,8 @@ export {
   type JobAccountType,
   type JobContextRule,
   type PriceCard,
+  type PriceFactorAdjustment,
+  type PriceFactorAlternative,
   type PriceFactorBasis,
   type PriceFactorEntry,
   type PriceFactorEntryName,
@@ -352,6 +355,7 @@ export {
   type ReviewReason,
 } from './review-hold';
 export * from './feed-job';
+export { usualDaysWords, type UsualDay } from './usual-days';
 export {
   coverageOf,
   placeKey,

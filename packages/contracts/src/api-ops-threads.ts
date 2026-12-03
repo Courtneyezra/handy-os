@@ -83,6 +83,11 @@ export const ConversationThreadView = ThreadView.extend({
       at: z.iso.datetime(),
       direction: z.enum(['inbound', 'outbound']),
       body: z.string(),
+      /**
+       * The label of the URL button the message carried when it went as a template. The quote's
+       * link rides only in that button, so the words alone would read as sent without it.
+       */
+      button: z.string().optional(),
     }),
   ),
 });

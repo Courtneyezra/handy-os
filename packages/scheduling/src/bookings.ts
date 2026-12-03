@@ -1,5 +1,5 @@
 /**
- * A job's place in a handyman's diary: held for a customer while they pay, then booked.
+ * A job's place in a handyman's diary: held until a time (`BOOKING_STATUSES`), or booked.
  *
  * Every write here goes through the one resolver first: a place is given only where `capacityOverDays`
  * says the day can take the work, and what is given comes off what the resolver offers the next
@@ -78,7 +78,7 @@ export interface WorkOnClosingDay {
   /** The first of its days the change would shut. */
   day: string;
   slot: SlotType;
-  /** Held while a customer pays, or confirmed. */
+  /** `held`: not booked, and kept until its hold runs out (`BOOKING_STATUSES`). */
   status: 'held' | 'confirmed';
 }
 
@@ -188,7 +188,7 @@ export async function loadJobBooking(scope: BusinessScope, jobId: string): Promi
  */
 export async function holdOfferSlot(
   scope: BusinessScope,
-  input: Omit<HoldRequest, 'holdMinutes' | 'earlyStartRequest'> & { until: Date },
+  input: Omit<HoldRequest, 'holdMinutes' | 'earlyStartRequest' | 'soldDays'> & { until: Date },
   now: Date = new Date(),
 ): Promise<HeldSlot> {
   const { jobId, contractorPartyId, day, slot, minutes } = input;
@@ -296,11 +296,14 @@ export interface HoldRequest {
   minutes: number;
   by: Actor;
   holdMinutes?: number;
+  /** Days already sold to this job, when a paid hold is taken again: a lapsed confirmation does not shut them. */
+  soldDays?: readonly string[];
   /**
    * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), with
-   * the version and the words they were shown. Kept on the booking with when it was made.
+   * the version and the words they were shown. Kept on the booking with when it was made: `requestedAt`,
+   * or now when the request is made with this hold.
    */
-  earlyStartRequest?: { version: number; wording: string };
+  earlyStartRequest?: { version: number; wording: string; requestedAt?: string };
 }
 
 export interface HeldSlot {
@@ -313,9 +316,10 @@ export interface HeldSlot {
 }
 
 /**
- * Hold a place in a handyman's diary for a job while its customer pays. A job holds one place at a
- * time: choosing again gives up the last choice, and choosing the same keeps the place for the full hold
- * again. Refused when the diary cannot take the work there.
+ * Hold a place in a handyman's diary for a job that is not booked, for `holdMinutes` or else
+ * `SLOT_HOLD_MINUTES`. A job holds one place at a time: choosing again gives up the last choice, and
+ * choosing the same keeps the place for the full hold again. Refused when the diary cannot take the
+ * work there.
  */
 export async function holdSlot(
   scope: BusinessScope,
@@ -380,7 +384,12 @@ export async function holdSlot(
 
   const capacities = await capacityOverDays(
     scope,
-    { contractorPartyId, from: day, days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS },
+    {
+      contractorPartyId,
+      from: day,
+      days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS,
+      soldDays: input.soldDays,
+    },
     now,
   );
   const days = daysFor(capacities, slot, minutes);
@@ -404,7 +413,11 @@ export async function holdSlot(
     holdExpiresAt,
     startsAt: bookedStart(days[0]!, slot, capacities[0]?.window),
     earlyStartRequest: input.earlyStartRequest
-      ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
+      ? {
+          version: input.earlyStartRequest.version,
+          wording: input.earlyStartRequest.wording,
+          requestedAt: input.earlyStartRequest.requestedAt ?? now.toISOString(),
+        }
       : null,
   });
   await appendEvent(scope, {
@@ -736,6 +749,7 @@ async function closedDaysOf(scope: BusinessScope, booking: BookingRow, now: Date
       from: booking.firstDay,
       days: span,
       ignoreBookingId: booking.id,
+      soldDays: booking.days,
     },
     now,
   );
@@ -879,10 +893,12 @@ export async function confirmBooking(
         return booking.slot === 'full_day'
           ? capacity.freeMinutes.am < SLOT_CAPACITY_MIN.am || capacity.freeMinutes.pm < SLOT_CAPACITY_MIN.pm
           : capacity.freeMinutes[booking.slot] < booking.minutes;
-      const room = taken.get(day) ?? { am: 0, pm: 0 };
+      const on = taken.get(day);
+      if (!on) return false;
       return booking.slot === 'full_day'
-        ? room.am > 0 || room.pm > 0
-        : room[booking.slot] + booking.minutes > SLOT_CAPACITY_MIN[booking.slot];
+        ? on.taken.am > 0 || on.taken.pm > 0
+        : on.taken[booking.slot] + on.between[booking.slot] + booking.minutes >
+            SLOT_CAPACITY_MIN[booking.slot];
     });
     if (lost) {
       await release(scope, booking, 'slot_taken', input.by, now);
@@ -973,6 +989,9 @@ async function placeAt(
       from: booking.firstDay,
       days: SEARCH_DAYS,
       ignoreBookingId: booking.id,
+      soldDays: booking.days,
+      // Work that shrinks stays put whatever room is kept now; work that grows must leave it.
+      ...(minutes < booking.minutes ? { keptDays: booking.days } : {}),
     },
     now,
   );

@@ -4,7 +4,8 @@ import { customerInputSequence } from '@handy-os/comms';
  * and it does not open a new enquiry. A customer nobody holds is still answered by the desk. A
  * message from a customer with more than one live job is held for Ben, who puts it on a job.
  *
- * Fakes only: the embedded database and invented people on Ofcom drama numbers. No model is called.
+ * Fakes only: the embedded database and invented people on Ofcom drama numbers. Where the case router
+ * reads a message, its model is scripted and nothing is spent.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,6 +19,8 @@ import {
   sendMessage,
   whichJobHolds,
 } from '@handy-os/comms';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor, type JobStage } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
@@ -115,6 +118,15 @@ function answered(partyId: string): DeskResult {
 
 const jobOfTurn = async (turnId: string) =>
   (await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [turnId]))[0]!.job_id;
+
+/** The desk's queue rows of these turns, settled as the queue settles a turn it has handled or held. */
+const settled = (...turnIds: string[]) =>
+  t.admin(
+    `update event_outbox o set status = 'delivered' from events e
+      where e.business_id = o.business_id and e.id = o.event_id and e.type = 'turn.recorded'
+        and e.subject_id = any($1)`,
+    [turnIds],
+  );
 
 /** Live jobs for her, one per handyman named, each accepted and held. */
 async function liveJobs(customerPartyId: string, contractors: string[]): Promise<string[]> {
@@ -624,6 +636,66 @@ describe('a message from a customer with more than one live job', () => {
       }),
     );
     expect(await withBusiness(t.db, business, (scope) => readHeldTurn(scope, photo.turnId))).toBeNull();
+  });
+
+  it('reaches the desk with the question the case router read in it once Ben puts it on a job', async () => {
+    const phone = mobile();
+    const question = 'Can you bring the spare tiles as well?';
+    const first = await writesIn(phone, 'Hello.');
+    await settled(first.turnId);
+    const [jobA] = await liveJobs(first.partyId, [
+      business.parties.contractor,
+      business.parties.vatContractor,
+    ]);
+    const morning = await writesIn(phone, 'Morning.');
+    const asked = await writesIn(phone, question);
+    // The router reads the two messages together and cannot tell which job they are about.
+    const caseRouter = {
+      client: new FakeModelClient({
+        router: (call) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : call.system === CASE_ROUTER_SYSTEM
+              ? {
+                  intent: 'unclear',
+                  case_id: null,
+                  urgency: 'none',
+                  confidence: 0.9,
+                  entities: { job: null, location: null, when: null },
+                  questions: [question],
+                }
+              : routerReading(),
+      }),
+    };
+    expect(
+      await handleInboundTurn(t.db, business, asked.turnId, {
+        desk: noDesk,
+        now: () => NOW,
+        quietMs: 0,
+        caseRouter,
+      }),
+    ).toMatchObject({ outcome: 'held_for_job', turnIds: [morning.turnId, asked.turnId] });
+    await settled(morning.turnId, asked.turnId);
+
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeHeldTurn(scope, {
+          turnId: morning.turnId,
+          jobId: jobA!,
+          by: partyActor(business.parties.operator),
+        }),
+      ),
+    ).toBe('routed');
+    const handed: { body: string; questions?: readonly string[] }[] = [];
+    const desk: DeskLike = {
+      handleTurn: async (file, turn, opts) => {
+        handed.push({ body: turn.body, questions: opts?.questions });
+        return answered(file.parties[0]!.personId);
+      },
+      clockPass: noDesk.clockPass,
+    };
+    await handleInboundTurn(t.db, business, morning.turnId, { desk, now: () => NOW, quietMs: 0, caseRouter });
+    expect(handed).toEqual([expect.objectContaining({ questions: [question] })]);
   });
 
   it('offers routing only to a job still live, and lets Ben close the card once every job has ended', async () => {

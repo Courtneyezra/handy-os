@@ -17,7 +17,6 @@ const diary: HandymanAvailabilityView = {
   partyId: ME,
   name: 'Test Person',
   state: 'published',
-  isStale: false,
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
@@ -25,6 +24,7 @@ const diary: HandymanAvailabilityView = {
     endTime: '17:00',
     vouchedBy: 'Test Person',
     vouchedAt: '2026-10-01T09:00:00.000Z',
+    lapsed: false,
   })),
   typedDays: [
     {
@@ -96,6 +96,20 @@ describe('Me', () => {
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
   });
 
+  // Confirmed days only: a lapsed usual day is closed to customers, and his diary must say why.
+  it('shows lapsed usual days as off and says how to open them', async () => {
+    const lapsed = { ...diary, week: diary.week.map((row) => ({ ...row, lapsed: true })) };
+    renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', lapsed, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    expect(within(panel).getByRole('button', { name: 'Friday 9: off' })).toHaveClass('off');
+    expect(panel).toHaveTextContent(
+      'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.',
+    );
+  });
+
   it('moves a free day on with each tap and saves it as a one-off for that date', async () => {
     const { calls } = renderApp({ at: '/me', answers: answers() });
     const panel = await screen.findByRole('region', { name: 'My diary' });
@@ -138,6 +152,34 @@ describe('Me', () => {
     await userEvent.click(monday);
     expect(screen.getByRole('alert')).toHaveTextContent(
       'That shuts a day with Handy work on it. Ask Ben to move it.',
+    );
+  });
+
+  // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
+  // claim and not the holder's own, and only Ben moves it.
+  it('marks a day held for an unclaimed paid job as waiting for a claim, not his work', async () => {
+    const held = { ...diary, bookings: [{ ...diary.bookings[0]!, status: 'to_claim' as const }] };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', held, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const thursday = within(panel).getByRole('button', {
+      name: 'Thursday 8: 1 waiting for a claim, all day',
+    });
+    // Outlined on the bar, never filled as his own work is.
+    expect(thursday.querySelector('.hs-diary-bar .to-claim')).not.toBeNull();
+    expect(thursday.querySelector('.hs-diary-bar .job')).toBeNull();
+    await userEvent.click(thursday);
+    expect(panel).toHaveTextContent('Fit a worktop · Nottingham NG2');
+    expect(panel).toHaveTextContent('Paid job waiting for a claim. Not yours yet.');
+    // Its half still cannot be shut by a tap: morning is the only other kind of day offered.
+    await userEvent.click(thursday);
+    expect(thursday).toHaveAccessibleName('Thursday 8: 1 waiting for a claim, morning');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([
+        { days: [{ day: '2026-10-08', isAvailable: true, startTime: '08:00', endTime: '12:00' }] },
+      ]),
     );
   });
 });

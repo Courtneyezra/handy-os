@@ -30,7 +30,7 @@ import {
   pounds,
   type MaterialEdits,
 } from '../FeedPicks';
-import { hoursWords } from './shared';
+import { hoursWords, partName, soldMinutes } from './shared';
 
 type OfferDay = NonNullable<FeedPicksView['soonest']>;
 /** The day his offer is for: the soonest his diary has for the job. */
@@ -91,6 +91,7 @@ export function ClaimWords({ picks }: { picks: FeedPicksView }) {
   return (
     <p className="fj-pay">
       {picks.urgent && <span className="hp-paid">Urgent</span>}
+      {picks.priority && <span className="hp-paid">Priority</span>}
       <b>{pounds(picks.handyPayPence)}</b> for you
       {picks.day && (
         <span className="fj-payday">
@@ -246,7 +247,7 @@ export function QuoteSlide({
   const me = useRoute('me');
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
   const missing = post.parts.filter((_, index) => times[index] == null);
-  const total = times.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
+  const total = soldMinutes(post.parts, times);
   const { price, delta, changed, markup, payAt } = offerOf(picks, offer, total);
   const { materials } = picks;
   const day = offerDay(picks);
@@ -271,10 +272,10 @@ export function QuoteSlide({
                 <button
                   type="button"
                   className="fj-quote-line"
-                  aria-label={`${part.title}: ${times[index] != null ? hoursWords(times[index]) : 'no time'}. Go to this part`}
+                  aria-label={`${partName(part)}: ${times[index] != null ? hoursWords(times[index]) : 'no time'}. Go to this part`}
                   onClick={() => onTime(index)}
                 >
-                  <span>{part.title}</span>
+                  <span>{partName(part)}</span>
                   <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
                 </button>
               </li>
@@ -356,7 +357,7 @@ export function QuoteSlide({
             <span aria-hidden="true">←</span>
             <b>
               {missing.length === 1
-                ? `${missing[0]!.title} still needs a time`
+                ? `${partName(missing[0]!)} still needs a time`
                 : `${missing.length} parts still need a time`}
             </b>
             <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
@@ -430,13 +431,15 @@ export function ClaimSlide({
           <p className="fj-quote-brand">
             <img src={handyMark} alt="" />
             <b>{first ? `${first}'s job` : 'Your job'}</b>
-            <span>{picks.urgent ? 'Paid · urgent' : 'Paid'}</span>
+            <span>
+              {['Paid', picks.priority && 'Priority', picks.urgent && 'urgent'].filter(Boolean).join(' · ')}
+            </span>
           </p>
           <p className="fj-quote-job">{post.title}</p>
           <ol className="fj-quote-lines">
             {post.parts.map((part, index) => (
               <li key={part.part}>
-                <span>{part.title}</span>
+                <span>{partName(part)}</span>
                 {times[index] != null && <b>{hoursWords(times[index])}</b>}
               </li>
             ))}

@@ -311,6 +311,24 @@ describe('the exceptions queue', () => {
     expect(within(card!).getByRole('button', { name: 'Offer it round again' })).toBeVisible();
   });
 
+  // The founder's ruling: Ben's unclaimed alert says the job was paid as Priority.
+  it('says an unclaimed job was paid as Priority and is due sooner', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [unassigned(9, 30, [], 'unclaimed_priority')] }),
+      },
+    });
+    const [card] = await findCards();
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'Paid as Priority, and no handyman has claimed it.',
+    );
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(
+      'Priority is due sooner than a standard job. It came to you 10:30.',
+    );
+    expect(card!).not.toHaveTextContent('no handyman to offer it to');
+  });
+
   it('says there was nobody to offer a job to, when there was not', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 180, [])] }) } });
     const [card] = await findCards();
@@ -1140,7 +1158,7 @@ it('shows a lead still waiting for a first human reply on the overview, and not 
     },
     at: '/desk',
   });
-  const lane = await screen.findByRole('region', { name: 'Needs you' });
+  const lane = await screen.findByRole('region', { name: 'Waiting on you' });
   expect(await within(lane).findByText('Waiting for a first reply')).toBeInTheDocument();
   expect(within(lane).getByText('Overdue')).toBeInTheDocument();
   expect(within(lane).getByText('Test Waiting Lead')).toBeInTheDocument();
@@ -1813,6 +1831,30 @@ it('shows a price to check with why it waits, and sends the price on screen', as
       }),
     ),
   );
+});
+
+// Either-or quote lines: the price can wait for its option alone, so the card gives that figure too.
+it('gives what an either-or price can come to beside the price it sends', async () => {
+  const eitherOr: ExceptionItem = {
+    ...heldPrice,
+    review: {
+      versionId: '20000000-0000-4000-8000-000000000001',
+      reasons: ['over_money_line'],
+      totalPence: 10_800,
+      dearestTotalPence: 50_200,
+      lines: [
+        { lineKey: 'line-1', description: 'Rehang the kitchen door', minutes: 90, pence: 10_800 },
+        { lineKey: 'line-2', description: 'Or: Replace the kitchen door', minutes: 440, pence: 50_200 },
+      ],
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [eitherOr] }) } });
+  expect(
+    await screen.findByText(
+      'The customer would pay £108.00, or up to £502.00 depending on the either-or choice. Why it is checked: at or over the price check line.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send at £108.00' })).toBeEnabled();
 });
 
 it('posts only what he changed on a held price, and only for the price on screen', async () => {

@@ -24,6 +24,8 @@ export interface QuotePageSentences {
   fixedPrice: string;
   /** What paying in full takes off, where the page offers it. */
   payInFull?: string;
+  /** Priority on Handy's price, only while the page offers it: the room ruling 284 asks for. */
+  priority?: string;
 }
 
 /** A day as the page writes it: "Wed 14 Oct" (apps/web's WeekWindow.tsx). */
@@ -72,6 +74,13 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
         : "It's a fixed price, agreed before we start. If extra work is needed, you accept a revised quote before it starts.",
     ...(page.payInFullPercent && page.kind !== 'guide'
       ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
+      : {}),
+    // ChooseHandyman.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
+    ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('priority')
+      ? {
+          priority:
+            'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
+        }
       : {}),
   };
 }

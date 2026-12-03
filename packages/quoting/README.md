@@ -297,7 +297,11 @@ job waits for Ben, who checks it before the link goes. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
 rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
 `quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
-booking the price now, and the founder changes it on **Settings**.
+booking the price now, and the founder changes it on **Settings**. A draft with an either-or pair
+waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
+turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
+Where keeping a dearer option costs more, Ben's card gives that figure beside the counted one
+(`dearestPickPence`). The **Keep an eye** badge reads the same picks while a pair is open.
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
@@ -424,6 +428,43 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   stored price when every line is kept. Emergency charges instead follow the recorded attendance
   rate and minimum described above. Proved by `src/decide-quote-lines.test.ts` and the journey
   `customer-accepts-two-of-three-lines-and-pays-deposit` (`packages/evals/v1`).
+- **An either-or pair counts one line.** A draft line may name the line it stands in place of
+  (`insteadOf`); one that names no line, an option or a line already paired is
+  refused (`QuoteEditRejectedError`). Both rows share `quote_lines.either_or`, and the one not
+  counted is `spare`: it is in no total, deposit, pay or task, and the database allows one counted
+  row per pair. The version's views list counted lines in `lines` and the others in
+  `alternatives`; the pay reads take `lines`.
+  - `decideQuoteLines` takes the pair's pick from the declines: declining the counted line alone
+    keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
+    both is refused.
+  - Every pick is priced from the version's basis and held to the contribution floor. A pick below it
+    raises an alert for Ben but does not itself hold the draft for him. The handyman's approval is
+    refused, and so is Ben's of a held version with such a pick, so it needs an edit that makes the
+    pick pass, or a redraft. Under customer picks the draft goes out as priced, as one with a counted
+    price below the floor does.
+  - The handyman times and approves an option like any line: it is in his view, his edit reprices and
+    floor-checks it, and its changed time, its missing estimate or his passing it to Ben count as a
+    line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
+    line it would replace, so an own price carries a time for it, until the customer keeps one of the
+    two (`packages/orchestration/README.md`).
+  - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
+    "Or: …". The unsent quote's card and the held price's card list each open one after the lines,
+    with its price, and on the held card he may change its time or remove it. Proved by
+    `apps/api/src/quote-choice.test.ts`, `apps/api/src/unsent-quotes.test.ts` and
+    `apps/api/src/held-price.test.ts`.
+  - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
+    option not kept behind. An own price moves the option by the same share as its partner's labour.
+  - A quote with a pair takes no commercial pricing experiment (`either_or`).
+  - A date's priced days and an own price's days fit the longer pick (`longestPickMinutes`). Until
+    the job is booked, so do the days a handyman may offer and the day his offer holds
+    (`jobNeeds`' `longestMinutes` in `@handy-os/scheduling`, which also asks the skills of both
+    options). Booking that offer takes the part of the day the kept work needs, so the shorter pick
+    can book a morning of a day held whole. Handy's price's days are for the pick the page shows, and
+    the page reads them again when she picks the other. Proved by
+    `apps/api/src/picks-kept-lines.test.ts` and `apps/api/src/instant-days-parity.test.ts`.
+  - A reissue takes its step on each pick's own price, so the pick kept is the lapsed price of that
+    pick, stepped.
+  - Proved by `src/decide-quote-lines.test.ts`.
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.
@@ -466,7 +507,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     looks. The tier-capacity hook never touches it; optional commercial overrides are owned by the
     [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The version records
     it as its own `pricing.factors` entry, `priority_tier@v1`.
-    Only Priority may carry a premium, with no discount, on a day the customer picks.
+    Only Priority may carry a premium, with no discount, on a day the customer picks (Handy's price
+    under customer picks sells it with no day, through `priorityPlaces` below).
 
   Legacy options without a labour basis retain their whole-price discount and bare percentage
   label. Edits, extra work and reissues inherit that basis. Partial acceptance and recomputed legacy
@@ -481,6 +523,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   halves, excluding Priority's reserved reach for Pick a Day and Flex. The worker and quote page
   share `priorityReachEnds` (`src/date-tiers.ts`); the [API guide](../../apps/api/README.md) owns
   the date-choice rules. Relax retains its whole horizon; Priority reads live diary capacity on the quote page.
+  Where Priority is sold with no day picked, as a faster Handy's price, `priorityPlaces` (beside it)
+  gives every open place in its reach and the last day promised, never past the customer's window.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
   status, including after a newer held edit is declined. Pending refreshes, including those queued
@@ -526,6 +570,11 @@ the email keeps the fixed words (`quoteReadyWords`). Handy's price approved unde
 send at once; the turn that made it and the queue share the version's key at the gate, so one message
 goes whichever is first. Proved by `price-writer.test.ts` ("sends the composer's words", "sends the
 short fixed message") and golden conversation 219.
+
+A link recorded as sent also queues the quote's follow-ups, timed from the message that carried it
+(`follow-up-times.ts`, `follow-up-queue.ts`). The
+[worker guide](../../apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) owns when they
+go and when they do not.
 
 ## A change to the work re-prices itself
 
@@ -792,7 +841,7 @@ Where the engine came from, and what changed on the way: `docs/pricing-provenanc
 `enabled: false`; the invented `quote-verified-portfolio-initial` eval fixture explicitly enables the
 initial profile. Enabling needs an explicit `startedAt`. The original launch tariff and old replay
 bases retain their arithmetic when the switch is off. The tier-capacity hook keeps its original
-14-day horizon starting today and includes active checkout holds; only the commercial demand factor
+14-day horizon starting today and includes live holds; only the commercial demand factor
 uses booked-only utilisation starting tomorrow.
 
 Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
@@ -807,7 +856,7 @@ bundle discount uses the same limit. These are alternative eligibility reasons f
 ceiling of 5%/£20. When both apply, the larger enabled discount is used once (bundle wins a tie).
 
 Demand uses the resolver's confirmed booked minutes divided by its published available minutes
-for the next 14 complete UK dates, including fully booked days. Temporary checkout holds are excluded.
+for the next 14 complete UK dates, including fully booked days. Holds are excluded.
 No vouched capacity, inconsistent counts or stale measurements mean no demand premium. Initial busy
 pricing is +5% at 85% utilisation, capped at £20. Stretch steps to +10% at 90% and +15% at 95%, capped
 at £45. Baseline labour is after deterministic card/category/time-block rules, before commercial

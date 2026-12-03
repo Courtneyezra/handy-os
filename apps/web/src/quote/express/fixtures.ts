@@ -235,9 +235,17 @@ const OPTION_PENCE = {
 /** What a choice comes to, from the fixture's own table: the fake API's pricing, not the page's. */
 export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoicePrice {
   const quote = view.quote!;
-  const dropped = quote.lines
-    .filter((l) => (request.declined ?? []).includes(l.key))
+  const declined = quote.lines.filter((l) => (request.declined ?? []).includes(l.key));
+  // Declining the counted option of an either-or pair charges the other one in its place.
+  const swappedIn = quote.lines
+    .filter(
+      (l) =>
+        l.eitherOr &&
+        !l.eitherOr.counted &&
+        declined.some((gone) => gone.eitherOr?.group === l.eitherOr!.group),
+    )
     .reduce((sum, l) => sum + l.pricePence, 0);
+  const dropped = declined.reduce((sum, l) => sum + l.pricePence, 0) - swappedIn;
   const added = (request.options ?? []).reduce((sum, option) => sum + OPTION_PENCE[option], 0);
   const at = (t: (typeof quote.dateTiers)[number]) => {
     const totalPence = t.totalPence - dropped + added;

@@ -132,11 +132,15 @@ export function previousMonth(window: DateWindow): DateWindow {
   };
 }
 
-/** Today's brief. It opens at 08:00. Overnight is from 20:00 the day before until then. */
+/**
+ * Today's brief. It opens at 08:00. Overnight is from 20:00 the day before until then, and the last
+ * brief opened at 08:00 the day before.
+ */
 export function briefWindow(now: Date): {
   day: string;
   open: boolean;
   opensAt: Date;
+  lastOpenedAt: Date;
   overnightStart: Date;
   overnightEnd: Date;
 } {
@@ -147,6 +151,7 @@ export function briefWindow(now: Date): {
     day: isoDate(today.year, today.month, today.day),
     open: now.getTime() >= opensAt.getTime(),
     opensAt,
+    lastOpenedAt: zonedInstant(yesterday.year, yesterday.month, yesterday.day, 8, 0),
     overnightStart: zonedInstant(yesterday.year, yesterday.month, yesterday.day, 20, 0),
     overnightEnd: opensAt,
   };

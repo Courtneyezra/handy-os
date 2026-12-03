@@ -175,6 +175,11 @@ export const CASE_FILE: Census<CaseFile> = {
   refusedSends: { kind: 'minted', why: 'gate keys' },
   runs: { kind: 'nested', why: 'RUN_RECORD' },
   waits: { kind: 'nested', why: 'TURN_WAIT' },
+  turnQuestions: {
+    kind: 'minted',
+    why: "the turns whose questions are kept: turn ids; the questions are the customer's words, not read",
+    read: (kept) => kept.map((k) => k.turnId),
+  },
   callOffer: {
     kind: 'minted',
     why: "the call offer: its turn and bridge ids; state, menu visibility, slots and times are values, and its details are the desk's words, not read",
@@ -360,7 +365,10 @@ const OPT_OUT_REVIEW: Census<NonNullable<HeldItem['optOutReview']>> = {
 };
 
 export const HELD_ITEM: Census<HeldItem> = {
-  modelFailure: { kind: 'value', why: "the HTTP status the provider refused the turn's model call with" },
+  modelFailure: {
+    kind: 'value',
+    why: "the HTTP status the provider refused the turn's model call with, and a flag",
+  },
   optOutReview: { kind: 'nested', why: 'OPT_OUT_REVIEW' },
   scopeReview: {
     kind: 'minted',
@@ -405,6 +413,7 @@ export const FLAG: Census<Flag> = {
 export const HOLD_RELEASE: Census<HoldRelease> = {
   itemId: { kind: 'minted', why: "a held item's id" },
   turnId: { kind: 'minted', why: 'a turn id' },
+  asksNothing: { kind: 'value', why: 'a flag' },
   approver: { kind: 'authored', why: 'the approver slot', read: slotIds },
   words: { kind: 'value', why: 'what the approver typed' },
   at: { kind: 'value', why: 'a time' },

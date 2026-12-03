@@ -15,7 +15,9 @@ component's README and preview, plus the compiled bundle kept only as reference)
 are written out as source. The compiled `bundle.js` is not a dependency of the app.
 
 Two surfaces, one voice. `Screen surface="customer"` is the Handy Services brand: navy, amber, Poppins.
-`Screen surface="internal"` is Ben's desk and the founder view: slate and amber. The handyman
+`Screen surface="internal"` is Ben's desk and the founder view: slate and amber. Ben's Today screen
+alone sits inside `.hs-bens-desk`, whose `--desk-*` tokens (`tokens.json`, `desk`) are its own dark and
+light colours, Space Grotesk and JetBrains Mono ([ruling 288](../../docs/rulings.md)). The handyman
 uses `Screen surface="dark"` with `hs-handyman`, dark slate pages, amber accents and Poppins 800
 headings. Its shared primitives are `HandymanTabs`, `WorkCard`, `WorkGroup`, `RoundButton`,
 `HandymanChip`, `Sheet`, `ProgressBar`, `OutlineIcon` and `OfferAccepted`, exported from this package.

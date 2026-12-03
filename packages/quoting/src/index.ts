@@ -125,8 +125,25 @@ export {
   requeueRefusedQuoteLink,
   lastSentQuote,
   quoteLink,
+  publicSiteOriginOf,
+  requeueQuoteFollowUps,
   type DeliverQuoteInput,
 } from './deliver-quote';
+export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
+export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
+export { quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
+export {
+  AFTER_PAGE_STEP_MS,
+  dayThreeFollowUpDue,
+  firstFollowUpDue,
+  FOLLOW_UP_DEFERRAL_MS,
+  FOLLOW_UP_LATE_LIMIT_MS,
+  FOLLOW_UP_WINDOW_MARGIN_MS,
+  nextSociable,
+  RECENT_MESSAGE_FROM_US_MS,
+  RECENT_PAGE_STEP_MS,
+  secondFollowUpDue,
+} from './follow-up-times';
 export {
   acceptOfferedQuote,
   acceptOfferedWithin,
@@ -143,6 +160,7 @@ export {
   declineOfferedWithin,
   draftQuote,
   keptLinesPriced,
+  quoteAsPicked,
   previewManualQuote,
   startManualQuote,
   ManualQuoteConflictError,
@@ -217,6 +235,9 @@ export {
   loadQuoteVersion,
   scopeReviewLineTitles,
   onSiteMinutes,
+  longestPickMinutes,
+  includesCollectionTrip,
+  partsAsTimed,
   type DraftedQuote,
   type JobQuote,
   type QuoteLineView,
@@ -301,6 +322,7 @@ export {
 } from './picks';
 export {
   awaitsRelease,
+  dearestPickPence,
   jobAwaitsReview,
   quoteReviewReasons,
   keepAnEyeOf,
@@ -372,7 +394,7 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
-export { priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
+export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
   DEFAULT_PRICE_CARD,

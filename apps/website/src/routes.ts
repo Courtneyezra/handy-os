@@ -1,0 +1,72 @@
+/**
+ * How the web service treats a request for the website's address. It is written beside the pages
+ * (`_routes.json`) so the service reads one list and the pages' own code owns it.
+ *
+ * Old customer links were sent on both the bare address and `www.`, so each old path is passed to
+ * the old app, with its method and query kept. The old app stays on `www.` until it is turned off.
+ */
+import { site } from './config';
+
+export interface SiteRoutes {
+  /** The old app's origin: where an old customer link is passed. */
+  legacyOrigin: string;
+  /** A path and everything under it that the old app still answers. */
+  passthrough: string[];
+  /** A path forwarded inside the website; `prefix` also takes everything under it. */
+  redirects: { from: string; to: string; prefix?: boolean }[];
+  /** What the web service sends on to the API: only the forms and the public read. */
+  api: string[];
+}
+
+export const PASSTHROUGH = [
+  '/quote',
+  '/quote-link',
+  '/q',
+  '/invoice',
+  '/pay',
+  '/plan',
+  '/plan-preview',
+  '/survey',
+  '/review',
+  '/visit',
+  '/visit-link',
+  '/client',
+  '/confirm-slot',
+  '/booking-confirmed',
+  '/contractor-job',
+  '/dispatch-link',
+  '/my-week',
+  '/admin',
+  '/contractor',
+  '/partner/login',
+  '/auth/callback',
+  '/api',
+  // The old shop, kept for a redesign as a shop in the customer portal.
+  '/v2',
+  '/basket',
+  '/booking/date',
+  '/booking/address',
+  '/booking/review',
+] as const;
+
+export function siteRoutes(): SiteRoutes {
+  const env = process.env.WEBSITE_LEGACY_ORIGIN?.trim();
+  return {
+    legacyOrigin: (env || `https://www.${site().host}`).replace(/\/+$/, ''),
+    passthrough: [...PASSTHROUGH],
+    redirects: [
+      { from: '/landing', to: '/nottingham' },
+      { from: '/for-landlords', to: '/nottingham' },
+      { from: '/landlord', to: '/nottingham', prefix: true },
+      { from: '/empty-days', to: '/contractors' },
+      { from: '/crews', to: '/contractors' },
+      // Left behind: the old app's experiments, training, prize wheel, instant price, profiles, pitches.
+      ...['/l', '/labs', '/handy', '/pitch'].map((from) => ({ from, to: '/', prefix: true })),
+      ...['/dispatch-preview', '/training', '/rewards-terms', '/instant-price'].map((from) => ({
+        from,
+        to: '/',
+      })),
+    ],
+    api: ['/v1/forms/', '/public/v1/showcase/'],
+  };
+}

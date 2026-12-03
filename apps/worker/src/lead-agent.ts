@@ -32,7 +32,13 @@ import {
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import { attributeTurnToJob, liveAssigneeOf, readHandymanThread, type Providers } from '@handy-os/comms';
+import {
+  attributeTurnToJob,
+  liveAssigneeOf,
+  readHandymanThread,
+  refusedMobile,
+  type Providers,
+} from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -66,6 +72,7 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import {
+  instantPagePriority,
   instantPageStart,
   nobodyEligible,
   quotePicksView,
@@ -76,8 +83,8 @@ import {
   flexOptionsOf,
   quotePaymentTerms,
   instantFastTrackPrice,
-  onSiteMinutes,
   quotePricedBy,
+  longestPickMinutes,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -90,8 +97,10 @@ import {
   jobAwaitsReview,
   unsentApprovedVersion,
   type QuoteMessageComposer,
+  requeueQuoteFollowUps,
 } from '@handy-os/quoting';
 import {
+  collectionTripMinutes,
   quoteDiary,
   loadJobBooking,
   capacityOverDays,
@@ -214,7 +223,11 @@ async function readQuote(
       ? await quoteDiary(
           scope,
           assigned.contractorPartyId,
-          onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')),
+          // A day the desk offers has to fit whichever either-or option she keeps.
+          longestPickMinutes(
+            version.lines.filter((line) => line.status !== 'declined'),
+            version.alternatives,
+          ) + (await collectionTripMinutes(scope, version)),
           now,
           own,
         )
@@ -226,14 +239,31 @@ async function readQuote(
       ...(assigned && !diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
-      lines: version.lines.map((l) => ({
-        id: l.lineKey,
-        label: l.description,
-        pence: l.linePence,
-        // The customer's answer as the price writer recorded it (`decideQuoteLines`); a line the
-        // handyman approved and the customer has not answered yet is unanswered.
-        status: l.status === 'accepted' || l.status === 'declined' ? l.status : ('unanswered' as const),
-      })),
+      lines: [
+        ...version.lines.map((l) => ({
+          id: l.lineKey,
+          label: l.description,
+          pence: l.linePence,
+          // The customer's answer as the price writer recorded it (`decideQuoteLines`); a line the
+          // handyman approved and the customer has not answered yet is unanswered.
+          status: l.status === 'accepted' || l.status === 'declined' ? l.status : ('unanswered' as const),
+        })),
+        // An either-or option still open, named as one so the desk can give its price without ever
+        // reading it as part of the total.
+        ...version.alternatives.flatMap((option) => {
+          const counted = version.lines.find((l) => l.eitherOr === option.eitherOr);
+          return counted && option.status !== 'declined'
+            ? [
+                {
+                  id: option.lineKey,
+                  label: `Either-or option in place of "${counted.description}", not in the total: ${option.description}`,
+                  pence: option.linePence,
+                  status: 'unanswered' as const,
+                },
+              ]
+            : [];
+        }),
+      ],
       totalPence: version.totalPence,
       depositPence: version.depositPence,
       ...(instant.coverPence
@@ -256,7 +286,8 @@ async function readQuote(
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
  * Handy's fixed price within its window, from its first day or with no day to book online
- * (`instantPageStart`, the page's own days); Handy's guide and the handymen's prices; or the quote
+ * (`instantPageStart`, the page's own days), with Priority while it offers that
+ * (`instantPagePriority`); Handy's guide and the handymen's prices; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -273,11 +304,12 @@ async function quotePageFacts(
     terms.payInFullDiscountBps > 0 ? Math.round(terms.payInFullDiscountBps / 100) : null;
   if (picks && !picks.held) {
     const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
+    const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
       firstDay: start?.day ?? null,
-      dateOptions: [],
+      dateOptions: priority ? ['priority'] : [],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
@@ -421,6 +453,10 @@ export function leadAgentFor(
           },
         }
       : {}),
+    quoteAnswered: (_file, answer) =>
+      withBusiness(db, context, (scope) =>
+        requeueQuoteFollowUps(scope, { jobId: answer.jobId, anchorTurnId: answer.turnId }, now()),
+      ),
     // The reply with the wait line went: the customer's one update and Ben's alert go on the clock.
     quoteWaitSent: (_file, wait) =>
       withBusiness(db, context, (scope) =>
@@ -439,6 +475,7 @@ export function leadAgentFor(
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
     },
+    refusedMobile: (partyId) => withBusiness(db, context, (scope) => refusedMobile(scope, partyId)),
     async earlierLocation(file) {
       return withBusiness(db, context, async (scope) => {
         const [owner] = await scope.tx
@@ -1073,7 +1110,7 @@ export function leadScopedTurn(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string; afterNudge?: number },
+  input: { caseFileId: string; fromTurnId: string; afterNudge?: number; answers?: boolean },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -1082,10 +1119,9 @@ export async function startApprovedReplyNudges(
   const party = stored?.file.parties.find((p) => p.personId === turn?.partyId);
   if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
   const lead = leadAgentFor(db, context, () => now, nudges);
-  const current = leadCaseOf(stored.file, turn, party, {
-    now,
-    jobId: stored.file.contactJobId ?? stored.jobId,
-  });
+  const jobId = stored.file.contactJobId ?? stored.jobId;
+  if (jobId && input.answers) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
+  const current = leadCaseOf(stored.file, turn, party, { now, jobId });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
   if (config && config.nudges.length > (input.afterNudge ?? 0))
     await lead.nudges!.sent(stored.file, {

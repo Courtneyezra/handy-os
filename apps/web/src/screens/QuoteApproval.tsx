@@ -130,15 +130,23 @@ const savedReviewSchema = z.object({
   active: z.number().int().nonnegative().optional(),
 });
 
+/** Every line he times: each either-or option follows the line it would replace. */
+const everyLine = (view: HandymanQuoteView): HandymanQuoteLine[] =>
+  view.lines.flatMap((line) => [
+    line,
+    ...(view.alternatives ?? []).filter((option) => option.insteadOfLineKey === line.lineKey),
+  ]);
+
 function readReview(key: string, view: HandymanQuoteView) {
   if (!view.editable) return null;
+  const asked = everyLine(view);
   try {
     const parsed = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
     // What the draft says about each line is the view's, never the saved copy's.
     const saved = {
       ...parsed,
       drafts: parsed.drafts.map((line) => {
-        const base = view.lines.find((item) => item.lineKey === line.lineKey);
+        const base = asked.find((item) => item.lineKey === line.lineKey);
         return {
           ...line,
           confidence: base?.confidence ?? null,
@@ -148,9 +156,9 @@ function readReview(key: string, view: HandymanQuoteView) {
     };
     const keys = saved.drafts.map((line) => line.lineKey);
     if (
-      keys.length !== view.lines.length ||
+      keys.length !== asked.length ||
       new Set(keys).size !== keys.length ||
-      view.lines.some((line) => !keys.includes(line.lineKey)) ||
+      asked.some((line) => !keys.includes(line.lineKey)) ||
       (saved.active ?? 0) >= Math.max(1, saved.drafts.length)
     )
       return null;
@@ -300,6 +308,7 @@ function SendBackSheet({
   jobId,
   versionId,
   lines,
+  nameOf,
   ask,
   onClose,
   onVisit,
@@ -307,6 +316,7 @@ function SendBackSheet({
   jobId: string;
   versionId: string;
   lines: readonly DraftLine[];
+  nameOf: (line: DraftLine) => string;
   ask: SendBackAsk;
   onClose: () => void;
   /** He cannot say what is wrong without seeing the job: tell Ben instead. */
@@ -336,7 +346,7 @@ function SendBackSheet({
         <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
           {lines.map((line) => (
             <option key={line.lineKey} value={line.lineKey}>
-              {line.description}
+              {nameOf(line)}
             </option>
           ))}
           <option value="">The whole quote</option>
@@ -385,12 +395,14 @@ function VisitSheet({
   jobId,
   versionId,
   lines,
+  nameOf,
   lineKey: initialLine,
   onClose,
 }: {
   jobId: string;
   versionId: string;
   lines: readonly DraftLine[];
+  nameOf: (line: DraftLine) => string;
   lineKey?: string;
   onClose: () => void;
 }) {
@@ -411,7 +423,7 @@ function VisitSheet({
         <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
           {lines.map((line) => (
             <option key={line.lineKey} value={line.lineKey}>
-              {line.description}
+              {nameOf(line)}
             </option>
           ))}
           <option value="">The whole job</option>
@@ -498,7 +510,7 @@ function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMate
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
   const reasons: { lineKey: string; reason: TimeChangeReason }[] = [];
   const lines = drafts.flatMap((line) => {
-    const base = view.lines.find((item) => item.lineKey === line.lineKey);
+    const base = everyLine(view).find((item) => item.lineKey === line.lineKey);
     // An allowance is the quote's own: the server keeps it through an edit, so it is neither compared nor sent.
     const baseMaterials: DraftMaterial[] = (base?.materials ?? [])
       .filter((material) => material.estimate !== true)
@@ -712,6 +724,7 @@ function MaterialsEditor({
 /** One line's details: what it assumes, what will be done, what is not included, its materials. */
 function LineSheet({
   line,
+  name,
   locked,
   catalogue,
   onChange,
@@ -720,6 +733,7 @@ function LineSheet({
   onClose,
 }: {
   line: DraftLine;
+  name: string;
   locked: boolean;
   catalogue: HandymanQuoteView['catalogue'];
   onChange: (line: DraftLine) => void;
@@ -728,7 +742,7 @@ function LineSheet({
   onClose: () => void;
 }) {
   return (
-    <Sheet title={line.description} onClose={onClose}>
+    <Sheet title={name} onClose={onClose}>
       {(line.changedInRedraft || line.confidence === 'low' || line.confidence === 'medium') && (
         <p className="hq-chips">
           {line.changedInRedraft && <span className="hq-chip changed">Changed in the redraft</span>}
@@ -799,16 +813,18 @@ function LineSheet({
 /** "What's different?": one row of six icons. */
 function DifferenceSheet({
   line,
+  name,
   onPick,
   onClose,
 }: {
   line: DraftLine;
+  name: string;
   onPick: (reason: TimeChangeReason | 'usual') => void;
   onClose: () => void;
 }) {
   return (
     <Sheet title="What's different?" onClose={onClose}>
-      <p className="hs-tiny">{line.description}</p>
+      <p className="hs-tiny">{name}</p>
       <div className="hq-differences" role="group" aria-label="What is different about this job">
         {DIFFERENCES.map((item) => (
           <button
@@ -870,7 +886,7 @@ function PersistedQuoteCheck({
   const [forVersion, setForVersion] = useState(view.versionId);
   const [forEditable, setForEditable] = useState(view.editable);
   const [saved] = useState(() => readReview(storageKey, view));
-  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
+  const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? everyLine(view).map(toDraft));
   const firstWaiting = (lines: readonly DraftLine[]) => Math.max(0, lines.findIndex(waiting));
   const [active, setActive] = useState(() => saved?.active ?? firstWaiting(saved?.drafts ?? []));
   const [previewed, setPreviewed] = useState<{
@@ -898,7 +914,7 @@ function PersistedQuoteCheck({
 
   if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
     const restored = readReview(storageKey, view);
-    const next = restored?.drafts ?? view.lines.map(toDraft);
+    const next = restored?.drafts ?? everyLine(view).map(toDraft);
     setForVersion(view.versionId);
     setForEditable(view.editable);
     setPreviewed(null);
@@ -1089,6 +1105,11 @@ function PersistedQuoteCheck({
       </div>
     );
 
+  /** The line's description, saying so when it is the either-or option for the line above it. */
+  const nameOf = (line: DraftLine) =>
+    view.alternatives?.some((option) => option.lineKey === line.lineKey)
+      ? `Or: ${line.description}`
+      : line.description;
   const detailsLine = drafts.find((line) => line.lineKey === detailsFor);
   const askingLine = drafts.find((line) => line.lineKey === asking);
   const title = sheet.data?.job.title;
@@ -1105,7 +1126,7 @@ function PersistedQuoteCheck({
       <div className="hq-media">
         <QuotePhotos
           photos={photos}
-          category={view.lines.find((item) => item.lineKey === current?.lineKey)?.category}
+          category={everyLine(view).find((item) => item.lineKey === current?.lineKey)?.category}
           fromDescription={noMedia && view.editable}
         />
         <header className="hq-top">
@@ -1171,6 +1192,15 @@ function PersistedQuoteCheck({
             </Button>
           </section>
         )}
+        {view.alternatives && view.alternatives.length > 0 && (
+          // One line, however many pairs: a taller note puts the tape under the send panel.
+          <p className="hq-banner">
+            <b>Either-or:</b>{' '}
+            {view.editable
+              ? `pay shown leaves out the “Or:” ${view.alternatives.length > 1 ? 'lines' : 'line'}.`
+              : `the customer keeps one${view.alternatives.length > 1 ? ' of each pair' : ''}.`}
+          </p>
+        )}
         {!view.editable && (
           <p className="hq-banner">
             {view.linkSent === false
@@ -1219,12 +1249,12 @@ function PersistedQuoteCheck({
                 <button
                   type="button"
                   aria-current={index === active ? 'true' : undefined}
-                  aria-label={`${line.description}: ${
+                  aria-label={`${nameOf(line)}: ${
                     isForBen(line) ? 'goes to Ben' : minutes > 0 ? timeWords(minutes) : 'not set yet'
                   }`}
                   onClick={() => select(index)}
                 >
-                  <span className="hq-line-name">{line.description}</span>
+                  <span className="hq-line-name">{nameOf(line)}</span>
                   {revealed && (
                     <span className={justSet === line.lineKey ? 'hq-reveal' : undefined}>
                       <TimeRail
@@ -1240,7 +1270,7 @@ function PersistedQuoteCheck({
                 <button
                   type="button"
                   className="hq-basket"
-                  aria-label={`Details and materials for ${line.description}${
+                  aria-label={`Details and materials for ${nameOf(line)}${
                     line.materials.length ? `: ${line.materials.length} materials` : ''
                   }`}
                   onClick={() => {
@@ -1264,7 +1294,7 @@ function PersistedQuoteCheck({
             </p>
           ) : (
             <QuoteTape
-              label={current.description}
+              label={nameOf(current)}
               minutes={shownMinutes(current)}
               band={
                 isSet(current) && current.allowedLowMinutes != null && current.allowedHighMinutes != null
@@ -1315,7 +1345,7 @@ function PersistedQuoteCheck({
               <h3 className="hq-ey">Tick to confirm</h3>
               {drafts.map((line) => (
                 <fieldset key={line.lineKey}>
-                  <legend>{line.description}</legend>
+                  <legend>{nameOf(line)}</legend>
                   {confirmKeys(line).map((key, index) => (
                     <label key={key}>
                       <input
@@ -1427,6 +1457,7 @@ function PersistedQuoteCheck({
       {detailsLine && (
         <LineSheet
           line={detailsLine}
+          name={nameOf(detailsLine)}
           locked={locked}
           catalogue={view.catalogue}
           onChange={update}
@@ -1438,6 +1469,7 @@ function PersistedQuoteCheck({
       {askingLine && (
         <DifferenceSheet
           line={askingLine}
+          name={nameOf(askingLine)}
           onPick={(reason) => pickDifference(askingLine.lineKey, reason)}
           onClose={() => setAsking(null)}
         />
@@ -1447,6 +1479,7 @@ function PersistedQuoteCheck({
           jobId={jobId}
           versionId={view.versionId}
           lines={drafts}
+          nameOf={nameOf}
           ask={sendBack}
           onClose={() => setSendBack(null)}
           onVisit={(lineKey) => {
@@ -1460,6 +1493,7 @@ function PersistedQuoteCheck({
           jobId={jobId}
           versionId={view.versionId}
           lines={drafts}
+          nameOf={nameOf}
           {...(visitFor.lineKey ? { lineKey: visitFor.lineKey } : {})}
           onClose={() => setVisitFor(null)}
         />

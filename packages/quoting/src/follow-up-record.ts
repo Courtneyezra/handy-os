@@ -1,0 +1,136 @@
+/**
+ * What the record holds about a quote a customer has not booked: their steps on the quote page, the
+ * follow-ups that have gone, and whether they have written since. The worker's follow-ups and the
+ * desk's quiet-quote watch both read these here, so they cannot disagree on them.
+ */
+import { unrecordedInboundSince } from '@handy-os/comms';
+import {
+  QuoteStop,
+  type QuoteFollowUpStep,
+  type QuotePageInteractionName,
+  type QuoteReach,
+} from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, asc, eq, gt } from 'drizzle-orm';
+
+const { conversations, events, turns } = schema;
+
+/** A tap on Book, or any step after it: where a customer who has not paid stopped. */
+const BOOKING_STEPS: ReadonlySet<QuotePageInteractionName> = new Set([
+  'book_tapped',
+  'book_blocked',
+  'wallet_shown',
+  'wallet_day_changed',
+  'review_shown',
+  'review_left',
+  'address_asked',
+  'address_invalid',
+  'address_saved',
+  'pay_tapped',
+  'wallet_cancelled',
+  'payment_waiting',
+  'payment_resumed',
+  'payment_cancel_tapped',
+  'payment_returned',
+  'payment_unconfirmed',
+  'card_declined',
+]);
+
+/** A step that shows they got past whatever stopped them before it. */
+const PAST_A_STOP: ReadonlySet<QuotePageInteractionName> = new Set([
+  'wallet_shown',
+  'review_shown',
+  'address_saved',
+  'pay_tapped',
+  'payment_waiting',
+]);
+
+/** What the customer has done on the quote page for this version. */
+export async function quotePageStepsOf(scope: BusinessScope, versionId: string) {
+  const rows = await scope.tx
+    .select({ payload: events.payload, at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote_page.interaction'),
+        eq(events.subjectId, versionId),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const steps = rows.map((row) => row.payload as { name: QuotePageInteractionName; reason?: string });
+  // Each step is recorded the first time only, so a stop stands until a step new to them passes it.
+  let stop: QuoteStop | null = null;
+  for (const { name, reason } of steps) {
+    // The event record is never rewritten, so a stop without a reason it can name is passed over.
+    const stopped = QuoteStop.safeParse({ step: name, reason });
+    if (stopped.success) stop = stopped.data;
+    else if (PAST_A_STOP.has(name)) stop = null;
+  }
+  return {
+    names: new Set(steps.map((step) => step.name)),
+    lastAt: rows.reduce<Date | null>((last, row) => (last && last > row.at ? last : row.at), null),
+    stop,
+  };
+}
+
+export function quoteReachOf(names: ReadonlySet<QuotePageInteractionName>): QuoteReach {
+  if ([...names].some((name) => BOOKING_STEPS.has(name))) return 'book';
+  return names.has('quote_opened') ? 'opened' : 'unopened';
+}
+
+/** The follow-ups that have gone for a version, whichever message each was timed from. */
+export async function quoteFollowUpsSent(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+): Promise<Map<QuoteFollowUpStep, { turnId: string; at: Date }>> {
+  const rows = await scope.tx
+    .select({ turnId: events.subjectId, payload: events.payload, at: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.followed_up'),
+        eq(events.jobId, jobId),
+      ),
+    );
+  return new Map(
+    rows
+      .map((row) => ({ ...(row.payload as { quoteVersionId: string; step: QuoteFollowUpStep }), ...row }))
+      .filter((row) => row.quoteVersionId === versionId)
+      .map((row) => [row.step, { turnId: row.turnId, at: row.at }]),
+  );
+}
+
+/**
+ * Whether the customer has written since the message recorded at `since.seq` on the event record, at
+ * `since.at`: a turn of theirs in any conversation, or a message from one of their numbers that intake
+ * kept and has not recorded. The record's order, not the clock, says which turn came first; a kept
+ * message has no place on the record, so its arrival time is read against `since.at`.
+ */
+export async function customerWroteAfter(
+  scope: BusinessScope,
+  partyId: string,
+  since: { seq: number; at: Date },
+): Promise<boolean> {
+  const [wrote] = await scope.tx
+    .select({ id: turns.id })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        gt(events.seq, since.seq),
+        eq(turns.direction, 'inbound'),
+        eq(conversations.partyId, partyId),
+      ),
+    )
+    .limit(1);
+  return !!wrote || (await unrecordedInboundSince(scope, partyId, since.at));
+}

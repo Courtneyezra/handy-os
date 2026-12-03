@@ -102,6 +102,7 @@ import {
   complaintWithNewWorkReason,
   conversationItems,
   customerItems,
+  customerTurnOf,
   dateChangeMatch,
   deferralOf,
   everAsked,
@@ -114,7 +115,10 @@ import {
   draftSuperseded,
   isDraftRetry,
   isCallOfferLine,
+  isModelRetry,
   isReady,
+  newerMessageAnswered,
+  questionsOf,
   scopedReady,
   recordedScope,
   isTurnOf,
@@ -506,6 +510,13 @@ export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
 /** A router notice the conversation went on past: a marker on the case, not a card (the founder's decision of 18 Nov 2026). */
 export const ROUTER_NOTICE_FACT = 'ben_notified:router_notice';
 
+/**
+ * Ben's note on a turn the model failed that the model-retry rule does not run again, because the
+ * customer's newer message was answered first (`Desk.released`).
+ */
+const overtakenNote = (questions: readonly string[]): string =>
+  `The desk could not answer this message and replied to the customer's next one, so check that reply answered what they asked here: ${questions.map((question) => `"${question}"`).join(', ')}`;
+
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
 
@@ -578,6 +589,11 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing' | 'revising';
 
 interface RunContext {
+  /**
+   * The router read the customer's message as asking nothing (`ASKS_NOTHING`). On a turn the
+   * model-retry rule runs again, it is the reading its failed run kept (`HoldRelease.asksNothing`).
+   */
+  asksNothing?: boolean;
   /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
   repriced?: RepriceOutcome | 'confirm';
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
@@ -623,6 +639,8 @@ interface RunContext {
   complaintWithHandyman?: { firstName: string | null };
   /** The questions the case router's model read in the message (`TurnOptions.questions`). */
   questions?: readonly string[];
+  /** The model-retry rule is running the turn again (`DeskHooks.rerun`). */
+  rerun?: boolean;
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
   callReplies?: Map<CallOfferedAs, Promise<CallReplyRead>>;
 }
@@ -645,7 +663,7 @@ interface HoldOptions {
   /** The send a `send_proposed` item holds for a person to approve. */
   proposal?: SendProposal;
   /** The turn failed at the model: the HTTP status the provider refused it with (`HeldItem.modelFailure`). */
-  modelFailure?: { status: number | null };
+  modelFailure?: HeldItem['modelFailure'];
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
@@ -2290,6 +2308,7 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
+      ctx.asksNothing = ASKS_NOTHING.has(classifiedRoute?.turnKind ?? '');
       const lead = await this.leadTurn(file, turn, party, client, ctx, calls);
       // A complaint on Ben's desk whose warm reply did not go: his complaint line goes alone, so the
       // customer is never left with nothing.
@@ -4221,14 +4240,41 @@ export class Desk implements DeskLike {
     if (hold?.held) return undrafted(threadHeldNote(hold.by));
     if (redraft && (file.stage !== 'ready' || !original || draftSuperseded(file, original.id)))
       return undrafted('the case moved on before the draft could run');
+    // A turn the model failed has had no answer from anyone: it is run again as the customer's own,
+    // where a person's release asks only what was held.
+    const rerun = isModelRetry(release);
+    // Unless the customer wrote again and was answered, with this message in the thread: a reply to it
+    // now would be a second reply to a message the conversation has moved past. What they asked in it
+    // is Ben's to check against that reply.
+    if (rerun && original && newerMessageAnswered(file, original.id)) {
+      const questions = questionsOf(file, original.id);
+      let decision: 'none' | 'hold' = 'none';
+      if (questions.length) {
+        const why = overtakenNote(questions);
+        if (!(await this.leadFlag(file, original, why))) {
+          this.holdFor(file, 'lead_flag', why, { turn: original });
+          decision = 'hold';
+        }
+      }
+      const note = 'not run again: the customer has written since and been answered';
+      return this.nothing(file, party.personId, runId, [], note, decision);
+    }
     const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
     if (!source) throw new Error('the released question has no customer turn');
+    // The messages the failed run read as one turn carry its run id. A `routed:` mark is shared by
+    // every message passed to that handyman, so it names no one run.
+    const together =
+      rerun && source.handledBy?.startsWith('run_')
+        ? file.turns.filter((t) => t.direction === 'inbound' && t.handledBy === source.handledBy)
+        : [];
+    const read = together.length ? customerTurnOf(together) : source;
     const turn: Turn = {
-      ...source,
+      ...read,
       id: source.id,
       partyId: party.personId,
-      // A draft run again reads the message it was owed to; a released question asks what was held.
-      body: redraft ? source.body : (release.asked ?? original?.body ?? ''),
+      // A turn run again, or its draft, reads what the customer wrote; a released question asks
+      // what was held.
+      body: rerun || redraft ? read.body : (release.asked ?? original?.body ?? ''),
     };
     const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
     const ctx: RunContext = {
@@ -4242,10 +4288,12 @@ export class Desk implements DeskLike {
       pickerOnly: false,
       escalation: [],
       ...(redraft ? { redraft: true } : {}),
+      ...(rerun ? { rerun, questions: questionsOf(file, turn.id) } : {}),
+      ...(rerun && release.asksNothing ? { asksNothing: true } : {}),
     };
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
     if (capped) return capped;
-    const result = await this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+    const result = await this.leadTurn(file, turn, party, watch, ctx, [], rerun ? 'inbound' : 'released');
     // A released turn is a customer's turn run again, so what it says of the models is reported as
     // an inbound turn's is: the run that answers after an outage is what ends the outage's alert.
     const report = this.deps.modelHealth;
@@ -4550,6 +4598,8 @@ export class Desk implements DeskLike {
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),
         ...(ctx.questions?.length ? { questions: ctx.questions } : {}),
+        ...(ctx.asksNothing ? { asksNothing: true } : {}),
+        ...(ctx.rerun ? { rerun: true } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),
@@ -4576,38 +4626,21 @@ export class Desk implements DeskLike {
             turn,
             ...(onTop ? { onTop: true } : {}),
             ...(proposal ? { proposal } : {}),
-            ...(modelFailure ? { modelFailure } : {}),
+            // The router's reading goes with the failure, so a run of the turn again is judged as this one.
+            ...(modelFailure
+              ? {
+                  modelFailure: ctx.asksNothing
+                    ? { ...modelFailure, asksNothing: true as const }
+                    : modelFailure,
+                }
+              : {}),
           });
           if (item) {
             if (requests.length === 1) item.requestId = requests[0]!.id;
             holds.push(item);
           }
         },
-        card: async (why) => {
-          if (!this.deps.leadFlagCard) return false;
-          try {
-            await this.deps.leadFlagCard(file, turn);
-          } catch (error) {
-            rethrowObsoleteWork(error);
-            this.log(`lead flag: no card for conversation ${file.id} (${messageOf(error)}); held instead`);
-            return false;
-          }
-          const fact = recordFact(
-            file,
-            {
-              key: LEAD_FLAG_FACT,
-              value: why,
-              source: { kind: 'thread', turnId: turn.id },
-              by: DESK_APPROVER,
-            },
-            this.fileDeps(),
-          );
-          if (!fact.ok) {
-            this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
-            return false;
-          }
-          return true;
-        },
+        card: (why) => this.leadFlag(file, turn, why),
         log: (line) => this.log(line),
       },
       trigger,
@@ -4926,6 +4959,36 @@ export class Desk implements DeskLike {
   }
 
   // ---------------------------------------------------------------- holds
+
+  /**
+   * Puts a note for Ben on his desk as a card that holds nothing, the note kept on the case file under
+   * the turn. False when no card could go or the note could not be kept: the caller holds it instead.
+   */
+  private async leadFlag(file: CaseFile, turn: Turn, why: string): Promise<boolean> {
+    if (!this.deps.leadFlagCard) return false;
+    try {
+      await this.deps.leadFlagCard(file, turn);
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      this.log(`lead flag: no card for conversation ${file.id} (${messageOf(error)}); held instead`);
+      return false;
+    }
+    const fact = recordFact(
+      file,
+      {
+        key: LEAD_FLAG_FACT,
+        value: why,
+        source: { kind: 'thread', turnId: turn.id },
+        by: DESK_APPROVER,
+      },
+      this.fileDeps(),
+    );
+    if (!fact.ok) {
+      this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
+      return false;
+    }
+    return true;
+  }
 
   /**
    * Holds one item for a person: the approver for its exception, what was asked (the raise site's

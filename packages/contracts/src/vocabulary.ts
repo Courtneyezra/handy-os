@@ -240,6 +240,8 @@ export const INTAKE_REASONS = [
   'prefiltered',
   'router_unattached',
   'masked_relay',
+  /** A handyman's Yes to the weekly question about his working days. */
+  'week_confirmed',
   /** Historical: an SMS or email held for Ben with a holding reply, before the founder's decision of 18 Nov 2026. */
   'not_conversational',
   'communication_held',
@@ -602,6 +604,20 @@ export const QUOTE_LINE_STATUSES = ['proposed', 'approved_by_handyman', 'accepte
 export type QuoteLineStatus = (typeof QUOTE_LINE_STATUSES)[number];
 
 /**
+ * The follow-ups a customer may get after a quote link: two in our own words inside WhatsApp's 24
+ * hours, and a day-3 reminder by a marketing template (the founder's cadence, 30 Nov 2026).
+ */
+export const QUOTE_FOLLOW_UP_STEPS = ['first', 'second', 'day_three'] as const;
+export type QuoteFollowUpStep = (typeof QUOTE_FOLLOW_UP_STEPS)[number];
+
+/**
+ * Which words a follow-up used. The first follow-up's go by how far the customer got on the quote
+ * page: never opened it, opened it, or tapped Book and has not paid. Each of the others has one.
+ */
+export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'second', 'day_three'] as const;
+export type QuoteFollowUpLine = (typeof QUOTE_FOLLOW_UP_LINES)[number];
+
+/**
  * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
  * a discount, and Priority, the next working day or within 48 hours, at a published premium on
  * labour (call C3a, 22 Oct 2026). Their windows, discounts and premium are config
@@ -642,8 +658,9 @@ export const DIARY_SLOTS = ['am', 'pm', 'full_day'] as const;
 export type DiarySlot = (typeof DIARY_SLOTS)[number];
 
 /**
- * Where a place in a handyman's diary stands. `held` is kept for a customer while they pay and
- * lapses by itself; `confirmed` is booked; `released` was given up, and says why.
+ * Where a place in a handyman's diary stands. `held` is kept until a time and then lapses by itself:
+ * for example while a customer pays, behind a handyman's offer, for a proposed new date, or for a
+ * paid job nobody has claimed. `confirmed` is booked; `released` was given up, and says why.
  */
 export const BOOKING_STATUSES = ['held', 'confirmed', 'released'] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -796,7 +813,8 @@ export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
  * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), each through the one
  * gate, each once:
  *
- *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow
+ *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow unless
+ *                   one already holds the job
  *   prices_coming   an unclear job had no offer at `JOB_NO_OFFER_ALERT_MINUTES`
  *   offer_arrived   a named offer worth hearing of: on a job with no instant price, the first; on a
  *                   job with one, the first cheaper than Handy's price or sooner than its soonest day.

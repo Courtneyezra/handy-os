@@ -9,6 +9,9 @@
  * Sold fast-track (the founder's decision of 22 Nov 2026) the instant card is the fast-track price
  * and the divider says waiting saves; otherwise it reads as before.
  *
+ * Where Priority is offered, Handy's card holds two promises with a price each, the standard window
+ * and 48 hours, and no day to pick under either.
+ *
  * The section decides nothing: the offers, their order's inputs, every price and every day are what
  * the API answered. It reports which card was tapped.
  */
@@ -34,6 +37,18 @@ const TRUST_ICONS = {
   vetted: ShieldCheck,
   check: ScanSearch,
 };
+/** Priority's promise on Handy's card. */
+export const PRIORITY_PROMISE = 'Priority · within 48 hours';
+
+/** Priority on Handy's price: whether it is the one chosen, each promise's price, and a change. */
+export interface PriorityPromise {
+  on: boolean;
+  /** Null while the API is pricing it. */
+  standardPence: number | null;
+  pricePence: number;
+  onChoose: (priority: boolean) => void;
+}
+
 /** The most named offers a job shows. */
 const JOB_OFFER_CAP_SHOWN = 3;
 
@@ -101,6 +116,7 @@ export function ChooseHandyman({
   lines = [],
   instantPricePence = null,
   instantWindow,
+  priority = null,
   media = [],
 }: {
   picks: PicksModel;
@@ -121,6 +137,8 @@ export function ChooseHandyman({
    * promise is worded from them. Null when no day is offered; absent where the page does not say.
    */
   instantWindow?: HandyAiWindow | null;
+  /** Null where Priority is not offered: the card then has its one price. */
+  priority?: PriorityPromise | null;
   /** Her own photos and videos of the job: the lobby's frames show them while it waits. */
   media?: NonNullable<QuotePageView['customerMedia']>;
 }) {
@@ -139,6 +157,33 @@ export function ChooseHandyman({
       : `Book now, ${when}`;
   const fastTrack = picks.instant?.fastTrack ?? false;
   const { offer: selected, day: selectedDay } = selection;
+  // With no day outside Priority's 48 hours, there is no standard promise to put beside it.
+  const promises: CardPromise[] | undefined = priority
+    ? [
+        ...(instantWindow === null
+          ? []
+          : [
+              {
+                label: instantWindow?.short ?? `Within ${HANDY_AI_WINDOW_DAYS} days`,
+                pricePence: priority.standardPence ?? picks.instant?.pricePence ?? instantPricePence ?? null,
+                on: selected === null && !priority.on,
+                onTap: () => {
+                  selection.select(null);
+                  if (priority.on) priority.onChoose(false);
+                },
+              },
+            ]),
+        {
+          label: PRIORITY_PROMISE,
+          pricePence: priority.pricePence,
+          on: selected === null && priority.on,
+          onTap: () => {
+            selection.select(null);
+            if (!priority.on) priority.onChoose(true);
+          },
+        },
+      ]
+    : undefined;
   const waiting = offers.length === 0;
   const lobby = useRef<HTMLUListElement>(null);
   useHoldPlace(lobby, true);
@@ -171,9 +216,12 @@ export function ChooseHandyman({
           <li>
             <Card
               on={selected === null}
-              name={`${handyPriceName(picks.instant.checkFirst)}, ${when ?? 'no dates online yet'}`}
+              name={`${handyPriceName(picks.instant.checkFirst)}, ${
+                priority?.on ? 'priority within 48 hours' : (when ?? 'no dates online yet')
+              }`}
               title={handyPriceName(picks.instant.checkFirst)}
               pricePence={instantPricePence ?? picks.instant.pricePence}
+              promises={promises}
               sub={HANDY_PRICE_TAGLINE}
               trust={
                 picks.instant.checkFirst
@@ -255,7 +303,15 @@ export function ChooseHandyman({
   );
 }
 
-/** One whole choice: who, when and how much, in one tap. */
+/** One of the card's promises, as a row to choose it by. */
+interface CardPromise {
+  label: string;
+  pricePence: number | null;
+  on: boolean;
+  onTap: () => void;
+}
+
+/** One whole choice: who, when and how much, in one tap; or one tap on a promise where it has two. */
 function Card({
   on,
   name,
@@ -266,6 +322,7 @@ function Card({
   dateLine,
   versus,
   trust,
+  promises,
   children,
   picture,
   initial,
@@ -284,6 +341,8 @@ function Card({
   versus?: string;
   /** Short promises with an icon each, in place of the line under the name: the instant price's. */
   trust?: { icon: keyof typeof TRUST_ICONS; text: string }[];
+  /** Rows that take the place of the card's one price and its promise of when. */
+  promises?: CardPromise[] | undefined;
   /** What sits inside the card under the choice itself: the instant price's reasons. */
   children?: ReactNode;
   /** His photo; null for the instant price and a handyman with none, who show the initial. */
@@ -291,6 +350,21 @@ function Card({
   initial: string;
   onTap: () => void;
 }) {
+  // The rows say when, so the list keeps only the other promises.
+  const shownTrust = promises ? trust?.filter((item) => item.icon !== 'instant') : trust;
+  const trustList = shownTrust && (
+    <ul className="pk-trust">
+      {shownTrust.map(({ icon, text }) => {
+        const Icon = TRUST_ICONS[icon];
+        return (
+          <li key={text} data-icon={icon}>
+            <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
+            {text}
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <div className="pk-card" data-on={on} data-compact={false}>
       <button type="button" className="pk-pick" aria-pressed={on} aria-label={name} onClick={onTap}>
@@ -305,23 +379,34 @@ function Card({
             {sub && <p className="pk-sub">{sub}</p>}
             {versus && <p className="pk-vs">{versus}</p>}
           </div>
-          <p className="pk-price">{pounds(pricePence)}</p>
+          {!promises && <p className="pk-price">{pounds(pricePence)}</p>}
         </div>
-        {trust && (
-          <ul className="pk-trust">
-            {trust.map(({ icon, text }) => {
-              const Icon = TRUST_ICONS[icon];
-              return (
-                <li key={text} data-icon={icon}>
-                  <Icon size={14} strokeWidth={2.4} aria-hidden="true" />
-                  {text}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {!promises && trustList}
         {extra && <Extra extra={extra} />}
       </button>
+      {promises && (
+        <>
+          <div className="pk-promises" role="radiogroup" aria-label={`${title}: how soon`}>
+            {promises.map((promise) => (
+              <button
+                key={promise.label}
+                type="button"
+                role="radio"
+                className="pk-promise"
+                aria-checked={promise.on}
+                onClick={promise.onTap}
+              >
+                <span className="pk-promise-ring" aria-hidden="true" />
+                <span className="pk-promise-words">{promise.label}</span>
+                <span className="pk-promise-price">
+                  {promise.pricePence === null ? '…' : pounds(promise.pricePence)}
+                </span>
+              </button>
+            ))}
+          </div>
+          {trustList}
+        </>
+      )}
       {children}
     </div>
   );

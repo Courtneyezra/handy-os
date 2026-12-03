@@ -105,8 +105,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
 - **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
-  cable run keeps its own line, as does cable work on a quote that mounts no TV. Proved by
-  `src/quoting/quote-agent.test.ts`.
+  cable run keeps its own line, as does cable work on a quote that mounts no TV. Cable work or a
+  bracket offered either way stays as its own either-or lines, and a mount offered either way
+  carries the extras on both. Proved by `src/quoting/quote-agent.test.ts`.
 - **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
   cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
   the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
@@ -126,6 +127,11 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   these four are `quote-line-rules.ts` in `@handy-os/domain`. They are the quote agent's: the
   engine's drafter, which drafts when the agent cannot, applies none of them. Proved by
   `packages/domain/src/quote-line-rules.test.ts`.
+- **The same work asked two ways is an either-or pair.** The second way is a line naming the line it
+  stands in place of (`instead_of`), the customer keeps one on the quote page, and the draft's days
+  fit the longer of the two. An `instead_of` that names no single line asks the handyman as an open
+  question. The [quoting guide](../quoting/README.md#the-quote-agents-draft-wp5) owns the pair's
+  pricing. Proved by `src/quoting/quote-agent.test.ts`.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
@@ -187,9 +193,14 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
-  A reminder of the post-call follow-up that falls due while the WhatsApp window is shut is the
-  approved `video_request` template, sent as it is with no model call, under the ladder's `nudge`
-  level and the one-reminder limit below (`postCallReminder` in `src/turn/desk-turn.ts`).
+  A reminder of the post-call follow-up that falls due while the WhatsApp window is shut, or after
+  the follow-up went by text, is fixed words with no model call, under the ladder's `nudge` level
+  (`postCallReminder` in `src/turn/desk-turn.ts`). On WhatsApp it is the approved `video_request`
+  template under the one-reminder limit below. To a mobile WhatsApp has refused it is one text in
+  the approved `call_request` words, which offer a call or take the details by reply, and never to
+  someone who asked for text only. Those words are a marketing template, so a marketing opt-out
+  blocks them and Ben gets the card (ruling 54). Proved by
+  [the worker's post-call tests](../../apps/worker/src/post-call.test.ts).
   Ben's media requests, including the automatic post-call follow-up, count toward the same ask
   and reminder limits as the agent's (`mediaAsksIn`); they also count when deciding whether the
   customer has declined or promised media.
@@ -658,7 +669,19 @@ below names the test or journey that proves it.
   named approver's answer. Other held questions stay held. Stale input fails the queue attempt
   so it retries with refreshed input, retaining ownership and STOP checks. The worker's
   [`desk-currentness.test.ts`](../../apps/worker/src/desk-currentness.test.ts) covers overlapping
-  customer input during release.
+  customer input during release. A release by the model-retry rule carries nobody's answer, so that
+  turn is run again as the customer's own (`DeskHooks.rerun`): every message the failed run read
+  and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
+  decisions and any send go under the release's run id, apart from the first run's. Once the customer
+  has written again and been answered (`newerMessageAnswered`), the turn is not run again and nothing
+  is sent: the case router's questions for it go on Ben's desk as a card that holds nothing. Proved,
+  with the desk queue's replay of a turn that asked something, by the worker's
+  [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
+  the failed run handed to a person, and keeps the router's reading that the turn asked nothing
+  (`HoldRelease.asksNothing`), so its reply times the quote's follow-ups again only when it answers
+  an ask of theirs. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), "tells the host a
+  turn the model-retry rule ran again answered a question only when it asked one", and the desk's
+  [`model-retry.test.ts`](../desk/src/model-retry.test.ts).
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
@@ -975,10 +998,16 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
-  (no words), and the questions only to the desk. Proved by
+  (no words). The questions stay off the record: they are kept on the turn the record names
+  (`turns.router_questions`, cleared with its words), and the desk keeps them on the case file
+  (`CaseFile.turnQuestions`) for a run of the turn again. A message read before the pass that
+  answers it, one that waited behind another pass on its case or one held until the customer named
+  its job or Ben picked it, brings its questions to that pass. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "the model's judgements, with the word
   lists adding only", the worker's [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts),
-  "the router's model judgements at the desk", and golden conversations 202 and 203.
+  "the router's model judgements at the desk", [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts),
+  [`handyman-routing.test.ts`](../../apps/worker/src/handyman-routing.test.ts), "reaches the desk with
+  the question the case router read in it once Ben puts it on a job", and golden conversations 202 and 203.
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
   message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
   A confident customer-intent reading can dismiss an implied complaint that only names earlier

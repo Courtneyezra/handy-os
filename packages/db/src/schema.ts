@@ -926,6 +926,13 @@ export const turns = pgTable(
     subject: text('subject'),
     body: text('body').notNull(),
     recoveryDiagnostic: text('recovery_diagnostic'),
+    /**
+     * The questions the case router read in an inbound burst, in the customer's words, kept on the
+     * turn its `router.decided` names. Its event carries only their count, and a pass that reads the
+     * burst later (one postponed behind another, or one held until its job was picked) still has to
+     * name them. Cleared with the body.
+     */
+    routerQuestions: jsonb('router_questions').$type<string[]>().notNull().default([]),
     /** Document ids and unopened attachment labels sent with it. */
     media: jsonb('media').notNull().default([]),
     /** The business's fixed lines an outbound turn's words carry, kept by the gate with the send. */
@@ -1730,6 +1737,10 @@ export const quoteLines = pgTable(
     position: integer('position').notNull(),
     /** The line's identity across the versions of one quote. */
     lineKey: text('line_key').notNull(),
+    /** The pair of an either-or choice, of which the customer keeps one: both lines carry the first offered line's key. Null for an ordinary line. */
+    eitherOr: text('either_or'),
+    /** The option of its pair the version does not count: in no total, booking or charge until the customer keeps it. */
+    spare: boolean('spare').notNull().default(false),
     /** Where the line stands: proposed, approved with its version, or accepted or declined by the customer. */
     status: text('status', { enum: QUOTE_LINE_STATUSES }).notNull().default('proposed'),
     description: text('description').notNull(),
@@ -1805,6 +1816,10 @@ export const quoteLines = pgTable(
     within('quote_lines_sku_fk', [t.businessId, t.skuId], [skus.businessId, skus.id]),
     unique('quote_lines_position_key').on(t.businessId, t.quoteVersionId, t.position),
     unique('quote_lines_line_key').on(t.businessId, t.quoteVersionId, t.lineKey),
+    uniqueIndex('quote_lines_either_or_counted')
+      .on(t.businessId, t.quoteVersionId, t.eitherOr)
+      .where(sql`${t.eitherOr} is not null and not ${t.spare}`),
+    check('quote_lines_spare_check', sql`not ${t.spare} or ${t.eitherOr} is not null`),
     oneOf('quote_lines_category_check', t.category, JOB_CATEGORIES),
     oneOf('quote_lines_price_basis_check', t.priceBasis, PRICE_BASES),
     oneOf('quote_lines_status_check', t.status, QUOTE_LINE_STATUSES),
@@ -1972,8 +1987,18 @@ export const quotePriceLocks = pgTable(
 // ---------------------------------------------------------------- the diary
 
 /**
+ * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
+ * Priority books it: the version and the words shown, and when she made it.
+ */
+export interface EarlyStartRequest {
+  version: number;
+  wording: string;
+  requestedAt: string;
+}
+
+/**
  * A place in a handyman's diary for a job: the days it takes and the part of each day. `held` keeps
- * it for a customer while they pay, until `hold_expires_at`; `confirmed` is booked. The one resolver
+ * it until `hold_expires_at` (what for: `BOOKING_STATUSES`); `confirmed` is booked. The one resolver
  * (packages/scheduling) takes both off what his days can offer.
  */
 export const bookings = pgTable(
@@ -2011,11 +2036,7 @@ export const bookings = pgTable(
      * The customer's express request to start inside the 14-day cancellation period (CCR reg 36), as
      * a Priority booking records it: the version and the words shown, and when. Null for any other.
      */
-    earlyStartRequest: jsonb('early_start_request').$type<{
-      version: number;
-      wording: string;
-      requestedAt: string;
-    }>(),
+    earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
     /**
      * A move the desk has asked for and that is still open: to another handyman on the same day, or
      * to another day the customer picks. All four are set together and cleared together when the
@@ -2428,6 +2449,13 @@ export interface FeedPostPart {
   title: string;
   /** What Handy estimated for this part when it was quoted, in minutes: shown beside the handymen's times. */
   estimateMinutes?: number;
+  /**
+   * Set on an either-or option: the place of the part it would replace. It is timed like any part and
+   * left out of every total, since one of the two is done.
+   */
+  insteadOf?: number;
+  /** On both parts of an either-or pair: the quote line it was made from, read to follow the customer's pick. */
+  lineKey?: string;
 }
 
 /** One photo or video on a post: a document of the one object store. */
@@ -3005,6 +3033,16 @@ export const jobClaims = pgTable(
     minutes: integer('minutes').notNull(),
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
+    /**
+     * Her express request to start inside the cancellation period, made with Priority at checkout and
+     * kept on every place the claim holds or books. Null for any other.
+     */
+    earlyStartRequest: jsonb('early_start_request').$type<EarlyStartRequest>(),
+    /**
+     * The last day Priority was sold for: a paid, unclaimed day moves only up to it. Null for any
+     * booking that is not Priority with no day picked.
+     */
+    priorityThrough: date('priority_through'),
     urgent: boolean('urgent').notNull().default(false),
     /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
     openedAt: at('opened_at'),

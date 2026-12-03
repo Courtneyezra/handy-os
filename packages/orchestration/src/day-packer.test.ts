@@ -138,7 +138,7 @@ async function hisWeek() {
   const jobs = {
     mansfield: await leadJob(partyId, PLACES.mansfield, 120, { day: '2026-11-11', slot: 'am' }),
     sherwood: await leadJob(partyId, PLACES.sherwood, 90, { day: '2026-11-12', slot: 'am' }),
-    city: await leadJob(partyId, PLACES.city, 120, { day: '2026-11-12', slot: 'am' }),
+    city: await leadJob(partyId, PLACES.city, 90, { day: '2026-11-12', slot: 'am' }),
     lenton: await leadJob(partyId, PLACES.lenton, 120, null),
   };
   return { partyId, jobs };
@@ -162,10 +162,10 @@ describe('the day packer over a Nottingham week', () => {
     print('RESOLVER', shown);
     expect(shown).toEqual([
       '2026-11-10 standing_pattern am=240 pm=240',
-      // The Mansfield morning takes two hours of the four.
-      '2026-11-11 standing_pattern am=120 pm=240',
-      // Sherwood and the city take three and a half hours of the morning.
-      '2026-11-12 standing_pattern am=30 pm=240',
+      // The Mansfield job takes two hours of the four, and a second would leave 45 minutes beside it.
+      '2026-11-11 standing_pattern am=75 pm=240',
+      // Sherwood and the city take three hours, and the room beside each leaves nothing to sell.
+      '2026-11-12 standing_pattern am=0 pm=240',
       '2026-11-13 holiday am=0 pm=0',
       '2026-11-14 nothing am=0 pm=0',
       '2026-11-15 nothing am=0 pm=0',

@@ -24,6 +24,7 @@ import {
   EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
 } from '@handy-os/desk';
+import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
@@ -284,6 +285,18 @@ export async function emergencyFollowupSms(
   });
 }
 
+/**
+ * The reminder after a call as a text, in its approved words, from the desk or from Ben approving the
+ * one it held. Not an `APPROVED_SMS_TEMPLATES` entry: `systemSms` would then let every desk text of
+ * approved copy go without the WhatsApp refusal the gate asks of it.
+ */
+function callReminderSms(body: string, sender?: SenderKey): boolean {
+  return (
+    (sender === 'agent.desk' || sender === 'desk.human_reply') &&
+    renderedFrom(APPROVED_TEMPLATES.call_request!.body, body)
+  );
+}
+
 export async function approvedSms(
   scope: BusinessScope,
   body: string,
@@ -295,6 +308,7 @@ export async function approvedSms(
     (!!own && whatsappPointer(body, own.address)) ||
     (await emergencySms(scope, body, sender)) ||
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
+    callReminderSms(body, sender) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) => template.sender === sender && template.matches(body),
     )
@@ -366,4 +380,10 @@ export async function notOnWhatsApp(
     const sent = rows.find((row) => row.subjectId === id && row.type === 'turn.recorded');
     return !!sent && (!positive || sent.seq > positive.seq);
   });
+}
+
+/** Whether the number `sendMessage` would use for this party is a mobile WhatsApp has refused. */
+export async function refusedMobile(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+  return !!phone && !isUkNonMobile(phone.value) && (await notOnWhatsApp(scope, phone.identifierId));
 }

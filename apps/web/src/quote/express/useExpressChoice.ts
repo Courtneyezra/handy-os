@@ -17,6 +17,7 @@ import type {
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
+import { visitLines } from '../eitherOr';
 import {
   calendarDays,
   checkoutRequestFor,
@@ -47,6 +48,11 @@ export interface Due {
 export interface ExpressChoice {
   availability: { tiers: Tier[]; dates: QuotePageView['dates'] } | null;
   choice: VisitChoice;
+  /**
+   * The visit the page itself would choose and its price: what the standard promise on Handy's price
+   * card books while Priority is the one chosen there. The price is null while the API is pricing.
+   */
+  standard: { choice: VisitChoice; totalPence: number | null };
   /** Set the visit. `byCustomer` is false only for the page's own default. */
   choose: (next: VisitChoice) => void;
   paymentOption: PaymentOption;
@@ -104,6 +110,7 @@ type ExpressPrices = Pick<
   | 'adjustments'
   | 'optionPrices'
   | 'savingPence'
+  | 'standard'
 >;
 
 function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressPrices {
@@ -118,6 +125,7 @@ function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressP
     adjustments: [],
     optionPrices: undefined,
     savingPence: 0,
+    standard: { ...current.standard, totalPence: null },
   };
 }
 
@@ -158,7 +166,7 @@ export function useExpressChoice({
   // The welcome gift stays on the visit while the jobs kept come to its floor; below it, it waits.
   const offer = view.welcomeGift;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
-  const keptLines = quote.lines.filter((line) => !declined.includes(line.key));
+  const keptLines = visitLines(quote.lines, declined);
   const keptPence = keptLines.reduce((sum, line) => sum + line.pricePence, 0);
   const giftPaused = Boolean(giftOption && offer && keptPence < offer.minQuotePence);
   const activeGift = giftOption && !giftPaused ? giftOption.id : null;
@@ -218,7 +226,7 @@ export function useExpressChoice({
   // page keeps its own default current: fresh nearby days, or a gift's extra time, can move it.
   useEffect(() => {
     if (settling) return;
-    if (choice.kind !== 'none' && tierId && !tierNamed(tiers, tierId)) {
+    if (choice.kind !== 'none' && choice.kind !== 'priority_48h' && tierId && !tierNamed(tiers, tierId)) {
       touched.current = true;
       setChoice({ kind: 'none' });
       return;
@@ -352,7 +360,7 @@ export function useExpressChoice({
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
       ? 'day'
-      : choice.kind === 'priority' && !earlyStart
+      : tierOfChoice(choice, viewTiers) === 'priority' && !earlyStart
         ? 'early_start'
         : due === null || pricing || failed
           ? 'pricing'
@@ -363,7 +371,7 @@ export function useExpressChoice({
   const choose = useCallback((next: VisitChoice) => {
     touched.current = true;
     setChoice(next);
-    if (next.kind !== 'priority') setEarlyStart(false);
+    if (next.kind !== 'priority' && next.kind !== 'priority_48h') setEarlyStart(false);
   }, []);
   const refetchChoice = choicePrice.refetch;
   const refetchDay = dayPrice.refetch;
@@ -372,8 +380,13 @@ export function useExpressChoice({
     if (banded) void refetchDay();
   }, [repriced, banded, client.price, refetchChoice, refetchDay]);
 
+  const standardChoice = defaultChoice(tiers, dates);
   const prices = selectExpressPrices(
     {
+      standard: {
+        choice: standardChoice,
+        totalPence: priceTierOf(standardChoice, tiers)?.totalPence ?? null,
+      },
       due,
       depositPrice,
       fullPrice,

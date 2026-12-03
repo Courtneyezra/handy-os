@@ -36,7 +36,11 @@ export interface PicksPage {
   book: (declined?: readonly string[], onAddressNeeded?: () => void) => void;
 }
 
-export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => void): PicksPage | null {
+/** The customer-picks page; null when the link has none; undefined until the first read has answered. */
+export function usePicksPage(
+  client: QuoteClient,
+  onPay: (payUrl: string) => void,
+): PicksPage | null | undefined {
   const read = usePicks(client);
   const view = read.data ?? null;
   const selection = usePickSelection(view?.offers ?? []);
@@ -75,7 +79,9 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
       void read.refetch();
     },
   });
-  if (!view || !client.picks) return null;
+  if (!client.picks) return null;
+  if (read.isPending) return undefined;
+  if (!view) return null;
   return {
     view,
     selection,
@@ -120,8 +126,9 @@ export function viewAs(view: QuotePageView, offer: PickOffer | null): QuotePageV
  */
 export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
   if (!instantOffered || !client.bookInstant) return client;
-  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day and
-  // Priority carry a day and its part beside the tier: the booking refuses either without them.
+  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day carries a
+  // day and its part beside the tier: the booking refuses it without them. Priority on Handy's price
+  // is the tier alone (a day sent with it is refused); on a job a handyman leads it carries a day.
   const instant = (request: QuoteCheckoutRequest) => {
     const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
     if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');

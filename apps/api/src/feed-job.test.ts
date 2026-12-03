@@ -44,14 +44,20 @@ const files = { store: memoryObjectStore() };
 let t: TestDatabase;
 let business: SeededBusiness;
 let fixture: FeedJobFixture;
+/** He may take the job, so its pictures are his to see. */
+let dev: string;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   fixture = await seedFeedJobFixture(t.db, business, NOW);
+  dev = await addTestHandyman(t.db, business, { skills: ['flooring', 'door_fitting'], now: NOW });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId: dev, approved: true, insuredUntil: '2099-11-24', by: TEST }, NOW),
+  );
 }, 120_000);
 afterAll(() => t?.close());
 
-const handyman = () => ({ partyId: business.parties.contractor, plays: true });
+const handyman = () => ({ partyId: dev, plays: true });
 const seen = (reader = handyman()) =>
   withBusiness(t.db, business, async (scope) =>
     FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
@@ -153,16 +159,17 @@ describe("a job's Feed post", () => {
       /£|pence|\b\d+\s?(?:hours?|hrs?|minutes?|mins?)\b/i,
     );
 
+    // He may quote this job, so his times are the price's and Handy's stay hidden until he sends (the
+    // founder, 27 Nov 2026). A handyman who cannot take it is only guessing: timing every part shows him.
+    const guesser = business.parties.contractor;
     await withBusiness(t.db, business, async (scope) => {
-      for (const part of [0, 1, 2])
-        await setFeedGuess(scope, {
-          postId: fixture.postId,
-          partyId: business.parties.contractor,
-          part,
-          minutes: 120,
-        });
+      for (const partyId of [dev, guesser])
+        for (const part of [0, 1, 2])
+          await setFeedGuess(scope, { postId: fixture.postId, partyId, part, minutes: 120 });
     });
-    const revealed = await seen();
+    const quoting = await seen();
+    expect(quoting.parts.map((part) => part.estimateMinutes)).toEqual([null, null, null]);
+    const revealed = await seen({ partyId: guesser, plays: true });
     expect(revealed.parts.map((part) => part.estimateMinutes)).toEqual([180, 120, 240]);
     expect(JSON.stringify({ ...revealed, picks: null })).not.toMatch(/£|pence/i);
     // The words are the same blind or revealed: only the times change.

@@ -3,6 +3,12 @@ import '@fontsource/poppins/latin-500.css';
 import '@fontsource/poppins/latin-600.css';
 import '@fontsource/poppins/latin-700.css';
 import '@fontsource/poppins/latin-800.css';
+// Ben's Today screen only (ruling 288).
+import '@fontsource/space-grotesk/latin-300.css';
+import '@fontsource/space-grotesk/latin-400.css';
+import '@fontsource/space-grotesk/latin-500.css';
+import '@fontsource/space-grotesk/latin-700.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
 import '@handy-os/ui/tokens.css';
 import '@handy-os/ui/components.css';
 import './styles.css';
@@ -14,6 +20,7 @@ import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
+import { initAnalytics, trackPage } from './analytics/analytics';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
 
@@ -32,11 +39,14 @@ const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 watchForUpdates();
+initAnalytics();
 
 // A customer's quote is read by whoever holds its link, and the web form and the privacy notice by
 // whoever opens them. None of them loads a login provider. The signed-in app is everything else.
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
+if (quoteToken || enquiryBusinessId || isPrivacyPath(window.location.pathname))
+  trackPage(window.location.pathname);
 if (quoteToken) {
   // The quote page loads on its own: its styles and animations never reach the signed-in app.
   void import('./quote/QuoteApp').then(({ QuoteApp }) =>
@@ -61,6 +71,7 @@ if (quoteToken) {
     ),
   );
 } else {
+  // The signed-in app follows its own navigation (App), so only the pages above are counted here.
   void loadSession().then((Session) =>
     root.render(
       <StrictMode>

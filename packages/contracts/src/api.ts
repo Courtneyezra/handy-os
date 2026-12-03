@@ -926,8 +926,10 @@ export const HeldException = z.object({
     .object({
       versionId: id,
       reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)),
-      /** What the customer pays booking this price now. */
+      /** What the customer pays booking this price now with the lines its total counts. */
       totalPence: pence,
+      /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
+      dearestTotalPence: pence.optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
@@ -1254,12 +1256,14 @@ export const DIARY_DAY_BASES = [
 export type DiaryDayBasis = (typeof DIARY_DAY_BASES)[number];
 
 /**
- * The state of a standing week: `published` offers days; `unconfirmed` has days nobody has vouched
- * for, so nothing is offered; `switched_off` has every day off; `never_published` has none;
- * `retired` belongs to someone who no longer works with us.
+ * The state of a standing week: `published` offers days; `lapsed` has days whose confirmation is too
+ * old, and none still open; `unconfirmed` has days nobody has vouched for, so nothing is offered;
+ * `switched_off` has every day off; `never_published` has none; `retired` belongs to someone who no
+ * longer works with us.
  */
 export const STANDING_WEEK_STATES = [
   'published',
+  'lapsed',
   'unconfirmed',
   'switched_off',
   'never_published',
@@ -1277,8 +1281,6 @@ export const HandymanAvailabilityView = z.object({
   partyId: id,
   name: z.string(),
   state: z.enum(STANDING_WEEK_STATES),
-  /** Published, but nobody has vouched for it in a quarter: it still offers, and wants a look. */
-  isStale: z.boolean(),
   week: z.array(
     z.object({
       /** 0 is Sunday, 6 is Saturday. */
@@ -1288,6 +1290,8 @@ export const HandymanAvailabilityView = z.object({
       endTime: timeOfDay,
       vouchedBy: z.string().nullable(),
       vouchedAt: at.nullable(),
+      /** Confirmed too long ago: customers are not offered this weekday until it is confirmed again. */
+      lapsed: z.boolean(),
     }),
   ),
   /** The days typed in from today on: a day off, or a one-off day with its hours. */
@@ -1326,8 +1330,11 @@ export const HandymanAvailabilityView = z.object({
       day: z.iso.date(),
       startTime: timeOfDay,
       minutes: z.number().int().positive(),
-      /** Held while a customer pays, or booked. */
-      status: z.enum(['held', 'confirmed']),
+      /**
+       * `confirmed` is booked. `to_claim` is held for a paid job no handyman has claimed: not this
+       * handyman's work yet. `held` is any other live hold (`BOOKING_STATUSES`).
+       */
+      status: z.enum(['held', 'confirmed', 'to_claim']),
     }),
   ),
 });
@@ -1368,7 +1375,10 @@ export const AvailabilityChangeRequest = z
      * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
      * `keep`: he still does it, and the day is shut to anything new. `move`: its customer is sent the
      * date picker to choose another day (ruling 252). Absent, a change that shuts a day with work on
-     * it is not written: the answer names the work, for a person to choose.
+     * it is not written: the answer names the work, for a person to choose. Whatever this says, a
+     * handyman's own change is not written when it would shut a day held for a job nobody has claimed
+     * (`to_claim`, `awaiting_payment`), or close its held half with a typed day's hours: only
+     * `diaries.manage` decides that.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })
@@ -1383,14 +1393,19 @@ export const AvailabilityClash = z.object({
   title: z.string(),
   day: z.iso.date(),
   slot: z.enum(DIARY_SLOTS),
-  /** Held while a customer pays, or booked. */
-  status: z.enum(['held', 'confirmed']),
+  /**
+   * `confirmed` is booked. `to_claim` is held for a paid job no handyman has claimed, and
+   * `awaiting_payment` while a customer pays for a job that is then to be claimed: neither is this
+   * handyman's work. `held` is any other live hold (`BOOKING_STATUSES`).
+   */
+  status: z.enum(['held', 'confirmed', 'to_claim', 'awaiting_payment']),
 });
 export type AvailabilityClash = z.infer<typeof AvailabilityClash>;
 
 /**
  * The answer to a diary change. `saved` false: nothing was written, because the change would shut a
- * day with Handy work on it (`clashes`) and did not say whether to keep or move it. `saved` true:
+ * day with Handy work on it (`clashes`) and did not say whether to keep or move it, or because that
+ * work is a job nobody has claimed and the handyman asking may not shut its day. `saved` true:
  * the change is written; `clashes` names the work it shut a day under, and was kept or sent to Ben.
  */
 export const AvailabilityChangeView = z.object({
@@ -1762,6 +1777,12 @@ export const QuotePageLine = z.object({
   giftListPricePence: pence.optional(),
   /** Set on a line that is a service option the customer chose: which one. */
   serviceOption: z.enum(SERVICE_OPTIONS).optional(),
+  /**
+   * Set while the line is one of an either-or pair the customer has not answered: the two lines of one
+   * `group` show together and the customer keeps one, naming the other as declined. `counted` marks
+   * the one the quote's total holds until they choose.
+   */
+  eitherOr: z.object({ group: lineKey, counted: z.boolean() }).optional(),
 });
 export type QuotePageLine = z.infer<typeof QuotePageLine>;
 
@@ -1942,6 +1963,12 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /**
+       * The first offered line of each either-or pair the customer has answered with the other one.
+       * It is gone from `lines`, and a later choice still names it among its `declined`. A second
+       * line passed over is never listed: a choice that names neither already keeps the first.
+       */
+      declinedOptions: z.array(lineKey).optional(),
       versionId: z.string().uuid().optional(),
       /**
        * The date tiers on offer, Pick a Day first (PRD requirement 21). Empty where the quote offers
@@ -2394,6 +2421,56 @@ export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest
 /** The customer widens the window to the next one out, the one the page offered as `window.wider`. */
 export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
 export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
+
+/**
+ * What the public website shows of the quote page's showcase (`quoting.reviews`, `quoting.work_gallery`,
+ * `quoting.team`, `quoting.videos`): the same shaping as the quote page, each part but the
+ * cancellation terms absent while the business has set none (the terms come from the cancellation
+ * setting and are always present), with addresses that name the business instead of a quote link. No customer
+ * or handyman data.
+ */
+export const PublicShowcaseView = z.object({
+  /** The cancellation terms customers are told, in words: always present, the default terms until the business sets its own. */
+  cancellation: z.object({ terms: z.string().min(1).max(400) }),
+  reviews: BusinessReviews.omit({ checkedOn: true }).optional(),
+  workGallery: z
+    .array(
+      z.object({
+        url: z.url({ protocol: /^https?$/ }),
+        media: z.enum(WORK_EXAMPLE_MEDIA),
+        caption: z.string().min(1).max(80),
+        real: z.literal(true).optional(),
+        posterUrl: z.url({ protocol: /^https?$/ }).optional(),
+      }),
+    )
+    .min(1)
+    .optional(),
+  team: z
+    .array(
+      z.object({
+        firstName: z.string().min(1).max(24),
+        role: z.string().min(1).max(32),
+        photoUrl: z.url({ protocol: /^https?$/ }),
+      }),
+    )
+    .min(1)
+    .optional(),
+  videos: z
+    .array(QuoteVideo.extend({ posterUrl: z.url({ protocol: /^https$/ }) }))
+    .min(1)
+    .optional(),
+});
+export type PublicShowcaseView = z.infer<typeof PublicShowcaseView>;
+
+/** The website's public routes into the showcase. No sign-in and no token: the business id is the whole of which business. */
+export const PUBLIC_SHOWCASE_ROUTES = {
+  /** GET: the showcase as `PublicShowcaseView`. Cacheable for a few minutes. */
+  view: '/public/v1/showcase/:businessId',
+  /** GET: one web-sized WebP copy of a showcase picture, named by its hash, cacheable for ever. */
+  image: '/public/v1/showcase/:businessId/images/:documentId/:sha256.webp',
+  /** GET: a gallery file or team photo as a redirect to a short-lived signed read. */
+  media: '/public/v1/showcase/:businessId/media/:documentId',
+} as const;
 
 export const QUOTE_PAGE_ROUTES = {
   completion: '/public/v1/quotes/:token/completion',
@@ -2860,6 +2937,11 @@ export const HandymanQuoteView = z.object({
   withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
+  /**
+   * The either-or options the customer is offered, each in place of one line above. He times and
+   * approves each like a line; `payPence` leaves them out. Absent when the quote has none.
+   */
+  alternatives: z.array(HandymanQuoteLine.extend({ insteadOfLineKey: z.string() })).optional(),
   /** What the draft could not settle, each with how much it could move the quote (PRD requirement 13). */
   openQuestions: z
     .array(z.object({ question: z.string(), impact: z.enum(OPEN_QUESTION_IMPACTS) }))

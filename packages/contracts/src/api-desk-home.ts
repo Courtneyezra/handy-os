@@ -14,7 +14,8 @@
 import { z } from 'zod';
 import { EXCEPTION_ASSIGNEES, EXCEPTION_KINDS, UNASSIGNED_REASONS } from './exceptions';
 import { IsoDate } from './money';
-import { JOB_STAGES, PROGRESS_STEPS } from './vocabulary';
+import { QUOTE_REACHES, QuoteStop } from './quote-express';
+import { JOB_STAGES, PROGRESS_STEPS, QUOTE_FOLLOW_UP_STEPS } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -55,9 +56,19 @@ export const isWatchItem = (item: { kind: string; reason?: string | null }): boo
  *   late_start         the booked start has passed and he has not set off
  *   customer_waiting   the customer's message has waited on him past `HOME_NUDGE_AFTER_MINUTES`
  *   awaiting_handyman_days   the job is held for a handyman who has opened no working days
+ *   quote_quiet        the quote is not booked and they have not replied: follow-up 2 has gone, or
+ *                      its time has passed, and the quote is under `QUOTE_QUIET_WATCH_DAYS` old
  */
-export const HOME_WATCHES = ['late_start', 'customer_waiting', 'awaiting_handyman_days'] as const;
+export const HOME_WATCHES = [
+  'late_start',
+  'customer_waiting',
+  'awaiting_handyman_days',
+  'quote_quiet',
+] as const;
 export type HomeWatch = (typeof HOME_WATCHES)[number];
+
+/** How long after a quote reached the customer the home stops watching it. */
+export const QUOTE_QUIET_WATCH_DAYS = 7;
 
 /** How long a customer's message waits on the handyman before the home offers to nudge him. */
 export const HOME_NUDGE_AFTER_MINUTES = 120;
@@ -223,6 +234,21 @@ export const HomeFlowSegment = z.strictObject({
 });
 export type HomeFlowSegment = z.infer<typeof HomeFlowSegment>;
 
+/** An unbooked quote that has gone quiet. It is watched: nothing about it waits on Ben. */
+export const HomeQuietQuote = z.strictObject({
+  jobId: id,
+  title,
+  district: HomeDistrict.nullable(),
+  /** When this version's link first reached the customer. */
+  quotedAt: at,
+  reach: z.enum(QUOTE_REACHES),
+  /** The recorded reason they stopped, while no later step has taken them past it. */
+  stop: QuoteStop.nullable(),
+  /** The follow-ups that have gone, in the order they are due. */
+  followUps: z.array(z.enum(QUOTE_FOLLOW_UP_STEPS)),
+});
+export type HomeQuietQuote = z.infer<typeof HomeQuietQuote>;
+
 export const DeskHomeView = z.strictObject({
   at,
   /** The UK day this is. */
@@ -247,6 +273,8 @@ export const DeskHomeView = z.strictObject({
   team: z.array(HomeHandyman),
   /** Live jobs nobody holds. */
   unheld: z.array(HomeCustomer),
+  /** The `quote_quiet` watches, newest quote first. */
+  quietQuotes: z.array(HomeQuietQuote),
 });
 export type DeskHomeView = z.infer<typeof DeskHomeView>;
 

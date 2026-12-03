@@ -94,6 +94,8 @@ import {
   cancellationMatch,
   bookingChangeMatch,
   customerTurnOf,
+  keepQuestions,
+  questionsOf,
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
@@ -135,12 +137,13 @@ import {
   classifyBurst,
   raiseEmergencyCard,
   recordedRouting,
+  routerQuestionsOf,
   type RoutedBurst,
   openCasesOf,
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
-import { raiseCallTask } from '@handy-os/scheduling';
+import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -189,6 +192,8 @@ export type IntakeSkip =
    */
   | 'router_unattached'
   | 'masked_relay'
+  /** A handyman's Yes to the weekly question: his usual week is vouched for again. */
+  | 'week_confirmed'
   | 'communication_held'
   | 'acknowledgement'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
@@ -426,6 +431,7 @@ async function readInboundTurn(
       .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId), maskedRelayTurn(scope)))
       .limit(1);
     if (relayed) return 'masked_relay' as const;
+    if (await confirmWeekFromReply(scope, turnId, now())) return 'week_confirmed' as const;
     return (await prefilterTurn(scope, turnId)) ? ('prefiltered' as const) : null;
   });
   if (stopped) return { outcome: 'skipped', reason: stopped };
@@ -533,6 +539,8 @@ async function readInboundTurn(
       // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
       const escalation: RouterEscalation[] = prepared.classification?.escalations ?? [];
       const judged = prepared.classification;
+      // From the file: a replayed pass reads the routing back from a record that keeps no words.
+      const questions = questionsOf(file, customerTurn.id);
       read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
@@ -540,7 +548,7 @@ async function readInboundTurn(
         // The router's judgements of danger, anger at us and their questions (batch 5).
         ...(judged?.danger ? { danger: judged.danger } : {}),
         ...(judged?.angerAtUs ? { angerAtUs: true } : {}),
-        ...(judged?.questions?.length ? { questions: judged.questions } : {}),
+        ...(questions.length ? { questions } : {}),
       });
       if (file.scopeReviewTurnId === customerTurn.id) {
         const scopeHold = await withBusiness(db, context, async (scope) => {
@@ -827,8 +835,9 @@ async function prepare(
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
-  const ownerRead =
-    (await scopeReadPending(scope, row.id)) && (await readHeldTurn(scope, row.id))?.attributedJobId;
+  const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
+  const ownerRead = picked?.attributedJobId;
+  const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
   const openCases: OpenCase[] = await openCasesOf(scope, files, live);
@@ -938,6 +947,8 @@ async function prepare(
   }
 
   let classification: RoutedBurst | undefined;
+  /** The turns this pass's reading covers: any other turn of the burst was read on its own before. */
+  const classified: string[] = [];
   // A voice note alone that could not be transcribed has no words for the router to read: it would
   // read it as unclear and hold it for Ben (the bench, 26 Oct 2026). It goes to the desk unrouted,
   // which asks for it typed.
@@ -959,6 +970,7 @@ async function prepare(
       router,
       now,
     );
+    classified.push(...burst.map((t) => t.id));
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
@@ -1142,6 +1154,14 @@ async function prepare(
     handedAt: now.toISOString(),
   };
   (file.waits ??= []).push(wait);
+  // Kept with this first save: a pass that fails is replayed from the file and the router's record,
+  // and the record holds no words. A message the router read before this pass (one that waited behind
+  // another pass, or was held until its job was named or picked) brings the questions read in it then.
+  const earlier = await routerQuestionsOf(
+    scope,
+    [...ownerHeld, ...burst.map((t) => t.id)].filter((id) => !classified.includes(id)),
+  );
+  keepQuestions(file, burst.at(-1)!.id, [...new Set([...earlier, ...(classification?.questions ?? [])])]);
 
   if (standing) {
     // The file's own job, while it has not ended: the enquiry, or the one live job this file is.

@@ -62,7 +62,7 @@ test('a handyman with nothing to price is told why, and Ben posts to the Feed an
 
   // Ben posts a tip and takes the shelves down: the desk's Feed is as it was.
   await signInAs(page, 'operator', '/desk');
-  await page.getByText('More', { exact: true }).tap();
+  await page.getByLabel('More pages').tap();
   await page.getByRole('link', { name: 'Feed', exact: true }).tap();
   await expect(page).toHaveURL('/desk/feed');
   const form = page.getByRole('form', { name: 'Post to the Feed' });

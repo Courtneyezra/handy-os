@@ -36,6 +36,8 @@ import {
   JOB_STAGES,
   TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
+  QUOTE_FOLLOW_UP_LINES,
+  QUOTE_FOLLOW_UP_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
   LOGIN_PROVIDERS,
@@ -1692,6 +1694,20 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
+   * The customer's pick between either-or options changed which of them the approved version counts:
+   * its total, deposit and date prices moved to the picked ones.
+   */
+  'quote.version_option_kept': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      keptLineIds: z.array(id).min(1),
+      fromTotalPence: pence,
+      toTotalPence: pence,
+      depositPence: pence,
+    }),
+  },
+  /**
    * The customer chose priced service options with their booking: each is an accepted line of the
    * approved version, at the business's one price for it, recorded in the version's price factors.
    */
@@ -1836,6 +1852,22 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteVersionId: id, lockedUntil: z.iso.datetime() }),
   },
+  /**
+   * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
+   * replies and bookings after each can be read. Never the words themselves.
+   */
+  'quote.followed_up': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      quoteVersionId: id,
+      anchorTurnId: id,
+      step: z.enum(QUOTE_FOLLOW_UP_STEPS),
+      line: z.enum(QUOTE_FOLLOW_UP_LINES),
+      channel: z.enum(CHANNELS),
+    }),
+  },
   'booking.held': {
     subject: 'bookings',
     version: 1,
@@ -1941,7 +1973,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      /** Null for an instant booking at Handy's price: nobody holds a day until a handyman claims it. */
+      /** Null for an instant booking at Handy's price: its day is held for the job's claim, not booked by this payment. */
       bookingId: id.nullable(),
       paymentOption: z.enum(PAYMENT_OPTIONS),
       amountPence: Pence.min(1),

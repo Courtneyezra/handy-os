@@ -8,9 +8,9 @@
  * guess, so it is revealed from the start. Nothing here scores him: there are no points.
  *
  * What reaches the screen about a job is its title, its parts (the quote's lines as sold), its
- * postcode district and the customer's photos and videos. Never the street, the customer's name,
- * a price, or words the customer wrote beyond the title and lines. About a handyman: his first name
- * and his photo, when the business has one.
+ * postcode district and, for the desk and a handyman who holds the job or may take it, the customer's
+ * photos and videos. Never the street, the customer's name, a price, or words the customer wrote
+ * beyond the title and lines. About a handyman: his first name and his photo, when the business has one.
  *
  * Customer picks adds `picks` to a job's post and the offer, claim and drop routes (./api-picks).
  *
@@ -74,8 +74,17 @@ export const FeedGuessView = FeedPerson.extend({ minutes });
 
 /** One part to guess: a line of the job as it was sold, or the whole of a single-part post. */
 export const FeedPartView = z.object({
+  /**
+   * Its place in the post as posted, which a guess names. The one of an either-or pair the customer
+   * passed over is not sent, so the numbers may skip: it is not the part's place in `parts`.
+   */
   part: count,
   title: z.string(),
+  /**
+   * Set on an either-or option until the customer keeps one of the pair: the `part` it would
+   * replace. He times it too, and no total adds it.
+   */
+  insteadOf: count.optional(),
   /** His own time for this part, once set. Locked. */
   yourMinutes: minutes.nullable(),
   /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
@@ -123,6 +132,7 @@ export const FeedPostView = z.object({
   /** The job in one line under its title ("3 parts, customer supplies tiles and door"). Null on a tip. */
   summary: z.string().nullable().optional(),
   postedAt: at,
+  /** Empty when the pictures are a customer's and the job is not his, nor his to take. */
   media: z.array(FeedMedia),
   /** The parts to guess, in the quote's order. Empty on a tip. */
   parts: z.array(FeedPartView),

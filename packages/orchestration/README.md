@@ -34,6 +34,28 @@ decision). The `offers` table and its events stay as the record of what happened
   becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.
   `instant-booking-claimed`.
+- **A paid job keeps its day** (`startInstantBooking`, `instantBookingPaid`): the day is held in an
+  eligible handyman's diary while the customer pays (`slot_unavailable` when none has room) and, once
+  paid, until the day is over or someone claims the job. A payment whose day has gone raises
+  `paid_without_date` and opens no claim. Wherever a checkout closes, its claim is cancelled and the
+  day let go (`closeInstantCheckout`). Ben's "Place" books the paid day as a claim does
+  (`assignByOperator`). A held day moves to another diary when its own is shut (`rehomeClaimHold`).
+  The holder's own diary marks an unclaimed paid day as waiting for a claim, not theirs. Where a
+  placing, or a payment for a job a handyman already holds, books the day, its dated confirmation is
+  the customer's one message about it. Whoever books it books what she chose at checkout, as a
+  booking with a named handyman does (`bookPaidDay`): no task for a line she declined, and Priority's
+  express request to start inside the cancellation period, which the claim keeps
+  (`job_claims.early_start_request`) on every day it holds and on a repost.
+  Proved by the picks journeys ("a paid instant job keeps its day").
+- **Priority is a faster Handy's price** (the founder's ruling): the customer picks no day. Every
+  open place in its reach is tried, soonest first (`priorityPlaces`, @handy-os/quoting), and the
+  claim keeps the last day promised (`job_claims.priority_through`), here and on a repost. A day
+  taken before the payment lands, or shut afterwards, moves only inside that promise, else the job is
+  Ben's as `paid_without_date`. The Feed post and the handyman's alert say Priority, and a Priority
+  job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
+  price page offers it now, which is when the desk may mention it. Handymen's own offers keep their
+  own days and price. A job a handyman already leads sells Priority as a day from their diary.
+  Proved by the picks journeys ("Priority as a faster Handy’s price").
 - **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
   day held; the customer's tap books it and the others are told why in a word (`makeOffer`,
   `pickOffer`, `lapseOffer`). `named-offers-and-pick`, `offer-lapses-after-a-day`.
@@ -47,9 +69,17 @@ decision). The `offers` table and its events stay as the record of what happened
 A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) closes every offer still
 standing on the job as lapsed (`lapseOffersOfRepricedJob`): each was priced for the old work, so its
 held day is released and the handyman's own price withdrawn, exactly as when its hours run out. The
-job's live Feed post is brought to the new version's lines (`reviseJobPost`, `feed_post.revised`):
+job's live Feed post is brought to the new version's lines, each either-or option after the line it
+would replace (`reviseJobPost`, `feed_post.revised`):
 the one case a post's parts change. A guess already set stays where it is, by position. A re-price
 that charges the same touches neither.
+
+### Once the customer keeps one of an either-or pair
+
+The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the other is not sent, the
+kept one is named plainly, totals and a title made from the parts follow it, and only the parts
+shown need a time. The stored parts do not change; the pick is read from the quote's lines each time.
+Proved by `apps/api/src/picks-kept-lines.test.ts`.
 
 ## Matching, and what proves each
 
@@ -64,7 +94,8 @@ that charges the same touches neither.
 | His day shows his offers and jobs in visit order with the drive between them, and a customer's hold or confirmed booking (PRD 19)                                                                                                                                                                                                                                                                                                                                                                                                             | `day.ts` `suggestedDay`                                                        | `day.test.ts` ("his suggested day")                                                                                                               |
 
 Forward utilisation counts booked or held minutes against working capacity before bookings are
-deducted, plus accepted work not yet booked, capped at full. Fully booked working days count as full;
+deducted, plus accepted work not yet booked, capped at full. The room the diary keeps between jobs
+is not counted as work. Fully booked working days count as full;
 non-working days and today’s halves past their booking cut-offs are excluded. Unanswered offers do
 not count as work, and handymen with no working capacity in the fortnight are left out of the average.
 See `day.ts` `forwardUtilisation` and the fully booked working-day cases in `day.test.ts`.
@@ -81,7 +112,8 @@ holds the job is released at once (`released_reason` `moved`); see the
 The job then goes back up on the Feed, urgent, on its booked day (`picks.ts` `putBackOnFeed`), and
 Ben is alerted. Whoever claims it is given the booking as it is (`transferBooking`): the same day,
 the same price and the same deposit. The released handyman is not messaged; Ben tells him. Ben's
-"offer it round" on an unassigned card puts a paid, booked job nobody holds back up the same way.
+"offer it round" on an unassigned card puts a paid, booked job nobody holds back up the same way, and a
+paid job whose claim is still unbooked goes back up on its paid day.
 
 **To another day** (`job-move.ts` `askCustomerForAnotherDay`). The customer must agree, so only the
 asking is recorded (`booking.move_requested`) and they are sent the link to their quote page's date

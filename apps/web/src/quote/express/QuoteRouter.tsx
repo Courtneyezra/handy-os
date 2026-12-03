@@ -1,6 +1,6 @@
 /**
  * Which page a quote link shows, and the two things every page shares: the skeleton while the
- * quote loads, and payment confirmation once the customer pays.
+ * quote and its handymen's prices load, and payment confirmation once the customer pays.
  *
  * The Express page is the baseline (docs/handover/quote-express). The page that was live before it
  * stays reachable as the other arm of the first A/B test, and is still what shows a quote that is
@@ -102,7 +102,8 @@ export function QuoteRouter({
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const page = useQuoteView(client, paidAt);
   const view = page.data;
-  const picks = usePicksPage(client, onPay);
+  const picksRead = usePicksPage(client, onPay);
+  const picks = picksRead ?? null;
   // At Handy's price the days on offer are the ones an eligible handyman could start it, not one handyman's diary.
   const instantDays = picks?.view.instant?.days ?? null;
   const instantOffered = Boolean(picks?.view.instant);
@@ -111,8 +112,12 @@ export function QuoteRouter({
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
 
+  // The skeleton stays until the picks read has answered too. The quote usually comes first (the boot
+  // script asks for it early), and the page drawn without picks shows what picks hides, such as the
+  // job's explanation in the hero, for the moment until they come.
+  const ready = revealed && picksRead !== undefined;
   // Report opening once per displayed version in either arm, with how long the skeleton showed.
-  const loaded = view !== undefined && revealed;
+  const loaded = view !== undefined && ready;
   useEffect(() => {
     if (!loaded) return;
     track({ name: 'quote_opened' });
@@ -179,7 +184,7 @@ export function QuoteRouter({
           : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
-  if (page.isPending || !revealed) return <ExpressSkeleton reveal={staged} />;
+  if (page.isPending || !ready) return <ExpressSkeleton reveal={staged} />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
   if (currentOpen) lastOpen.current = currentOpen;
@@ -199,7 +204,7 @@ export function QuoteRouter({
         onClose={() => setBookedShown(false)}
       />
     ) : null;
-  // Handy's price paid for and no handyman holds the day yet: booked, with the first available handyman.
+  // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
   if (
     view?.state === 'accepted' &&
     picks?.view.booked &&

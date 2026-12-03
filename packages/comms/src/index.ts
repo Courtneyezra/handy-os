@@ -141,6 +141,7 @@ export {
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
   sendStatusesByKey,
+  sendTurnsByKey,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
@@ -149,6 +150,7 @@ export {
   smsBody,
   WHATSAPP_WINDOW_MS,
   customerWhatsappWindowOpen,
+  customerWhatsappWindowEnds,
   whatsappFailureOf,
   WINDOW_SHUT_CODES,
   type DeliveryOutcome,
@@ -159,7 +161,7 @@ export {
   type SendAttempt,
   type SendResult,
 } from './gate';
-export { notOnWhatsApp, SMS_SLOT_MAX } from './sms-policy';
+export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
   receiveEmail,
   receiveForm,
@@ -183,6 +185,7 @@ export {
   escalateInboundReceiptInScope,
   keepInboundForRetry,
   retryInboundReceipt,
+  unrecordedInboundSince,
   INBOUND_RETRY_DELAY_MS,
 } from './inbound-receipts';
 export {

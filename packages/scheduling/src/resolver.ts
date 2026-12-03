@@ -6,15 +6,16 @@
  * vouched for through the ones that skipped a rule.)
  *
  * It loads the facts (whether he still works with the business, the business's blocked dates, his
- * hand-typed days, his standing week, what is booked and what is held for a customer who is paying)
+ * hand-typed days, his standing week, what is booked and what is held, and the room kept between jobs)
  * and hands them to the rules in `capacity.ts`.
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, lte, ne, or } from 'drizzle-orm';
+import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
-import { SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
+import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
@@ -49,7 +50,7 @@ const standingRows = (scope: BusinessScope, partyId: string) =>
 
 /**
  * A handyman's standing week as the people who keep it honest need it: what it offers, who last
- * vouched for it, and whether that was so long ago it wants a look (reported, never withdrawn).
+ * vouched for it, and which of its days have lapsed for want of a recent confirmation.
  */
 export async function standingWeek(
   scope: BusinessScope,
@@ -57,7 +58,18 @@ export async function standingWeek(
   now: Date = new Date(),
 ): Promise<StandingWeek> {
   const engaged = await isEngaged(scope, contractorPartyId);
-  return readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, now);
+  const vouchDays = await availabilityVouchDays(scope);
+  return readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, { now, vouchDays });
+}
+
+/** The standing week as it was vouched for, however long ago: what work already sold on it reads. */
+export async function vouchedWeek(scope: BusinessScope, contractorPartyId: string): Promise<StandingWeek> {
+  const engaged = await isEngaged(scope, contractorPartyId);
+  return readStandingWeek(
+    await standingRows(scope, contractorPartyId),
+    { engaged },
+    { now: new Date(), vouchDays: null },
+  );
 }
 
 export interface CapacityQuery {
@@ -68,13 +80,27 @@ export interface CapacityQuery {
   days: number;
   /** A place in the diary to read past: what the days could take if it were not there. */
   ignoreBookingId?: string;
-  /** Pricing demand counts confirmed bookings, excluding temporary checkout holds. */
+  /** Pricing demand counts confirmed bookings, never a hold. */
   bookedOnly?: boolean;
+  /** Days already sold to the booking being read: a lapsed confirmation does not shut them. */
+  soldDays?: readonly string[];
+  /**
+   * Days of a place the job already holds and is not growing: no room between jobs is asked on
+   * them, so a place made before that room was kept, or under a smaller setting, stays where it is.
+   */
+  keptDays?: readonly string[];
+}
+
+export interface TakenDay {
+  /** The minutes of each half the work in it takes. */
+  taken: Record<HalfDay, number>;
+  /** The minutes of each half a newcomer must leave clear besides: one gap for each job there. */
+  between: Record<HalfDay, number>;
 }
 
 /**
- * The minutes of each half of each day that are taken: by confirmed bookings, and by holds that
- * have not run out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
+ * What is taken of each half of each day: by confirmed bookings, and by holds that have not run
+ * out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
  */
 export async function takenMinutes(
   scope: BusinessScope,
@@ -86,7 +112,7 @@ export async function takenMinutes(
     bookedOnly?: boolean;
   },
   now: Date,
-): Promise<Map<string, Record<HalfDay, number>>> {
+): Promise<Map<string, TakenDay>> {
   const rows = await scope.tx
     .select({ slot: bookings.slot, days: bookings.days, minutes: bookings.minutes })
     .from(bookings)
@@ -110,15 +136,16 @@ export async function takenMinutes(
           : []),
       ),
     );
-  const taken = new Map<string, Record<HalfDay, number>>();
+  const gap = await betweenJobsMinutes(scope);
+  const taken = new Map<string, TakenDay>();
   for (const row of rows)
     for (const day of row.days) {
-      const halves = taken.get(day) ?? { am: 0, pm: 0 };
-      if (row.slot === 'full_day') {
-        halves.am += SLOT_CAPACITY_MIN.am;
-        halves.pm += SLOT_CAPACITY_MIN.pm;
-      } else halves[row.slot] += row.minutes;
-      taken.set(day, halves);
+      const on = taken.get(day) ?? { taken: { am: 0, pm: 0 }, between: { am: 0, pm: 0 } };
+      for (const half of row.slot === 'full_day' ? HALF_DAYS : [row.slot]) {
+        on.taken[half] += row.slot === 'full_day' ? SLOT_CAPACITY_MIN[half] : row.minutes;
+        on.between[half] += gap;
+      }
+      taken.set(day, on);
     }
   return taken;
 }
@@ -138,7 +165,12 @@ export async function capacityOverDays(
   const to = addDays(from, days - 1);
 
   const engaged = await isEngaged(scope, contractorPartyId);
-  const week = readStandingWeek(await standingRows(scope, contractorPartyId), { engaged }, now);
+  const rows = await standingRows(scope, contractorPartyId);
+  const vouchDays = await availabilityVouchDays(scope);
+  const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
+  const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
+  const sold = new Set(query.soldDays);
+  const kept = new Set(query.keptDays);
   const blocked = new Set(
     (
       await scope.tx
@@ -190,8 +222,9 @@ export async function capacityOverDays(
         engaged,
         blocked: blocked.has(day),
         typed: typed.get(day) ?? null,
-        standing: week.publishableDays.get(weekdayOf(day)) ?? null,
-        taken: taken.get(day) ?? null,
+        standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
+        taken: taken.get(day)?.taken ?? null,
+        between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
       },
       now,
     );

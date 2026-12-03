@@ -487,8 +487,9 @@ export function forwardUtilisation(
     for (const half of HALF_DAYS) {
       if (day.day === today && hour >= cutoff[half]) continue;
       open += room[half];
-      taken += room[half] - Math.min(room[half], day.freeMinutes[half]);
     }
+    // The resolver's count of the work, not what is left free: room kept between jobs is not work.
+    taken += day.bookedMinutes ?? 0;
   }
   if (open <= 0) return null;
   const unbooked = others

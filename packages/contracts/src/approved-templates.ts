@@ -3,10 +3,11 @@
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
- * "your job", "shortly"); a missing link, handyman, visit day or arrival window refuses the send,
+ * "your job", "shortly"); a missing link, handyman, visit day, arrival window or list of working
+ * days refuses the send,
  * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival';
+export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival' | 'days';
 
 export interface ApprovedTemplate {
   id: string;
@@ -207,6 +208,20 @@ export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 
 /**
+ * The proposed utility copy of the weekly question to a handyman about his usual working days
+ * (`PROPOSED_TEMPLATES`), with its one-tap Yes. Sent by `system.handyman_notice`.
+ */
+export const WEEK_CONFIRM_TEMPLATE = 'week_confirm_v1';
+
+/** A button that sends its own words back as the person's reply. */
+export interface TemplateQuickReplyButton {
+  type: 'quick_reply';
+  text: string;
+  /** What the provider reports as the button pressed. */
+  id: string;
+}
+
+/**
  * A button on a template: a URL button whose address ends in one of the template's numbered
  * variables. The address up to the variable is fixed when the template is submitted to Meta.
  */
@@ -218,7 +233,13 @@ export interface TemplateUrlButton {
 }
 
 /**
- * Utility copy proposed for approval: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
+ * The proposed marketing copy of the day-3 reminder to a customer who has a quote link and has not
+ * booked (`PROPOSED_TEMPLATES`), sent by `system.lead_followup`.
+ */
+export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
+
+/**
+ * Copy proposed for approval, utility unless its entry says marketing: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
  * handyman's ask for photos. Like the handyman notice, each sends only once the business configures
  * its approved ContentSid in `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`;
  * until then it resolves to nothing, and the missed-call flow raises a desk exception without
@@ -237,22 +258,31 @@ export interface TemplateUrlButton {
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
+ *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
+ *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *
- * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
- * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
- * The two booking messages also go by text, in the same words, until their template is configured.
+ * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
+ * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
+ * quick reply). The two booking messages also go by text, in the same words, until their template is
+ * configured. The marketing reminder is only ever a template.
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
     string,
     {
       body: string;
-      category: 'utility';
+      category: 'utility' | 'marketing';
       variables: Readonly<Record<string, TemplateVariableKind>>;
-      buttons?: readonly TemplateUrlButton[];
+      buttons?: readonly (TemplateUrlButton | TemplateQuickReplyButton)[];
     }
   >
 > = {
+  [WEEK_CONFIRM_TEMPLATE]: {
+    body: 'Hi {{1}}, are these still your usual working days? {{2}}. Tap Yes and customers can keep booking them. If any date is different, mark it at {{3}} first, then tap Yes.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'days', '3': 'link' },
+    buttons: [{ type: 'quick_reply', text: 'Yes', id: 'week_confirm' }],
+  },
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
   /**
    * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, the
@@ -324,8 +354,8 @@ export const PROPOSED_TEMPLATES: Readonly<
    * The customer's quote is ready, sold at Handy's instant price (customer picks), for a window that
    * has shut. {{1}} her first name, {{2}} the job's title; the button's {{3}} is the quote link's
    * token. Never a price, never a handyman's timing (the founder, 23 Nov 2026). Inside the window the
-   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Needs Meta's approval:
-   * not submitted.
+   * longer free text goes instead (`quoteReadyWords` in @handy-os/quoting). Meta has approved it as
+   * utility (read in the business's Twilio account, 1 Dec 2026).
    */
   [QUOTE_READY_TEMPLATE]: {
     body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
@@ -336,8 +366,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * A handyman has sent his own price for the customer's job, for a window that has shut. {{1}} her
    * first name, {{2}} his first name; the button's {{3}} is the quote link's token. Never a price.
-   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Needs
-   * Meta's approval: not submitted.
+   * Inside the window the free text goes instead (`offerArrivedWords` in @handy-os/comms). Meta has
+   * approved it as utility (read in the business's Twilio account, 1 Dec 2026).
    */
   [PRICE_ARRIVED_TEMPLATE]: {
     body: 'Hi {{1}}, {{2}} has sent his price for your job.',
@@ -357,6 +387,17 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
   },
+  /**
+   * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote
+   * link. It promises no price, since the price's hold may have lapsed and the link offers the page's
+   * refresh. Marketing, so it carries the way to stop. Approved by Meta as marketing on 1 Dec 2026;
+   * the body is the approved text, with a space (not a line break) before "Any questions".
+   */
+  [QUOTE_REMINDER_TEMPLATE]: {
+    body: "Hi {{1}}, if you still need your job doing, your quote is on this link: {{2}} Any questions, just reply here. Reply STOP and we won't message you again.",
+    category: 'marketing',
+    variables: { '1': 'name', '2': 'link' },
+  },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',
@@ -365,7 +406,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * The customer is booked: {{1}} her first name, {{2}} the handyman's first name, {{3}} the first
    * booked day, {{4}} the arrival window of the slot she chose. Inside her window, and by text, the
-   * same words go. Needs Meta's approval: not submitted.
+   * same words go. Meta has approved it as utility (read in the business's Twilio account,
+   * 1 Dec 2026).
    */
   [BOOKING_CONFIRMATION_TEMPLATE]: {
     body: "Hi {{1}}, you're booked with {{2}} on {{3}}, arriving {{4}}. We'll message you when he sets off.",
@@ -374,7 +416,8 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * The evening before a booked day, with the confirmation's four slots. "Tomorrow" is why it is
-   * only ever sent on the day before. Needs Meta's approval: not submitted.
+   * only ever sent on the day before. Meta has approved it as utility (read in the business's
+   * Twilio account, 1 Dec 2026).
    */
   [BOOKING_REMINDER_TEMPLATE]: {
     body: "Hi {{1}}, a reminder that you're booked with {{2}} tomorrow, {{3}}, arriving {{4}}. We'll message you when he sets off.",

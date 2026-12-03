@@ -26,10 +26,13 @@ import {
   quoteLinkPath,
   QuoteCheckoutStarted,
   QuoteChoicePrice,
+  PUBLIC_SHOWCASE_ROUTES,
+  PublicShowcaseView,
   QuotePageView,
   systemActor,
   type QuoteCheckoutRequest,
 } from '@handy-os/contracts';
+import { setCancellationPolicy } from '@handy-os/desk';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -88,6 +91,8 @@ import {
 import { welcomeGiftPayPence } from '@handy-os/domain';
 import { jobPay, payAmounts } from './job-money';
 import {
+  jobNeeds,
+  setAvailabilitySetting,
   holdDateChange,
   recordImportedBooking,
   retryBookingConfirmation,
@@ -574,6 +579,127 @@ describe('the quote behind a link', () => {
     expect(cleared.reviews).toBeUndefined();
     expect(cleared.workGallery).toBeUndefined();
     expect((await get(address)).status).toBe(404);
+  });
+
+  // HAO-203 piece 1: the public website reads the same showcase the quote page shows, by business, with no link or sign-in.
+  it('serves the website the business’s showcase with no quote link, each part hidden until it is set', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const showcase = PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId);
+    const empty = await get(showcase);
+    expect(empty.status).toBe(200);
+    expect(empty.headers.get('cache-control')).toBe('public, max-age=300');
+    // Customers are told the default terms until the business sets its own, so this part is never absent.
+    const defaultTerms = {
+      cancellation: {
+        terms:
+          'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept',
+      },
+    };
+    expect(await empty.json()).toEqual(defaultTerms);
+
+    const reviews = {
+      source: 'google' as const,
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      checkedOn: '2026-11-10',
+      reviews: [
+        { author: 'Jo P.', stars: 5, text: 'Came when they said and left it tidy.', on: '2026-10-02' },
+      ],
+    };
+    const bytes = new TextEncoder().encode('an example of tiling');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const documentId = await withBusiness(t.db, seeded.first, async (scope) => {
+      await setBusinessReviews(scope, reviews, systemActor('test'));
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/webp', byteLength: bytes.byteLength, sha256, by: systemActor('test') },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/webp');
+      await confirmWorkExample(
+        scope,
+        { documentId: asked.documentId, caption: 'A retiled bathroom wall', by: systemActor('test') },
+        photos,
+      );
+      return asked.documentId;
+    });
+    const view = PublicShowcaseView.parse(await (await get(showcase)).json());
+    expect(view.reviews).toEqual({
+      source: 'google',
+      rating: 4.8,
+      count: 37,
+      url: 'https://maps.example.invalid/handy',
+      reviews: reviews.reviews,
+    });
+    const media = `${PUBLIC_SHOWCASE_ROUTES.media
+      .replace(':businessId', seeded.first.businessId)
+      .replace(':documentId', documentId)}`;
+    expect(view.workGallery).toEqual([
+      { url: `${API}${media}`, media: 'photo', caption: 'A retiled bathroom wall' },
+    ]);
+    const redirected = await get(media);
+    expect(redirected.status).toBe(302);
+    const granted = await photos.readGranted(
+      new URL(redirected.headers.get('location')!).pathname.split('/').at(-1)!,
+    );
+    expect(granted && new TextDecoder().decode(granted.bytes)).toBe('an example of tiling');
+    // The other business sees none of it, and a file that is not in the gallery is not served.
+    const other = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(other).toEqual(defaultTerms);
+    expect((await get(media.replace(seeded.first.businessId, seeded.second.businessId))).status).toBe(404);
+    expect((await get(media.replace(documentId, randomUUID()))).status).toBe(404);
+
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await arrangeWorkGallery(scope, { items: [], by: systemActor('test') });
+      await setBusinessReviews(scope, null, systemActor('test'));
+    });
+    expect(await (await get(showcase)).json()).toEqual(defaultTerms);
+  });
+
+  // The captain's choice on the website move (HAO-207 review): the cancellation page says what the desk tells customers.
+  it('serves the cancellation terms the business has set, in the words customers are told', async () => {
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos: memoryObjectStore({ durability: 'stored' }),
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCancellationPolicy(
+        scope,
+        { freeHours: 24, after: 'keep_part', keptPence: 7500 },
+        { by: systemActor('test'), reason: 'test', cosignedBy: null },
+      ),
+    );
+    const view = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.first.businessId))).json(),
+    );
+    expect(view.cancellation.terms).toBe(
+      'cancel more than 24 hours before your booked day and you get your full deposit back; inside 24 hours we keep £75 of it to cover the slot',
+    );
+    const second = PublicShowcaseView.parse(
+      await (await get(PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', seeded.second.businessId))).json(),
+    );
+    expect(second.cancellation.terms).toContain('inside 48 hours the deposit is kept');
   });
 
   it('greets a customer whose record holds only a placeholder name by no name', async () => {
@@ -3788,5 +3914,69 @@ describe('a handyman whose diary is only typed days', () => {
     expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
     expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
     expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
+  });
+});
+
+// Keeping room in each day: a trip to collect materials has time in the diary, and costs no more.
+describe('a quote whose price includes a collection trip', () => {
+  const door = async (collection: boolean) => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    return seedQuoteFixture(t.db, seeded.first, {
+      handyman,
+      choice: { explanation: 'The sticking back door.', doorOnly: true, collection, now: NOW },
+    });
+  };
+  const collectionMinutes = (minutes: number) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setAvailabilitySetting(scope, 'scheduling.collection_minutes', minutes, systemActor('test')),
+    );
+  const bookedMinutes = async (fixture: QuoteFixture) => {
+    // Past Priority's 48 hours, so an ordinary booking.
+    const started = await checkout(fixture.token, { ...DEPOSIT, day: '2026-10-12' });
+    const [row] = await t.admin<{ minutes: number }>(`select minutes from bookings where job_id = $1`, [
+      fixture.jobId,
+    ]);
+    return { minutes: row!.minutes, started };
+  };
+  const chargesATrip = () =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.price_factors',
+        {
+          structural_costs: {
+            enabled: true,
+            version: 1,
+            attendanceFeePence: 0,
+            materialCollectionFeePence: 1_000,
+            travelBands: [],
+          },
+        },
+        systemActor('test'),
+      ),
+    );
+
+  it('books 30 minutes more than the work, at the price it was quoted', async () => {
+    await chargesATrip();
+    const fixture = await door(true);
+    await collectionMinutes(0);
+    const without = (await page(fixture.token, 'open')).quote!;
+    await collectionMinutes(30);
+    const withTrip = (await page(fixture.token)).quote!;
+    expect(withTrip.totalPence).toBe(without.totalPence);
+    const { minutes } = await bookedMinutes(fixture);
+    expect(minutes).toBe(withTrip.estimatedMinutes + 30);
+    // What matching and customer picks read of the job says the same.
+    expect(await withBusiness(t.db, seeded.first, (scope) => jobNeeds(scope, fixture.jobId))).toMatchObject({
+      minutes,
+      tripMinutes: 30,
+    });
+  });
+
+  it('books only the work where the price includes no trip', async () => {
+    await chargesATrip();
+    const fixture = await door(false);
+    const quote = (await page(fixture.token, 'open')).quote!;
+    expect((await bookedMinutes(fixture)).minutes).toBe(quote.estimatedMinutes);
   });
 });

@@ -263,7 +263,7 @@ still bind every screen designed now.
 ## 3. Screen inventory
 
 Customer pages use the Handy Services brand. The handyman app, Ben's desk and the founder view use
-slate and amber (section 4). Phone-sized first. Ben's list and the founder view widen on a laptop
+slate and amber (section 4), except Ben's Today screen. Phone-sized first. Ben's list and the founder view widen on a laptop
 without becoming a different set of information.
 
 The five states below are the ones every screen has to design. Where a screen has a further state that
@@ -346,7 +346,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
-  owns durable scheduling and recovery.
+  owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:
+  the [quote follow-ups](apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) send her two
+  fixed lines inside a day and an approved reminder on day 3.
 - **Further states.** Stop follows the [communication preference policy](#notification-and-message-tone). Emergency:
   see the [emergency call rules](#notification-and-message-tone).
   Complaint about work done: it goes to the handyman who did the job, who is told and deals with it,
@@ -941,7 +943,8 @@ web form:
 
 The wordmark on those screens is Handy Services, with "Services" in amber, as on the prototype.
 
-Internal screens (handyman, Ben, founder) follow ruling 95: slate and amber.
+Internal screens (handyman, Ben, founder) follow ruling 95: slate and amber. Ben's Today screen follows
+ruling 288 instead, with Infinitary's palette and type, dark by default.
 
 | Token     | Value                     | Use                                                                                                    |
 | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -1147,8 +1150,10 @@ including its variables, retain their punctuation.
   new one after it is. [Ruling 283](docs/rulings.md) owns the danger-now boundary and the urgent
   work that continues through scoping. An emergency a model reads that the words do not show is
   answered too, with Ben's urgent card on top that holds nothing. For urgent work, the desk offers
-  Priority from its signed knowledge-base line only when Priority capacity is confirmed. The current
-  `propose_slots` output cannot confirm that tier: without that signal, the desk says “We can check
+  Priority only when Priority capacity is confirmed, never from a knowledge-base entry alone. The one
+  confirmation is a Handy's price page that offers Priority: `read_quote` then gives the page's own
+  sentence for it, which the desk sends word for word. The current `propose_slots` output cannot
+  confirm that tier: without that signal, the desk says “We can check
   for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
   option or follow-up. The job's urgency is recorded through the
   [customer timeframe](docs/customer-timeframe.md), whose display the [web guide](apps/web/README.md) owns;
@@ -1169,11 +1174,13 @@ including its variables, retain their punctuation.
   after it ended) gets that `video_request` too, while its case is still being scoped, only one
   case could be the one they rang about and the caller has not written or rung since. A follow-up
   that goes is reminded as a written ask is;
-  with the window shut, the reminder is the approved `video_request`, sent once. Inside the
+  with the window shut, the reminder is the approved `video_request`, sent once, and to a mobile
+  WhatsApp has refused it is one text offering a call or taking the details by reply. Inside the
   customer's 24-hour WhatsApp window (their own last WhatsApp message under a day old; a phone
   call does not open it) the acknowledgement, and each missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
-  These acknowledgements have no SMS fallback, including delivery failures.
+  Where WhatsApp refuses a mobile as not on it, at once or in a delivery report, the same words go
+  by SMS.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
   remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an

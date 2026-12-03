@@ -1216,6 +1216,32 @@ export async function customerWhatsappWindowOpen(
 }
 
 /**
+ * When the window `customerWhatsappWindowOpen` reads shuts, or shut; null where the customer has
+ * never written on WhatsApp.
+ */
+export async function customerWhatsappWindowEnds(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<Date | null> {
+  const phone = (await addressesOfParty(scope, partyId)).find((a) => a.kind === 'phone_e164');
+  if (!phone) return null;
+  const [last] = await scope.tx
+    .select({ at: turns.occurredAt })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.partyIdentifierId, phone.identifierId),
+        eq(turns.channel, 'whatsapp'),
+        eq(turns.direction, 'inbound'),
+      ),
+    )
+    .orderBy(desc(turns.occurredAt))
+    .limit(1);
+  return last ? new Date(last.at.getTime() + WHATSAPP_WINDOW_MS) : null;
+}
+
+/**
  * Whether free text may go to this number on WhatsApp now: the person wrote from it on WhatsApp in
  * the last 24 hours. Kept per person and address, read from the turns themselves, so there is no
  * second copy of the window to fall out of step.
@@ -2119,9 +2145,23 @@ export async function sendStatusesByKey(
   scope: BusinessScope,
   keys: readonly string[],
 ): Promise<Map<string, TurnStatus>> {
+  return new Map([...(await sendTurnsByKey(scope, keys))].map(([key, send]) => [key, send.status]));
+}
+
+/** `sendStatusesByKey` with the message each key was recorded on, and when it was. */
+export async function sendTurnsByKey(
+  scope: BusinessScope,
+  keys: readonly string[],
+): Promise<Map<string, { turnId: string; at: Date; status: TurnStatus }>> {
   if (keys.length === 0) return new Map();
   const rows = await scope.tx
-    .select({ key: events.idempotencyKey, status: turns.status, receipts: turns.deliveryReceipts })
+    .select({
+      key: events.idempotencyKey,
+      turnId: turns.id,
+      at: turns.occurredAt,
+      status: turns.status,
+      receipts: turns.deliveryReceipts,
+    })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
@@ -2137,11 +2177,15 @@ export async function sendStatusesByKey(
   return new Map(
     rows.map((row) => [
       row.key.slice(recordedKey('').length),
-      row.receipts.some((receipt) => receipt.bubble !== undefined)
-        ? (row.status as TurnStatus)
-        : row.receipts.some((receipt) => receipt.status === 'delivered')
-          ? 'delivered'
-          : (row.status as TurnStatus),
+      {
+        turnId: row.turnId,
+        at: row.at,
+        status: row.receipts.some((receipt) => receipt.bubble !== undefined)
+          ? (row.status as TurnStatus)
+          : row.receipts.some((receipt) => receipt.status === 'delivered')
+            ? 'delivered'
+            : (row.status as TurnStatus),
+      },
     ]),
   );
 }

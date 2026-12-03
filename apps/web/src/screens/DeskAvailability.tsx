@@ -1,7 +1,8 @@
 /**
  * One handyman's working days, as Ben keeps them or as he keeps his own: the standing week, the days
  * off and one-off days, and the fortnight ahead as customers are offered it. Saving vouches for what
- * is saved in the name of whoever saves it; a day nobody has vouched for is never offered. Ben's
+ * is saved in the name of whoever saves it; a day nobody has vouched for is never offered, and a
+ * usual weekday confirmed too long ago is shown closed until the usual days are confirmed again. Ben's
  * screen and the handyman's (`HandymanDays`) are the one panel on the one route.
  */
 import type {
@@ -11,6 +12,7 @@ import type {
   HandymanAvailabilityView,
   StandingWeekState,
 } from '@handy-os/contracts';
+import { usualDaysWords } from '@handy-os/domain';
 import { Button, Chip, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -20,12 +22,14 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
+import { SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
 
 const STATE_WORDS: Record<StandingWeekState, { tone: 'g' | 'a' | 's'; words: string }> = {
   published: { tone: 'g', words: 'Offered to customers' },
+  lapsed: { tone: 'a', words: 'Usual days not confirmed lately: closed to customers' },
   unconfirmed: { tone: 'a', words: 'Not confirmed: no day is offered' },
   switched_off: { tone: 'a', words: 'Every weekday switched off' },
   never_published: { tone: 'a', words: 'No working week yet' },
@@ -61,6 +65,21 @@ const SLOT_WORDS: Record<AvailabilityClash['slot'], string> = {
   full_day: 'full day',
 };
 
+/**
+ * A job a customer has bought that nobody has claimed: what the sheet calls it, and what happens to it
+ * when Ben shuts its day, which is not what happens to booked work.
+ */
+const UNCLAIMED: Partial<Record<AvailabilityClash['status'], { mark: string; shut: string }>> = {
+  to_claim: {
+    mark: 'paid job waiting for a claim',
+    shut: 'Moving a paid job nobody has claimed passes its day to another handyman. If nobody can take it, you get a Paid, no date card.',
+  },
+  awaiting_payment: {
+    mark: 'job being paid for',
+    shut: 'Whether you keep or move it, a job being paid for passes to another handyman when the payment lands. If nobody can take its day, you get a Paid, no date card.',
+  },
+};
+
 /** A change waiting on what to do with the Handy work on the days it shuts. */
 interface Pending {
   body: AvailabilityChangeRequest;
@@ -71,7 +90,8 @@ interface Pending {
 /**
  * Save a change to his diary. A change that would shut a day under Handy work is not written: the
  * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
- * silent). `choice` is that question, while it is open.
+ * silent). `choice` is that question, while it is open. A handyman shutting a day held for a job
+ * nobody has claimed has no choice to make: the job is named as not theirs and they ask Ben.
  */
 function useDiaryChange(
   partyId: string,
@@ -92,6 +112,19 @@ function useDiaryChange(
         } else setPending({ body, clashes: result.clashes, done });
       })
       .catch((error: unknown) => refused(refusedWords(error)));
+  const clashes = pending?.clashes ?? [];
+  const unclaimed = clashes.filter((clash) => UNCLAIMED[clash.status]);
+  const askBen = keeper === 'self' && unclaimed.length > 0;
+  const standingOf = ({ status }: AvailabilityClash) => {
+    const job = UNCLAIMED[status];
+    if (!job) return status === 'held' ? 'held for a customer' : 'booked';
+    return keeper === 'self' ? `${job.mark}, not yours yet` : job.mark;
+  };
+  const moveWords = () => {
+    if (keeper === 'self') return 'Ask the customer to pick a day';
+    if (!unclaimed.length) return 'Move it to another day';
+    return unclaimed.length === clashes.length ? 'Pass it to another handyman' : 'Move the work';
+  };
   const choice: ReactNode = pending ? (
     // On his own screen it is a sheet fixed above the tab bar, so the calendar stays where it is (the
     // founder, 24 Nov 2026); on the desk it stays a card in the page.
@@ -101,33 +134,39 @@ function useDiaryChange(
       aria-label="Handy work on those days"
     >
       <p>
-        <b>That shuts a day with Handy work on it.</b>
+        <b>{askBen ? SHUTS_WORK : 'That shuts a day with Handy work on it.'}</b>
       </p>
       <ul className="hs-stack">
         {pending.clashes.map((clash) => (
           <li key={clash.jobId}>
-            {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${
-              clash.status === 'held' ? 'a customer is paying for it now' : 'booked'
-            })`}
+            {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${standingOf(clash)})`}
           </li>
         ))}
       </ul>
+      {keeper === 'desk' &&
+        [...new Set(unclaimed.map((clash) => clash.status))].map((status) => (
+          <p key={status}>{UNCLAIMED[status]!.shut}</p>
+        ))}
       <div className="hs-row">
+        {!askBen && (
+          <>
+            <Button
+              variant={PRIMARY[keeper]}
+              disabled={save.isPending}
+              onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
+            >
+              Keep the Handy job
+            </Button>
+            <Button
+              disabled={save.isPending}
+              onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
+            >
+              {moveWords()}
+            </Button>
+          </>
+        )}
         <Button
-          variant={PRIMARY[keeper]}
-          disabled={save.isPending}
-          onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
-        >
-          Keep the Handy job
-        </Button>
-        <Button
-          disabled={save.isPending}
-          onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
-        >
-          {keeper === 'self' ? 'Ask the customer to pick a day' : 'Move it to another day'}
-        </Button>
-        <Button
-          variant="ghost"
+          variant={askBen ? PRIMARY[keeper] : 'ghost'}
           disabled={save.isPending}
           onClick={() => {
             setPending(null);
@@ -163,14 +202,14 @@ const kindOf = (hours: { startTime: string; endTime: string } | null): DayKind =
 function diaryReader(diary: HandymanAvailabilityView) {
   const usual = (day: string) => {
     const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
-    // A weekday nobody has confirmed is never offered, so it shows as off until somebody taps it.
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
-      ? { startTime: row.startTime, endTime: row.endTime }
+      ? { startTime: row.startTime, endTime: row.endTime, lapsed: row.lapsed }
       : null;
   };
   const storedKind = (day: string): DayKind => {
     const typed = diary.typedDays.find((item) => item.day === day);
-    if (!typed) return kindOf(usual(day));
+    // A weekday customers are not offered, never confirmed or confirmed too long ago, shows as off.
+    if (!typed) return usual(day)?.lapsed ? 'off' : kindOf(usual(day));
     return kindOf(
       typed.isAvailable && typed.startTime && typed.endTime
         ? { startTime: typed.startTime, endTime: typed.endTime }
@@ -179,7 +218,8 @@ function diaryReader(diary: HandymanAvailabilityView) {
   };
   /** The hours a kind writes: his usual hours for that weekday, cut at midday for a half. */
   const hoursFor = (day: string, kind: Exclude<DayKind, 'off'>) => {
-    const base = usual(day) ?? DEFAULT_HOURS;
+    const { startTime, endTime } = usual(day) ?? DEFAULT_HOURS;
+    const base = { startTime, endTime };
     if (kind === 'full') return base.startTime < MIDDAY && base.endTime > MIDDAY ? base : DEFAULT_HOURS;
     return kind === 'am'
       ? { startTime: base.startTime < MIDDAY ? base.startTime : DEFAULT_HOURS.startTime, endTime: MIDDAY }
@@ -380,6 +420,48 @@ function DiaryCalendar({
   );
 }
 
+/**
+ * Reopens a lapsed usual week without waiting for the weekly question: it writes the days that are on
+ * back as they stand, which vouches for them in the name of whoever pressed. The days are named
+ * because the calendar draws a lapsed one as off.
+ */
+function ConfirmWeek({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(view.partyId, keeper, setSaid);
+  const on = view.week.filter((row) => row.isActive);
+  const lapsed = on.some((row) => row.lapsed);
+  const confirm = () => {
+    setSaid(null);
+    save.send(
+      {
+        week: on.map(({ dayOfWeek, isActive, startTime, endTime }) => ({
+          dayOfWeek,
+          isActive,
+          startTime,
+          endTime,
+        })),
+      },
+      () => setSaid('Confirmed.'),
+    );
+  };
+  return (
+    <>
+      {lapsed && (
+        <div className="hs-stack">
+          {keeper === 'self' && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
+          <p>{`Usual days: ${usualDaysWords(on)}.`}</p>
+          <div className="hs-row">
+            <Button variant={PRIMARY[keeper]} disabled={save.busy} onClick={confirm}>
+              Confirm these days
+            </Button>
+          </div>
+        </div>
+      )}
+      {said && <p role="status">{said}</p>}
+    </>
+  );
+}
+
 /** The panel itself, for whichever keeper. */
 function AvailabilityPanel({
   partyId,
@@ -437,9 +519,12 @@ function AvailabilityPanel({
           ) : (
             <Chip tone="a">No day offered to customers yet</Chip>
           )}
-          {view.isStale && <Chip tone="a">Not confirmed for over three months</Chip>}
+          {view.state !== 'retired' && view.week.some((row) => row.lapsed) && (
+            <Chip tone="a">{STATE_WORDS.lapsed.words}</Chip>
+          )}
         </div>
       )}
+      <ConfirmWeek view={view} keeper={keeper} />
       <DiaryCalendar
         diary={view}
         today={ukToday(now)}

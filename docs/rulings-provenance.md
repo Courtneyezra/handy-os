@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 287 answers, the highest being 287, as at 14 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `a7b28b1d28bb4c7f9a3f3f5c6bb2bf259d62a16031c60dd515fe51039cd286cf`          |
+| States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
+| sha256 of `docs/rulings.md` | `78561577a1ebc7bc5df373cf302c6640fc94132328f9b51904528b7c20d02757`          |
 
 ## Is the copy current?
 
@@ -42,6 +42,8 @@ Answers 283 to 286 (28 Oct 2026) were added the same way, from the captain's ans
 as firstmate relayed them; answers 256 and 278 carry in-place marks of what 283 and 284 change.
 Answer 287 (14 Nov 2026) was added in this repository first, from the captain's own instruction of 12 Nov 2026 and
 his confirmation of 14 Nov 2026, given directly in a build session; the live record must be given the same answer.
+Answer 288 (30 Nov 2026) was added in this repository first, from the captain's choices on the preview of the redrawn
+Today screen; answer 95 carries an in-place mark of what 288 changes, and the live record must be given both.
 
 ## Classification pass
 
@@ -90,6 +92,7 @@ line number above. A refresh from the live record carries these marks forward.
 | 245    | discounts and haggling stay Ben's                                   | answer 277: the desk handles haggling without Ben                                    |
 | 256    | an immediate bridged call offered on an emergency                   | answer 279: the customer is asked to call us now; the conversation carries on        |
 | 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |
+| 95     | slate and amber on Ben's Today screen                               | answer 288: Infinitary's palette and type on that screen                             |
 
 ## Dated revisions
 

@@ -79,6 +79,8 @@ import {
   quoteLinkPath,
   quotePagePath,
   QuotePageView,
+  PUBLIC_SHOWCASE_ROUTES,
+  PublicShowcaseView,
   QuoteWidenWindowRequest,
   QuoteBookInstantRequest,
   QuoteBookOfferRequest,
@@ -105,6 +107,7 @@ import {
   type QuotePageLine,
   type WelcomeGiftGrant,
   wistiaSwatchUrl,
+  cancellationWords,
 } from '@handy-os/contracts';
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
@@ -118,6 +121,7 @@ import {
 } from '@handy-os/db';
 import {
   clearPaymentFailed,
+  readCancellationPolicy,
   raiseComplaint,
   raiseNoBookableDates,
   raisePaidWithoutDate,
@@ -159,6 +163,9 @@ import {
   PicksBookRefusal,
   picksDiary,
   quotePicksView,
+  closeInstantCheckout,
+  instantCheckoutTakes,
+  slotFor,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -203,6 +210,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
+  priorityPlaces,
   QuoteAlreadyAcceptedError,
   QuoteEconomicsError,
   withQuoteEconomics,
@@ -255,6 +263,7 @@ import {
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
+  collectionTripMinutes,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
@@ -265,8 +274,9 @@ import {
   ChoiceRefused,
   chargeChoice,
   chargedDue,
+  declinedOptions,
   optionEconomicsLines,
-  keptFor,
+  pickedFor,
   linesOnPage,
   optionMinutes,
   optionsToAdd,
@@ -617,8 +627,10 @@ async function quoteOnPage(
   const words = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const passedOver = declinedOptions(version);
   return {
     versionId: version.id,
+    ...(passedOver.length ? { declinedOptions: passedOver } : {}),
     adjustments: adjustmentsOnPage(version, accepted),
     presentation: await presentationOfVersion(scope, version),
     explanation: words(choices.explanationOf(version)),
@@ -717,22 +729,24 @@ async function giftFor(
  * The trust line, only from settings the business has set. An unset claim is left out, so the page
  * cannot print "insured" or a rating that nobody recorded.
  */
+/** How a showcase's addresses are built: by quote link on the quote page, by business on the website. */
+interface ShowcaseUrls {
+  /** One of a photo's web-sized copies, or null when it has none of that name. */
+  copy: (documentId: string, variants: ImageVariants, name: ImageVariantName) => string | null;
+  /** The original behind a gallery file or a team photo, for a file with no web-sized copy. */
+  original: (documentId: string, of: 'gallery' | 'team') => string;
+}
+
 /**
- * The business's Google reviews and its gallery of example work, each absent while the business
- * has set none. A gallery file is served through this link's own address, never a bucket's.
+ * The reviews, the gallery of example work, the team and the videos, each absent while the business
+ * has set none. A file is served through the page's own address, never a bucket's.
  */
-async function showcaseOnPage(
+async function showcaseParts(
   scope: BusinessScope,
-  standing: Standing,
-  apiBase: string,
-): Promise<
-  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
-> {
-  const token = standing.token;
+  urls: ShowcaseUrls,
+): Promise<Pick<QuotePageView, 'reviews' | 'workGallery' | 'team' | 'videos'>> {
   const reviews = await loadBusinessReviews(scope);
   const files = await workGalleryFiles(scope);
-  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
-  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
   const team = await teamFiles(scope);
   const videos = (await loadQuoteVideos(scope)).items;
   return {
@@ -742,8 +756,8 @@ async function showcaseOnPage(
             firstName: member.firstName,
             role: member.role,
             photoUrl:
-              variantUrl(apiBase, token, member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
-              `${apiBase}${QUOTE_PAGE_ROUTES.teamPhoto.replace(':token', token).replace(':documentId', member.documentId)}`,
+              urls.copy(member.documentId, member.variants, THUMB_IMAGE_VARIANT) ??
+              urls.original(member.documentId, 'team'),
           })),
         }
       : {}),
@@ -754,11 +768,6 @@ async function showcaseOnPage(
             posterUrl: video.posterUrl ?? wistiaSwatchUrl(video.wistiaId),
           })),
         }
-      : {}),
-    ...(hero
-      ? heroSizes
-        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
-        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
       : {}),
     ...(reviews
       ? {
@@ -773,19 +782,93 @@ async function showcaseOnPage(
       : {}),
     ...(files.length
       ? {
-          workGallery: files.map((file) => ({
-            url:
-              (file.media === 'photo' &&
-                variantUrl(apiBase, token, file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
-              `${apiBase}${QUOTE_PAGE_ROUTES.workExample.replace(':token', token).replace(':documentId', file.documentId)}`,
-            media: file.media,
-            caption: file.caption,
-            ...(file.real ? { real: true as const } : {}),
-            ...posterOnPage(apiBase, token, file),
-          })),
+          workGallery: files.map((file) => {
+            // A photo is its own still; a video's one copy is its poster.
+            const poster =
+              file.media === 'video' ? urls.copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
+            return {
+              url:
+                (file.media === 'photo' && urls.copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
+                urls.original(file.documentId, 'gallery'),
+              media: file.media,
+              caption: file.caption,
+              ...(file.real ? { real: true as const } : {}),
+              ...(poster ? { posterUrl: poster } : {}),
+            };
+          }),
         }
       : {}),
   };
+}
+
+/** The quote page's showcase and its hero, all addressed by this quote link. */
+async function showcaseOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  apiBase: string,
+): Promise<
+  Pick<QuotePageView, 'reviews' | 'workGallery' | 'heroImageUrl' | 'heroImageSrcSet' | 'team' | 'videos'>
+> {
+  const token = standing.token;
+  const hero = heroSceneOf(standing) ?? (await heroImageFile(scope));
+  const heroSizes = hero ? heroSrcSet(apiBase, token, hero) : null;
+  return {
+    ...(await showcaseParts(scope, {
+      copy: (documentId, variants, name) => variantUrl(apiBase, token, documentId, variants, name),
+      original: (documentId, of) =>
+        `${apiBase}${(of === 'team' ? QUOTE_PAGE_ROUTES.teamPhoto : QUOTE_PAGE_ROUTES.workExample).replace(':token', token).replace(':documentId', documentId)}`,
+    })),
+    ...(hero
+      ? heroSizes
+        ? { heroImageUrl: heroSizes.src, heroImageSrcSet: heroSizes.srcSet }
+        : { heroImageUrl: `${apiBase}${QUOTE_PAGE_ROUTES.heroImage.replace(':token', token)}` }
+      : {}),
+  };
+}
+
+/** The showcase the public website reads: the same parts, addressed by business, never by quote link, and the cancellation terms customers are told. */
+async function publicShowcase(scope: BusinessScope, apiBase: string): Promise<PublicShowcaseView> {
+  const base = (route: string) => `${apiBase}${route.replace(':businessId', scope.businessId)}`;
+  const parts = await showcaseParts(scope, {
+    copy: (documentId, variants, name) => {
+      const variant = variants.find((candidate) => candidate.name === name);
+      return variant
+        ? base(PUBLIC_SHOWCASE_ROUTES.image)
+            .replace(':documentId', documentId)
+            .replace(':sha256', variant.sha256)
+        : null;
+    },
+    original: (documentId) => base(PUBLIC_SHOWCASE_ROUTES.media).replace(':documentId', documentId),
+  });
+  return { ...parts, cancellation: { terms: cancellationWords(await readCancellationPolicy(scope)) } };
+}
+
+/** The stored key of the copy of `documentId` whose hash is `sha256`, among files that hold copies. */
+function copyKeyOf(
+  candidates: ReadonlyArray<{ id: string; storageKey: string; variants: ImageVariants }>,
+  documentId: string,
+  sha256: string,
+): string | null {
+  for (const file of candidates) {
+    if (file.id !== documentId) continue;
+    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
+    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
+  }
+  return null;
+}
+
+/** The stored key of one web-sized copy of a showcase picture (a gallery photo or video poster, or a team face), found by its own hash. */
+async function showcaseImageKey(
+  scope: BusinessScope,
+  documentId: string,
+  sha256: string,
+): Promise<string | null> {
+  const files = [...(await workGalleryFiles(scope)), ...(await teamFiles(scope))];
+  return copyKeyOf(
+    files.map((file) => ({ id: file.documentId, storageKey: file.storageKey, variants: file.variants })),
+    documentId,
+    sha256,
+  );
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -835,17 +918,6 @@ function sceneLinks(
         `${apiBase}${QUOTE_PAGE_ROUTES.handymanScene.replace(':token', standing.token).replace(':slot', slot)}`;
   }
   return Object.keys(scenes).length ? { scenes } : null;
-}
-
-/** A gallery video's poster address, while it has one. A photo has none: it is its own still. */
-function posterOnPage(
-  apiBase: string,
-  token: string,
-  file: { documentId: string; media: string; variants: ImageVariants },
-): { posterUrl?: string } {
-  if (file.media !== 'video') return {};
-  const posterUrl = variantUrl(apiBase, token, file.documentId, file.variants, VIDEO_POSTER_VARIANT);
-  return posterUrl ? { posterUrl } : {};
 }
 
 /** The page's address for one of a photo's web-sized copies, or null when it has none of that name. */
@@ -910,12 +982,7 @@ async function pageImageKey(
   if (standing.handyman?.photo) candidates.push(standing.handyman.photo);
   for (const member of await teamFiles(scope))
     candidates.push({ id: member.documentId, storageKey: member.storageKey, variants: member.variants });
-  for (const file of candidates) {
-    if (file.id !== documentId) continue;
-    const variant = file.variants.find((candidate) => candidate.sha256 === sha256);
-    if (variant) return imageVariantStorageKey(file.storageKey, variant.name);
-  }
-  return null;
+  return copyKeyOf(candidates, documentId, sha256);
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
@@ -1186,7 +1253,9 @@ async function pageBody(
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
-  const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+  const minutes =
+    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    (await collectionTripMinutes(scope, version));
   // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
   const diary = !payable
     ? NO_DIARY
@@ -1413,12 +1482,18 @@ async function startCheckout(
   choices: QuoteChoices,
   enforceMinimum = false,
   /**
-   * Customer picks: Handy's price booked as the first available handyman. Nobody holds the job, so the
+   * Customer picks: Handy's price booked as the first available handyman. Nobody has the job, so the
    * dates are every eligible handyman's (`picksDiary`), and the place is taken as a claim that waits
-   * for the payment (`startInstantBooking`) instead of a day held in one diary. The lines she keeps,
-   * the date tier she chose and her answers are honoured and recorded exactly as on any checkout.
+   * for the payment, its day held in one eligible diary (`startInstantBooking`). The checkout names no
+   * booking: the hold is the claim's. The lines she keeps, the date tier she chose and her answers are
+   * honoured and recorded exactly as on any checkout.
    */
   instant = false,
+  /**
+   * Customer picks: a named offer, whose held day is sized for the most work she could keep. The part
+   * of the day booked is the one the work she keeps takes.
+   */
+  namedOffer = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
@@ -1434,37 +1509,41 @@ async function startCheckout(
   const booking = await loadJobBooking(scope, standing.jobId);
   const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
   const answers = await choices.lineAnswersOf(scope, version);
-  const accepted = keptFor(version, request.declined ?? [], answers);
+  const picked = await pickedFor(scope, version, request.declined ?? [], answers);
+  const { accepted } = picked;
   // The welcome gift is done on the same visit: its minutes are booked with the work, as the
   // service options' are.
   const inProgress = await loadOpenCheckout(scope, standing.jobId);
   const gift = await giftFor(
     scope,
     standing,
-    version,
+    picked.version,
     request.gift,
     accepted,
     inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
   );
   const minutes =
-    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    onSiteMinutes(picked.version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    (await collectionTripMinutes(scope, picked.version)) +
     (gift?.minutes ?? 0) +
-    (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
+    (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? [])));
   // The same dates the page offered: kept to the customer's window.
+  const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
     handyman && !instant
       ? await quoteDiary(scope, handyman.partyId, minutes, now, own)
       : await picksDiary(scope, standing.jobId, minutes, now),
-    await windowOf(scope, standing.jobId, now),
+    window,
   );
   const choice = await resolveChoice(
     scope,
     choices,
     version,
-    request,
+    namedOffer && request.slot ? { ...request, slot: slotFor(request.slot, minutes) } : request,
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
+    instant ? { windowEnds: window?.through ?? null } : null,
   );
   // Priority starts inside the 14-day cancellation period: only at the customer's express request
   // (CCR reg 36), which the booking keeps with the words they were shown.
@@ -1474,26 +1553,37 @@ async function startCheckout(
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    const samePlace = instant
+      ? inProgress.bookingId === null &&
+        (await instantCheckoutTakes(scope, { checkoutId: inProgress.id, places: choice.places, minutes }))
+      : booking?.id === inProgress.bookingId &&
+        choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot);
     const same =
-      (instant ||
-        (booking?.id === inProgress.bookingId &&
-          choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot))) &&
+      samePlace &&
       inProgress.quoteVersionId === version.id &&
       inProgress.paymentOption === request.paymentOption &&
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
   }
-  const checkedEconomics = await customerContribution(scope, version, choice.accepted, choice.charged.lines, {
-    paymentOption: request.paymentOption,
-    commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
-    routeBandPence: choice.charged.routeBandPence,
-    gift,
-    extraLines: optionEconomicsLines(
-      choice.options,
-      serviceOptionVatRateBps(version.lines.filter((line) => choice.accepted.includes(line.lineKey))),
-    ),
-  });
+  const checkedEconomics = await customerContribution(
+    scope,
+    choice.version,
+    choice.accepted,
+    choice.charged.lines,
+    {
+      paymentOption: request.paymentOption,
+      commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+      routeBandPence: choice.charged.routeBandPence,
+      gift,
+      extraLines: optionEconomicsLines(
+        choice.options,
+        serviceOptionVatRateBps(
+          choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
+        ),
+      ),
+    },
+  );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
@@ -1523,7 +1613,16 @@ async function startCheckout(
           claimId = (
             await startInstantBooking(
               scope,
-              { jobId: standing.jobId, day: place.day, slot: place.slot, by, minutes },
+              {
+                jobId: standing.jobId,
+                day: place.day,
+                slot: place.slot,
+                by,
+                minutes,
+                holdMinutes: (windowEnds - now.getTime()) / 60_000,
+                ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+                priorityThrough: choice.priorityThrough,
+              },
               now,
             )
           ).claimId;
@@ -1633,7 +1732,19 @@ const NOT_FOUND = { error: 'not_found' };
 export const PAGE_IMAGE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
 const pattern = (path: string) => new RegExp(`^${path.replace(':token', '([A-Za-z0-9_-]+)')}$`);
+const BUSINESS_ID = '([0-9a-fA-F-]{36})';
 const ROUTES = {
+  showcaseView: new RegExp(`^${PUBLIC_SHOWCASE_ROUTES.view.replace(':businessId', BUSINESS_ID)}$`),
+  showcaseImage: new RegExp(
+    `^${PUBLIC_SHOWCASE_ROUTES.image
+      .replace(':businessId', BUSINESS_ID)
+      .replace(':documentId', '([0-9a-fA-F-]{36})')
+      .replace(':sha256', '([a-f0-9]{64})')
+      .replace('.webp', '\\.webp')}$`,
+  ),
+  showcaseMedia: new RegExp(
+    `^${PUBLIC_SHOWCASE_ROUTES.media.replace(':businessId', BUSINESS_ID).replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
   completion: pattern(QUOTE_PAGE_ROUTES.completion),
   view: pattern(QUOTE_PAGE_ROUTES.view),
   handymanPhoto: pattern(QUOTE_PAGE_ROUTES.handymanPhoto),
@@ -1932,6 +2043,59 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   // ---------------------------------------------------------------- customer picks
 
   /**
+   * Priority as `startCheckout` would book it now on these lines: the same diary, window, reach and
+   * charge. Null where no eligible handyman has an open day in the reach, or the quote offers none.
+   */
+  async function priorityOnPage(
+    scope: BusinessScope,
+    jobId: string,
+    version: QuoteVersionView,
+    declined: readonly string[],
+    now: Date,
+  ) {
+    // With none named, the lines she has already declined are the ones a booking leaves out.
+    const left = declined.length
+      ? [...declined]
+      : [...(await choices.lineAnswersOf(scope, version))]
+          .filter(([, answer]) => answer === 'declined')
+          .map(([key]) => key);
+    // The version and kept lines come from the charge itself: where she keeps the other either-or
+    // option, the diary must be sized on that option's time, as the checkout sizes it.
+    let chosen: Awaited<ReturnType<typeof chargeChoice>>;
+    try {
+      chosen = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
+    const { version: picked, accepted, charged } = chosen;
+    const window = await windowOf(scope, jobId, now);
+    const { dates, nextWorkingDay } = insideWindow(
+      await picksDiary(
+        scope,
+        jobId,
+        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))) +
+          (await collectionTripMinutes(scope, picked)),
+        now,
+      ),
+      window,
+    );
+    const reach = priorityPlaces(
+      await choices.tiersOf(scope, picked),
+      dates,
+      addDays(ukDay(now), 1),
+      nextWorkingDay,
+      window?.through ?? null,
+    );
+    if (!reach) return null;
+    return {
+      ...(await chargedDue(scope, picked, charged.lines)),
+      premiumPence: charged.premiumPence,
+      through: reach.through,
+    };
+  }
+
+  /**
    * The picks part of the price page: Handy's price or guide range, the named offers, what is booked.
    * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price and each offer
    * on the jobs she keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
@@ -1959,17 +2123,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           now,
           store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
         );
-        if (!view || !declined.length || view.held || !standing.version) return view;
+        if (!view || view.held || !standing.version) return view;
+        const priority = view.instant
+          ? await priorityOnPage(scope, standing.jobId, standing.version, declined, now)
+          : null;
+        const instantView = view.instant ? { ...view.instant, priority } : null;
+        if (!declined.length) return { ...view, instant: instantView };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
-        const kept = async (version: QuoteVersionView) => {
-          const { charged } = await chargeChoice(scope, choices, version, { declined });
+        const kept = async (stored: QuoteVersionView) => {
+          const { version, charged } = await chargeChoice(scope, choices, stored, { declined });
           return { due: await chargedDue(scope, version, charged.lines), charged };
         };
         // Whether the booking would take his price on the kept jobs: the same charge, then the same
         // contribution check the checkout runs before it opens (a new payment, no commitment yet).
-        const keptOffer = async (version: QuoteVersionView) => {
+        const keptOffer = async (stored: QuoteVersionView) => {
           try {
-            const { accepted, charged } = await chargeChoice(scope, choices, version, { declined });
+            const { version, accepted, charged } = await chargeChoice(scope, choices, stored, { declined });
             await customerContribution(scope, version, accepted, charged.lines, {
               paymentOption: 'deposit_then_balance',
               commitment: null,
@@ -1985,7 +2154,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               error instanceof CommercialScopeError ||
               error instanceof CommercialEnvelopeError
             )
-              return { ...(await kept(version).catch(() => null))?.due, bookable: false };
+              return { ...(await kept(stored).catch(() => null))?.due, bookable: false };
             throw error;
           }
         };
@@ -2002,15 +2171,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
         }
         const instant =
-          view.instant && handy
+          instantView && handy
             ? {
-                ...view.instant,
+                ...instantView,
                 ...handy.due,
                 fastTrack: handy.charged.fastTrackPence
                   ? { premiumPence: handy.charged.fastTrackPence }
                   : null,
               }
-            : view.instant;
+            : instantView;
         return { ...view, instant, offers };
       });
       return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
@@ -2037,8 +2206,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * Book Handy's price as the first available handyman: the claim waits for the payment, and the
-   * checkout holds no handyman's day. Once paid it goes up on the Feed to claim.
+   * Book Handy's price as the first available handyman: the claim waits for the payment with its day
+   * held. Once paid it goes up on the Feed to claim.
    */
   async function bookInstant(token: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
@@ -2100,6 +2269,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         now,
         choices,
         payments.name === 'stripe',
+        false,
+        true,
       );
     });
   }
@@ -2248,6 +2419,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             { bookingId: checkout.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
             now,
           );
+        if (checkout) await closeInstantCheckout(scope, { checkoutId: checkout.id, by: PROVIDER_ACTOR }, now);
         return checkout ? 'expired' : 'nothing_to_do';
       }
       if (event.type === 'payment.failed') {
@@ -2259,6 +2431,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
               { bookingId: failed.bookingId, reason: 'payment_failed', by: PROVIDER_ACTOR },
               now,
             );
+          await closeInstantCheckout(scope, { checkoutId: failed.checkoutId, by: PROVIDER_ACTOR }, now);
           // The customer paid at the checkout and the payment then failed: Ben's (WP9; PRD 26).
           await raisePaymentFailed(scope, {
             jobId: failed.jobId,
@@ -2279,10 +2452,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
-      // An instant booking at Handy's price (customer picks): paid with no handyman's day held. It
-      // goes up on the Feed to claim; whoever claims it is booked on the customer's day.
+      // An instant booking at Handy's price (customer picks): paid with no handyman on the job. Its day
+      // stays held and it goes up on the Feed to claim; whoever claims it is booked on that day. With
+      // the day gone, it is Ben's as paid with no date.
       if (settled.bookingId === null) {
-        await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now);
+        const place = settled.recorded
+          ? await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now)
+          : null;
         await clearPaymentFailed(scope, {
           jobId: settled.jobId,
           stage: 'deposit',
@@ -2297,7 +2473,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           event.occurredAt,
           `payment.received:${settled.paymentId}`,
         );
-        return settled.recorded ? 'booked' : 'already_settled';
+        if (!settled.recorded) return 'already_settled';
+        return place && !place.dated ? 'paid_without_date' : 'booked';
       }
       const settledBookingId = settled.bookingId;
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
@@ -2592,6 +2769,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         await withBusiness(deps.db, { businessId }, async (scope) => {
           if ((await cancelCheckout(scope, { checkoutId: row.id, by }, now)) && row.bookingId)
             await releaseHold(scope, { bookingId: row.bookingId, reason: 'replaced', by }, now);
+          await closeInstantCheckout(scope, { checkoutId: row.id, by }, now);
         });
       }
     }
@@ -2620,9 +2798,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const standing = await standingOf(scope, token);
         if (!standing) return null;
         if (!standing.version) throw new CheckoutRefused('quote_changed');
-        const version = standing.version;
-        const answers = await choices.lineAnswersOf(scope, version);
-        const accepted = keptFor(version, declined, answers);
+        const answers = await choices.lineAnswersOf(scope, standing.version);
+        const { version, accepted } = await pickedFor(scope, standing.version, declined, answers);
         const charged = await chargeFor(
           scope,
           choices,
@@ -2662,6 +2839,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
         const minutes =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+          (await collectionTripMinutes(scope, version)) +
           (gift?.minutes ?? 0) +
           (await optionMinutes(scope, version, adding));
         const { dates, nextWorkingDay } = insideWindow(
@@ -3231,6 +3409,80 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
+  const SHOWCASE_CACHE_CONTROL = 'public, max-age=300';
+  const publicCors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+  const notFound = () =>
+    new Response('Not found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', ...publicCors },
+    });
+
+  async function showcaseView(businessId: string): Promise<Response> {
+    const view = await withQuoteEconomics(deps.db, { businessId }, (scope) => publicShowcase(scope, apiBase));
+    return json(200, PublicShowcaseView.parse(view), {
+      ...publicCors,
+      'cache-control': SHOWCASE_CACHE_CONTROL,
+    });
+  }
+
+  async function showcaseImage(
+    businessId: string,
+    documentId: string,
+    sha256: string,
+    request: Request,
+  ): Promise<Response> {
+    const store = deps.photos;
+    const storageKey = store
+      ? await withQuoteEconomics(deps.db, { businessId }, (scope) =>
+          showcaseImageKey(scope, documentId, sha256),
+        )
+      : null;
+    if (!store || !storageKey) return notFound();
+    const etag = `"${sha256}"`;
+    const headers = {
+      etag,
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      ...publicCors,
+    };
+    const asked = request.headers.get('if-none-match');
+    if (asked && asked.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag))
+      return new Response(null, { status: 304, headers });
+    const bytes = await pageImages.read(sha256, async () => (await store.get(storageKey))?.bytes ?? null);
+    if (!bytes) return notFound();
+    return new Response(request.method === 'HEAD' ? null : Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        'content-type': IMAGE_VARIANT_CONTENT_TYPE,
+        'content-length': String(bytes.byteLength),
+        ...headers,
+      },
+    });
+  }
+
+  /** A gallery file or a team photo of the business, as a redirect to a short-lived signed read. */
+  async function showcaseMedia(businessId: string, documentId: string): Promise<Response> {
+    const store = deps.photos;
+    const signed = store
+      ? await withQuoteEconomics(
+          deps.db,
+          { businessId },
+          async (scope) =>
+            (await workExampleRead(scope, documentId, store)) ??
+            (await teamPhotoRead(scope, documentId, store)),
+        )
+      : null;
+    if (!signed) return notFound();
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: new URL(signed, `${apiBase}/`).href,
+        'cache-control': 'public, max-age=60',
+        ...publicCors,
+      },
+    });
+  }
+
   async function previewImage(token: string): Promise<Response> {
     const found = await previewOf(token);
     if (!found)
@@ -3354,6 +3606,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/hero-image';
         return await workExample(token, null);
+      }
+      const showcase =
+        ROUTES.showcaseView.exec(pathname) ??
+        ROUTES.showcaseImage.exec(pathname) ??
+        ROUTES.showcaseMedia.exec(pathname);
+      if (showcase) {
+        if (method === 'OPTIONS') return new Response(null, { status: 204, headers: publicCors });
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        const businessId = showcase[1]!.toLowerCase();
+        if (ROUTES.showcaseView.test(pathname)) {
+          name = 'showcase/view';
+          return await showcaseView(businessId);
+        }
+        if (ROUTES.showcaseImage.test(pathname)) {
+          name = 'showcase/image';
+          return await showcaseImage(businessId, showcase[2]!.toLowerCase(), showcase[3]!, request);
+        }
+        name = 'showcase/media';
+        return await showcaseMedia(businessId, showcase[2]!.toLowerCase());
       }
       const scene = ROUTES.handymanScene.exec(pathname);
       if (scene) {

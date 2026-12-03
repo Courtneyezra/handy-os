@@ -2,15 +2,16 @@
  * @handy-os/scheduling
  *
  * Owns THE ONE RESOLVER: a date or a handyman's capacity is read only through `dayCapacity` and
- * `capacityOverDays` here. Beside it: the rules it applies (the standing week and its vouch, typed
- * days, bank holidays, the slots of a working day), the writers of what it reads, and the
+ * `capacityOverDays` here. Beside it: the rules it applies (the standing week and its vouch, which
+ * lapses, typed days, bank holidays, the slots of a working day), the writers of what it reads, the
+ * weekly WhatsApp question that keeps standing weeks vouched (`week-nudge.ts`), and the
  * working-hours arithmetic every clock in the system counts with.
  *
- * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held for a customer
- * while they pay, then booked, and the resolver takes both off what a day can offer. Moving a
- * booking (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds
- * a proposed slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230,
- * 252). The late fee and the queued handyman notice commit with the move. A cutover booking
+ * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held until a time,
+ * then booked, and the resolver takes both off what a day can offer. Moving a booking
+ * (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds a proposed
+ * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
+ * late fee and the queued handyman notice commit with the move. A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
  * (`importStandingDay`) is stored without a vouch until someone gives one.
  *
@@ -90,6 +91,7 @@ export {
   isEngaged,
   MAX_CAPACITY_DAYS,
   standingWeek,
+  vouchedWeek,
   type CapacityQuery,
 } from './resolver';
 export {
@@ -107,7 +109,7 @@ export {
 export {
   offerForDay,
   readStandingWeek,
-  STANDING_REVIEW_DAYS,
+  DEFAULT_VOUCH_DAYS,
   standingDayPublishable,
   type DayBasis,
   type DayOffer,
@@ -118,7 +120,35 @@ export {
   type StandingWeek,
   type StandingWeekState,
   type TypedDay,
+  type VouchClock,
 } from './standing-availability';
+export {
+  AVAILABILITY_SETTING_KEYS,
+  AvailabilitySettingError,
+  availabilityVouchDays,
+  betweenJobsMinutes,
+  collectionTripMinutes,
+  DEFAULT_BETWEEN_JOBS_MINUTES,
+  DEFAULT_COLLECTION_MINUTES,
+  DEFAULT_NUDGE_UK_TIME,
+  DEFAULT_NUDGE_WEEKDAY,
+  nudgeClock,
+  setAvailabilitySetting,
+  VOUCH_DAYS_RANGE,
+  type AvailabilitySettingKey,
+} from './availability-settings';
+export {
+  confirmWeekFromReply,
+  runWeekNudges,
+  scheduleWeekNudges,
+  sendWeekConfirmed,
+  sendWeekNudge,
+  WEEK_NUDGE_PAGE,
+  WEEK_NUDGE_SLOTS,
+  WEEK_REPLY_DAYS,
+  type WeekNudgeOutcome,
+  type WeekNudgeRunOutcome,
+} from './week-nudge';
 export {
   arrivalWords,
   BOOKING_CONFIRMATION_RETRY_DELAY_MS,
@@ -135,7 +165,17 @@ export {
   sendBookingReminder,
   type ReminderRunOutcome,
 } from './reminders';
-export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
+export {
+  addDays,
+  isDay,
+  UK_TIMEZONE,
+  ukDateWords,
+  ukDay,
+  ukInstant,
+  ukParts,
+  weekdayOf,
+  type UkParts,
+} from './uk-time';
 export { distanceMiles, type LatLng } from './distance';
 export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';

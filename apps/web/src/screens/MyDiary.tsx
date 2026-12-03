@@ -8,6 +8,9 @@
  * Handy work in it never closes: he is told to ask Ben. Each tap is a one-off for that date, saved in
  * his name through the one route for his days, a moment after his last tap; his standing week is not
  * changed.
+ *
+ * A day held for a paid job no handyman has claimed is outlined, not filled, and says it is not his
+ * yet. Its half still never closes by tap: the hold is what keeps the customer's paid day.
  */
 import { Link } from 'wouter';
 import { OutlineIcon } from '@handy-os/ui';
@@ -28,7 +31,9 @@ const TRADE_DAY = { startTime: '08:00', endTime: '17:00' };
 const NOON = clockOf(MIDDAY);
 /** How long after his last tap the days he changed are saved, so a run of taps is one save. */
 const SAVE_AFTER_MS = 600;
-const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const WEEK_LAPSED =
+  'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
@@ -128,9 +133,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
   const today = ukToday(now);
   const days = fortnight(today);
 
+  const weekRow = (day: string) => view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
   /** His standing hours for a weekday, when somebody has vouched for them. */
   const usual = (day: string): Hours | null => {
-    const row = view.week.find((item) => item.dayOfWeek === noon(day).getUTCDay());
+    const row = weekRow(day);
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
       ? { startTime: row.startTime, endTime: row.endTime }
       : null;
@@ -138,7 +144,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
   /** The hours a day is open, as saved: a typed day wins over his standing week. */
   const storedHours = (day: string): Hours | null => {
     const typed = view.typedDays.find((item) => item.day === day);
-    if (!typed) return usual(day);
+    if (!typed) return weekRow(day)?.lapsed ? null : usual(day);
     return typed.isAvailable && typed.startTime && typed.endTime
       ? { startTime: typed.startTime, endTime: typed.endTime }
       : null;
@@ -206,6 +212,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
           </OutlineIcon>
         </Link>
       </header>
+      {view.week.some((row) => row.lapsed) && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
       <div className="hs-diary-grid">
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((letter, index) => (
           <span key={NAMES[index]} className="hs-diary-dn" aria-hidden="true">
@@ -220,8 +227,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
           const className = [off ? 'off' : '', past ? 'past' : '', day === today ? 'today' : '']
             .filter(Boolean)
             .join(' ');
+          const waits = work.filter((job) => job.status === 'to_claim').length;
           const words = `${NAMES[index % 7]} ${noon(day).getUTCDate()}: ${[
-            work.length ? `${work.length} booked` : null,
+            work.length > waits ? `${work.length - waits} booked` : null,
+            waits ? `${waits} waiting for a claim` : null,
             hours ? KIND_SAYS[kindOf(hours)] : 'off',
           ]
             .filter(Boolean)
@@ -248,7 +257,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
                   {work.map((job) => (
                     <i
                       key={`${job.jobId}-${job.startTime}`}
-                      className="job"
+                      className={job.status === 'to_claim' ? 'to-claim' : 'job'}
                       style={spanStyle(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
                     />
                   ))}
@@ -269,6 +278,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
               <span>
                 <b>{job.title}</b>
                 {job.area ? ` · ${job.area}` : ''}
+                {job.status === 'to_claim' && <small>Paid job waiting for a claim. Not yours yet.</small>}
               </span>
             </div>
           ))}

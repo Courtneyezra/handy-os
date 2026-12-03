@@ -6,9 +6,13 @@ the test that proves it.
 
 ## Working days and capacity
 
-The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
-days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
-permits managing any handyman here; `diary.manage_own` permits only the caller's own diary.
+The [working-days panel](../../apps/web/README.md#working-days-panel), Ben's and the handyman's own,
+keeps typed days and confirms a lapsed standing week through the shared availability route in
+`apps/api/src/availability.ts`. `diaries.manage`
+permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
+change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
+claimed (paid, or still being paid for), or close its held half with a typed day's hours:
+`diaries.manage` decides that.
 Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.
@@ -17,12 +21,25 @@ Capacity and route planning use each handyman's hours, split by `dayHalves` in
 `src/slot-times.ts`, rather than requiring those hours to cover fixed standard slots.
 That function owns the split rules; each half holds at most four hours of work. A normal
 08:00–17:00 day can therefore sell Morning, Afternoon or Full day. Existing bookings and live
-payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
+holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
+A half day holding a job keeps room before another: `scheduling.between_jobs_minutes` (45 unless
+set, 0 to 240) comes off that half's free minutes for each booking or live hold already in it, so a
+second job needs its own minutes plus that room and a job alone in its half needs none. A morning
+holding a 2-hour job offers a second of up to 75 minutes. A full-day booking keeps the room in both
+halves. A quote whose price includes a materials collection trip (`includesCollectionTrip` in
+`@handy-os/quoting`) takes `scheduling.collection_minutes` (30 unless set, 0 to 240) of diary time on
+top of its time on site, and its price does not change (`collectionTripMinutes`; `jobNeeds` includes
+it). Neither setting moves a booking already made: a place whose job gets shorter keeps its days and a
+payment keeps the day held for it, while a new place, or one whose job grows, must leave the room.
+Proved by `src/capacity.test.ts`, `src/bookings.test.ts`, `apps/api/src/quote-page.test.ts` and
+`apps/api/src/picks-kept-lines.test.ts`.
+
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
-denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude temporary
-checkout holds from that measurement; ordinary availability still includes live holds.
+denominator on fully booked days. The room kept between jobs is in neither as booked time, so it
+counts as no demand. `capacityOverDays` accepts `bookedOnly: true` to exclude holds
+from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
 
@@ -53,11 +70,32 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
+
+A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
+unless set otherwise, read by the one resolver at the moment of asking. A typed day is a statement
+about that date and does not lapse. Days already sold are read as they were vouched (`soldDays`,
+`vouchedWeek`): a booking's days, a paid claim's held day and a change of date held while she pays.
+So a lapse stops new sales and neither reports a sold day shut nor moves it or its start. Proved by
+`src/standing-availability.test.ts`, `src/resolver.test.ts`, `src/bookings.test.ts`,
+`src/date-change-diary.test.ts` and `apps/api/src/picks-journeys.test.ts`.
+
+On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
+asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
+within seven days of the question confirms every usual day that is on, in his name at the moment he
+sent it, and he is told so. Any other words go on to be read as any message from him is. A lapsed
+week can also be confirmed at any time with **Confirm these days** on the
+[working-days panel](../../apps/web/README.md#working-days-panel), by the handyman or by Ben. The
+[deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not) owns the template the
+question needs once his WhatsApp window has shut. Ben's brief names the handymen with lapsed days.
+Proved by `apps/worker/src/week-nudge.test.ts`.
+
 ## Who may take a job (`src/vetting.ts`, `src/job-needs.ts`)
 
 `vettedHandymen` lists who Ben has cleared to take work: approved, insured on the day and still
 working with the business. `eligibleForJob` narrows that list to the handymen who cover every skill
-and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newest quote's lines)
+and accreditation a job needs (`jobNeeds`: its tasks, or the trades of its newest quote's lines,
+with both options of an either-or pair until the job is booked)
 with the job inside the radius each works from his base. Customer picks in
 `@handy-os/orchestration` matches jobs by it, and the price writer in `@handy-os/quoting` asks it
 before Handy's price goes to a customer, holding the draft on Ben's `nobody_to_offer` card when it is

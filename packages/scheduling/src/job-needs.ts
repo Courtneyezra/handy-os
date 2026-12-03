@@ -5,8 +5,9 @@
  */
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
+import { longestPickMinutes, onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
 import { and, desc, eq, ne } from 'drizzle-orm';
+import { collectionTripMinutes } from './availability-settings';
 import { loadJobBooking } from './bookings';
 import type { LatLng } from './distance';
 
@@ -26,8 +27,15 @@ export interface JobNeeds {
   customerTimeframe: CustomerTimeframe | null;
   skills: string[];
   accreditations: string[];
-  /** The work in minutes, as estimated so far. */
+  /** The diary minutes the job takes, as estimated so far: the work, and any collection trip. */
   minutes: number;
+  /**
+   * The most the work may come to: until the job is booked she may keep either option of an
+   * either-or pair, so a day held for it before then is sized for the longer.
+   */
+  longestMinutes: number;
+  /** The collection trip's share of both: none unless the quote's price includes one. */
+  tripMinutes: number;
   /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
   location: LatLng | null;
   /** True when `location` is the centre of the postcode district, not the postcode's own point. */
@@ -37,8 +45,10 @@ export interface JobNeeds {
 /**
  * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
  * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
+ * Until the job is booked the categories are those of both options of an either-or pair.
  * Tasks that name no skill at all (the ones a booking makes from the quote's lines) keep their own
  * duration and leave the skills to the quote, so a booked job the desk moves can still be matched.
+ * A collection trip is in no task or line: the quote version's price adds it to either duration.
  * Matching and day planning share this fallback so a new lead's work still consumes capacity.
  * See matcher.test.ts in @handy-os/orchestration for draft-duration and task-precedence regressions.
  */
@@ -67,50 +77,59 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     );
   let categories: string[] = [];
   let quoteMinutes = 0;
+  let longestQuoteMinutes = 0;
+  let tripMinutes = 0;
   // The tasks a booking makes from the quote's lines name no skill: the quote still says what the work is.
   const unskilled = work.every((task) => task.requiredSkills.length === 0);
-  if (unskilled) {
-    const [quote] = await scope.tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
-    if (quote) {
-      const versions = await scope.tx
-        .select({ id: quoteVersions.id, status: quoteVersions.status, pricing: quoteVersions.pricing })
-        .from(quoteVersions)
-        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
-        .orderBy(desc(quoteVersions.versionNo));
-      // The newest version, passing over a handyman's own price that does not stand: one still
-      // proposed, or one withdrawn or beaten. His lines may carry his own times (the Feed's send),
-      // and those are the job's time only once the customer has picked him.
-      const version = versions.find(
-        (v) =>
-          v.status !== 'proposed' &&
-          !((v.status === 'declined' || v.status === 'superseded') && ownPriceOf(v.pricing)),
-      );
-      if (version) {
-        const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
-        const lines = await scope.tx
-          .select({
-            category: quoteLines.category,
-            status: quoteLines.status,
-            minutes: quoteLines.minutes,
-            allowanceMinutes: quoteLines.allowanceMinutes,
-          })
-          .from(quoteLines)
-          .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
-        const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
-        categories = kept.map((line) => line.category.replace(/_minor$/, ''));
-        quoteMinutes = onSiteMinutes(kept);
-      }
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  if (quote) {
+    const versions = await scope.tx
+      .select({ id: quoteVersions.id, status: quoteVersions.status, pricing: quoteVersions.pricing })
+      .from(quoteVersions)
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, quote.id)))
+      .orderBy(desc(quoteVersions.versionNo));
+    // The newest version, passing over a handyman's own price that does not stand: one still
+    // proposed, or one withdrawn or beaten. His lines may carry his own times (the Feed's send),
+    // and those are the job's time only once the customer has picked him.
+    const version = versions.find(
+      (v) =>
+        v.status !== 'proposed' &&
+        !((v.status === 'declined' || v.status === 'superseded') && ownPriceOf(v.pricing)),
+    );
+    if (version) tripMinutes = await collectionTripMinutes(scope, version);
+    if (version && unskilled) {
+      const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
+      const lines = await scope.tx
+        .select({
+          category: quoteLines.category,
+          status: quoteLines.status,
+          minutes: quoteLines.minutes,
+          allowanceMinutes: quoteLines.allowanceMinutes,
+          eitherOr: quoteLines.eitherOr,
+          spare: quoteLines.spare,
+        })
+        .from(quoteLines)
+        .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
+      const counted = lines.filter((line) => !line.spare);
+      const kept = booked ? counted.filter((line) => line.status !== 'declined') : counted;
+      const open = booked ? [] : lines.filter((line) => line.spare && line.status !== 'declined');
+      categories = [...kept, ...open].map((line) => line.category.replace(/_minor$/, ''));
+      quoteMinutes = onSiteMinutes(kept);
+      longestQuoteMinutes = longestPickMinutes(kept, open);
     }
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
+  const taskMinutes = work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0);
   return {
     customerTimeframe: job.customerTimeframe,
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
-    minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
+    minutes: (work.length ? taskMinutes : quoteMinutes) + tripMinutes,
+    longestMinutes: (work.length ? taskMinutes : longestQuoteMinutes) + tripMinutes,
+    tripMinutes,
     location:
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }

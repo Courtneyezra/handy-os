@@ -1,0 +1,15 @@
+{
+  "name": "@handy-os/website",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/site.ts"
+  },
+  "scripts": {
+    "build": "tsx src/build.ts"
+  },
+  "dependencies": {
+    "@handy-os/contracts": "workspace:*"
+  }
+}

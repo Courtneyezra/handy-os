@@ -8,9 +8,11 @@ import { CommercialScopeError, isInstantFeeLine } from '@handy-os/quoting';
  *           published premium on labour, from config
  *   days    Pick a Day and Priority: the day and part the customer picked. Priority's days are the
  *           diary's within its reach (the next working day, within 48 hours): offered only while
- *           the diary has one, and no other tier's for the customer to pick. Flex: the days they offered, and the
- *           route picks the first of them the diary can take. Relax: the route's days in the
- *           window, then any other day in it, soonest first; the business picks.
+ *           the diary has one, and no other tier's for the customer to pick. On Handy's price under
+ *           customer picks, Priority takes no day (one sent is refused): every open place in its
+ *           reach is tried, soonest first. Flex: the days they offered, and the route picks the
+ *           first of them the diary can take. Relax: the route's days in the window, then any
+ *           other day in it, soonest first; the business picks.
  *   options the priced service options added, each at the business's one price for it on the work
  *           kept at the tier (`priceServiceOptions`, @handy-os/quoting), charged after the tier
  *
@@ -51,9 +53,11 @@ import {
   type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
+  priorityPlaces,
   priorityReachEnds,
   tierDays,
   QuoteLinesFixedError,
+  quoteAsPicked,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
   serviceOptionsOffered,
@@ -88,33 +92,52 @@ export class ChoiceRefused extends Error {
   }
 }
 
-/** The quote's lines as the page shows them: each with its key and, once given, the customer's answer. */
+/**
+ * The quote's lines as the page shows them: each with its key and, once given, the customer's answer.
+ * While an either-or pair is unanswered both of its options show, one after the other; answered, only
+ * the option the customer kept does.
+ */
 export const linesOnPage = (version: QuoteVersionView, answers: LineAnswers): QuotePageLine[] =>
-  version.lines.map((line) => ({
-    ...optionOf(line),
-    key: line.lineKey,
-    answer: answers.get(line.lineKey) ?? null,
-    description: line.description,
-    pricePence: line.linePence,
-    includesMaterials: line.materialsPence > 0,
-    notIncluded: wordsIn(line.notIncluded),
-    category: line.category,
-    steps: wordsIn(line.scopeSteps),
-    assumptions: wordsIn(line.assumptions),
-    // Name and quantity only: the material's cost, supplier, code and receipt stay inside. An
-    // allowance says it is an estimate, and one the customer supplies says so.
-    materials: line.materials
-      .filter((material) => material.name.trim() !== '' && material.quantity > 0)
-      .map((material) => ({
-        name: material.name.trim(),
-        quantity: material.quantity,
-        ...(material.estimate ? { estimate: true } : {}),
-        ...(material.customerSupplies ? { customerSupplies: true } : {}),
-      })),
-    // The page shows a labour figure beside this one on every line: the rest of the line's price.
-    // The line's own stored labour stays inside.
-    materialsPence: line.materialsPence,
-  }));
+  version.lines.flatMap((line) => {
+    const option = answers.has(line.lineKey)
+      ? undefined
+      : version.alternatives.find((other) => other.eitherOr === line.eitherOr);
+    if (!option) return [lineOnPage(line, answers.get(line.lineKey) ?? null)];
+    const group = option.eitherOr!;
+    return [
+      { ...lineOnPage(line, null), eitherOr: { group, counted: true } },
+      { ...lineOnPage(option, null), eitherOr: { group, counted: false } },
+    ];
+  });
+
+const lineOnPage = (
+  line: QuoteVersionView['lines'][number],
+  answer: QuotePageLine['answer'],
+): QuotePageLine => ({
+  ...optionOf(line),
+  key: line.lineKey,
+  answer,
+  description: line.description,
+  pricePence: line.linePence,
+  includesMaterials: line.materialsPence > 0,
+  notIncluded: wordsIn(line.notIncluded),
+  category: line.category,
+  steps: wordsIn(line.scopeSteps),
+  assumptions: wordsIn(line.assumptions),
+  // Name and quantity only: the material's cost, supplier, code and receipt stay inside. An
+  // allowance says it is an estimate, and one the customer supplies says so.
+  materials: line.materials
+    .filter((material) => material.name.trim() !== '' && material.quantity > 0)
+    .map((material) => ({
+      name: material.name.trim(),
+      quantity: material.quantity,
+      ...(material.estimate ? { estimate: true } : {}),
+      ...(material.customerSupplies ? { customerSupplies: true } : {}),
+    })),
+  // The page shows a labour figure beside this one on every line: the rest of the line's price.
+  // The line's own stored labour stays inside.
+  materialsPence: line.materialsPence,
+});
 
 /** The service option a line is, for the page to show it as one. */
 const optionOf = (line: QuoteVersionView['lines'][number]): Pick<QuotePageLine, 'serviceOption'> => {
@@ -132,24 +155,39 @@ const wordsIn = (value: unknown): string[] =>
 const declinedIn = (answers: LineAnswers): string[] =>
   [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
 
+/** The first offered option of each either-or pair the customer has answered with the other one. */
+export const declinedOptions = (version: QuoteVersionView): string[] =>
+  version.alternatives
+    .filter((option) => option.status === 'declined' && option.lineKey === option.eitherOr)
+    .map((option) => option.lineKey);
+
 /**
- * The lines the customer keeps for a set of declines: refused when a key is not a line of the
- * quote, when nothing would be kept, or when the lines are answered already and differently. With
- * no answers recorded, every line may still be answered.
+ * The quote as picked for a set of declines, and the keys of the lines kept on it: leaving out the
+ * counted option of an either-or pair keeps the other. Refused when a key is not a line of the quote,
+ * when both options of a pair or nothing at all would be kept, or when the lines are answered already
+ * and differently, which includes not naming a first offered option the customer declined: a page
+ * still offering it must not be charged for the other. With no answers recorded, every line may still
+ * be answered.
  */
-export function keptFor(
+export async function pickedFor(
+  scope: BusinessScope,
   version: QuoteVersionView,
   declined: readonly string[],
   answers: LineAnswers,
-): string[] {
-  const keys = new Set(version.lines.map((line) => line.lineKey));
+): Promise<{ version: QuoteVersionView; accepted: string[] }> {
+  const keys = new Set([...version.lines, ...version.alternatives].map((line) => line.lineKey));
   const wanted = [...new Set(declined)];
   if (wanted.some((key) => !keys.has(key))) throw new ChoiceRefused('lines_fixed');
-  if ([...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')))
+  if (
+    [...answers].some(([key, answer]) => wanted.includes(key) !== (answer === 'declined')) ||
+    declinedOptions(version).some((key) => !wanted.includes(key))
+  )
     throw new ChoiceRefused('lines_fixed');
-  const kept = acceptedKeys(version, wanted);
-  if (!kept.length) throw new ChoiceRefused('lines_fixed');
-  return kept;
+  const picked = await quoteAsPicked(scope, version, wanted);
+  if (!picked) throw new ChoiceRefused('lines_fixed');
+  const accepted = acceptedKeys(picked, wanted);
+  if (!accepted.length) throw new ChoiceRefused('lines_fixed');
+  return { version: picked, accepted };
 }
 
 /** The service options already lines of the version: chosen with the customer's answers. */
@@ -423,6 +461,8 @@ export interface Place {
 }
 
 export interface ResolvedChoice {
+  /** The quote as picked: the either-or options the customer kept are its counted lines. */
+  version: QuoteVersionView;
   tier: FlexTier | null;
   /** The keys of the lines kept, and of those declined. */
   accepted: string[];
@@ -433,6 +473,8 @@ export interface ResolvedChoice {
   options: PricedServiceOption[];
   /** Where the job may be held, in the order to try: the first the diary can take is held. */
   places: Place[];
+  /** Priority with no day picked: the last day it promises. Null for any other choice. */
+  priorityThrough: string | null;
 }
 
 /** The part of a day to hold: the one the route gave, where the diary still has it, else the diary's first. */
@@ -443,17 +485,18 @@ const partOf = (slots: readonly DiarySlot[], wanted?: DiarySlot): DiarySlot =>
  * What a choice is charged, before any day is resolved: the lines kept (refused as `lines_fixed` for a
  * key the version does not have, or one against her recorded answers), the tier (Pick a Day at the
  * full price when none is named), and the charged lines with the service options added. The checkout
- * charges exactly these lines, and the picks view prices an offer on the kept jobs with them.
+ * charges exactly these lines, and the picks view prices an offer on the kept jobs with them. The
+ * version returned is the quote as picked, which is what the rest of the choice is read from.
  */
 export async function chargeChoice(
   scope: BusinessScope,
   choices: QuoteChoices,
-  version: QuoteVersionView,
+  stored: QuoteVersionView,
   request: Pick<QuoteCheckoutRequest, 'declined' | 'tier' | 'day' | 'options'>,
 ) {
-  const answers = await choices.lineAnswersOf(scope, version);
+  const answers = await choices.lineAnswersOf(scope, stored);
   const declined = [...new Set(request.declined ?? [])];
-  const accepted = keptFor(version, declined, answers);
+  const { version, accepted } = await pickedFor(scope, stored, declined, answers);
   const rules = await choices.tiersOf(scope, version);
   // A request that names no tier, on a quote that offers them, is Pick a Day: a day at the full price.
   const rule = request.tier
@@ -477,7 +520,7 @@ export async function chargeChoice(
     optionsToAdd(version, request.options ?? []),
   );
   const charged = { ...work, lines: [...work.lines, ...added.lines] };
-  return { declined, accepted, rules, rule, tier, charged, added };
+  return { version, declined, accepted, rules, rule, tier, charged, added };
 }
 
 /**
@@ -500,6 +543,9 @@ export async function chargedDue(
  * The customer's choice made concrete: the lines kept, what they are charged as, and the places to
  * try holding, in order. Refused, as the page words it, for lines that cannot be kept, a tier not
  * on offer, or days that are not the tier's.
+ *
+ * `instant` is Handy's price, which nobody holds yet: there Priority names no day, and every open
+ * place in its reach is tried (`priorityPlaces`), `windowEnds` the last day of the customer's window.
  */
 export async function resolveChoice(
   scope: BusinessScope,
@@ -509,13 +555,27 @@ export async function resolveChoice(
   dates: readonly DiaryDate[],
   firstDay: string,
   nextWorkingDay: string | null = null,
+  instant: { windowEnds: string | null } | null = null,
 ): Promise<ResolvedChoice> {
-  const { declined, accepted, rules, rule, tier, charged, added } = await chargeChoice(
-    scope,
-    choices,
-    version,
-    request,
-  );
+  const {
+    version: picked,
+    declined,
+    accepted,
+    rules,
+    rule,
+    tier,
+    charged,
+    added,
+  } = await chargeChoice(scope, choices, version, request);
+  const resolved = { version: picked, tier, accepted, declined, charged, options: added.priced };
+
+  if (instant && rule?.premium) {
+    // A day sent is one the customer was shown as theirs, which this booking would not promise.
+    if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
+    const reach = priorityPlaces(rules, dates, firstDay, nextWorkingDay, instant.windowEnds);
+    if (!reach) throw new ChoiceRefused('slot_unavailable');
+    return { ...resolved, places: reach.places, priorityThrough: reach.through };
+  }
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
@@ -567,7 +627,7 @@ export async function resolveChoice(
       if (!places.length) throw new ChoiceRefused('slot_unavailable');
     }
   }
-  return { tier, accepted, declined, charged, options: added.priced, places };
+  return { ...resolved, places, priorityThrough: null };
 }
 
 /** The recorded answers, or none: what the page reads to say whether lines can still be declined. */

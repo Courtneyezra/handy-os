@@ -10,7 +10,13 @@ import production, {
   SHARED as PRODUCTION_SHARED,
 } from '../deploy/railway/production/railway';
 import { PORTS, SERVICE_NAMES } from '../deploy/railway/services';
-import program, { FIXED, KEPT, KEPT_OPTIONAL, STAGING_REQUIRED } from '../deploy/railway/staging/railway';
+import program, {
+  FIXED,
+  KEPT,
+  KEPT_OPTIONAL,
+  STAGING_REQUIRED,
+  WEBSITE_BUILD,
+} from '../deploy/railway/staging/railway';
 
 const root = join(import.meta.dirname, '..');
 
@@ -183,7 +189,7 @@ describe('staging on Railway', () => {
     for (const name of ['api', 'worker'] as const) {
       const given = variables(all[name]!);
       for (const key of PRODUCTION_ENV_KEYS) expect(given, `${name}.${key}`).toHaveProperty(key);
-      for (const key of [...KEPT, ...STAGING_REQUIRED, 'VITE_CLERK_PUBLISHABLE_KEY']) {
+      for (const key of [...KEPT, ...STAGING_REQUIRED, 'VITE_CLERK_PUBLISHABLE_KEY', ...WEBSITE_BUILD]) {
         expect(given[key], `${name}.${key}`).toBe('kept');
       }
       // Nothing secret is a literal: only what is the same for any staging.
@@ -193,6 +199,7 @@ describe('staging on Railway', () => {
     // The web service is given no provider secret and no allowlist: it only serves and forwards.
     expect(variables(all.web!)).toEqual({
       VITE_CLERK_PUBLISHABLE_KEY: 'kept',
+      ...Object.fromEntries(WEBSITE_BUILD.map((name) => [name, 'kept'])),
       PORT: '8080',
       API_INTERNAL_URL: 'http://api.railway.internal:3000',
     });

@@ -49,8 +49,9 @@ running the desk turn and checking that the customer is still waiting.
 
 A post-call follow-up that goes enqueues `lead.nudges.start` too, so it is reminded as a written ask
 is. A call opens no WhatsApp window, so a reminder due while the window is shut is the approved
-`video_request` template, sent once, without a model call, under the ladder's `nudge` level. Proved
-by `src/post-call.test.ts`.
+`video_request` template, sent once, without a model call, under the ladder's `nudge` level. To a
+mobile WhatsApp has refused, one `call_request` text goes in its place
+([rules](../../packages/agents/README.md#the-quote-agent-wp5)). Proved by `src/post-call.test.ts`.
 
 Successful approval of a held agent reply enqueues `lead.nudges.start` in the recovery transaction.
 The worker reads the case's current state configuration and starts its nudges from the approved
@@ -63,6 +64,50 @@ Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudg
 each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
 resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
 the working-hours count across a weekend and the October clock change.
+
+## Follow-ups to a quote nobody has booked
+
+The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder. They are
+`quote.follow_up` jobs on `queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as
+sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
+person has answered it or once their approval sends the reply, they are queued again from that answer
+(`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
+stops them. A turn the desk runs again by itself after the model failed it is judged as the turn
+itself: its reply queues them again only when it answers a question the customer asked. The quoted
+stage has no nudge.
+
+| Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later            | `system.quote_followup`, fixed words             |
+| Second    | 9 AM the next day, at least 4 hours after the first; earlier when WhatsApp's window would shut first                 | `system.quote_followup`, fixed words             |
+| Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day | `system.lead_followup`, `quote_reminder_day3_v1` |
+
+- The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
+  least 30 minutes left, never as a template. A link or answer that went by email, at once or after
+  WhatsApp refused it, is followed up by email, with no day-3 reminder. Nothing goes by SMS, or on
+  WhatsApp to a number WhatsApp has refused.
+- The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
+  The words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
+- Day 3 is a marketing template. It sends only once its approved ContentSid is configured in
+  `comms.approved_templates`; until then nothing goes. A lapsed price hold stops the first two, not
+  the reminder, which promises no price.
+- Every check is made as the job runs. Nothing goes once the customer has written since (a message
+  intake kept but has not recorded included, waiting for its next try or given up on), paid, said
+  stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
+  quote stands; while a change they asked for waits for the handyman; while Ben or the job's handyman
+  holds the thread; or over a held message.
+- A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
+  or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
+  night it waits for the morning does not count.
+- At most one of each goes for a quote version, however often they are queued again, and no first
+  after the second. Each records `quote.followed_up` with ids and which line went, never the words.
+- A quote sent before this was released is followed up only once the desk answers a later question on
+  its job.
+
+[`quote-follow-up.ts`](src/quote-follow-up.ts) owns the checks and the send, the times are in
+@handy-os/quoting's `follow-up-times.ts`, and [`quote-follow-up.test.ts`](src/quote-follow-up.test.ts)
+proves them. What the record holds about the quote (`follow-up-record.ts`) is read the same way by
+[Ben's quiet-quote watch](../api/README.md#bens-home-read).
 
 ## The case router at the intake (WP1)
 

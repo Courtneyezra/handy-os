@@ -5,12 +5,20 @@
 import {
   INSURANCE_WARNING_DAYS,
   isWatchItem,
+  QUOTE_REACHES,
   type DeskBriefView,
   type ExceptionItem,
   type ExceptionKind,
+  type QuoteReach,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { vettedHandymen, type VettedHandyman } from '@handy-os/scheduling';
+import { unbookedQuotesSent } from '@handy-os/quoting';
+import {
+  availabilityVouchDays,
+  standingWeek,
+  vettedHandymen,
+  type VettedHandyman,
+} from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
@@ -96,6 +104,44 @@ function coverLines(vetted: readonly VettedHandyman[], day: string): string[] {
     : [];
 }
 
+const REACH_PHRASE: Record<QuoteReach, string> = {
+  unopened: 'never opened',
+  opened: 'opened',
+  book: 'stopped at Book',
+};
+
+/**
+ * The vetted handymen with usual days shut because nobody has confirmed them lately. Nothing when
+ * every diary is live.
+ */
+async function lapsedLines(
+  scope: BusinessScope,
+  vetted: readonly VettedHandyman[],
+  now: Date,
+): Promise<string[]> {
+  const lapsed: string[] = [];
+  for (const { partyId, name } of vetted)
+    if ((await standingWeek(scope, partyId, now)).lapsedDays.length) lapsed.push(name);
+  if (!lapsed.length) return [];
+  const days = await availabilityVouchDays(scope);
+  return [
+    `Usual days not confirmed in the last ${days} days, so closed to customers: ${joinAnd(lapsed.sort((a, b) => a.localeCompare(b)))}.`,
+  ];
+}
+
+/**
+ * The quotes sent since the last brief and not booked, by how far each customer got: something for
+ * Ben to know, with nothing for him to do. Nothing when there are none.
+ */
+function unbookedLines(unbooked: readonly { reach: QuoteReach }[]): string[] {
+  if (!unbooked.length) return [];
+  const howFar = QUOTE_REACHES.flatMap((reach) => {
+    const count = unbooked.filter((quote) => quote.reach === reach).length;
+    return count ? [`${count} ${REACH_PHRASE[reach]}`] : [];
+  });
+  return [`${countPhrase(unbooked.length, 'quote', 'quotes')} not booked: ${howFar.join(', ')}.`];
+}
+
 /** The brief for this morning. Before 08:00 London it has not opened. */
 export async function deskBrief(
   scope: BusinessScope,
@@ -178,6 +224,9 @@ export async function deskBrief(
     everyOneHasAHandyman: todayIds.every((jobId) => held.has(jobId)),
   };
 
+  const unbooked = await unbookedQuotesSent(scope, { from: window.lastOpenedAt, until: window.opensAt });
+
+  const vetted = await vettedHandymen(scope, now);
   return {
     ...base,
     available: true,
@@ -185,7 +234,9 @@ export async function deskBrief(
     today,
     lines: [
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
-      ...coverLines(await vettedHandymen(scope, now), window.day),
+      ...coverLines(vetted, window.day),
+      ...(await lapsedLines(scope, vetted, now)),
+      ...unbookedLines(unbooked),
     ],
   };
 }

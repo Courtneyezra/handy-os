@@ -2502,6 +2502,17 @@
     inset 1px 0 0 var(--slate-800),
     inset -1px 0 0 var(--slate-800);
 }
+/* Held for a paid job nobody has claimed: outlined, so it never reads as work that is his. */
+.hs-diary-bar .to-claim {
+  box-sizing: border-box;
+  border: 2px solid var(--amber-400);
+  background: var(--slate-800);
+}
+.hs-diary-day small {
+  display: block;
+  font-size: inherit;
+  color: var(--amber-100);
+}
 .hs-diary-day {
   display: flex;
   flex-direction: column;

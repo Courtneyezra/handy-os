@@ -4,6 +4,7 @@
  *
  *   assignLead        make a handyman the job's lead, with everything that comes with it
  *   releaseLead       let the lead go, and return contact to the desk when nothing else holds it
+ *   bookPaidDay       book the day a paid claim holds in the diary of the handyman who takes it
  *   assignByOperator  Ben places a job with a handyman himself
  *
  * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
@@ -12,7 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, partyActor, type Actor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { resolveException } from '@handy-os/desk';
+import { resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   closeMaskedSession,
   ensureConversation,
@@ -27,8 +28,16 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { loadQuoteForJob, sendHandyPrice } from '@handy-os/quoting';
-import { loadJobBooking, transferBooking } from '@handy-os/scheduling';
+import { loadCheckout } from '@handy-os/money';
+import { loadQuoteForJob, loadQuoteVersion, sendHandyPrice } from '@handy-os/quoting';
+import {
+  confirmBooking,
+  holdSlot,
+  loadJobBooking,
+  SlotUnavailableError,
+  transferBooking,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 import { JobNotFoundError } from './matcher';
 
@@ -254,6 +263,65 @@ export async function releaseLead(
   return released.map((lead) => lead.id);
 }
 
+/**
+ * Book a paid claim's day for the handyman taking the job: a booking the job already has passes to
+ * him as it stands; otherwise the claim's day, held for the job in whichever diary, moves to his and
+ * is confirmed with what she chose at checkout, as a booking she paid for with him named is: a task
+ * for each line she kept, none for a line she declined (PRD requirement 20), and her request to start
+ * early. `SlotUnavailableError` when the day is past or his diary cannot take it: the caller lets it
+ * undo the transaction, so the held day stays where it was.
+ */
+export async function bookPaidDay(
+  scope: BusinessScope,
+  input: {
+    claim: Pick<
+      typeof jobClaims.$inferSelect,
+      'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest' | 'checkoutId'
+    >;
+    contractorPartyId: string;
+    by: Actor;
+  },
+  now: Date,
+): Promise<string> {
+  const { claim, contractorPartyId, by } = input;
+  const { jobId, day, slot, minutes } = claim;
+  const standing = await loadJobBooking(scope, jobId);
+  if (standing?.status === 'confirmed') {
+    await transferBooking(scope, { bookingId: standing.id, toContractorPartyId: contractorPartyId, by }, now);
+    return standing.id;
+  }
+  if (day < ukDay(now)) throw new SlotUnavailableError(day, slot);
+  // The same request the claim's held day was given, or `holdSlot` would not keep that day as it is.
+  const held = await holdSlot(
+    scope,
+    {
+      jobId,
+      contractorPartyId,
+      day,
+      slot,
+      minutes,
+      by,
+      ...(standing?.contractorPartyId === contractorPartyId ? { soldDays: standing.days } : {}),
+      ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
+    },
+    now,
+  );
+  const confirmed = await confirmBooking(
+    scope,
+    { bookingId: held.bookingId, by, declinedLineKeys: await declinedLinesOf(scope, claim.checkoutId) },
+    now,
+  );
+  if (!confirmed.booked) throw new SlotUnavailableError(day, slot);
+  return held.bookingId;
+}
+
+/** The lines of the quote a checkout paid for that she declined. None for a claim no checkout paid. */
+async function declinedLinesOf(scope: BusinessScope, checkoutId: string | null): Promise<string[]> {
+  const paid = checkoutId ? await loadCheckout(scope, checkoutId) : null;
+  const version = paid ? await loadQuoteVersion(scope, paid.quoteVersionId) : null;
+  return (version?.lines ?? []).filter((line) => line.status === 'declined').map((line) => line.lineKey);
+}
+
 /** Ben places a job with a handyman himself: from his unassigned card, or any open job nobody holds. */
 export async function assignByOperator(
   scope: BusinessScope,
@@ -270,14 +338,8 @@ export async function assignByOperator(
   if (!contractor || !can(contractor, 'jobs.view_assigned'))
     throw new TypeError(`party ${input.contractorPartyId} is not a handyman of this business`);
   const by = partyActor(input.by.partyId);
-  const assignmentId = await assignLead(
-    scope,
-    { jobId: job.id, contractorPartyId: contractor.partyId, by },
-    now,
-  );
-  // A paid job up on the Feed is his now: its claim closes as claimed by him, with the booking he took.
   const [claim] = await scope.tx
-    .select({ id: jobClaims.id })
+    .select()
     .from(jobClaims)
     .where(
       and(
@@ -286,9 +348,19 @@ export async function assignByOperator(
         eq(jobClaims.status, 'open'),
       ),
     );
+  // As a claim does: the customer hears his name once, from the booking's confirmation when this
+  // placing books her day, otherwise from the notice for any handyman taking her job (ruling 276).
+  const booksDay = !!claim && (await loadJobBooking(scope, job.id))?.status !== 'confirmed';
+  const assignmentId = await assignLead(
+    scope,
+    { jobId: job.id, contractorPartyId: contractor.partyId, by },
+    now,
+    { tellCustomer: !booksDay },
+  );
+  // A paid job up on the Feed is his now: its day is booked for him, as a claim books it, and the
+  // claim closes as claimed by him.
   if (claim) {
-    const booking = await loadJobBooking(scope, job.id);
-    const bookingId = booking?.status === 'confirmed' ? booking.id : null;
+    const bookingId = await bookPaidDay(scope, { claim, contractorPartyId: contractor.partyId, by }, now);
     await scope.tx
       .update(jobClaims)
       .set({ status: 'claimed', contractorPartyId: contractor.partyId, claimedAt: now, bookingId })
@@ -302,6 +374,14 @@ export async function assignByOperator(
       occurredAt: now,
       jobId: job.id,
     });
+    if (job.stage !== 'scheduled')
+      await transitionJobStage(scope, {
+        jobId: job.id,
+        to: 'scheduled',
+        by,
+        evidence: `booking:${bookingId}`,
+        at: now,
+      });
   }
   // A draft held for Ben (a postcode nobody could place) goes to the customer now he has placed it:
   // Handy's price, approved by the system, as any other.
