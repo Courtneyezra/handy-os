@@ -11,12 +11,12 @@
     "name": "Hannah Okafor",
     "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. She wants it booked quickly and does not mind who comes."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure moves the labour in Handy's price by at most 10% either way, the materials in it staying as they are (revised 24 November 2026, the founder: the band is on labour only), and is what Handy charges for him; Handy stays the seller. Instant booking: the job posts to the Feed as a paid job at Handy's price with its date, suitable handymen are always alerted by WhatsApp, the first suitable handyman to claim it gets it, and Ben is alerted if it is unclaimed at 30 minutes. The handyman is paid the usual pay share of Handy's price. The blind timing game stays on the post alongside the claim. The fixture: Hannah's job (a dripping tap and three shelves, two parts) is scoped with confidence and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; a paid job is theirs to claim. Instant booking: the job posts to the Feed as a paid job at Handy's price with its date, suitable handymen are always alerted by WhatsApp, the first suitable handyman to claim it gets it, and Ben is alerted if it is unclaimed at 30 minutes. The handyman is paid the usual pay share of Handy's price. The blind timing game stays on the post alongside the claim. The fixture: Hannah's job (a dripping tap and three shelves, two parts) is scoped with confidence and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-confident",
   "stages": [
     {
       "id": "page-offers-handy-price",
-      "title": "Her page offers Handy's price to book now; the job is open for offers until she books",
+      "title": "Her page offers Handy's price to book now; until she books, handymen can only time the job",
       "beats": [
         {
           "do": "run",
@@ -36,10 +36,10 @@
           "handyman": "Callum",
           "checkpoints": [
             {
-              "id": "open-for-offers-first",
-              "title": "Before she books, Callum can put himself forward for the job",
+              "id": "timed-before-booking",
+              "title": "Before she books, Callum can time the job and neither price nor claim it",
               "feedPost": true,
-              "feedAction": "offer"
+              "feedAction": "time"
             }
           ]
         }

@@ -433,7 +433,7 @@ below names the test or journey that proves it.
   in [`tools.test.ts`](src/tools/lead/tools.test.ts).
   A quote promise requires a successful move to `ready` on that turn. Under customer picks Handy's
   own price goes out whoever is free to do the job, and picks raises its own `unassigned` cards
-  when nobody offers or claims it. After drafting, the worker's coverage port is false only while
+  when a paid job goes unclaimed. After drafting, the worker's coverage port is false only while
   the job waits for Ben to place it (an open `nobody_to_offer` card: an unplaced postcode, a job
   nobody is eligible for, or a draft no vetted handyman fits): the reply then says the desk
   will come back to the customer and promises no time, and nothing more is held for him, since

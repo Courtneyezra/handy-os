@@ -83,7 +83,6 @@ import {
   PublicShowcaseView,
   QuoteWidenWindowRequest,
   QuoteBookInstantRequest,
-  QuoteBookOfferRequest,
   QuotePicksView,
   systemActor,
   type Actor,
@@ -132,13 +131,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import {
-  CommercialEnvelopeError,
-  customerWindow,
-  priceBand,
-  widerUrgency,
-  type CustomerWindow,
-} from '@handy-os/domain';
+import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -159,13 +152,11 @@ import {
   pendingExtraWork,
   attachClaimCheckout,
   instantBookingPaid,
-  pickOffer,
   PicksBookRefusal,
   picksDiary,
   quotePicksView,
   closeInstantCheckout,
   instantCheckoutTakes,
-  slotFor,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -202,7 +193,6 @@ import {
   sumPence,
 } from '@handy-os/money';
 import {
-  CommercialScopeError,
   businessOfQuoteLinkToken,
   findQuoteLink,
   findQuoteLinkForJob,
@@ -291,7 +281,6 @@ import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { customerMediaOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
-import { absoluteObjectUrl } from './object-url';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
 const {
@@ -1276,8 +1265,8 @@ async function pageBody(
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
   // Whether the customer gives the full service address before paying, and the postcode to fill in.
-  // Every checkout refuses without it, so it is asked whoever is booked: a named offer and Handy's
-  // price under customer picks as much as a job a handyman already leads.
+  // Every checkout refuses without it, so it is asked whoever is booked: Handy's price under
+  // customer picks as much as a job a handyman already leads.
   const serviceAddress = payable ? await serviceAddressNeed(scope, standing.jobId) : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
@@ -1489,11 +1478,6 @@ async function startCheckout(
    * honoured and recorded exactly as on any checkout.
    */
   instant = false,
-  /**
-   * Customer picks: a named offer, whose held day is sized for the most work she could keep. The part
-   * of the day booked is the one the work she keeps takes.
-   */
-  namedOffer = false,
 ) {
   const standing = await standingOf(scope, token);
   if (!standing) return null;
@@ -1539,7 +1523,7 @@ async function startCheckout(
     scope,
     choices,
     version,
-    namedOffer && request.slot ? { ...request, slot: slotFor(request.slot, minutes) } : request,
+    request,
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
@@ -1784,9 +1768,6 @@ const ROUTES = {
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
-  bookOffer: new RegExp(
-    `^${QUOTE_PAGE_ROUTES.bookOffer.replace(':token', '([A-Za-z0-9_-]+)').replace(':offerId', '([0-9a-fA-F-]{36})')}$`,
-  ),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -2096,15 +2077,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * The picks part of the price page: Handy's price or guide range, the named offers, what is booked.
-   * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price and each offer
-   * on the jobs she keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
+   * The picks part of the price page: Handy's price or guide range, and what is booked.
+   * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price on the jobs she
+   * keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
    * key the quote does not have, or against her recorded answers, is refused as the booking would be
    * (409 `lines_fixed`).
    */
   async function picksView(token: string, url: URL): Promise<Response> {
     const now = clock();
-    const store = deps.photos;
     const declined = [
       ...new Set(
         (url.searchParams.get('declined') ?? '')
@@ -2117,70 +2097,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const page = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
-        const view = await quotePicksView(
-          scope,
-          standing.jobId,
-          now,
-          store ? { store, link: (signed) => absoluteObjectUrl(apiBase, signed) } : undefined,
-        );
-        if (!view || view.held || !standing.version) return view;
-        const priority = view.instant
-          ? await priorityOnPage(scope, standing.jobId, standing.version, declined, now)
-          : null;
-        const instantView = view.instant ? { ...view.instant, priority } : null;
-        if (!declined.length) return { ...view, instant: instantView };
+        const view = await quotePicksView(scope, standing.jobId, now);
+        if (!view?.instant || view.held || !standing.version) return view;
+        const instant = {
+          ...view.instant,
+          priority: await priorityOnPage(scope, standing.jobId, standing.version, declined, now),
+        };
+        if (!declined.length) return { ...view, instant };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
-        const kept = async (stored: QuoteVersionView) => {
-          const { version, charged } = await chargeChoice(scope, choices, stored, { declined });
-          return { due: await chargedDue(scope, version, charged.lines), charged };
+        const { version, charged } = await chargeChoice(scope, choices, standing.version, { declined });
+        return {
+          ...view,
+          instant: {
+            ...instant,
+            ...(await chargedDue(scope, version, charged.lines)),
+            fastTrack: charged.fastTrackPence ? { premiumPence: charged.fastTrackPence } : null,
+          },
         };
-        // Whether the booking would take his price on the kept jobs: the same charge, then the same
-        // contribution check the checkout runs before it opens (a new payment, no commitment yet).
-        const keptOffer = async (stored: QuoteVersionView) => {
-          try {
-            const { version, accepted, charged } = await chargeChoice(scope, choices, stored, { declined });
-            await customerContribution(scope, version, accepted, charged.lines, {
-              paymentOption: 'deposit_then_balance',
-              commitment: null,
-              routeBandPence: charged.routeBandPence,
-              gift: null,
-              extraLines: [],
-            });
-            return { ...(await chargedDue(scope, version, charged.lines)), bookable: true };
-          } catch (error) {
-            if (
-              error instanceof ChoiceRefused ||
-              error instanceof QuoteEconomicsError ||
-              error instanceof CommercialScopeError ||
-              error instanceof CommercialEnvelopeError
-            )
-              return { ...(await kept(stored).catch(() => null))?.due, bookable: false };
-            throw error;
-          }
-        };
-        const handy = view.instant ? await kept(standing.version) : null;
-        const offers = [];
-        for (const offer of view.offers) {
-          const [row] = await scope.tx
-            .select({ versionId: schema.jobOffers.quoteVersionId })
-            .from(schema.jobOffers)
-            .where(
-              and(eq(schema.jobOffers.businessId, scope.businessId), eq(schema.jobOffers.id, offer.offerId)),
-            );
-          const version = row ? await loadQuoteVersion(scope, row.versionId) : null;
-          offers.push(version ? { ...offer, ...(await keptOffer(version)) } : offer);
-        }
-        const instant =
-          instantView && handy
-            ? {
-                ...instantView,
-                ...handy.due,
-                fastTrack: handy.charged.fastTrackPence
-                  ? { premiumPence: handy.charged.fastTrackPence }
-                  : null,
-              }
-            : instantView;
-        return { ...view, instant, offers };
       });
       return page ? json(200, QuotePicksView.parse(page), cors) : json(404, NOT_FOUND, cors);
     } catch (error) {
@@ -2222,57 +2155,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return pay(token, inWallet, (scope) =>
       startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
     );
-  }
-
-  /**
-   * Book a named offer: the tap picks him, with nothing asked of him, his held day (or another of his
-   * available days she chose, his hold moved to it) becomes the job's place and his price the quote
-   * that stands; then the checkout is opened on that day as any is.
-   */
-  async function bookOffer(token: string, offerId: string, request: Request): Promise<Response> {
-    if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
-    const read = await bodyOf(request, QuoteBookOfferRequest);
-    if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
-    const inWallet = read.data.wallet === true;
-    if (inWallet && !payments.wallet) return json(409, { error: 'wallet_unavailable' }, cors);
-    const now = clock();
-    const sessionMinutes = payments.minSessionMinutes;
-    return pay(token, inWallet, async (scope) => {
-      const first = await standingOf(scope, token);
-      if (!first) return null;
-      const customer = await assertCheckoutCustomer(scope, first.jobId);
-      if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
-      const by = partyActor(first.customerPartyId);
-      const picked = await pickOffer(
-        scope,
-        {
-          jobId: first.jobId,
-          offerId,
-          by,
-          holdUntil: new Date(now.getTime() + Math.max(SLOT_HOLD_MINUTES, sessionMinutes) * 60_000),
-          // Another of his available days, if she chose one: the price does not change with it.
-          ...(read.data.day ? { day: read.data.day } : {}),
-          ...(read.data.slot ? { slot: read.data.slot } : {}),
-        },
-        now,
-      );
-      return startCheckout(
-        scope,
-        token,
-        {
-          day: picked.day,
-          slot: picked.slot,
-          paymentOption: read.data.paymentOption,
-          ...(read.data.declined ? { declined: read.data.declined } : {}),
-        },
-        sessionMinutes,
-        now,
-        choices,
-        payments.name === 'stripe',
-        false,
-        true,
-      );
-    });
   }
 
   async function paymentWebhook(businessId: string, request: Request): Promise<Response> {
@@ -2851,7 +2733,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         // A job Handy sells by guide range only shows the range round this choice's price.
         const guide =
           !standing.handyman && !(await instantPriceOf(scope, standing.jobId)).instant
-            ? // The range is the handymen's band: on labour only, so the materials in the price stay put.
+            ? // The band is on labour only, so the materials in the price stay put.
               priceBand(
                 totals.totalPence,
                 await loadPriceBandPercent(scope),
@@ -3522,8 +3404,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.interaction)) ||
         (token = tokenOf(ROUTES.serviceAddress)) ||
         (token = tokenOf(ROUTES.picks)) ||
-        (token = tokenOf(ROUTES.bookInstant)) ||
-        (token = tokenOf(ROUTES.bookOffer))
+        (token = tokenOf(ROUTES.bookInstant))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -3542,13 +3423,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
           return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
-        }
-        const pickedOffer = ROUTES.bookOffer.exec(pathname);
-        if (pickedOffer) {
-          name = 'quotes/picks/offer';
-          return await onTheWayToPaying(token, 'offer', () =>
-            bookOffer(token!, pickedOffer[2]!.toLowerCase(), request),
-          );
         }
         if (ROUTES.widenWindow.test(pathname)) {
           name = 'quotes/window';

@@ -64,8 +64,8 @@ export function includesCollectionTrip(pricing: unknown): boolean {
 
 /**
  * The lines a handyman times for a job, in order: each line the customer has not declined, followed
- * by the open either-or option beside it, which names that line's place. A Feed post's parts and the
- * times sent with an own price are both in this order.
+ * by the open either-or option beside it, which names that line's place. A Feed post's parts are in
+ * this order.
  */
 export function partsAsTimed<L extends { eitherOr: string | null; status: string }>(
   lines: readonly L[],

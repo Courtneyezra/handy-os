@@ -655,8 +655,8 @@ const QUOTING_SETTINGS = {
   'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
   'quoting.service_options': ServiceOptionsConfigSchema,
-  // Customer picks: how far either side of Handy's price a handyman's own price may sit, which is
-  // also the guide range a customer sees on an unclear job. Whole percent.
+  // Customer picks: how far either side of Handy's price the guide range on an unclear job runs.
+  // Whole percent.
   'quoting.price_band_percent': z.number().int().min(0).max(50),
   // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
   'quoting.fast_track': FastTrackConfigSchema,

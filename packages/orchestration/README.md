@@ -1,7 +1,7 @@
 # @handy-os/orchestration
 
-Who does the work: customer picks (`picks.ts`: who is eligible, the handymen's Feed with its claims
-and named offers, their clocks and WhatsApp alerts), the one writer of a job's lead
+Who does the work: customer picks (`picks.ts`: who is eligible, the claims on the handymen's Feed,
+their clocks and WhatsApp alerts), the one writer of a job's lead
 (`assignments.ts`), matching for suggested days, and the job's progress from booked to done. It reads
 a diary only through `@handy-os/scheduling`'s resolver, sends nothing itself (notices leave through
 the one gate from queue work the worker runs), and runs its clocks on the queue.
@@ -12,13 +12,20 @@ decision). The `offers` table and its events stay as the record of what happened
 
 ## Customer picks, and what proves each
 
+Handy's price is the only price: handymen name none (December 2026). The `job_offers` table and its
+events stay as the record of the offers made before. One still standing then lapses at its 24 hours,
+freeing his held day and withdrawing his price (`lapseOffer`).
+
 - **Handy's price goes out unapproved.** A draft on a job nobody holds is approved by the system
   (`agent:picks`) and its price link is sent (`notifyDraft` in `@handy-os/quoting`). Proved by
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
+- **Nothing to book is Ben's at once.** A price page that goes out as a guide range only raises
+  his `ben_owns` card, or `nobody_to_offer` while no handyman is eligible (`raiseIfNothingToBook`).
+  `unclear-job-no-offers`, `offer-lapses-after-a-day`.
 - **A big or complex price waits for Ben first**
   ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
-  shows no price or picks for the job, no offer alert goes and no unpicked alert is raised; the offer
-  and claim clocks run from his release, however long ago the job was posted. Proved by
+  shows no price or picks for the job and no card for its guide is raised; the claim clock runs from
+  his release, however long ago the job was posted. Proved by
   `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
@@ -26,7 +33,7 @@ decision). The `offers` table and its events stay as the record of what happened
   reads and the price writer asks too). Proved by the picks journeys and `src/picks-vetting.test.ts`.
 - **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
   covers its trades, accreditations and area), a drafted price waits on Ben's `nobody_to_offer`
-  card, and the ten and thirty minute alerts keep that card and tell the customer nothing. The same
+  card, and the customer is told nothing. The same
   card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
   by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
   and the worker's `src/lead-agent.test.ts`.
@@ -53,23 +60,15 @@ decision). The `offers` table and its events stay as the record of what happened
   taken before the payment lands, or shut afterwards, moves only inside that promise, else the job is
   Ben's as `paid_without_date`. The Feed post and the handyman's alert say Priority, and a Priority
   job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
-  price page offers it now, which is when the desk may mention it. Handymen's own offers keep their
-  own days and price. A job a handyman already leads sells Priority as a day from their diary.
+  price page offers it now, which is when the desk may mention it. A job a handyman already leads sells Priority as a day from their diary.
   Proved by the picks journeys ("Priority as a faster Handy’s price").
-- **Named offers**: up to three, within the band of Handy's price, each binding for 24 hours with his
-  day held; the customer's tap books it and the others are told why in a word (`makeOffer`,
-  `pickOffer`, `lapseOffer`). `named-offers-and-pick`, `offer-lapses-after-a-day`.
 - **A dropped claim** goes back up urgent; inside 48 hours he is barred from claiming for a week
   (`dropClaim`). `dropped-claim`.
-- **His soonest day** for the offer form is read from his diary through the one resolver
-  (`offerDaysFor`); a paid job shows him his pay, never the price the customer paid (`feedPicksOf`).
+- **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
 
 ### When the customer changes the work
 
-A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) closes every offer still
-standing on the job as lapsed (`lapseOffersOfRepricedJob`): each was priced for the old work, so its
-held day is released and the handyman's own price withdrawn, exactly as when its hours run out. The
-job's live Feed post is brought to the new version's lines, each either-or option after the line it
+A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) brings the job's live Feed post to the new version's lines, each either-or option after the line it
 would replace (`reviseJobPost`, `feed_post.revised`):
 the one case a post's parts change. A guess already set stays where it is, by position. A re-price
 that charges the same touches neither.
@@ -184,7 +183,7 @@ Ben's two choices, through the exceptions resolve route:
   that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
   failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
-  Where no approved price is left, open offers on it lapse and the cards waiting for that price close.
+  Where no approved price is left, the cards waiting for that price close.
 
 A quote the handyman sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job

@@ -1,7 +1,6 @@
 /**
  * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price is a paid convenience,
- * book now with no waiting, at Handy's price plus a premium. Customers who wait get the handymen's
- * own prices, which sit round Handy's base price.
+ * book now with no waiting, at Handy's price plus a premium.
  *
  * The premium is one rule, the same for every customer: its basis points of the base price, in whole
  * pounds. It reads nothing about the customer: only the base price.

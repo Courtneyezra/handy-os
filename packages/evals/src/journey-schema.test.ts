@@ -86,9 +86,9 @@ describe('journey files', () => {
       'first-contact',
       'explains-with-photos',
       'adds-more-work',
-      'named-offers-arrive',
+      'handymen-time-it',
       'quote-question',
-      'picks-a-named-offer',
+      'books-handy-price',
       'booked-questions',
     ]);
     expect(golden.stages.slice(1).every((s) => !!s.seed)).toBe(true);

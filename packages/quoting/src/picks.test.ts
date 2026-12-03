@@ -1,8 +1,7 @@
 /**
- * Customer picks, the pricing side: the guide range and band from the setting, a handyman's own
- * price through the one price writer (refusals, pay at his price, one per handyman), the customer's
- * pick and a lapse, and the quote agent's instant-price verdict with Ben's override. An embedded
- * Postgres; no model is called.
+ * Customer picks, the pricing side: the guide range from the band setting, the quote agent's
+ * instant-price verdict with Ben's override, the fixed-price guarantee, fast-track, Handy's price
+ * going out unapproved, and re-pricing. An embedded Postgres; no model is called.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -15,27 +14,17 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import {
-  checkOwnPrice,
-  fastTrackPremiumPence,
-  judgeInstantPrice as judgeScope,
-  priceBand,
-} from '@handy-os/domain';
+import { fastTrackPremiumPence, judgeInstantPrice as judgeScope, priceBand } from '@handy-os/domain';
 import { paymentPlan, pricedLinesOfQuote } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
 import { listOpenExceptions, QUOTE_FROZEN, raiseConversationHolds, transitionJobStage } from '@handy-os/desk';
 import {
-  adoptOwnPrice,
   approveForPicks,
   repriceableVersion,
   revisableVersion,
   sameCharge,
-  ownPricePayByPound,
   draftAgentQuote,
   PICKS_APPROVER,
-  proposeOwnPrice,
-  StaleQuoteVersionError,
-  withdrawOwnPrice,
   type AgentDraftInput,
 } from './price-writer';
 import {
@@ -48,7 +37,6 @@ import {
   instantFastTrackPrice,
   instantFeeLinesOf,
   instantPriceOf,
-  listOwnPrices,
   overrideInstantPrice,
 } from './picks';
 import { quotePaymentTerms } from './economics';
@@ -64,7 +52,7 @@ import {
 } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { loadPriceLock, quoteLinkStandingOf, recordQuoteOpened } from './quote-links';
-import { ownPriceOf, payOf } from './pay';
+import { payOf } from './pay';
 import { loadPricingSettings } from './settings';
 
 const TEST = systemActor('test');
@@ -155,25 +143,8 @@ const at =
     withBusiness(t.db, business, work);
 
 describe('the band', () => {
-  it('rounds inward to whole pounds and is inclusive', () => {
+  it('rounds inward to whole pounds', () => {
     expect(priceBand(16_500, 10)).toEqual({ lowPence: 14_900, highPence: 18_100 });
-    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 18_000, bandPercent: 10 })).toMatchObject({
-      ok: true,
-      deltaPence: -2_000,
-    });
-    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 22_000, bandPercent: 10 }).ok).toBe(true);
-    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 22_100, bandPercent: 10 })).toMatchObject({
-      ok: false,
-      reason: 'above_band',
-    });
-    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 17_900, bandPercent: 10 })).toMatchObject({
-      ok: false,
-      reason: 'below_band',
-    });
-    expect(checkOwnPrice({ handyPricePence: 20_000, pricePence: 19_950, bandPercent: 10 })).toMatchObject({
-      ok: false,
-      reason: 'not_whole_pounds',
-    });
   });
 
   it('is a business setting, 10% by default, written through the quoting setter', async () => {
@@ -417,177 +388,6 @@ describe('the fixed-price guarantee', () => {
     const sure = await newJob(business());
     await draftAgentQuote(t.db, business(), draftInput(sure));
     expect(await at(business())((scope) => fixedPriceCoverOf(scope, sure))).toBeNull();
-  });
-});
-
-describe('a handyman’s own price', () => {
-  it('stands beside Handy’s price inside the band, pays his share of his price, and is picked', async () => {
-    const business = seeded.first;
-    const dev = business.parties.contractor;
-    const joel = business.parties.vatContractor;
-    const jobId = await newJob(business);
-    await draftAgentQuote(t.db, business, draftInput(jobId));
-    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
-    expect(range.bandPercent).toBe(10);
-    expect(range.lowPence).toBeLessThan(range.handyPricePence);
-    expect(range.highPence).toBeGreaterThan(range.handyPricePence);
-    const handy = range.handyPricePence;
-    const fivePercent = (p: number) => Math.round((handy * (100 + p)) / 100 / 100) * 100;
-
-    const above = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: range.highPence + 100,
-        by: partyActor(dev),
-      }),
-    );
-    expect(above).toMatchObject({ ok: false, reason: 'above_band', band: { highPence: range.highPence } });
-
-    const devOffer = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: fivePercent(-5),
-        by: partyActor(dev),
-      }),
-    );
-    if (!devOffer.ok) throw new Error(`refused: ${devOffer.reason}`);
-    expect(devOffer.totalPence).toBe(fivePercent(-5));
-    expect(devOffer.payPence).toBeLessThan(range.handyPayPence);
-
-    const version = (await at(business)((scope) => loadQuoteVersion(scope, devOffer.versionId)))!;
-    expect(version.status).toBe('proposed');
-    expect(version.pricedFor).toBe(partyActor(dev));
-    expect(version.lines.reduce((sum, line) => sum + line.linePence, 0)).toBe(fivePercent(-5));
-    expect(ownPriceOf(version.pricing)?.handyPricePence).toBe(handy);
-    // Handy's price still stands for everyone else.
-    expect((await at(business)((scope) => guideRangeOf(scope, jobId)))?.handyPricePence).toBe(handy);
-
-    // His second price replaces his first.
-    const devAgain = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: fivePercent(-3),
-        by: partyActor(dev),
-      }),
-    );
-    if (!devAgain.ok) throw new Error('refused');
-    const joelOffer = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: joel,
-        pricePence: fivePercent(5),
-        by: partyActor(joel),
-      }),
-    );
-    if (!joelOffer.ok) throw new Error(`refused: ${joelOffer.reason}`);
-    expect(joelOffer.payPence).toBeGreaterThan(range.handyPayPence);
-    const standing = await at(business)((scope) => listOwnPrices(scope, jobId));
-    expect(standing.map((s) => s.versionId)).toEqual([devAgain.versionId, joelOffer.versionId]);
-
-    // She picks Joel: his price stands, Handy's and Dev's do not.
-    await at(business)((scope) =>
-      adoptOwnPrice(scope, { versionId: joelOffer.versionId, by: partyActor(business.parties.customer) }),
-    );
-    const picked = (await at(business)((scope) => loadQuoteVersion(scope, joelOffer.versionId)))!;
-    expect(picked.status).toBe('approved');
-    const { settings } = await at(business)((scope) => loadPricingSettings(scope));
-    expect(payOf(picked, settings.handymanLabourSharePercent)).toBe(joelOffer.payPence);
-    expect((await at(business)((scope) => loadQuoteVersion(scope, devAgain.versionId)))?.status).toBe(
-      'superseded',
-    );
-    expect((await at(business)((scope) => loadQuoteVersion(scope, range.versionId)))?.status).toBe(
-      'superseded',
-    );
-    expect(await at(business)((scope) => listOwnPrices(scope, jobId))).toEqual([]);
-    // Withdrawing a price that no longer stands does nothing.
-    expect(
-      await at(business)((scope) => withdrawOwnPrice(scope, { versionId: devAgain.versionId, by: TEST })),
-    ).toEqual({ withdrawn: false });
-  });
-
-  it('shows his pay at every whole pound of the band, as his offer would be written', async () => {
-    const business = seeded.first;
-    const dev = business.parties.contractor;
-    const jobId = await newJob(business);
-    await draftAgentQuote(t.db, business, draftInput(jobId));
-    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
-    const shown = (await at(business)((scope) =>
-      ownPricePayByPound(scope, { jobId, handymanPartyId: dev }),
-    ))!;
-    expect(shown).toMatchObject({ minPence: range.lowPence, maxPence: range.highPence });
-    expect(shown.payByPound).toHaveLength((range.highPence - range.lowPence) / 100 + 1);
-    // More to the customer is never less for him.
-    for (let i = 1; i < shown.payByPound.length; i++)
-      expect(shown.payByPound[i]).toBeGreaterThanOrEqual(shown.payByPound[i - 1]!);
-    // What he is shown is what his offer pays, at the low end, the top and in between.
-    for (const index of [0, Math.floor(shown.payByPound.length / 2), shown.payByPound.length - 1]) {
-      const pricePence = shown.minPence + index * 100;
-      const offer = await at(business)((scope) =>
-        proposeOwnPrice(scope, { jobId, handymanPartyId: dev, pricePence, by: partyActor(dev) }),
-      );
-      if (!offer.ok) throw new Error(`refused at ${pricePence}: ${offer.reason}`);
-      expect(offer.payPence, `pay at ${pricePence}`).toBe(shown.payByPound[index]);
-    }
-    expect(
-      await at(business)((scope) => ownPricePayByPound(scope, { jobId: randomUUID(), handymanPartyId: dev })),
-    ).toBeNull();
-  });
-
-  it('lapses, and is refused against a price that has changed or a job with none', async () => {
-    const business = seeded.first;
-    const dev = business.parties.contractor;
-    const noPrice = await newJob(business);
-    expect(
-      await at(business)((scope) =>
-        proposeOwnPrice(scope, {
-          jobId: noPrice,
-          handymanPartyId: dev,
-          pricePence: 10_000,
-          by: partyActor(dev),
-        }),
-      ),
-    ).toEqual({ ok: false, reason: 'no_handy_price', band: null });
-
-    const jobId = await newJob(business);
-    const first = await draftAgentQuote(t.db, business, draftInput(jobId));
-    const range = (await at(business)((scope) => guideRangeOf(scope, jobId)))!;
-    const offer = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: range.handyPricePence,
-        by: partyActor(dev),
-      }),
-    );
-    if (!offer.ok) throw new Error('refused');
-    expect(
-      await at(business)((scope) => withdrawOwnPrice(scope, { versionId: offer.versionId, by: TEST })),
-    ).toEqual({ withdrawn: true });
-    expect((await at(business)((scope) => loadQuoteVersion(scope, offer.versionId)))?.status).toBe(
-      'declined',
-    );
-
-    // Handy's price is redrafted after he priced it: his price cannot be picked.
-    const second = await at(business)((scope) =>
-      proposeOwnPrice(scope, {
-        jobId,
-        handymanPartyId: dev,
-        pricePence: range.lowPence,
-        by: partyActor(dev),
-      }),
-    );
-    if (!second.ok) throw new Error('refused');
-    await draftAgentQuote(
-      t.db,
-      business,
-      draftInput(jobId, { sourceVersionId: first.versionId, attemptKey: `test:${jobId}:redraft` }),
-    );
-    await expect(
-      at(business)((scope) => adoptOwnPrice(scope, { versionId: second.versionId, by: TEST })),
-    ).rejects.toBeInstanceOf(StaleQuoteVersionError);
   });
 });
 

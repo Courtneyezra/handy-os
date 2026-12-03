@@ -322,15 +322,15 @@ async function sendAs(
 const wiresTo = (phone: string) => providers.messaging.sent.filter((m) => m.to === phone);
 
 const QUOTE_LINK = 'https://quotes.example.invalid/q/test-token';
-/** `quote_ready_link` and `quote_ready_picks_v1` as texts, typed from their copy with the slots filled. */
+/** `quote_ready_link` and `quote_ready_picks_v2` as texts, typed from their copy with the slots filled. */
 const QUOTE_TEXTS = [
   `Hi Test, your quote is ready. Everything is on the link, the itemised price and the booking: ${QUOTE_LINK}. Any questions, just reply here.`,
-  `Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs. See your quote: ${QUOTE_LINK}`,
+  `Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now. See your quote: ${QUOTE_LINK}`,
 ];
 /** Words of the sender's own, and the instant price's copy without the link a text has no button for. */
 const NOT_QUOTE_TEXTS = [
   `Hi Test, I have priced your dripping tap and it is all here: ${QUOTE_LINK}`,
-  'Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs.',
+  'Hi Test, your quote for dripping tap is ready. It has an instant fixed price you can book now.',
 ];
 
 /**

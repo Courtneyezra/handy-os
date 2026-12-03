@@ -58,7 +58,7 @@ import {
   instantPageStart,
   noteUndeliverable,
   putBackOnFeed,
-  startPicksClocks,
+  raiseIfNothingToBook,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import { sendProposedReply, type GateDeps } from '@handy-os/comms';
@@ -315,7 +315,9 @@ export async function resolveDeskException(
         principal,
         { versionId: held, byPartyId: principal.partyId },
         now,
-        (scope, jobId) => startPicksClocks(scope, jobId, now),
+        async (scope, jobId) => {
+          await raiseIfNothingToBook(scope, jobId, now);
+        },
       );
     } catch (error) {
       const mapped = badRequest(error);

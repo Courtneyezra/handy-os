@@ -1,10 +1,10 @@
 /**
- * A job he can price or claim, as one card of fixed height (the founder's design of 24 Nov 2026).
+ * A job he can time or claim, as one card of fixed height (the founder's design of 24 Nov 2026).
  *
  * The photo or video fills the card and everything else floats over it. A sheet rests low, and a tap
  * on the picture clears it away and brings it back. He moves sideways, by swipe, between page one
  * (the job, what it could pay him and its pictures; no tape, and it does not pull up), one slide for
- * each part, and a last slide: his quote on a job open for offers, the claim on a paid one. The
+ * each part, and a last slide: his times on a job nobody has booked yet, the claim on a paid one. The
  * picture runs across with the next one beside it; the sheet stays put and its words change in place,
  * and one bar pinned to the card fills as he goes. On a part's slide the tape is the only time
  * control: letting go sets his time and, after a short pause with a tick, the next slide comes;
@@ -19,7 +19,6 @@
 import {
   FEED_GUESS_MAX_MINUTES,
   FEED_GUESS_MIN_MINUTES,
-  type FeedOfferRequest,
   type FeedPicksView,
   type FeedPostView,
 } from '@handy-os/contracts';
@@ -30,37 +29,16 @@ import { useApiClient } from '../../api/hooks';
 import { tick } from '../../ui/tick';
 import { QuoteTape, timeWords } from '../QuoteTape';
 import { CardMedia, mediaFor } from './CardMedia';
-import { ClaimSlide, ClaimWords, QuoteSlide, useOfferDraft } from './Confirm';
+import { ClaimSlide, ClaimWords, TimesSlide } from './Confirm';
 import { buzz, hoursWords, partName, reducedMotion, soldMinutes, usePostUpdate } from './shared';
 import './job-card.css';
 
-const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' });
-const SLOT_OF_DAY = { am: ' morning', pm: ' afternoon', full_day: '' } as const;
-
-/**
- * Page one's pull on a job open for offers (the founder, 24 Nov 2026): what it could pay him, across
- * the prices he may offer, that it fits a free slot in his week, and who else is in. His own pay
- * only, and a range: the figure is his once he has timed the parts.
- */
+/** Page one's pull on a job nobody has booked yet (the founder, 24 Nov 2026): about what it would pay him. */
 function Hook({ picks }: { picks: FeedPicksView }) {
-  const pays = picks.band.payByPound;
-  const low = pays?.length ? Math.round(pays[0]! / 100) : null;
-  const high = pays?.length ? Math.round(pays[pays.length - 1]! / 100) : null;
-  const fits = picks.urgent
-    ? 'Urgent'
-    : picks.soonest
-      ? `Fills your ${weekday.format(new Date(`${picks.soonest.day}T12:00:00Z`))}${SLOT_OF_DAY[picks.soonest.slot]}`
-      : null;
-  const others =
-    picks.offersStanding === 0
-      ? null
-      : `${picks.offersStanding} ${picks.offersStanding === 1 ? 'quote' : 'quotes'} in`;
-  if (low == null || high == null)
-    return <p className="fj-hook">{[fits, others].filter(Boolean).join(' · ')}</p>;
   return (
     <p className="fj-hook">
-      <b>{low === high ? `Around £${low}` : `Around £${low} to £${high}`}</b>
-      <span>{[fits, others].filter(Boolean).join(' · ')}</span>
+      <b>Around £{Math.round(picks.handyPayPence / 100)}</b>
+      <span>Not booked yet</span>
     </p>
   );
 }
@@ -166,11 +144,14 @@ const SLOP_PX = 10;
  */
 export const PART_QUARTER_PX = 8;
 
-/** What he can do with this job from the Feed: put himself forward, claim it, or neither. */
-export function jobToAct(post: FeedPostView): 'offer' | 'claim' | null {
+/**
+ * What he can do with this job from the Feed: time it blind while nobody has booked it, claim it once
+ * it is paid, or neither. A job he has timed in full leaves his inbox.
+ */
+export function jobToAct(post: FeedPostView): 'time' | 'claim' | null {
   const picks = post.picks;
   if (post.kind === 'tip' || post.parts.length === 0 || !picks || picks.why === 'not_eligible') return null;
-  if (picks.action === 'offer') return 'offer';
+  if (picks.action === 'time' && !post.revealed) return 'time';
   if (picks.action === 'claim' && picks.day) return 'claim';
   return null;
 }
@@ -200,7 +181,7 @@ export function JobCard({
   onHold,
 }: {
   post: FeedPostView;
-  /** Keep this card on screen (true) while it sends and says so, then let the post be what it now is. */
+  /** Keep this card on screen (true) while he finishes with it, then let the post be what it now is. */
   onHold: (held: boolean) => void;
 }) {
   const client = useApiClient();
@@ -208,9 +189,9 @@ export function JobCard({
   const update = usePostUpdate();
   const picks = post.picks!;
   // What the card was opened for: it stays that while it sends, when the post itself has moved on.
-  const [action] = useState(() => jobToAct(post) ?? 'offer');
+  const [action] = useState(() => jobToAct(post) ?? 'time');
   const parts = post.parts;
-  /** His price and day have a slide of their own on a job open for offers; a paid job has none. */
+  /** The slide after the parts: his times, or the claim. */
   const last = parts.length + 1;
 
   const root = useRef<HTMLElement>(null);
@@ -233,8 +214,7 @@ export function JobCard({
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [live, setLive] = useState(0);
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent'>('idle');
-  const offer = useOfferDraft(picks);
-  /** The job as it stood when he sent: the last slide keeps saying what he sent while the word shows. */
+  /** The job as it stood when he claimed: the last slide keeps saying what he claimed while the word shows. */
   const [sentFrom, setSentFrom] = useState<FeedPicksView | null>(null);
 
   const guess = useMutation({
@@ -250,11 +230,8 @@ export function JobCard({
       void queries.invalidateQueries({ queryKey: ['feed'] });
     },
   });
-  const send = useMutation({
-    mutationFn: (body: FeedOfferRequest | null) =>
-      body
-        ? client.post('feedPutForward', { postId: post.id }, body)
-        : client.post('feedClaim', { postId: post.id }, {}),
+  const claim = useMutation({
+    mutationFn: () => client.post('feedClaim', { postId: post.id }, {}),
     onSuccess: (answer) => {
       update(answer);
       setPhase('sent');
@@ -269,12 +246,12 @@ export function JobCard({
       void queries.invalidateQueries({ queryKey: ['feedMine'] });
     },
   });
-  const refused = send.error instanceof ApiFailure ? send.error.code : null;
-  const sendNow = (body: FeedOfferRequest | null) => {
+  const refused = claim.error instanceof ApiFailure ? claim.error.code : null;
+  const claimNow = () => {
     setSentFrom(picks);
     setPhase('sending');
     onHold(true);
-    send.mutate(body);
+    claim.mutate();
   };
 
   const holdDraft = (next: Draft | null) => {
@@ -293,6 +270,8 @@ export function JobCard({
     if (!held) return;
     holdDraft(null);
     setLocal((was) => ({ ...was, [held.part]: held.minutes }));
+    // His last time reveals the job, which would take it from his inbox before its last slide.
+    if (action === 'time') onHold(true);
     guess.mutate(held);
   };
   const go = (to: number) => {
@@ -316,7 +295,7 @@ export function JobCard({
     [],
   );
 
-  // Sent: the word stays a moment, the Feed moves down to the next job, and this post becomes what it now is.
+  // Claimed: the word stays a moment, the Feed moves down to the next job, and this post becomes what it now is.
   useEffect(() => {
     if (phase !== 'sent') return undefined;
     const still = reducedMotion();
@@ -351,7 +330,7 @@ export function JobCard({
   const names = [
     'The job',
     ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${partName(line)}`),
-    action === 'claim' ? 'Check and claim' : 'Your quote',
+    action === 'claim' ? 'Check and claim' : 'Your times',
   ];
 
   // ---- the gestures: sideways moves between slides, up and down on the sheet raises and lowers it.
@@ -402,7 +381,7 @@ export function JobCard({
     dragged.current = false;
     if (phase !== 'idle' || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const target = event.target as HTMLElement;
-    // The tape and the price are dragged sideways themselves.
+    // The tape and the slide to claim are dragged sideways themselves.
     if (target.closest('.hq-tapewrap, .fj-slideto, .fj-strip:not([data-fits]), input, textarea, select'))
       return;
     const body = target.closest('.fj-body');
@@ -455,7 +434,7 @@ export function JobCard({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (phase !== 'idle' || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return;
-    // The tape, the price and the free extras use the arrows themselves.
+    // The tape uses the arrows itself.
     if ((event.target as HTMLElement).closest('[role="slider"], [role="radio"], input, textarea, select'))
       return;
     event.preventDefault();
@@ -571,7 +550,7 @@ export function JobCard({
                       {raised && post.summary && <span>{post.summary}</span>}
                     </p>
                   )}
-                  {!raised && action === 'offer' && <Hook picks={picks} />}
+                  {!raised && action === 'time' && <Hook picks={picks} />}
                   {!raised && (
                     <Strip
                       media={post.media}
@@ -724,19 +703,8 @@ export function JobCard({
                     `${timeWords(set)} set for ${partName(part)}.${pausing ? ' Moving on. Touch the tape to stay.' : ''}`}
                 </p>
               </>
-            ) : action === 'offer' ? (
-              <QuoteSlide
-                post={post}
-                picks={phase !== 'idle' && sentFrom ? sentFrom : picks}
-                times={times}
-                offer={offer}
-                // His last time is still on its way: the price it suggests comes back with it.
-                busy={phase !== 'idle' || guess.isPending}
-                settling={guess.isPending}
-                refused={refused}
-                onSend={sendNow}
-                onTime={(index) => go(index + 1)}
-              />
+            ) : action === 'time' ? (
+              <TimesSlide post={post} picks={picks} times={times} onTime={(index) => go(index + 1)} />
             ) : (
               <ClaimSlide
                 post={post}
@@ -744,7 +712,7 @@ export function JobCard({
                 times={times}
                 busy={phase !== 'idle'}
                 refused={refused}
-                onClaim={() => sendNow(null)}
+                onClaim={claimNow}
               />
             )}
           </div>
@@ -779,10 +747,10 @@ export function JobCard({
           </svg>
           {phase === 'sent' ? (
             <p>
-              <Tick /> {action === 'claim' ? 'Claimed' : 'Sent'}
+              <Tick /> Claimed
             </p>
           ) : (
-            <span className="hs-sr">{action === 'claim' ? 'Claiming' : 'Sending'}</span>
+            <span className="hs-sr">Claiming</span>
           )}
         </div>
       )}
