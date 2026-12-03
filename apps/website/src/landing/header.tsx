@@ -1,0 +1,66 @@
+import { Phone } from 'lucide-react';
+import { useCtaClick, useLanding, whatsappUrl } from './context';
+import { GoogleIcon, HandLogo, Stars, WhatsAppIcon, rated } from './parts';
+
+export function LandingHeader() {
+  const { city, brandName, phoneE164, phoneDisplay, whatsappDigits, showcase } = useLanding();
+  const clicked = useCtaClick();
+  return (
+    <header className="sticky top-0 z-50 bg-slate-800 px-4 lg:px-8 py-3">
+      <div className="max-w-7xl mx-auto flex items-center justify-between">
+        <a href={`/${city}`} className="flex items-center gap-3">
+          <HandLogo className="w-10 h-10 md:w-12 md:h-12" />
+          <span className="text-white font-bold text-lg md:text-xl">{brandName}</span>
+        </a>
+
+        <div className="hidden md:flex items-center gap-8">
+          <nav className="flex items-center gap-6">
+            <a href="#services" className="text-white/80 hover:text-white transition-colors">
+              Services
+            </a>
+            <a href="#team" className="text-white/80 hover:text-white transition-colors">
+              Our Team
+            </a>
+            <a href="/property-managers" className="text-white/80 hover:text-white transition-colors">
+              Property Managers
+            </a>
+            <a href="/businesses" className="text-white/80 hover:text-white transition-colors">
+              For Business
+            </a>
+          </nav>
+          <div className="flex items-center gap-2 text-white">
+            <GoogleIcon className="w-5 h-5" />
+            <div className="flex items-center gap-0.5">
+              <Stars className="w-4 h-4 fill-amber-400 text-amber-400" />
+            </div>
+            <span className="text-sm font-medium">
+              {rated(showcase.reviews?.rating, '300+ homeowners served')}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <a
+            href={`tel:${phoneE164}`}
+            onClick={() => clicked('header_call')}
+            className="hidden lg:flex items-center gap-2 px-4 py-2 text-white border border-white/30 rounded-full hover:bg-white/10 transition-colors"
+          >
+            <Phone className="w-4 h-4" />
+            <span>{phoneDisplay}</span>
+          </a>
+          <a
+            href={whatsappUrl(whatsappDigits, `I'm interested in ${brandName}`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => clicked('header_whatsapp')}
+            aria-label="Chat on WhatsApp"
+            className="flex lg:hidden items-center gap-2 px-4 py-2 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-full transition-colors"
+          >
+            <WhatsAppIcon className="w-4 h-4" />
+            <span className="hidden sm:inline">Chat Now</span>
+          </a>
+        </div>
+      </div>
+    </header>
+  );
+}
