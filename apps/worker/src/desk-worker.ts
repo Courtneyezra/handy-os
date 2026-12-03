@@ -341,7 +341,9 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         deps.assertCurrent,
       ),
     dateChange: deps.desk?.dateChange ?? dateChangeLane(db, context, deps.publicBaseUrl),
-    quoting: deps.desk?.quoting ?? quotingLane(db, context, client, deps.locatePostcode, deps.assertCurrent),
+    quoting:
+      deps.desk?.quoting ??
+      quotingLane(db, context, client, deps.locatePostcode, deps.assertCurrent, deps.now),
     gate: createDeskGate(db, context, {
       providers: deps.providers,
       now: deps.now,
