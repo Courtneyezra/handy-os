@@ -66,7 +66,8 @@ import {
   placeExtraWork,
   sendJobNotice,
   ukDateWords,
-  collectionTripMinutes,
+  diaryMinutes,
+  extraVisitsOfJob,
   type SlotType,
 } from '@handy-os/scheduling';
 import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
@@ -567,18 +568,28 @@ export interface ExtraWorkOffer {
 }
 
 /**
- * How much more of the diary the job takes: the new line, any line he re-timed, and a collection trip
- * the new price takes on.
+ * How much more of the diary the extra work asks for. The job is sized whole from the lines kept, as
+ * any booking from a quote is, so a materials trip that now has room counts in full, and time booked
+ * beyond the standing quote's own, such as a gift's, stays. Never less than the extra work's own
+ * minutes: where the trip rule stops the job at its half day he is still there for them, and they
+ * must fit the day like any other.
  */
 async function addedMinutes(
   scope: BusinessScope,
+  jobId: string,
   offered: QuoteVersionView,
   standing: QuoteVersionView,
 ): Promise<number> {
-  const sized = async (version: QuoteVersionView) =>
-    onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) +
-    (await collectionTripMinutes(scope, version));
-  return (await sized(offered)) - (await sized(standing));
+  const booking = await loadJobBooking(scope, jobId);
+  const booked = (await extraVisitsOfJob(scope, jobId)).reduce(
+    (sum, visit) => sum + visit.minutes,
+    booking?.minutes ?? 0,
+  );
+  const kept = offered.lines.filter((line) => line.status !== 'declined');
+  const stood = standing.lines.filter((line) => line.status !== 'declined');
+  const beyond = booked - (await diaryMinutes(scope, onSiteMinutes(stood), stood));
+  const grown = (await diaryMinutes(scope, onSiteMinutes(kept) + beyond, kept)) - booked;
+  return Math.max(grown, onSiteMinutes(kept) - onSiteMinutes(stood));
 }
 
 /**
@@ -600,7 +611,11 @@ async function offerOf(
   const booking = await loadJobBooking(scope, jobId);
   const place =
     booking?.status === 'confirmed'
-      ? await placeExtraWork(scope, { jobId, minutes: await addedMinutes(scope, offered, standing) }, now)
+      ? await placeExtraWork(
+          scope,
+          { jobId, minutes: await addedMinutes(scope, jobId, offered, standing) },
+          now,
+        )
       : undefined;
   return {
     extraWorkId: row.id,
@@ -964,7 +979,7 @@ export async function acceptExtraWork(
     await lockDiary(scope, booking.contractorPartyId);
     const place = await placeExtraWork(
       scope,
-      { jobId: input.jobId, minutes: await addedMinutes(scope, offered, standing) },
+      { jobId: input.jobId, minutes: await addedMinutes(scope, input.jobId, offered, standing) },
       now,
     ).catch((error: unknown) => {
       if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');

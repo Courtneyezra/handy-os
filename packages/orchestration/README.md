@@ -143,8 +143,9 @@ is then held in full. When the visit cannot hold it, or too little of today is l
 extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
 that day and part of the day on the text and the page before they answer; an answer to a visit that
 has since changed is refused, and nothing is accepted while there is no free day in the next four
-weeks. The work is sized with any collection trip its new price takes on, and must leave the
-[room between jobs](../scheduling/README.md) wherever it goes. Proved by `src/progress.test.ts`.
+weeks. The job is sized whole with its materials trip, but never grows by less than the extra work's
+own minutes, and wherever they go they must leave the [room between jobs](../scheduling/README.md).
+Proved by `src/progress.test.ts`.
 
 **Running late** (`running-late.ts`). The handyman says how late once. Today's customers from that
 visit on are each told: the new arrival time where the visit still fits his hours, moved only by the

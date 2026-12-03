@@ -663,6 +663,29 @@ describe('from booked to done', () => {
     ).toHaveLength(1);
   });
 
+  // The accepted plan keeps only extra work that fits with today's visit. The materials trip rule
+  // stops a job at its half day, which must not make more work count as no time at all.
+  it('holds extra work to the day even where the trip rule adds no time to the job', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    // 150 minutes on site, the trip and an hour given beyond the quote. A short job has the afternoon.
+    const bookingId = await book(jobId, '2027-10-04', 'am', 240);
+    await book(await newJob(), '2027-10-04', 'pm', 15);
+    await arrive(jobId);
+    const proposed = await extra(jobId, {
+      title: 'Board over the hole',
+      category: 'general_fixing',
+      minutes: 20,
+    });
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(
+      await t.admin(`select visit_minutes from extra_work where id = $1`, [proposed.extraWorkId]),
+    ).toEqual([{ visit_minutes: 20 }]);
+    expect(await t.admin(`select minutes from bookings where id = $1`, [bookingId])).toEqual([
+      { minutes: 240 },
+    ]);
+  });
+
   it('refuses a later visit that was taken before the customer answered, and shows the next one', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
