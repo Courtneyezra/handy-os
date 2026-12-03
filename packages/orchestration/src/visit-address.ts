@@ -21,7 +21,7 @@ import { exceptionKey } from '@handy-os/contracts';
 import { loadJobBooking, ukDay, addDays } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 import { ukWallToUtc } from './day';
-import { releaseClaimAfterAddress } from './picks';
+import { releaseClaimAfterAddress, restartHandBack } from './picks';
 
 const VISIT_ADDRESS = systemActor('visit-address');
 const MINUTE = 60_000;
@@ -155,7 +155,7 @@ export async function addressGiven(scope: BusinessScope, jobId: string, now: Dat
     );
   if (!lead || lead.partyId !== booking.contractorPartyId) return;
   // The same key as the payment's own notice: if he was told then, he is not told twice.
-  await enqueueJob(
+  const { enqueued } = await enqueueJob(
     scope,
     {
       type: 'handyman.notify',
@@ -164,4 +164,6 @@ export async function addressGiven(scope: BusinessScope, jobId: string, now: Dat
     },
     now,
   );
+  // Told only now: his hour to hand a paid day back starts now.
+  if (enqueued) await restartHandBack(scope, jobId, now);
 }

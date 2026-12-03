@@ -5,7 +5,14 @@
  * business's conversation is not there to take.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API_ROUTES, BUSINESS_HEADER, partyActor, systemActor, type ApiRouteKey } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  partyActor,
+  QUOTE_READY_TEMPLATE,
+  systemActor,
+  type ApiRouteKey,
+} from '@handy-os/contracts';
 import { ensureConversation, receiveMessage, receiveEmail, holdForWhichJob } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -353,7 +360,7 @@ it("shows the quote link's button on the turn that sent it as a template", async
     return id;
   };
   const withButton = await sent(
-    'quote_ready_picks_v1',
+    QUOTE_READY_TEMPLATE,
     'Hi Imogen, your quote for the shed is ready. It has an instant fixed price you can book now.',
   );
   const plain = await sent(null, 'Your quote is ready.');

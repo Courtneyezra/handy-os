@@ -1,7 +1,7 @@
 /**
  * Inbound routing through the real assignment state, with no live providers. Under customer picks the
- * job's live lead takes its customer's calls, however he came to hold it: a claim, the customer's pick
- * of his offer, or Ben placing him.
+ * job's live lead takes its customer's calls, however he came to hold it: a payment that booked him,
+ * a claim, the customer's pick of his offer, or Ben placing him.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';

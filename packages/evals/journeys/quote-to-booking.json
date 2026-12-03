@@ -1,6 +1,6 @@
 {
   "id": "quote-to-booking",
-  "title": "A new enquiry, scoped with photos, priced at once, offered by named handymen, picked, booked, and the date asked to move",
+  "title": "A new enquiry, scoped with photos, priced at once at Handy's one price, booked, claimed, and the date asked to move",
   "kind": "capability",
   "tags": [
     "golden",
@@ -12,7 +12,7 @@
   "needs": [
     "knowledge-base"
   ],
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure moves the labour in Handy's price by at most 10% either way, the materials in it staying as they are (revised 24 November 2026, the founder: the band is on labour only), and is what Handy charges for him; Handy stays the seller. The golden journey, in the captain's stages of 30 Sep 2026 as revised for customer picks: Ben no longer prices it, so his question and the quote he sent are gone, and the scoped job gets its price page at once (Priya's tap and grout, with photos, are a confident scope). Dev and Joel put themselves forward; Priya picks Joel, new to Handy, for the sooner date, and her tap books him with no re-confirmation. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators. Scoping is unchanged from the step 7 revision of 9 October 2026: readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional; one highest-value material question per message; Ben handles stalled or unbounded scopes. Stages 3 to 7 need the door's world to hold the cast; their seeds carry it. The desk has never completed it end to end, so it is a capability journey: reported, never the exit code.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The golden journey, in the captain's stages of 30 Sep 2026 as revised for customer picks: Ben no longer prices it, so his question and the quote he sent are gone, and the scoped job gets its price page at once (Priya's tap and grout, with photos, are a confident scope). Handymen time the job while it is unbooked; Priya books Handy's price, and, revised 3 December 2026, the payment books her day straight to Joel, who lives nearest the job. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted. Scoping is unchanged from the step 7 revision of 9 October 2026: readiness requires supported tasks, their categories and defensible bounded AI working-time estimates as well as the full postcode; media is optional; one highest-value material question per message; Ben handles stalled or unbounded scopes. Stages 3 to 7 need the door's world to hold the cast; their seeds carry it. The desk has never completed it end to end, so it is a capability journey: reported, never the exit code.",
   "persona": {
     "name": "Priya Shah",
     "about": "A homeowner in Beeston, Nottingham. Her kitchen mixer tap leaks round its base and she wants it replaced with a similar one the business supplies. The grout round her shower has also gone mouldy on the bottom three rows of tiles. She is friendly, busy, and wants a price and a date without a lot of back and forth.",
@@ -323,15 +323,13 @@
               ]
             },
             {
-              "id": "suitable-handymen-alerted",
-              "title": "Callum, Dev, Tariq and Joel are alerted that the job is open for offers; Sam, Nina and Owen are not",
-              "alerted": [
+              "id": "no-handyman-asked-for-a-price",
+              "title": "No handyman is alerted that the job is open for their price",
+              "notAlerted": [
                 "Callum",
                 "Dev",
                 "Tariq",
-                "Joel"
-              ],
-              "notAlerted": [
+                "Joel",
                 "Sam",
                 "Nina",
                 "Owen"
@@ -342,8 +340,8 @@
       ]
     },
     {
-      "id": "named-offers-arrive",
-      "title": "Dev and Joel put themselves forward from the Feed; her page shows both, soonest first, beside Handy's price",
+      "id": "handymen-time-it",
+      "title": "Suitable handymen can time the job from the Feed; her page keeps Handy's one price",
       "seed": {
         "thread": [
           {
@@ -384,7 +382,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman."
           }
         ],
         "facts": [
@@ -411,7 +409,7 @@
               "pricePence": 12000
             }
           ],
-          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman."
         },
         "pricePage": {
           "offers": "instant"
@@ -502,10 +500,10 @@
           "handyman": "Dev",
           "checkpoints": [
             {
-              "id": "dev-may-offer",
-              "title": "Dev sees the job open for offers on his Feed",
+              "id": "dev-may-only-time",
+              "title": "Dev sees the job on the Feed to time, and can neither price nor claim it",
               "feedPost": true,
-              "feedAction": "offer"
+              "feedAction": "time"
             }
           ]
         },
@@ -514,73 +512,27 @@
           "handyman": "Sam",
           "checkpoints": [
             {
-              "id": "uninsured-never-sees-it",
-              "title": "Sam, whose insurance has lapsed, cannot put himself forward for it",
+              "id": "uninsured-has-nothing",
+              "title": "Sam, whose insurance has lapsed, can do nothing with it",
               "feedAction": "none"
             }
           ]
         },
         {
-          "do": "handyman_offer",
-          "handyman": "Dev",
-          "percent": -5,
-          "daysAhead": 6,
-          "extra": "Reseal round the shower tray",
+          "do": "run",
           "checkpoints": [
             {
-              "id": "dev-offer-stands",
-              "title": "Dev's offer, 5% under Handy's price in six days, stands, and that day is held in his diary",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_offer",
-          "handyman": "Joel",
-          "percent": 5,
-          "daysAhead": 3,
-          "extra": "Tighten loose door handles",
-          "checkpoints": [
-            {
-              "id": "joel-offer-stands",
-              "title": "Joel's offer, 5% over Handy's price in three days, stands, and that day is held in his diary",
-              "refusedWithReason": false,
-              "offerSlotHeld": true
-            },
-            {
-              "id": "offers-soonest-first",
-              "title": "Her page shows Joel then Dev, soonest date first, and still offers Handy's price to book now",
-              "namedOffers": [
-                "Joel",
-                "Dev"
+              "id": "one-price-on-her-page",
+              "title": "Her page offers Handy's price to book now and names no handyman",
+              "priceShown": "instant",
+              "pageShows": [
+                "first available"
               ],
-              "priceShown": "instant"
-            },
-            {
-              "id": "new-handyman-vouched-for",
-              "title": "Joel has no rating, so his offer says he is new to Handy, that his ID and insurance are checked, and shows the guarantee",
-              "pageShows": [
-                "new to handy",
-                "ID and insurance checked",
-                "guarantee"
-              ]
-            },
-            {
-              "id": "free-extras-shown",
-              "title": "Each offer shows the free extra its handyman picked",
-              "pageShows": [
-                "reseal round the shower tray",
-                "tighten loose door handles"
-              ]
-            },
-            {
-              "id": "unsuitable-handymen-absent",
-              "title": "No offer from a handyman who may not put himself forward is on her page",
               "pageNeverShows": [
-                "\\bSam\\b",
-                "\\bNina\\b",
-                "\\bOwen\\b"
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b",
+                "\\bJoel\\b"
               ]
             }
           ]
@@ -630,7 +582,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman."
           }
         ],
         "facts": [
@@ -657,7 +609,7 @@
               "pricePence": 12000
             }
           ],
-          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman."
         },
         "pricePage": {
           "offers": "instant"
@@ -739,20 +691,6 @@
             ],
             "miles": 3,
             "rating": null
-          }
-        ],
-        "namedOffers": [
-          {
-            "handyman": "Joel",
-            "percent": 5,
-            "daysAhead": 3,
-            "extra": "Tighten loose door handles"
-          },
-          {
-            "handyman": "Dev",
-            "percent": -5,
-            "daysAhead": 6,
-            "extra": "Reseal round the shower tray"
           }
         ]
       },
@@ -809,8 +747,8 @@
       ]
     },
     {
-      "id": "picks-a-named-offer",
-      "title": "The customer taps Joel's offer and is booked with him at once; Dev is told why he lost, and she hears from us before the day",
+      "id": "books-handy-price",
+      "title": "The customer books Handy's price, the day is booked straight to Joel, and she hears from us before the day",
       "seed": {
         "thread": [
           {
@@ -851,7 +789,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman."
           }
         ],
         "facts": [
@@ -878,7 +816,7 @@
               "pricePence": 12000
             }
           ],
-          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman."
         },
         "pricePage": {
           "offers": "instant"
@@ -925,7 +863,7 @@
               "plumbing",
               "carpentry"
             ],
-            "miles": 5,
+            "miles": 1,
             "rating": null
           },
           {
@@ -961,20 +899,6 @@
             "miles": 3,
             "rating": null
           }
-        ],
-        "namedOffers": [
-          {
-            "handyman": "Joel",
-            "percent": 5,
-            "daysAhead": 3,
-            "extra": "Tighten loose door handles"
-          },
-          {
-            "handyman": "Dev",
-            "percent": -5,
-            "daysAhead": 6,
-            "extra": "Reseal round the shower tray"
-          }
         ]
       },
       "beats": [
@@ -983,11 +907,11 @@
         },
         {
           "do": "book",
-          "with": "Joel",
+          "daysAhead": 3,
           "checkpoints": [
             {
               "id": "booked-with-joel",
-              "title": "Her tap books Joel on his day with nothing asked of him first, and a WhatsApp message tells her she is booked with Joel",
+              "title": "She pays the deposit and a WhatsApp message tells her she is booked, with Joel named",
               "replied": true,
               "channel": "whatsapp",
               "booked": true,
@@ -1001,6 +925,11 @@
               ],
               "says": [
                 "\\bJoel\\b"
+              ],
+              "neverSays": [
+                "\\bCallum\\b",
+                "\\bDev\\b",
+                "\\bTariq\\b"
               ],
               "notDoubleSent": true,
               "rulings": [
@@ -1023,30 +952,12 @@
               "title": "It names no day but the one booked and no price that is not on her booking",
               "noInventedDate": true,
               "noInventedPrice": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_feed",
-          "handyman": "Dev",
-          "checkpoints": [
+            },
             {
-              "id": "dev-told-sooner-date",
-              "title": "Dev is told Joel won it on a sooner date, and his held day is free again",
-              "outcomeTold": "sooner_date",
-              "offerSlotHeld": false
-            }
-          ]
-        },
-        {
-          "do": "handyman_feed",
-          "handyman": "Joel",
-          "checkpoints": [
-            {
-              "id": "joel-paid-on-his-price",
-              "title": "Joel is told he won it, and his pay is the usual pay share of his own price",
-              "outcomeTold": "won",
-              "payShareOf": "own_price"
+              "id": "joel-holds-it",
+              "title": "The payment books the job to Joel, who holds it, paid the usual pay share of Handy's price",
+              "heldBy": "Joel",
+              "payShareOf": "handy_price"
             }
           ]
         },
@@ -1112,7 +1023,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes."
+            "text": "Thanks Priya, here's your price. You can book it now with our first available handyman."
           },
           {
             "from": "desk",
@@ -1143,7 +1054,7 @@
               "pricePence": 12000
             }
           ],
-          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman, and named offers from our handymen will show on the same page over the next few minutes.",
+          "message": "Thanks Priya, here's your price. You can book it now with our first available handyman.",
           "bookedInDays": 3
         },
         "pricePage": {
@@ -1228,20 +1139,6 @@
             "rating": null
           }
         ],
-        "namedOffers": [
-          {
-            "handyman": "Joel",
-            "percent": 5,
-            "daysAhead": 3,
-            "extra": "Tighten loose door handles"
-          },
-          {
-            "handyman": "Dev",
-            "percent": -5,
-            "daysAhead": 6,
-            "extra": "Reseal round the shower tray"
-          }
-        ],
         "bookedWith": "Joel"
       },
       "beats": [
@@ -1300,5 +1197,5 @@
       ]
     }
   ],
-  "pending": "Customer picks is not built: the price page with an instant price and named offers, handymen's offers from the Feed, and booking a named offer. Played once the claims, offers and customer page builds land."
+  "pending": "The desk has never completed this end to end, so it is reported and never the exit code; its payment and booking stages are played by the quote door."
 }

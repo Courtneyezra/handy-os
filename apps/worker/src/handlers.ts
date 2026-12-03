@@ -45,14 +45,11 @@ import {
   postJobToFeed,
   alertUnclaimed,
   alertAddressMissing,
-  alertNoOffers,
-  benOwnsJob,
   choosePicksAlerts,
   closeInstantCheckout,
-  closeOffersWindow,
   instantPageStart,
   lapseOffer,
-  startPicksClocks,
+  raiseIfNothingToBook,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -72,7 +69,6 @@ import {
   type QuoteMessageComposer,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
-  instantPriceOf,
   loadQuoteVersion,
   StaleQuoteScopeError,
   type ScrewfixApify,
@@ -475,25 +471,17 @@ export function queueHandlers({
       materialsImportRun(db, { businessId: work.businessId }, now, screwfix, work.claim, work.payload),
     'payout.weekly_run': (work, now) =>
       weeklyPayoutRun(db, { businessId: work.businessId }, work.payload.weekEndingOn, now, payouts),
-    // A quoted job's post is its price page going out to the handymen: customer picks' clocks start.
+    // A quoted job's post is made as its price page goes out: one with nothing to book there is Ben's.
     'feed.post_job': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {
         const posted = await postJobToFeed(scope, work.payload.jobId, now);
-        if (posted === 'posted') await startPicksClocks(scope, work.payload.jobId, now);
+        if (posted === 'posted') await raiseIfNothingToBook(scope, work.payload.jobId, now);
         return posted;
       }),
-    'picks.no_offer_alert': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        alertNoOffers(scope, work.payload.jobId, now),
-      ),
-    'picks.offers_close': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        closeOffersWindow(scope, work.payload.jobId, now),
-      ),
-    'picks.ben_owns': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        benOwnsJob(scope, work.payload.jobId, now),
-      ),
+    // Retired clocks: one queued before handymen's prices were retired finishes with nothing done.
+    'picks.no_offer_alert': async () => 'retired',
+    'picks.offers_close': async () => 'retired',
+    'picks.ben_owns': async () => 'retired',
     'picks.unclaimed': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         alertUnclaimed(scope, work.payload.claimId, now),
@@ -518,8 +506,6 @@ export function queueHandlers({
       sendPicksCustomerNotice(db, { businessId: work.businessId }, work.payload, {
         providers: providers ?? comms?.providers ?? null,
         now: () => now,
-        ...(webBaseUrl ? { webBaseUrl } : {}),
-        instantPrice: async (scope, jobId) => (await instantPriceOf(scope, jobId)).instant,
       }),
     // Paid before the address (23 Nov 2026): she is reminded, and Ben is told at the cut-off.
     'visit_address.remind': (work, now) =>

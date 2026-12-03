@@ -100,6 +100,7 @@ import {
   requeueQuoteFollowUps,
 } from '@handy-os/quoting';
 import {
+  collectionTripMinutes,
   quoteDiary,
   loadJobBooking,
   capacityOverDays,
@@ -226,14 +227,14 @@ async function readQuote(
           longestPickMinutes(
             version.lines.filter((line) => line.status !== 'declined'),
             version.alternatives,
-          ),
+          ) + (await collectionTripMinutes(scope, version)),
           now,
           own,
         )
       : { dates: [] };
     return {
       // Customer picks: before anyone holds the job its days are the price page's (eligible handymen's
-      // diaries, or named offers), and Ben is alerted by picks' own clocks when nobody takes it. Only
+      // diaries), and Ben is alerted by picks' own clock when nobody claims it. Only
       // a job a handyman holds can have a diary with no day to offer.
       ...(assigned && !diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
@@ -286,7 +287,7 @@ async function readQuote(
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
  * Handy's fixed price within its window, from its first day or with no day to book online
  * (`instantPageStart`, the page's own days), with Priority while it offers that
- * (`instantPagePriority`); Handy's guide and the handymen's prices; or the quote
+ * (`instantPagePriority`); Handy's guide, with nothing to book; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -330,8 +331,8 @@ async function quotePageFacts(
 }
 
 /**
- * The business's handymen, and the one who accepted this job or whom Ben placed it with (ruling 276):
- * the live lead assignment, never an offer. Every contractor's name is read, and anyone ever offered
+ * The business's handymen, and the one who holds this job (ruling 276): the live lead assignment,
+ * however he came to hold it, never an offer. Every contractor's name is read, and anyone ever offered
  * this job, so the reply guard knows every name it must not give before he accepts. A party whose
  * personal data was erased has no name to give.
  */
@@ -682,7 +683,7 @@ export function leadAgentFor(
           });
         },
         // Under customer picks Handy's own price goes out whoever is free to do the job, and picks
-        // raises its own cards if nobody offers or claims it. The one draft that waits is a job
+        // raises its own cards if a booked job is not claimed. The one draft that waits is a job
         // Ben has to place first (`nobody_to_offer`: raised above, or by the price writer when no
         // handyman is vetted): he has that card already, so the reply promises no time and nothing
         // more is held for him.
@@ -694,7 +695,7 @@ export function leadAgentFor(
             )
           )?.reason !== 'nobody_to_offer',
         // The wait line for a draft a handyman has to price: decided in code from the draft, the
-        // offer clock and whether anybody can be offered the job. Null for a quote that sends itself.
+        // working clock and whether anybody can take the job. Null for a quote that sends itself.
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
             ? withBusiness(db, context, (scope) =>

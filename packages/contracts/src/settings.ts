@@ -133,6 +133,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'availability.vouch_days': value('scheduling'),
   'availability.nudge_weekday': value('scheduling'),
   'availability.nudge_uk_time': value('scheduling'),
+  'scheduling.between_jobs_minutes': value('scheduling'),
+  'scheduling.collection_minutes': value('scheduling'),
 
   'routing.day_aim_pence': value('orchestration'),
   'routing.max_drive_minutes': value('orchestration'),
@@ -144,6 +146,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'matching.soft_radius_miles': value('orchestration'),
   // Customer picks: Handy's list of free extras a handyman's offer may name, one each, at his cost.
   'picks.free_extras': value('orchestration'),
+  // How long a handyman booked straight in by a payment may hand the job back with no bar.
+  'picks.hand_back_minutes': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),
@@ -638,9 +642,8 @@ export const QUOTE_CALL_LINE =
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
 
 /**
- * How many days Handy AI's instant price promises the job is done within: the window the customer's
- * quote page draws (apps/web/src/quote/picks/WeekWindow.tsx) and the one the desk names (the founder,
- * 26 Nov 2026: the desk talked of Flex and Relax dates on a page that shows only this window).
+ * How many days the instant price is said to be done within, by the desk and the quote-ready
+ * message, while the quote page's first day on offer is inside them.
  */
 export const HANDY_AI_WINDOW_DAYS = 7;
 
@@ -660,9 +663,8 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
  *   closedLine      the same moment when the promised time does not fit inside working hours: no
  *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
- *                   customer picks the link still goes at once at any hour, and the handymen's
- *                   own prices may follow the next day, so the line says the price is on its way
- *                   and promises no time.
+ *                   customer picks the link still goes at once at any hour, so the line says the
+ *                   price is on its way and promises no time.
  *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
  *   reviewLine      the price is big or complex and waits for a person's check (ruling 159): one of
  *                   ruling 273's no-promise lines, with no time and no fee.

@@ -2274,7 +2274,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
               : '')
           : " Their page is Handy's fixed price with no dates to book online yet (pageSentences.dates): name no day, date or time frame, and when they want to book, flag_human with customer_request so Ben finds them a day. It has no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)."
         : summary.page.kind === 'guide'
-          ? " Their page is Handy's guide and the handymen's own prices: name no date option and no saving."
+          ? " Their page is Handy's guide, with no price to book: name no date option and no saving."
           : summary.page.dateOptions.some((t) => t === 'flex' || t === 'relax')
             ? ' Their page offers the date options named in pageSentences.dates and nothing else.'
             : ' Their page has its own dates and no Flex or Relax option: never name either.'

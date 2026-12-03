@@ -1,9 +1,7 @@
 /**
- * Customer picks, seeded through the real code: four quote links on one cast of invented handymen
- * (Dev rated, Joel new, Nina too far to be eligible), the job's instant-price verdict, its Feed post
- * and picks' clocks. `arrive` is the handymen putting themselves forward: `makeOffer`, as the Feed's
- * offer route calls it, so the price band, the free-extras list, the held day and the standing offer
- * are the real ones. Nothing is stood in for: the customer's page reads the API's own picks route.
+ * Customer picks, seeded through the real code: quote links on one cast of invented handymen (Dev
+ * rated, Joel new, Nina too far to be eligible), the job's instant-price verdict and its Feed post.
+ * Nothing is stood in for: the customer's page reads the API's own picks route.
  *
  * `fastTrack` is the `instant` job again, sold fast-track (the founder's decision of 22 Nov 2026):
  * fast-track is turned on for its verdict and off again, so the two can be compared side by side in
@@ -12,12 +10,16 @@
  * `noDays` is an instant job only Sam can do (it needs a gas fitter), and Sam keeps no working days:
  * no eligible handyman's diary can take it, so Handy's price has no day to be booked on.
  *
+ * `postcodeOnly` is in Beeston too, but its enquiry gave only the postcode: its property has no door
+ * or town, so once paid for it asks where we are coming.
+ *
  * `tiered` is drafted as the quote agent drafts it, with the date tiers from config and no nearby
  * day suggested yet, so Handy's price opens on Pick a Day's first day.
  *
+ * `guide` is a job Ben keeps to the guide range: nothing on its page can be booked.
+ *
  * `unsure` carries her own photos and a video (`addCustomerMedia`): the repository's free-licence
- * journey media and the drawn test-pattern video, never a customer's. The others carry none, so the
- * lobby shows both its drawn frames and her real ones.
+ * journey media and the drawn test-pattern video, never a customer's. The others carry none.
  */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -25,10 +27,9 @@ import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import type { ObjectStore } from '@handy-os/money';
-import { makeOffer, postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
+import { postJobToFeed, raiseIfNothingToBook, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice, overrideInstantPrice, setQuotingSetting } from '@handy-os/quoting';
-import { ukDay } from '@handy-os/scheduling';
 import { seedQuoteFixture } from '@handy-os/api/testing';
 import { and, eq } from 'drizzle-orm';
 
@@ -46,14 +47,11 @@ const VETTED_ON = new Date('2026-10-01T09:00:00Z');
 /** The skill only Sam has: the `noDays` job needs it. */
 const GAS = 'gas_fitting';
 
-export type CustomerPicksName = 'instant' | 'fastTrack' | 'offers' | 'guide' | 'unsure' | 'noDays' | 'tiered';
+export type CustomerPicksName =
+  'instant' | 'fastTrack' | 'postcodeOnly' | 'guide' | 'unsure' | 'noDays' | 'tiered';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
-  /** The offers arrive on this job: Joel's and Dev's, each putting himself forward. */
-  arrive: (name: CustomerPicksName) => Promise<void>;
-  /** The cast's parties by first name, so the server can give one a drawn face. */
-  cast: Record<string, string>;
 }
 
 export async function seedCustomerPicksFixtures(
@@ -61,7 +59,6 @@ export async function seedCustomerPicksFixtures(
   business: SeededBusiness,
   now: () => Date,
 ): Promise<CustomerPicksFixtures> {
-  const cast = new Map<string, string>();
   for (const member of [
     { name: 'Dev Patel', rating: 4.9, far: false, north: 0.026 },
     { name: 'Joel Mensah', rating: null, far: false, north: 0.064 },
@@ -76,7 +73,6 @@ export async function seedCustomerPicksFixtures(
       now: now(),
       displayName: member.name,
     });
-    cast.set(member.name.split(' ')[0]!, partyId);
     await withBusiness(db, business, (scope) =>
       vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
     );
@@ -115,7 +111,6 @@ export async function seedCustomerPicksFixtures(
     now: now(),
     displayName: 'Sam Okafor',
   });
-  cast.set('Sam', sam);
   await withBusiness(db, business, (scope) =>
     vetHandyman(scope, { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: BY }, VETTED_ON),
   );
@@ -125,7 +120,7 @@ export async function seedCustomerPicksFixtures(
   for (const [name, confident] of [
     ['instant', true],
     ['fastTrack', true],
-    ['offers', true],
+    ['postcodeOnly', true],
     ['guide', false],
     // The agent unsure of the scope, Ben silent: Handy's price still sold, at the top of the guide, checked first.
     ['unsure', false],
@@ -148,6 +143,37 @@ export async function seedCustomerPicksFixtures(
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
+    if (name === 'postcodeOnly')
+      await withBusiness(db, business, async (scope) => {
+        const propertyId = randomUUID();
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          dedupeKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          ...BEESTON,
+          locationSource: 'postcode',
+          postcode: 'NG9 1AA',
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: BY,
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `e2e-picks:property.created:${propertyId}`,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: fixture.jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `e2e-picks:postcode-only:${fixture.jobId}`,
+          jobId: fixture.jobId,
+        });
+      });
     // The job names its skill: only a gas fitter can do it, and the only one has no days.
     if (name === 'noDays')
       await withBusiness(db, business, async (scope) => {
@@ -194,54 +220,13 @@ export async function seedCustomerPicksFixtures(
       if (name === 'guide')
         await overrideInstantPrice(scope, { jobId: fixture.jobId, instant: false, by: BY }, now());
       if ((await postJobToFeed(scope, fixture.jobId, now())) === 'posted')
-        await startPicksClocks(scope, fixture.jobId, now());
+        await raiseIfNothingToBook(scope, fixture.jobId, now());
     });
   }
 
-  const offers = [
-    { who: 'Joel', percent: 1.03, daysAhead: 6, extra: 'Bleed the radiators' },
-    { who: 'Dev', percent: 0.95, daysAhead: 7, extra: 'Reseal round the shower tray' },
-  ];
   return {
-    cast: Object.fromEntries(cast),
     tokens,
     jobs: Object.fromEntries(jobs) as Record<CustomerPicksName, string>,
-    arrive: async (name) => {
-      const jobId = jobs.get(name)!;
-      for (const offer of offers) {
-        await withBusiness(db, business, async (scope) => {
-          const [version] = await scope.tx
-            .select({ total: schema.quoteVersions.totalPence })
-            .from(schema.quoteVersions)
-            .innerJoin(
-              schema.quotes,
-              and(
-                eq(schema.quotes.businessId, schema.quoteVersions.businessId),
-                eq(schema.quotes.id, schema.quoteVersions.quoteId),
-              ),
-            )
-            .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
-          const price = Math.round((version!.total * offer.percent) / 100) * 100;
-          // Each job takes its own days: a handyman's diary holds one job to a day.
-          const later = { instant: 0, guide: 2, fastTrack: 4, unsure: 6, offers: 8, noDays: 10, tiered: 12 }[
-            name
-          ];
-          const day = ukDay(new Date(now().getTime() + (offer.daysAhead + later) * 86_400_000));
-          await makeOffer(
-            scope,
-            {
-              jobId,
-              contractorPartyId: cast.get(offer.who)!,
-              pricePence: price,
-              day,
-              slot: 'am',
-              extra: offer.extra,
-            },
-            now(),
-          );
-        });
-      }
-    },
   };
 }
 

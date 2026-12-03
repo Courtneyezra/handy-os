@@ -159,6 +159,8 @@ export async function seedQuoteFixture(
       doorOption?: boolean | { category?: 'carpentry'; minutes?: number };
       /** The back door alone, without the tap and the shelves. */
       doorOnly?: boolean;
+      /** The job needs materials fetched: priced with a collection trip where the factors charge one. */
+      collection?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -241,6 +243,7 @@ export async function seedQuoteFixture(
               : []),
           ],
           openQuestions: [],
+          ...(options.choice.collection ? { pricingContext: { materialCollection: true } } : {}),
           explanation: options.choice.explanation,
           flexDays: {},
           attemptKey: `fixtures:${jobId}`,

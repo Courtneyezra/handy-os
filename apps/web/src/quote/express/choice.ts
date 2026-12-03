@@ -27,7 +27,7 @@ type PlainDay = QuotePageView['dates'][number];
  *   nearby    up to a few days the handyman is already nearby; he confirms one (the Flex tier)
  *   day       one exact day and part of it (Pick a Day, or the quote's one price where it has no tiers)
  *   priority  a day inside the next working day or 48 hours, at its published premium
- *   priority_48h  Priority on Handy's price: the same promise and premium, with no day picked
+ *   priority_48h  Priority on the instant price: the same promise and premium, with no day picked
  *   relax     no day: the business picks one in its window (the Relax tier)
  */
 export type VisitChoice =
@@ -116,8 +116,8 @@ export function validChoice(
   switch (choice.kind) {
     case 'none':
     case 'priority_48h':
-      // Handy's price card offers Priority, and the page drops the choice with that offer: the
-      // tiers' days never decide it.
+      // The instant price's Priority is the API's own offer, and the page drops the choice with it:
+      // the tiers' days never decide it.
       return choice;
     case 'relax':
       return tierNamed(tiers, 'relax') ? choice : NONE;

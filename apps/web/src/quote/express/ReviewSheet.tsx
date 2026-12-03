@@ -5,7 +5,7 @@
  * first where it has one, the card beneath. The full address is asked after payment, on the booked
  * screen.
  *
- * Priority on Handy's price takes the request to start inside the cancellation period here, and
+ * Priority on the instant price takes the request to start inside the cancellation period here, and
  * neither way to pay goes ahead without it.
  *
  * Nothing on it is worked out here: the rows, the total and what is due today are the API's for the
@@ -41,6 +41,8 @@ function tileOf(choice: VisitChoice): [string, string] {
     case 'day':
     case 'priority':
       return [weekdayOf(choice.day), dateOf(choice.day)];
+    case 'priority_48h':
+      return ['Within', '48h'];
     default:
       return ['Day', '✓'];
   }
@@ -61,8 +63,6 @@ export function ReviewSheet({
   onClose,
   wallet,
   walletUsable,
-  profile = null,
-  visit = null,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -81,10 +81,6 @@ export function ReviewSheet({
   /** The device wallet's own button, when the page offers one. Kept mounted; shown once usable. */
   wallet: ReactNode;
   walletUsable: boolean;
-  /** Who she is booking, at the top: Handy's instant price on a customer-picks page. */
-  profile?: ReactNode;
-  /** The visit in place of a day and Change: the instant price's seven-day window, which she does not pick from. */
-  visit?: { top: string; num: string; when: string; sub: string } | null;
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -118,27 +114,20 @@ export function ReviewSheet({
           </button>
         </header>
         <div className="ex-sheet-main">
-          {profile}
           <section className="ex-visit" aria-label="Your visit">
             <div className="ex-visit-top">
               <span className="ex-tile" aria-hidden="true">
-                <small>{visit ? visit.top : tileTop}</small>
-                <b>{visit ? visit.num : tileNum}</b>
+                <small>{tileTop}</small>
+                <b>{tileNum}</b>
               </span>
               <div className="ex-visit-words">
                 <div className="ex-eyebrow">Your visit</div>
-                <div className="ex-visit-when">{visit ? visit.when : choiceLong(state.choice, who)}</div>
-                {visit ? (
-                  <div className="ex-visit-who">{visit.sub}</div>
-                ) : (
-                  who && <div className="ex-visit-who">with {who}</div>
-                )}
+                <div className="ex-visit-when">{choiceLong(state.choice, who)}</div>
+                {who && <div className="ex-visit-who">with {who}</div>}
               </div>
-              {!visit && (
-                <button type="button" className="ex-pillbtn" onClick={onChange}>
-                  Change
-                </button>
-              )}
+              <button type="button" className="ex-pillbtn" onClick={onChange}>
+                Change
+              </button>
             </div>
             <ul className="ex-visit-jobs" aria-label="Jobs on this visit">
               {jobs.map((line) => (

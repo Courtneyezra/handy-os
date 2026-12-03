@@ -3,19 +3,18 @@
  * (what needs him), Waiting (what is with someone else) and Booked. Every job is the same card, and
  * each opens the one job page.
  */
-import type { AssignedJobCard, FeedMineView } from '@handy-os/contracts';
+import type { AssignedJobCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
-import { dayTimeLabel, plural } from '../lib/format';
+import { plural } from '../lib/format';
 import { Muted } from '../ui/chrome';
 import { WorkSkeleton } from '../ui/skeleton';
 import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
 import { ukDayOf } from '../quote/format';
-import { dayOf, SLOT_WORDS } from './FeedPicks';
 import { QuoteWorkNotice } from './QuoteSent';
 import { WeekStrip } from './WeekStrip';
 
@@ -195,37 +194,6 @@ function AssignedList({
   );
 }
 
-/** Quotes he sent from the Feed that the customer has not answered: his pay, his day, how long it holds. */
-function SentQuotes({ items }: { items: FeedMineView['items'] }) {
-  return (
-    <WorkGroup title="Quoted" count={items.length}>
-      <ul className="hs-stack">
-        {items.map(({ postId, title, district, picks }) => {
-          const offer = picks.yourOffer!;
-          return (
-            <li key={postId} className="hs-stack">
-              <WorkCard>
-                <Thumb url={null} />
-                <div className="hs-work-main">
-                  <h3 className="hs-work-title">{title}</h3>
-                  <p className="hs-tiny hs-mut">
-                    {district ? `${district} · ` : ''}
-                    {dayOf(offer.day)}, {SLOT_WORDS[offer.slot]}
-                  </p>
-                  <p className="hs-tiny">
-                    <b>{formatPence(offer.payPence)}</b> for you · waiting for the customer
-                  </p>
-                  <p className="hs-tiny hs-mut">Holds until {dayTimeLabel(offer.expiresAt)}</p>
-                </div>
-              </WorkCard>
-            </li>
-          );
-        })}
-      </ul>
-    </WorkGroup>
-  );
-}
-
 const TABS = [
   { id: 'todo', label: 'To do' },
   { id: 'waiting', label: 'Waiting' },
@@ -238,12 +206,6 @@ export function HandymanWork() {
   const asked = new URLSearchParams(useSearch()).get('tab');
   const tab: TabId = TABS.find((item) => item.id === asked)?.id ?? 'todo';
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  const mine = useRoute('feedMine', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  // His quotes from the Feed still with the customer: the Feed itself no longer shows them.
-  const sent = (mine.data?.items ?? []).filter(
-    (item) => item.picks.state === 'put_forward' && item.picks.yourOffer,
-  );
-
   if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
   const { toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
@@ -254,12 +216,11 @@ export function HandymanWork() {
   const needYou = toApprove.length;
   const counts: Record<TabId, number> = {
     todo: needYou,
-    waiting: sent.length + quoted.length + withDesk.length + verifying.length,
+    waiting: quoted.length + withDesk.length + verifying.length,
     booked: booked.length,
   };
   const nothing =
     !toApprove.length &&
-    !sent.length &&
     !quoted.length &&
     !booked.length &&
     !verifying.length &&
@@ -317,7 +278,6 @@ export function HandymanWork() {
           )}
           {tab === 'waiting' && (
             <>
-              {sent.length > 0 && <SentQuotes items={sent} />}
               {quoted.length > 0 && (
                 <AssignedList
                   title="With the customer"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { materialsCostPence, receiptOverspendPence } from './materials';
-import { checkOwnPrice, ownMaterialsDeltaPence, priceBand } from './own-price';
+import { priceBand } from './own-price';
 import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS, priceWithFactors } from './price-factors';
 import { lineMaterialsAtMarkup, lineMaterialsCost, priceAtRateCard } from './rate-card';
 
@@ -24,44 +24,13 @@ describe('materials on a line', () => {
   });
 });
 
+// Intent: the founder's ruling of 23 Nov 2026, that the guide band is on labour only.
 describe('the band on labour only', () => {
   it('leaves the materials in the price where they are', () => {
     // £200 of which £50 is materials: 10% of the £150 labour is £15 either way.
     expect(priceBand(20_000, 10, 5_000)).toEqual({ lowPence: 18_500, highPence: 21_500 });
     // With no materials it is the whole price, as before.
     expect(priceBand(20_000, 10)).toEqual({ lowPence: 18_000, highPence: 22_000 });
-    expect(
-      checkOwnPrice({
-        handyPricePence: 20_000,
-        pricePence: 21_600,
-        bandPercent: 10,
-        handyMaterialsPence: 5_000,
-      }),
-    ).toMatchObject({ ok: false, reason: 'above_band' });
-    expect(
-      checkOwnPrice({
-        handyPricePence: 20_000,
-        pricePence: 21_500,
-        bandPercent: 10,
-        handyMaterialsPence: 5_000,
-      }),
-    ).toMatchObject({ ok: true, deltaPence: 1_500 });
-  });
-
-  it('moves with what his changes to the materials do to the price, in whole pounds', () => {
-    expect(ownMaterialsDeltaPence(5_000, 6_270)).toBe(1_300);
-    expect(ownMaterialsDeltaPence(5_000, 0)).toBe(-5_000);
-    expect(priceBand(20_000, 10, 5_000, 1_300)).toEqual({ lowPence: 19_800, highPence: 22_800 });
-    // His labour unmoved: the price is Handy's plus the change, and the labour's move is nothing.
-    expect(
-      checkOwnPrice({
-        handyPricePence: 20_000,
-        pricePence: 21_300,
-        bandPercent: 10,
-        handyMaterialsPence: 5_000,
-        materialsDeltaPence: 1_300,
-      }),
-    ).toMatchObject({ ok: true, deltaPence: 0 });
   });
 });
 

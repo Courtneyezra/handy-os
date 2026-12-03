@@ -8,6 +8,7 @@ import { businesses } from './content/businesses';
 import { cleaning } from './content/cleaning';
 import { propertyManagers } from './content/property-managers';
 import { seasonalGuide } from './content/seasonal-guide';
+import { renderCityLandings } from './pages/city-landing';
 import { renderHome } from './pages/home';
 import { renderLanding } from './pages/landing';
 import { renderNotFound } from './pages/not-found';
@@ -15,15 +16,15 @@ import { renderPrivacy } from './pages/privacy';
 import { siteRoutes } from './routes';
 import { content } from './seo/content';
 import { renderLlmsFullTxt, renderLlmsTxt } from './seo/llms';
-import { renderCityHub, renderJobSuburb, renderServiceCity, renderSitemapXml } from './seo/render';
+import { renderJobSuburb, renderServiceCity, renderSitemapXml } from './seo/render';
 import { PUBLISHED_TRADES, ROLLOUT, isTradePublished } from './seo/rollout';
 
 const LOGO_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#F5A623"/><path d="M10 8h3.6v6.2h4.8V8H22v16h-3.6v-6.6h-4.8V24H10z" fill="#1B2A4A"/></svg>';
 
 /** Every file of the website, by its path under the web root. */
-export function buildSite(): Map<string, string> {
-  const files = new Map<string, string>();
+export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
+  const files = new Map<string, string | Uint8Array>();
   const page = (path: string, html: string): void => {
     files.set(path === '' ? 'index.html' : `${path}/index.html`, html);
   };
@@ -62,9 +63,12 @@ export function buildSite(): Map<string, string> {
       }),
     );
 
+  const landings = await renderCityLandings();
+  for (const { path, html } of landings.pages) page(path, html);
+  for (const [path, body] of landings.files) files.set(path, body);
+
   for (const city of content.listCities()) {
     if (!PUBLISHED_TRADES.has(city.slug)) continue;
-    page(city.slug, renderCityHub(city.slug).html);
     for (const service of content.listServices()) {
       page(
         `${city.slug}/${service.slug}`,

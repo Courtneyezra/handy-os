@@ -559,7 +559,7 @@ describe('the record of what stopped a booking', () => {
     expect(errors).toEqual([]);
   });
 
-  it('names the step: the price, the address, Handy’s price and a named offer', async () => {
+  it('names the step: the price, the address and Handy’s price', async () => {
     const { token, versionId } = await quoted();
     expect((await post(path('price', token), { gift: randomUUID() })).status).toBe(409);
     const address = { line1: '7 Fiction Row', town: 'Edinburgh', postcode: 'EH1 1AA' };
@@ -568,16 +568,11 @@ describe('the record of what stopped a booking', () => {
     const early = await post(path('serviceAddress', token), address);
     expect(await early.json()).toEqual({ error: 'not_booked' });
     expect((await post(path('bookInstant', token), { paymentOption: 'later' })).status).toBe(422);
-    const offer = await post(path('bookOffer', token).replace(':offerId', randomUUID()), {
-      paymentOption: 'deposit_then_balance',
-    });
-    expect(await offer.json()).toEqual({ error: 'offer_gone' });
     expect(await stopped(versionId)).toEqual([
       refusal('price', 'gift_unavailable'),
       refusal('address', 'invalid'),
       refusal('address', 'not_booked'),
       refusal('instant', 'invalid'),
-      refusal('offer', 'offer_gone'),
     ]);
     // Ids and closed words only: nothing typed reaches the record, which cannot be erased.
     expect(JSON.stringify(await interactions(versionId))).not.toMatch(/Fiction|Edinburgh|EH1/);

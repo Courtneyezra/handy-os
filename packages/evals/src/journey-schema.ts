@@ -239,10 +239,10 @@ export interface Checkpoint {
   feedComments?: number;
   /**
    * What the beat's handyman can do with the job on its post (customer picks, 21 Nov 2026): claim it at
-   * Handy's price (a paid instant booking), put himself forward with his own price and date (a job open
-   * for offers), or nothing (it is not for him, or it is taken).
+   * Handy's price (a paid instant booking), time it blind (nobody has booked it), or nothing (it is not
+   * for him, or it is taken).
    */
-  feedAction?: 'claim' | 'offer' | 'none';
+  feedAction?: 'claim' | 'time' | 'none';
   /**
    * What the customer's price page offers after the beat: Handy's price, bookable at once as the first
    * available handyman (`instant`), or Handy's guide range with no bookable price, named offers only (`guide`).
@@ -497,7 +497,7 @@ export const JOURNEY_FIXTURES = [
   'picks-confident',
   /** Customer picks: the same cast, and a job whose scope is not confident, so its page shows a guide range. */
   'picks-unclear',
-  /** Customer picks: a paid instant booking two days out, claimed from the Feed by Dev, and the same cast. */
+  /** Customer picks: a paid instant booking two days out that Dev holds, his time to hand it back over, and the same cast. */
   'picks-claimed',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
@@ -1170,8 +1170,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: payoutRun must be reconciled, unreconciled or none`);
           if (c.deductionStatement !== undefined && !['issued', 'none'].includes(c.deductionStatement))
             problems.push(`${cat}: deductionStatement must be issued or none`);
-          if (c.feedAction !== undefined && !['claim', 'offer', 'none'].includes(c.feedAction))
-            problems.push(`${cat}: feedAction must be claim, offer or none`);
+          if (c.feedAction !== undefined && !['claim', 'time', 'none'].includes(c.feedAction))
+            problems.push(`${cat}: feedAction must be claim, time or none`);
           if (c.priceShown !== undefined && !['instant', 'guide'].includes(c.priceShown))
             problems.push(`${cat}: priceShown must be instant or guide`);
           if (c.outcomeTold !== undefined && !(OFFER_OUTCOMES as readonly string[]).includes(c.outcomeTold))

@@ -39,7 +39,6 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
-import type { SkeletonReveal } from './Skeleton';
 import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -65,8 +64,6 @@ function show(
     storedGift?: string | null;
     pace?: typeof FAST;
     api?: FakeApi;
-    /** The first-open reveal; none unless a test asks for one. */
-    reveal?: SkeletonReveal | null;
   } = {},
 ): Shown {
   const api = options.api ?? fakeApi(page);
@@ -93,7 +90,6 @@ function show(
         loadWallet={options.wallet?.load}
         live={{ intro: false, gift }}
         pace={options.pace ?? SLOW}
-        reveal={options.reveal ?? null}
       />
     );
   }
@@ -150,43 +146,6 @@ describe('loading', () => {
     expect(api.opens).toBe(1);
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
-  });
-
-  const REVEAL = { tickMs: 80, lobbyMs: 200, minMs: 400 };
-  const HELD = { tickMs: 60_000, lobbyMs: 60_000, minMs: 60_000 };
-
-  it('plays a staged reveal on the first open, held past a quick load: ready, then the handymen, then the quote', async () => {
-    const { api } = show(EXPRESS_VIEW, { firstVisit: true, reveal: REVEAL });
-    const skeleton = () => document.querySelector('.ex-skeleton');
-    expect(skeleton()).toHaveAttribute('data-stage', '0');
-    expect(skeleton()).toHaveTextContent('Pricing your job');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
-    // The quote has loaded, but the skeleton stays up until its reveal is played.
-    await waitFor(() => expect(api.opens).toBe(1));
-    expect(skeleton()).not.toBeNull();
-    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '1'));
-    expect(skeleton()).toHaveTextContent('Ready to book now');
-    expect(skeleton()).not.toHaveTextContent('More prices coming');
-    await waitFor(() => expect(skeleton()).toHaveAttribute('data-stage', '2'));
-    expect(skeleton()).toHaveTextContent('More prices coming');
-    await ready();
-    expect(skeleton()).toBeNull();
-    // The skeleton's time is reported once the quote shows: at least the reveal.
-    await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
-    const shown = api.interactions.find((i) => i.name === 'skeleton_ms') as { ms: number };
-    expect(shown.ms).toBeGreaterThanOrEqual(REVEAL.minMs - 20);
-  });
-
-  it('never holds a return from paying, or a link opened before, for the reveal', async () => {
-    show(EXPRESS_VIEW, { firstVisit: true, returned: true, reveal: HELD });
-    await screen.findByRole('heading', { name: 'Hi Priya,' });
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
-    cleanup();
-    show(EXPRESS_VIEW, { firstVisit: false, reveal: HELD });
-    // Not a first open: the skeleton shows its last stage at once and leaves with the load.
-    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('data-stage', '2');
-    await ready();
-    expect(document.querySelector('.ex-skeleton')).toBeNull();
   });
 });
 
@@ -345,6 +304,33 @@ describe('the business’s example work', () => {
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
     expect(within(gallery).queryByText('A floor laid')).not.toBeInTheDocument();
     expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+  });
+
+  it('lists the jobs straight under the insurer’s cover, with no one-visit badge', async () => {
+    // The founder's ruling of 3 December 2026: the line items sit under the insurance badge, and the
+    // "All done in one visit" badge goes.
+    show(
+      expressView({
+        trust: {
+          insured: '£2M public liability',
+          insurance: {
+            insurer: 'AXA',
+            validFrom: '2026-01-01',
+            validUntil: '2027-01-01',
+            limits: ['£2m public liability'],
+          },
+        },
+      }),
+    );
+    await ready();
+    const card = screen.getByRole('region', { name: 'Your price' });
+    const cover = within(card).getByText('· underwritten by AXA');
+    const jobs = within(card).getByRole('list', { name: 'The jobs on your quote' });
+    const between = document.createRange();
+    between.setStartAfter(cover);
+    between.setEndBefore(jobs);
+    expect(between.toString()).toBe('');
+    expect(card).not.toHaveTextContent('All done in one visit');
   });
 
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
@@ -2194,7 +2180,6 @@ describe('pricing is identical across every presentation variation (section 4)',
     expect(screen.queryByText(/Soonest:/)).toBeNull();
     expect(screen.queryByText(/The soonest date is/)).toBeNull();
     expect(screen.queryByText(/Days Alex is nearby:/)).toBeNull();
-    expect(screen.queryByText('All done in one visit')).toBeNull();
     await act(async () => {
       release();
       await pending;

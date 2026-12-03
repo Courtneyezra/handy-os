@@ -32,6 +32,15 @@ describe('one day', () => {
     });
   });
 
+  // Keeping room in each day changes what fits, never how full he is read to be: no price moves.
+  it('takes the room between jobs off what fits, and counts only the work as booked', () => {
+    expect(resolveDay(facts({ taken: { am: 120, pm: 0 }, between: { am: 45, pm: 0 } }), NOW)).toMatchObject({
+      freeMinutes: { am: 75, pm: 240 },
+      availableMinutes: 480,
+      bookedMinutes: 120,
+    });
+  });
+
   it('nothing opens a day with no typed day and no standing day', () => {
     expect(resolveDay(facts({ standing: null }), NOW)).toMatchObject({ offered: false, basis: 'nothing' });
   });

@@ -6,7 +6,7 @@
  * on the terms shown before she confirms; adding photos or videos for the handyman; and messaging
  * the team. Nothing here is worked out on the page: every rule is the API's answer on the view.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { HANDY_AI_WINDOW_DAYS as WITHIN_DAYS, type QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, ChevronDown, MapPin, MessageCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -18,7 +18,6 @@ import { YourPhotos } from '../express/YourPhotos';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
-import { HANDY_AI_WINDOW_DAYS as WITHIN_DAYS } from '../picks/WeekWindow';
 import './portal.css';
 
 export function Portal({

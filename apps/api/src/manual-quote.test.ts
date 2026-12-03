@@ -28,7 +28,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   setContractorProfile,
-  startPicksClocks,
+  raiseIfNothingToBook,
   vetHandyman,
   reportProgress,
   proposeExtraWork,
@@ -433,7 +433,7 @@ it('uses existing job receipts, not foreign or pending ones, and notifies an ass
   expect(exceptions[0]?.count).toBe(1);
 });
 
-it('plays the V1 manual quote journey under customer picks: Ben prices it, she books it, Sam claims it', async () => {
+it('plays the V1 manual quote journey under customer picks: Ben prices it, she books it, and it is booked to Sam', async () => {
   const journey = loadV1Journeys().journeys.find((j) => j.id === 'ben-manual-quote-to-deposit');
   expect(journey).toBeDefined();
   const providers = createFakeProviders();
@@ -551,7 +551,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
         quoted = true;
         await withBusiness(t.db, seeded.first, async (scope) => {
           if ((await postJobToFeed(scope, jobId, NOW)) === 'posted')
-            await startPicksClocks(scope, jobId, NOW);
+            await raiseIfNothingToBook(scope, jobId, NOW);
         });
       } else if (beat.do === 'open_quote') {
         const view = await page();
@@ -598,26 +598,6 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
         );
         expect(paid[0]?.amount).toBe(picks.instant!.depositPence);
         booked = true;
-      } else if (beat.do === 'handyman_claim') {
-        const [post] = await t.admin<{ id: string }>(
-          'select id from feed_posts where business_id = $1 and job_id = $2',
-          [seeded.first.businessId, jobId],
-        );
-        const claimed = await api.fetch(
-          new Request(ORIGIN + API_ROUTES.feedClaim.path.replace(':postId', post!.id), {
-            method: 'POST',
-            headers: {
-              authorization: 'Bearer handyman',
-              [BUSINESS_HEADER]: seeded.first.businessId,
-              'content-type': 'application/json',
-            },
-            body: '{}',
-          }),
-        );
-        expect([claimed.status, claimed.status === 200 ? null : await claimed.clone().text()]).toEqual([
-          200,
-          null,
-        ]);
       } else throw new Error(`unsupported manual quote beat ${beat.do}`);
       const messages = providers.messaging.sent
         .slice(sentBefore)
@@ -649,7 +629,7 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
                   : shown.mode === 'guide'
                     ? ('guide' as const)
                     : null,
-                namedOffers: shown.offers.map((o) => o.handyman.firstName),
+                namedOffers: [],
                 shown: '',
               },
             }

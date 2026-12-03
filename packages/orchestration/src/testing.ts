@@ -6,7 +6,7 @@ import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
-import { setStandingDay, ukDay, type LatLng } from '@handy-os/scheduling';
+import { setStandingDay, type LatLng } from '@handy-os/scheduling';
 import { setContractorProfile } from './profiles';
 // ---------------------------------------------------------------- invented people and jobs
 
@@ -173,40 +173,6 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
     });
     if (job.priced) await priceTestJob(scope, jobId, job.minutes ?? 60);
     return jobId;
-  });
-}
-
-/**
- * Offers alerts a handyman has already had today, on other jobs that are not this test's: each a row
- * and its event, as `choosePicksAlerts` records them, so the daily cap counts them.
- */
-export async function recordEarlierOfferAlerts(
-  db: Database,
-  business: BusinessContext,
-  input: { partyId: string; onJobId: string; count: number; now: Date },
-): Promise<void> {
-  await withBusiness(db, business, async (scope) => {
-    for (let i = 0; i < input.count; i += 1) {
-      const id = randomUUID();
-      const subjectId = randomUUID();
-      await scope.tx.insert(schema.picksAlerts).values({
-        id,
-        businessId: scope.businessId,
-        jobId: input.onJobId,
-        contractorPartyId: input.partyId,
-        kind: 'offers',
-        subjectId,
-        day: ukDay(input.now),
-        createdAt: input.now,
-      });
-      await appendEvent(scope, {
-        type: 'picks_alert.chosen',
-        actor: FIXTURE,
-        subjectId: id,
-        payload: { jobId: input.onJobId, contractorPartyId: input.partyId, kind: 'offers', subjectId },
-        idempotencyKey: `test:picks_alert.chosen:${id}`,
-      });
-    }
   });
 }
 

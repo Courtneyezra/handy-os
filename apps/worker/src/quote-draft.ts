@@ -211,6 +211,7 @@ export function quotingLane(
   client: DeskModel,
   locatePostcode: (postcode: string) => EnquiryLocation | null = () => null,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
+  now?: () => Date,
 ): QuotingLane {
   return {
     jobIdOf: (file: CaseFile) => jobIdOf(db, context, file.id),
@@ -235,7 +236,7 @@ export function quotingLane(
             llm: asQuotingModel(client),
             runner: asEstimatorRunner(client),
             assertCurrent,
-            quoteAgent: { client, vroom: configuredVroom() },
+            quoteAgent: { client, vroom: configuredVroom(), now },
           },
         ),
     },

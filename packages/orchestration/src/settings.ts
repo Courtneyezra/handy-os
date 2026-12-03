@@ -122,6 +122,35 @@ export async function setOfferTimeoutMinutes(
   return { changed };
 }
 
+/** One hour for a handyman to hand back a job a payment booked him: the approved plan's figure. */
+export const DEFAULT_HAND_BACK_MINUTES = 60;
+export const HAND_BACK_SETTING = 'picks.hand_back_minutes';
+/** Shorter than five minutes gives him no real chance; longer than a day leaves her handyman unsettled. */
+export const HAND_BACK_MINUTES_RANGE = { min: 5, max: 1440 } as const;
+
+/** How long he has to hand back, in clock minutes. A missing or unreadable row is the default. */
+export async function readHandBackMinutes(scope: BusinessScope): Promise<number> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, HAND_BACK_SETTING)));
+  const { min, max } = HAND_BACK_MINUTES_RANGE;
+  return wholeFrom(row?.value, DEFAULT_HAND_BACK_MINUTES, min, max);
+}
+
+/** Set how long a handyman booked from now on has to hand the job back. */
+export async function setHandBackMinutes(
+  scope: BusinessScope,
+  minutes: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const { min, max } = HAND_BACK_MINUTES_RANGE;
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < min || minutes > max)
+    throw new MatchingSettingError(`${HAND_BACK_SETTING} is a whole number of minutes from ${min} to ${max}`);
+  const { changed } = await writeSetting(scope, { key: HAND_BACK_SETTING, value: minutes, by });
+  return { changed };
+}
+
 /** The day-plan settings for this business. A missing or unreadable row is the default, never an error. */
 export async function readDayPlanSettings(scope: BusinessScope): Promise<RoutingSettings> {
   const keys = Object.values(ROUTING_SETTING_KEYS);

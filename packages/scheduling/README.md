@@ -24,8 +24,21 @@ That function owns the split rules; each half holds at most four hours of work. 
 holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
+A half day holding a job keeps room before another: `scheduling.between_jobs_minutes` (45 unless
+set, 0 to 240) comes off that half's free minutes for each booking or live hold already in it, so a
+second job needs its own minutes plus that room and a job alone in its half needs none. A morning
+holding a 2-hour job offers a second of up to 75 minutes. A full-day booking keeps the room in both
+halves. A quote whose price includes a materials collection trip (`includesCollectionTrip` in
+`@handy-os/quoting`) takes `scheduling.collection_minutes` (30 unless set, 0 to 240) of diary time on
+top of its time on site, and its price does not change (`collectionTripMinutes`; `jobNeeds` includes
+it). Neither setting moves a booking already made: a place whose job gets shorter keeps its days and a
+payment keeps the day held for it, while a new place, or one whose job grows, must leave the room.
+Proved by `src/capacity.test.ts`, `src/bookings.test.ts`, `apps/api/src/quote-page.test.ts` and
+`apps/api/src/picks-kept-lines.test.ts`.
+
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
-denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude holds
+denominator on fully booked days. The room kept between jobs is in neither as booked time, so it
+counts as no demand. `capacityOverDays` accepts `bookedOnly: true` to exclude holds
 from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
@@ -94,8 +107,8 @@ empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
 `confirmBooking` queues the customer's confirmation (`booking.confirm_notice`) as it books, so
 every way of booking a visit tells her the handyman's first name, the first booked day and the
 arrival window of the slot she chose. The window is the one the quote page sold her
-(`arrivalWords`), even where his own hours make his half of the day start earlier. A handyman's
-claim that books her day sends that one message and no separate notice of his name. A booking
+(`arrivalWords`), even where his own hours make his half of the day start earlier. A payment or a
+handyman's claim that books her day sends that one message and no separate notice of his name. A booking
 imported at the cutover gets no confirmation, and a change of date sends no new one.
 
 `booking.reminder_run` is due at 6pm UK the day before the day it names. It queues one

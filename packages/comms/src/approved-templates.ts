@@ -69,12 +69,14 @@ export async function resolveApprovedTemplate(scope: BusinessScope, ref: Templat
   for (const [slot, kind] of Object.entries(approved.variables)) {
     const supplied = ref.variables?.[slot];
     const trimmed = typeof supplied === 'string' ? supplied.trim() : '';
+    // WhatsApp refuses a value with a line break, a tab or a long run of spaces (Twilio error 21656).
+    // The customer's-words check comes first: a line break is one of its signs.
     const value =
       kind === 'job' &&
       !quotesCustomer(approved.body, slot) &&
       carriesCustomerWords(trimmed, said, isTopic(approved.body, slot))
         ? ''
-        : trimmed;
+        : trimmed.replace(/\s+/g, ' ');
     variables[slot] =
       kind === 'name'
         ? (knownName(value) ?? 'there')

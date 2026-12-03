@@ -18,7 +18,6 @@ import {
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
   type QuoteBookInstantRequest,
-  type QuoteBookOfferRequest,
   type QuotePageInteraction,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
@@ -78,14 +77,12 @@ export interface QuoteClient {
   cancelBooking?(request: QuoteCancelBookingRequest): Promise<QuotePageView>;
   /** Look for dates in the next window out. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
-  /** The customer-picks model: Handy's price or guide, and the named offers so far. Starts nothing. */
+  /** The customer-picks model: Handy's price or guide, and what is booked. Starts nothing. */
   picks?(declined?: readonly string[]): Promise<QuotePicksView>;
   /** Book Handy's price as the first available handyman: the day is held and the one payment starts. */
   bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
   /** The same, paid in the device wallet. */
   bookInstantWallet?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteWalletCheckoutStarted>;
-  /** Book a named handyman on his offer: his held day is the job's, and the one payment starts. */
-  bookOffer?(offerId: string, request: Omit<QuoteBookOfferRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
 }
 
 export interface QuoteClientOptions {
@@ -136,14 +133,10 @@ export function createQuoteClient({
     route: keyof typeof QUOTE_PAGE_ROUTES,
     answer: Shape<T>,
     init: RequestInit = {},
-    offerId = '',
     query = '',
     sent?: Promise<Response>,
   ): Promise<T> => {
-    const path =
-      QUOTE_PAGE_ROUTES[route]
-        .replace(':token', encodeURIComponent(token))
-        .replace(':offerId', encodeURIComponent(offerId)) + query;
+    const path = QUOTE_PAGE_ROUTES[route].replace(':token', encodeURIComponent(token)) + query;
     let response: Response;
     try {
       response = await (sent ??
@@ -180,7 +173,7 @@ export function createQuoteClient({
       ask('holdDateChange', DateChangeHold, { method: 'POST', body: JSON.stringify(body) }),
     confirmDateChange: (body) =>
       ask('confirmDateChange', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
-    open: () => ask('open', QuotePageView, { method: 'POST' }, '', '', takeEarlyOpen(token, baseUrl)),
+    open: () => ask('open', QuotePageView, { method: 'POST' }, '', takeEarlyOpen(token, baseUrl)),
     view: () => ask('view', QuotePageView),
     checkout: (body) => ask('checkout', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),
     refresh: () => ask('refresh', QuotePageView, { method: 'POST' }),
@@ -209,7 +202,6 @@ export function createQuoteClient({
         'picks',
         QuotePicksView,
         {},
-        '',
         declined.length ? `?declined=${encodeURIComponent(declined.join(','))}` : '',
       ),
     bookInstant: (body) =>
@@ -219,8 +211,6 @@ export function createQuoteClient({
         method: 'POST',
         body: JSON.stringify({ ...body, wallet: true }),
       }),
-    bookOffer: (offerId, body) =>
-      ask('bookOffer', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }, offerId),
     interaction: async (body) => {
       await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
     },

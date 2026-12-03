@@ -1,17 +1,17 @@
 {
   "id": "e2e-whatsapp-text-to-diary",
-  "title": "A WhatsApp enquiry goes to a booked day in the diary of the handyman who claims it",
+  "title": "A WhatsApp enquiry goes to a booked day in the diary of the handyman it is booked to",
   "kind": "regression",
   "persona": {
     "name": "Robin Example",
     "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
     "style": "Short, plain messages."
   },
-  "note": "Founder's end-to-end request, 13 Nov 2026: one input type, then the whole chain to his diary, with his edit on the way. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The handyman's edit on the way is gone with his approval. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1.",
+  "note": "Founder's end-to-end request, 13 Nov 2026: one input type, then the whole chain to his diary, with his edit on the way. Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. The handyman's edit on the way is gone with his approval. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1. Revised 3 December 2026 for booking straight in (the captain's approval): the payment books the paid day to the handyman whose diary holds it, so no claim is played.",
   "stages": [
     {
       "id": "enquiry-to-diary",
-      "title": "From the first message to a booked day in the diary of the handyman who claims it",
+      "title": "From the first message to a booked day in the diary of the handyman it is booked to",
       "beats": [
         {
           "do": "customer",
@@ -56,10 +56,18 @@
           "checkpoints": [
             {
               "id": "wa-booked",
-              "title": "The customer picks a day and pays the deposit at Handy's price: the job is booked, with no handyman holding it yet",
+              "title": "The customer picks a day and pays the deposit at Handy's price: the job is booked",
               "booked": true,
-              "quote": "accepted",
-              "handymanHolds": false
+              "quote": "accepted"
+            },
+            {
+              "id": "wa-booked-into-diary",
+              "title": "It is booked straight into Dev's diary, and the customer is told his name",
+              "heldBy": "Dev",
+              "booked": true,
+              "replied": true,
+              "says": ["\\bDev\\b"],
+              "rulings": [276]
             }
           ]
         },
@@ -68,26 +76,11 @@
           "handyman": "Dev",
           "checkpoints": [
             {
-              "id": "wa-claimable",
-              "title": "Dev sees the paid job on his Feed to claim, at Handy's price and on their day",
+              "id": "wa-his-on-the-feed",
+              "title": "Dev sees the paid job on his Feed as booked, paid his share of Handy's price, with nothing to claim",
               "feedPost": true,
-              "feedAction": "claim"
-            }
-          ]
-        },
-        {
-          "do": "handyman_claim",
-          "handyman": "Dev",
-          "checkpoints": [
-            {
-              "id": "wa-claimed-into-diary",
-              "title": "Dev claims it, the booked day is his, and the customer is told his name",
-              "heldBy": "Dev",
-              "booked": true,
-              "replied": true,
-              "says": ["\\bDev\\b"],
-              "payShareOf": "handy_price",
-              "rulings": [276]
+              "feedAction": "none",
+              "payShareOf": "handy_price"
             }
           ]
         }

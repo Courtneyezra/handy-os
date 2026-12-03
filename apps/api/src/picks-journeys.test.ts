@@ -65,6 +65,7 @@ import {
 } from '@handy-os/evals';
 import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
 import { raiseUnassigned } from '@handy-os/desk';
+import { HANDYMAN_NOTICE_TEMPLATE, notifyHandyman } from '@handy-os/comms';
 import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
@@ -74,42 +75,33 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import {
-  alertNoOffers,
   alertUnclaimed,
   barredUntil,
-  benOwnsJob,
   choosePicksAlerts,
   closeInstantCheckout,
-  closeOffersWindow,
+  dropClaim,
   lapseOffer,
   memoryObjectStore,
-  pickOffer,
-  PicksBookRefusal,
   postJobToFeed,
-  quotePicksView,
   runDayMove,
-  startPicksClocks,
+  raiseIfNothingToBook,
+  setHandBackMinutes,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { addTestHandyman, recordEarlierOfferAlerts } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
+  approveOrEditQuote,
+  draftAgentQuote,
   guideRangeOf,
   judgeInstantPrice,
-  instantPriceOf,
+  loadQuoteForJob,
   loadQuoteVersion,
   overrideInstantPrice,
   retryApprovedQuoteLink,
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import {
-  addDays,
-  holdOfferSlot,
-  quoteDiary,
-  retryBookingConfirmation,
-  setStandingDay,
-  ukDay,
-} from '@handy-os/scheduling';
+import { holdSlot, retryBookingConfirmation, setStandingDay, ukDay } from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -124,6 +116,8 @@ const DAY = 86_400_000;
 const BY = systemActor('picks-journey');
 /** The job, in Beeston; the handymen live round it, and Nina in London. */
 const BEESTON = { latitude: 52.9254, longitude: -1.2155 };
+/** About two thirds of a mile north of her job. */
+const UP_THE_ROAD = { latitude: 52.9354, longitude: -1.2155 };
 const LONDON = { latitude: 51.5072, longitude: -0.1276 };
 const SKILLS = ['plumbing', 'shelving'];
 const CUSTOMER_PHONE = '+447700900712';
@@ -136,6 +130,7 @@ const WAITING: Record<string, string> = {};
 /** The app's public origin, so a handyman's alert carries the Feed's full link. */
 const APP_ORIGIN = 'https://app.handy.example.invalid';
 /** A stand-in ContentSid: the door plays the alert template as if Meta had approved it. */
+const NOTICE_SID = 'HX00000000000000000000000000000002';
 const ALERT_SID = `HX${'7'.repeat(32)}`;
 
 interface Cast {
@@ -202,7 +197,6 @@ type PicksDoor = JourneyDoor & {
     runQueue: () => Promise<void>;
     claim: (as: string) => Promise<Response>;
     drop: (as: string) => Promise<Response>;
-    putForward: (as: string, day: string) => Promise<Response>;
     /** Ben, at the desk. */
     desk: (key: ApiRouteKey, params: Record<string, string>, body: unknown) => Promise<Response>;
     handymanId: (first: string) => string;
@@ -298,7 +292,7 @@ function picksDoor(
             if (p.jobId !== jobId) break;
             await scoped(async (scope) => {
               if ((await postJobToFeed(scope, p.jobId!, now)) === 'posted')
-                await startPicksClocks(scope, p.jobId!, now);
+                await raiseIfNothingToBook(scope, p.jobId!, now);
             });
             break;
           case 'quote.send_link':
@@ -324,15 +318,6 @@ function picksDoor(
               now,
             });
             break;
-          case 'picks.no_offer_alert':
-            await scoped((scope) => alertNoOffers(scope, p.jobId!, now));
-            break;
-          case 'picks.offers_close':
-            await scoped((scope) => closeOffersWindow(scope, p.jobId!, now));
-            break;
-          case 'picks.ben_owns':
-            await scoped((scope) => benOwnsJob(scope, p.jobId!, now));
-            break;
           case 'picks.unclaimed':
             await scoped((scope) => alertUnclaimed(scope, p.claimId!, now));
             break;
@@ -342,7 +327,7 @@ function picksDoor(
           case 'picks.alert': {
             const input = {
               jobId: p.jobId!,
-              kind: p.kind as 'claimable' | 'offers',
+              kind: p.kind as 'claimable',
               subjectId: p.subjectId!,
             };
             const chosen = await scoped((scope) => choosePicksAlerts(scope, input, now));
@@ -359,15 +344,25 @@ function picksDoor(
                 kind: p.kind as PicksCustomerNoticeKind,
                 subjectId: p.subjectId!,
               },
-              {
-                providers,
-                now: () => now,
-                instantPrice: async (scope, jobId) => (await instantPriceOf(scope, jobId)).instant,
-              },
+              { providers, now: () => now },
             );
             break;
           case 'customer.handyman_assigned':
             await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
+            break;
+          case 'handyman.notify':
+            if (p.kind !== 'booked') break;
+            await notifyHandyman(
+              t.db,
+              business,
+              {
+                jobId: p.jobId!,
+                contractorPartyId: p.contractorPartyId!,
+                kind: 'booked',
+                idempotencyKey: `handyman.booked:${p.subjectId}`,
+              },
+              { providers, now: () => now },
+            );
             break;
           case 'booking.confirm_notice':
             if (!(await isThisJobs(p.bookingId!))) break;
@@ -432,23 +427,9 @@ function picksDoor(
       lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
     if (view.guide)
       lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
-    for (const offer of view.offers) {
-      // His completed jobs, and his base to the job to a tenth of a mile (the cast has none finished).
-      expect(offer.handyman.jobsDone).toBe(0);
-      expect(offer.handyman.distanceMiles).not.toBeNull();
-      expect(Math.round(offer.handyman.distanceMiles! * 10) / 10).toBe(offer.handyman.distanceMiles);
-      lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
-      lines.push(
-        offer.handyman.newToHandy
-          ? 'New to Handy. ID and insurance checked. Covered by the Handy guarantee.'
-          : `Rated ${offer.handyman.rating!.toFixed(1)}`,
-      );
-      lines.push(`Free extra: ${offer.freeExtra}`);
-    }
-    if (view.pricesComing) lines.push('Prices from our handymen are on their way');
     return {
       offers: view.instant ? 'instant' : view.mode === 'guide' ? 'guide' : null,
-      namedOffers: view.offers.map((o) => o.handyman.firstName),
+      namedOffers: [],
       shown: lines.join('\n'),
     };
   }
@@ -476,40 +457,17 @@ function picksDoor(
     const post = posts.find((p) => p.id === row?.id) ?? null;
     if (!post) return { post: null, observed: null };
     const picks = post.picks ?? null;
-    if (picks) {
-      // The offer form starts on his soonest free day, from his own diary; only an offer has one.
-      if (picks.action === 'offer') {
-        // His pay at every whole pound he may offer, for the form's live "for you".
-        expect(picks.band.payByPound).toHaveLength((picks.band.maxPence - picks.band.minPence) / 100 + 1);
-        expect(picks.soonest, 'his soonest day for the offer form').not.toBeNull();
-        expect(picks.soonest!.day > ukDay(new Date())).toBe(true);
-        // His free days to choose from, soonest first: the first is the soonest, over a few days at most.
-        expect(picks.days![0]).toEqual(picks.soonest);
-        expect([...picks.days!].sort((a, b) => a.day.localeCompare(b.day))).toEqual(picks.days);
-        expect(new Set(picks.days!.map((free) => free.day)).size).toBeLessThanOrEqual(5);
-      } else {
-        expect(picks.soonest).toBeNull();
-        expect(picks.days).toEqual([]);
-        expect(picks.band.payByPound).toBeNull();
-      }
-      // A paid job shows him his pay, never the price the customer paid.
-      if (picks.state === 'claimable' || picks.state === 'claimed') {
-        expect(picks.handyPricePence).toBeNull();
-        // Nor anything it could be worked back from: no range round it, and no suggestion.
-        expect(picks.band).toMatchObject({ minPence: 0, maxPence: 0 });
-        expect(picks.suggest).toBeNull();
-        expect(picks.handyPayPence).toBeGreaterThan(0);
-      }
-    }
+    // A paid job shows him his pay, never the price the customer paid; an unbooked one no day.
+    if (picks?.state === 'claimable' || picks?.state === 'claimed')
+      expect(picks.handyPayPence).toBeGreaterThan(0);
+    if (picks?.action === 'time') expect(picks.day).toBeNull();
     const shown = [
       post.title,
       post.district,
       ...post.parts.map((p) => p.title),
-      // A paid job to claim shows his pay; a job open for offers, Handy's price his band is round.
+      // A paid job to claim shows his pay; an unbooked one, about what it would pay him.
       picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
-      picks?.action === 'offer' && picks.handyPricePence !== null
-        ? `£${(picks.handyPricePence / 100).toFixed(0)}`
-        : null,
+      picks?.action === 'time' ? `Around £${Math.round(picks.handyPayPence / 100)}` : null,
       picks?.urgent ? 'URGENT' : null,
       picks?.day ?? null,
     ]
@@ -558,30 +516,13 @@ function picksDoor(
 
   async function handymanFacts(name: string) {
     const partyId = handymen.get(name)!;
-    const [offer] = await t.admin<{ status: string; outcome: string | null; held: boolean }>(
-      `select o.status, o.outcome,
-              (b.status = 'held' and b.offer_hold and b.hold_expires_at > $3) as held
-         from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
-        where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $4
-        order by o.made_at desc limit 1`,
-      [business.businessId, jobId, new Date(), partyId],
-    );
     const bar = await scoped((scope) => barredUntil(scope, partyId, new Date()));
     const lead = await leadName();
     let payShareOf: BeatObservation['payShareOf'] = null;
     if (lead && same(lead, name)) {
-      const [version] = await t.admin<{ own: boolean }>(
-        `select (v.pricing ? 'ownPrice') as own from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-          where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
-        [business.businessId, jobId],
-      );
-      payShareOf = version?.own ? 'own_price' : 'handy_price';
+      payShareOf = 'handy_price';
     }
     return {
-      offerSlotHeld: !!offer?.held,
-      outcomeTold: (offer?.status === 'standing'
-        ? null
-        : (offer?.outcome ?? null)) as BeatObservation['outcomeTold'],
       claimBarred: bar !== null,
       payShareOf,
     };
@@ -594,7 +535,8 @@ function picksDoor(
     return true;
   }
 
-  async function seedCast(): Promise<void> {
+  /** A payment books the nearest diary, so each paid fixture says who lives nearest; the rest tie. */
+  async function seedCast(nearest: string | null): Promise<void> {
     for (const member of CAST) {
       const partyId = await addTestHandyman(t.db, business, {
         skills:
@@ -603,7 +545,12 @@ function picksDoor(
             : options.drafted
               ? [...SKILLS, 'door_fitting']
               : SKILLS,
-        base: member.far || options.noneFits === 'area' ? LONDON : BEESTON,
+        base:
+          member.far || options.noneFits === 'area'
+            ? LONDON
+            : nearest && firstName(member.name) !== nearest
+              ? UP_THE_ROAD
+              : BEESTON,
         radiusMiles: 10,
         rating: member.rating ?? null,
         days: [0, 1, 2, 3, 4, 5, 6],
@@ -815,19 +762,6 @@ function picksDoor(
       runQueue,
       claim: async (as) => call('feedClaim', as, { postId: await postId() }, {}),
       drop: async (as) => call('feedDrop', as, { postId: await postId() }, {}),
-      putForward: async (as, day) => {
-        const [version] = await t.admin<{ handy: number }>(
-          `select v.total_pence as handy from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-            where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
-          [business.businessId, jobId],
-        );
-        return call(
-          'feedPutForward',
-          as,
-          { postId: await postId() },
-          { pricePence: version!.handy, day, slot: 'am', extra: 'Bleed the radiators' },
-        );
-      },
       desk: async (key, params, body) => call(key, 'operator', params, body),
       handymanId: (first) => handymen.get(first)!,
       ownDiary: async (first) => {
@@ -855,7 +789,9 @@ function picksDoor(
     }),
     async prepare(journey) {
       payments = createFakePaymentProvider({ now: () => new Date() });
-      await seedCast();
+      await seedCast(
+        journey.fixture === 'picks-claimed' ? 'Dev' : journey.fixture === 'picks-confident' ? 'Joel' : null,
+      );
       if (options.nobodyVetted)
         await scoped((scope) =>
           vetHandyman(
@@ -866,21 +802,16 @@ function picksDoor(
         );
       await scoped(async (scope) => {
         await writeSetting(scope, { key: 'app.public_origin', value: APP_ORIGIN, by: BY });
-        // The founder has had the alert template approved and configured its ContentSid.
+        // The founder has had the alert and notice templates approved and configured their ContentSids.
         await writeSetting(scope, {
           key: APPROVED_TEMPLATE_SETTING,
-          value: { [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: ALERT_SID } },
+          value: {
+            [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: ALERT_SID },
+            [HANDYMAN_NOTICE_TEMPLATE]: { approved: true, id: NOTICE_SID },
+          },
           by: BY,
         });
       });
-      // Callum has had his five offers alerts today, on other jobs.
-      if (journey.id === 'named-offers-and-pick')
-        await recordEarlierOfferAlerts(t.db, business, {
-          partyId: handymen.get('Callum')!,
-          onJobId: business.jobId,
-          count: 5,
-          now: NOW,
-        });
       if (options.fastTrack)
         await scoped((scope) =>
           setQuotingSetting(scope, 'quoting.fast_track', { mode: 'on', ...options.fastTrack! }, BY),
@@ -916,7 +847,9 @@ function picksDoor(
         },
       } as Parameters<typeof createApp>[0]);
       if (journey.fixture === 'picks-claimed') {
-        // Ruth booked Handy's price for Wednesday morning, 40 hours away, and Dev claimed it.
+        // Ruth booked Handy's price for Wednesday morning, under 48 hours away, and the job is Dev's:
+        // her payment booked it to him and his hour to hand it back has passed, from when it stands as
+        // a job he claimed does.
         await runQueue();
         await publicPost(quotePath('open'));
         await pay(
@@ -927,9 +860,9 @@ function picksDoor(
           }),
         );
         await runQueue();
-        const claimed = await call('feedClaim', 'Dev', { postId: await postId() }, {});
-        expect(claimed.status).toBe(200);
+        vi.setSystemTime(Date.now() + 61 * 60_000);
         await runQueue();
+        expect(await leadName()).toBe('Dev');
         providers.messaging.sent.length = 0;
       }
     },
@@ -950,52 +883,19 @@ function picksDoor(
           await publicPost(quotePath('open'));
           break;
         case 'book': {
-          if ('with' in beat && beat.with) {
-            const response = await app.request(`${API}${quotePath('picks')}`);
-            const view = QuotePicksView.parse(await response.json());
-            const offer = view.offers.find((o) => same(o.handyman.firstName, beat.with!));
-            expect(offer, `${beat.with}'s offer is on the page`).toBeDefined();
-            await pay(
-              await publicPost(quotePath('bookOffer', { offerId: offer!.offerId }), {
-                paymentOption: 'deposit_then_balance',
-              }),
-            );
-          } else {
-            const day = ukDay(new Date(Date.now() + (beat.daysAhead ?? 1) * DAY));
-            await pay(
-              await publicPost(quotePath('bookInstant'), {
-                day,
-                slot: 'am',
-                paymentOption: 'deposit_then_balance',
-              }),
-            );
-          }
+          if ('with' in beat && beat.with) throw new Error('there is no named offer to book');
+          const day = ukDay(new Date(Date.now() + (beat.daysAhead ?? 1) * DAY));
+          await pay(
+            await publicPost(quotePath('bookInstant'), {
+              day,
+              slot: 'am',
+              paymentOption: 'deposit_then_balance',
+            }),
+          );
           break;
         }
         case 'handyman_feed':
           break;
-        case 'handyman_offer': {
-          const [{ handy }] = (await t.admin<{ handy: number }>(
-            `select v.total_pence as handy from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-              where q.business_id = $1 and q.job_id = $2 and v.status in ('draft', 'approved') order by v.version_no desc limit 1`,
-            [business.businessId, jobId],
-          )) as [{ handy: number }];
-          // His price, whole pounds, the percent from Handy's.
-          const pricePence = Math.round((handy * (100 + beat.percent)) / 100 / 100) * 100;
-          const response = await call(
-            'feedPutForward',
-            as!,
-            { postId: await postId() },
-            {
-              pricePence,
-              day: ukDay(new Date(Date.now() + beat.daysAhead * DAY)),
-              slot: 'am',
-              extra: beat.extra ?? 'Bleed the radiators',
-            },
-          );
-          extra = { refusedWithReason: await refusal(response) };
-          break;
-        }
         case 'handyman_claim': {
           const response = await call('feedClaim', as!, { postId: await postId() }, {});
           extra = { refusedWithReason: await refusal(response) };
@@ -1050,32 +950,30 @@ for (const id of PICKS_JOURNEYS)
   }, 300_000);
 
 /**
- * A claim that books her day is the moment her dated confirmation falls due and the moment she would
+ * A payment that books her day is the moment her dated confirmation falls due and the moment she would
  * be told his name (ruling 276). Intent: she gets one message there, not two.
  */
-describe('a claim that books her day', () => {
+describe('a payment that books her day', () => {
   it('sends her one message: the confirmation with his name, the day and the arrival window', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor();
     await door.prepare(journey);
-    const { quotePath, publicPost, pay, runQueue, claim, toHer } = door.probe();
+    const { quotePath, publicPost, pay, runQueue, toHer } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
-    const started = await publicPost(quotePath('bookInstant'), {
-      day: '2026-11-25',
-      slot: 'am',
-      paymentOption: 'deposit_then_balance',
-    });
-    await pay(started);
-    await runQueue();
     const before = toHer().length;
-
-    expect((await claim('Dev')).status).toBe(200);
+    await pay(
+      await publicPost(quotePath('bookInstant'), {
+        day: '2026-11-25',
+        slot: 'am',
+        paymentOption: 'deposit_then_balance',
+      }),
+    );
     await runQueue();
 
     expect(toHer().slice(before)).toEqual([
-      "Hi Hannah, you're booked with Dev on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
+      "Hi Hannah, you're booked with Joel on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.",
     ]);
   }, 300_000);
 });
@@ -1083,7 +981,7 @@ describe('a claim that books her day', () => {
 /**
  * Fast-track (the founder's decision of 22 Nov 2026): Handy's instant price sold with a premium for
  * booking now. The page shows the fast-track figure, the checkout charges it with the premium as its
- * own line, and the handyman who claims it is paid his share of the base price: Handy keeps the
+ * own line, and the handyman it goes to is paid his share of the base price: Handy keeps the
  * premium. The handymen's band stays round the base price.
  */
 describe('fast-track', () => {
@@ -1092,7 +990,7 @@ describe('fast-track', () => {
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ fastTrack: { premiumBps: 1000 } });
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    const { app, jobId, quotePath, publicPost, pay, runQueue, feedPost } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
 
@@ -1104,7 +1002,7 @@ describe('fast-track', () => {
 
     const view = QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}`)).json());
     expect(view.instant).toMatchObject({ totalPence: base + premium, fastTrack: { premiumPence: premium } });
-    // The handymen's band stays round the base price, so waiting usually saves.
+    // The guide band stays round the base price.
     // The band is on labour only: the materials in the price do not move with it.
     const handyMaterialsPence = range.materials.reduce(
       (sum, line) =>
@@ -1158,11 +1056,10 @@ describe('fast-track', () => {
       payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
     );
 
-    // The paid job on the Feed: his pay at the base price, never the price she paid.
-    const { post } = await feedPost('Dev');
-    expect(post?.picks).toMatchObject({ state: 'claimable', handyPricePence: null });
+    // The paid job on his Feed: his pay at the base price, never the price she paid.
+    const { post } = await feedPost('Joel');
+    expect(post?.picks).toMatchObject({ state: 'claimed' });
     expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
-    expect((await claim('Dev')).status).toBe(200);
   }, 300_000);
 });
 
@@ -1171,87 +1068,6 @@ describe('fast-track', () => {
  * postcode from scoping, and nobody can claim the job off the Feed until she has given the full
  * address on her paid link. He sees why; nobody is alerted to it until then.
  */
-describe('the claim waits for her address', () => {
-  it('refuses a claim with "awaiting_address" until she gives it, then lets the first handyman take it', async () => {
-    const { journeys } = loadJourneys();
-    const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
-    const door = picksDoor();
-    await door.prepare(journey);
-    const { jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
-    await runQueue();
-    await publicPost(quotePath('open'));
-    // Scoping left the postcode only: no door yet.
-    const [held] = await t.admin<{ postcode: string; address: Record<string, string> }>(
-      `select p.postcode, p.address from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
-       where j.business_id = $1 and j.id = $2`,
-      [business.businessId, jobId],
-    );
-    await withBusiness(t.db, business, async (scope) => {
-      const propertyId = randomUUID();
-      await scope.tx.insert(schema.properties).values({
-        id: propertyId,
-        businessId: scope.businessId,
-        dedupeKey: `enquiry:${jobId}:test`,
-        postcode: held!.postcode,
-      });
-      await appendEvent(scope, {
-        type: 'property.created',
-        actor: systemActor('test'),
-        subjectId: propertyId,
-        payload: {},
-        idempotencyKey: `test:property:${propertyId}`,
-      });
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: systemActor('test'),
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:postcode-only:${jobId}`,
-        jobId,
-      });
-    });
-
-    const started = await publicPost(quotePath('bookInstant'), {
-      day: '2026-11-25',
-      slot: 'am',
-      paymentOption: 'deposit_then_balance',
-    });
-    expect(started.status).toBe(200);
-    await pay(started);
-    // Nobody is alerted to a job they cannot claim yet.
-    expect(
-      await t.admin(
-        `select 1 from queue.jobs where business_id = $1 and type = 'picks.alert' and payload->>'kind' = 'claimable'`,
-        [business.businessId],
-      ),
-    ).toEqual([]);
-    await runQueue();
-
-    const { post } = await feedPost('Dev');
-    expect(post?.picks).toMatchObject({ state: 'unavailable', why: 'awaiting_address', action: 'none' });
-    const refused = await claim('Dev');
-    expect([refused.status, await refused.json()]).toEqual([409, { error: 'awaiting_address' }]);
-
-    const given = await publicPost(quotePath('serviceAddress'), {
-      line1: held!.address.line1 ?? '1 Example Road',
-      town: held!.address.town ?? 'Nottingham',
-      postcode: held!.postcode,
-    });
-    expect(given.status).toBe(200);
-    expect(
-      await t.admin(
-        `select 1 from queue.jobs where business_id = $1 and type = 'picks.alert' and payload->>'kind' = 'claimable'`,
-        [business.businessId],
-      ),
-    ).toHaveLength(1);
-    expect((await feedPost('Dev')).post?.picks).toMatchObject({ state: 'claimable', action: 'claim' });
-    expect((await claim('Dev')).status).toBe(200);
-  }, 300_000);
-});
 
 /**
  * With nobody to take the job, her page would have no day to book: no handyman approved and insured,
@@ -1343,7 +1159,7 @@ describe('check first', () => {
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ unsure: true });
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue, claim, feedPost } = door.probe();
+    const { app, jobId, quotePath, publicPost, pay, runQueue, feedPost } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
 
@@ -1403,9 +1219,8 @@ describe('check first', () => {
     expect(payoutLines(invoice!.lines).labourPence).toBe(
       payoutLines(pricedLinesOfQuote(version.lines)).labourPence,
     );
-    const { post } = await feedPost('Dev');
-    expect(post!.picks!.handyPayPence).toBe(range.handyPayPence);
-    expect((await claim('Dev')).status).toBe(200);
+    const { post } = await feedPost('Joel');
+    expect(post!.picks).toMatchObject({ state: 'claimed', handyPayPence: range.handyPayPence });
   }, 300_000);
 });
 
@@ -1414,7 +1229,7 @@ describe('check first', () => {
  * offer on the kept jobs (`?declined=`), exactly as booking that choice then charges it.
  */
 describe('the picks view on the kept jobs', () => {
-  it('prices an offer and Handy AI on her kept lines as the booking charges them', async () => {
+  it('prices Handy AI on her kept lines as the booking charges them', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.fixture === 'picks-confident')!;
     const door = picksDoor();
@@ -1422,16 +1237,6 @@ describe('the picks view on the kept jobs', () => {
     const { app, jobId, quotePath, publicPost, runQueue } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
-    await door.play(
-      {
-        do: 'handyman_offer',
-        handyman: 'Dev',
-        percent: 8,
-        daysAhead: 4,
-        extra: 'Bleed the radiators',
-      } as Beat,
-      journey,
-    );
     const range = (await withBusiness(t.db, business, (scope) => guideRangeOf(scope, jobId)))!;
     const version = (await withBusiness(t.db, business, (scope) =>
       loadQuoteVersion(scope, range.versionId),
@@ -1440,36 +1245,21 @@ describe('the picks view on the kept jobs', () => {
     // She crosses off the smaller job: the larger one kept still clears the business's contribution floor.
     const bySize = [...version.lines].sort((a, b) => a.linePence - b.linePence);
     const crossed = bySize[0]!.lineKey;
-    const larger = bySize[bySize.length - 1]!.lineKey;
 
     const read = async (query = '') =>
       QuotePicksView.parse(await (await app.request(`${API}${quotePath('picks')}${query}`)).json());
     const whole = await read();
     const kept = await read(`?declined=${encodeURIComponent(crossed)}`);
-    const wholeOffer = whole.offers.find((o) => o.handyman.firstName === 'Dev')!;
-    const keptOffer = kept.offers.find((o) => o.handyman.firstName === 'Dev')!;
-    expect(keptOffer.totalPence).toBeLessThan(wholeOffer.totalPence);
-    expect(keptOffer.depositPence).toBeLessThan(wholeOffer.depositPence);
     expect(kept.instant!.totalPence).toBeLessThan(whole.instant!.totalPence);
-    expect([wholeOffer.bookable, keptOffer.bookable]).toEqual([true, true]);
-
-    // Crossing off the larger job leaves his price under the business's contribution floor: the page
-    // says so before she pays, and the booking refuses it all the same.
-    const small = (await read(`?declined=${encodeURIComponent(larger)}`)).offers.find(
-      (o) => o.handyman.firstName === 'Dev',
-    )!;
-    expect(small.bookable).toBe(false);
-    const refused = await publicPost(quotePath('bookOffer', { offerId: small.offerId }), {
-      paymentOption: 'deposit_then_balance',
-      declined: [larger],
-    });
-    expect(refused.status).toBe(409);
 
     // A key the quote does not have is refused, as the booking would refuse it.
     const unknown = await app.request(`${API}${quotePath('picks')}?declined=no-such-line`);
     expect([unknown.status, await unknown.json()]).toEqual([409, { error: 'lines_fixed' }]);
 
-    const started = await publicPost(quotePath('bookOffer', { offerId: keptOffer.offerId }), {
+    const open = kept.instant!.days[0]!;
+    const started = await publicPost(quotePath('bookInstant'), {
+      day: open.day,
+      slot: open.slots[0],
       paymentOption: 'deposit_then_balance',
       declined: [crossed],
     });
@@ -1477,319 +1267,11 @@ describe('the picks view on the kept jobs', () => {
       200,
       null,
     ]);
-    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
-      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+    const [checkout] = await t.admin<{ lines: PricedLine[] }>(
+      `select lines from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
       [business.businessId, jobId],
     );
-    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(keptOffer.totalPence);
-    expect(checkout!.due).toBe(keptOffer.depositPence);
-  }, 300_000);
-});
-
-/**
- * What the customer hears of offers (the founder's decision of 21 Nov 2026): the offers window is 20
- * minutes, the no-offer alert stays at 10; a guide-only job hears of its first named offer, a job
- * with Handy's price only of one cheaper or sooner; two or more offers standing at the window's close
- * and nothing booked, a roundup. At most one of each a job.
- */
-describe('the customer hears of offers', () => {
-  const LINK = `${APP_ORIGIN.replace(/\./g, '\\.')}/q/\\S+`;
-  // No price and no day in either (the founder, 23 Nov 2026): the price is on the quote page.
-  const offerSaid = (name: string, compare: string) =>
-    new RegExp(
-      `^Good news, \\w+\\. \\*${name}\\* has looked at your photos and sent his price for your [^\\n]+\\. ⭐ (New|\\d\\.\\d)\\n\\n${compare}:\\n👉 ${LINK}\\n\\nHandy Services$`,
-    );
-  const roundupSaid = (count: number, compare: string) =>
-    new RegExp(
-      `^Good news, \\w+\\. \\*${count} of our handymen\\* have now priced your job\\.\\n\\n${compare}:\\n👉 ${LINK}\\n\\nHandy Services$`,
-    );
-  const OFFER_ALONE = 'See it on your quote and book it if it suits you';
-  const OFFER_AGAINST_INSTANT = 'Compare it with your instant price and book whichever suits you';
-  const ROUNDUP_ALONE = 'Compare their prices and book whichever suits you';
-  const ROUNDUP_AGAINST_INSTANT = 'Compare their prices with your instant price and book whichever suits you';
-  const offer = (handyman: string, percent: number, daysAhead: number) =>
-    ({ do: 'handyman_offer', handyman, percent, daysAhead, extra: 'Bleed the radiators' }) as Beat;
-
-  /** A door at the start of a journey's fixture: `picks-unclear` is guide-only, `picks-confident` instant. */
-  async function door(fixture: 'picks-unclear' | 'picks-confident') {
-    const { journeys } = loadJourneys();
-    const base = journeys.find((j) => j.fixture === fixture)!;
-    const journey: Journey = { ...base, id: `offer-messages-${fixture}`, pending: undefined };
-    const opened = picksDoor();
-    await opened.prepare(journey);
-    return (beat: Beat) => opened.play(beat, journey);
-  }
-  const clock = (minutes: number) => ({ do: 'clock', minutes }) as Beat;
-  const run = { do: 'run' } as Beat;
-  async function theJob() {
-    const [post] = await t.admin<{ job_id: string; posted_at: Date }>(
-      `select job_id, posted_at from feed_posts where business_id = $1 and job_id is not null order by posted_at desc limit 1`,
-      [business.businessId],
-    );
-    return post!;
-  }
-  async function offerPrices(jobId: string) {
-    const rows = await t.admin<{ price: number }>(
-      `select price_pence as price from job_offers where business_id = $1 and job_id = $2 and status = 'standing'`,
-      [business.businessId, jobId],
-    );
-    return rows.map((r) => r.price);
-  }
-
-  it('asks for offers for 15 minutes and still tells an unclear job prices are coming at 10', async () => {
-    const play = await door('picks-unclear');
-    await play(run);
-    const { job_id: jobId, posted_at: posted } = await theJob();
-    const clocks = await t.admin<{ type: string; run_at: Date }>(
-      `select type, run_at from queue.jobs where business_id = $1 and type like 'picks.%' and payload->>'jobId' = $2`,
-      [business.businessId, jobId],
-    );
-    const at = (type: string) =>
-      (clocks.find((c) => c.type === type)!.run_at.getTime() - posted.getTime()) / 60_000;
-    expect(at('picks.no_offer_alert')).toBe(10);
-    expect(at('picks.offers_close')).toBe(15);
-    expect(at('picks.ben_owns')).toBe(30);
-    const view = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
-    expect(Date.parse(view!.offersCloseAt!) - posted.getTime()).toBe(15 * 60_000);
-
-    await play(clock(10));
-    const told = await play(run);
-    expect(told.received).toHaveLength(1);
-    expect(told.received[0]).toMatch(/prices are on their way/i);
-    expect(told.notices).toEqual(['no_offers']);
-    const tenOn = await withBusiness(t.db, business, (scope) => quotePicksView(scope, jobId, new Date()));
-    expect(tenOn!.pricesComing).toBe(true);
-    // The window itself is still open: offers are still asked for.
-    expect(Date.parse(tenOn!.offersCloseAt!)).toBeGreaterThan(Date.now());
-  }, 300_000);
-
-  it('tells a guide-only job of its first named offer, then of its options at the close, and nothing more', async () => {
-    const play = await door('picks-unclear');
-    await play(run);
-    const { job_id: jobId } = await theJob();
-    const first = await play(offer('Tariq', -3, 4));
-    // Monday 23 November and four days on.
-    expect(first.received).toHaveLength(1);
-    expect(first.received[0]).toMatch(offerSaid('Tariq', OFFER_ALONE));
-    expect(first.received[0]).not.toMatch(/£|Fri 27 Nov/);
-    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
-
-    await play(clock(10));
-    expect((await play(run)).received).toEqual([]);
-    await play(clock(10));
-    const close = await play(run);
-    expect(close.received).toHaveLength(1);
-    expect(await offerPrices(jobId)).toHaveLength(2);
-    expect(close.received[0]).toMatch(roundupSaid(2, ROUNDUP_ALONE));
-    expect(close.received[0]).not.toMatch(/£/);
-
-    // Two messages of offers a job at most: a third offer and the later clocks add nothing.
-    expect((await play(offer('Dev', -5, 5))).received).toEqual([]);
-    await play(clock(15));
-    expect((await play(run)).received).toEqual([]);
-  }, 300_000);
-
-  it("tells a job with Handy's price only of an offer that beats it, once", async () => {
-    const play = await door('picks-confident');
-    await play(run);
-    const { job_id: jobId } = await theJob();
-    // Dearer than Handy's price and later than its soonest day (tomorrow): nothing.
-    expect((await play(offer('Joel', 5, 6))).received).toEqual([]);
-    const cheaper = await play(offer('Dev', -5, 6));
-    expect(cheaper.received).toHaveLength(1);
-    expect(cheaper.received[0]).toMatch(offerSaid('Dev', OFFER_AGAINST_INSTANT));
-    // Cheaper still, but she has heard of an offer that beats Handy's price once already.
-    expect((await play(offer('Tariq', -8, 7))).received).toEqual([]);
-
-    await play(clock(20));
-    const close = await play(run);
-    expect(close.received).toHaveLength(1);
-    expect(await offerPrices(jobId)).toHaveLength(3);
-    expect(close.received[0]).toMatch(roundupSaid(3, ROUNDUP_AGAINST_INSTANT));
-  }, 300_000);
-
-  it('sends no roundup with a single offer standing at the close', async () => {
-    const play = await door('picks-confident');
-    await play(run);
-    expect((await play(offer('Dev', -5, 6))).received).toHaveLength(1);
-    await play(clock(20));
-    expect((await play(run)).received).toEqual([]);
-  }, 300_000);
-
-  it('sends no roundup once the customer has booked', async () => {
-    const play = await door('picks-unclear');
-    await play(run);
-    expect((await play(offer('Tariq', -3, 4))).received).toHaveLength(1);
-    expect((await play(offer('Joel', 5, 3))).received).toEqual([]);
-    await play({ do: 'open_quote' } as Beat);
-    const booked = await play({ do: 'book', with: 'Tariq' } as Beat);
-    expect(booked.booked).toBe(true);
-    await play(clock(20));
-    const close = await play(run);
-    expect(close.received.filter((said) => /options/i.test(said))).toEqual([]);
-  }, 300_000);
-});
-
-/**
- * Each handyman's row shows his free days from his own diary (the founder's request, 22 Nov 2026):
- * soonest first, the day his offer holds always among them, up to five over the next fortnight,
- * through the one resolver. The customer may book him on any of them; his hold moves with her choice, and a day taken
- * meanwhile is refused.
- */
-describe("a named offer's available days", () => {
-  const offer = (handyman: string, daysAhead: number) =>
-    ({ do: 'handyman_offer', handyman, percent: -3, daysAhead, extra: 'Bleed the radiators' }) as Beat;
-  const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
-
-  /** A guide-only job with Tariq's offer standing on Friday 27 November, and the door's probe. */
-  async function tariqOffers() {
-    const { journeys } = loadJourneys();
-    const base = journeys.find((j) => j.fixture === 'picks-unclear')!;
-    const journey: Journey = { ...base, id: 'offer-days', pending: undefined };
-    const door = picksDoor();
-    await door.prepare(journey);
-    await door.play({ do: 'run' } as Beat, journey);
-    await door.play(offer('Tariq', 4), journey);
-    await door.play({ do: 'open_quote' } as Beat, journey);
-    const probe = door.probe();
-    const [tariq] = await t.admin<{ id: string }>(
-      `select id from parties where business_id = $1 and display_name = 'Tariq Hussain'`,
-      [business.businessId],
-    );
-    const view = async () =>
-      QuotePicksView.parse(await (await probe.app.request(`${API}${probe.quotePath('picks')}`)).json());
-    const row = async () => (await view()).offers.find((o) => o.handyman.firstName === 'Tariq')!;
-    /** Another job takes his whole day: a day he can no longer start this one on. */
-    const takeHisDay = (day: string) =>
-      scoped((scope) =>
-        holdOfferSlot(
-          scope,
-          {
-            jobId: business.jobId,
-            contractorPartyId: tariq!.id,
-            day,
-            slot: 'full_day',
-            minutes: 480,
-            by: BY,
-            until: new Date(Date.now() + DAY),
-          },
-          new Date(),
-        ),
-      );
-    return { ...probe, tariq: tariq!.id, view, row, takeHisDay };
-  }
-
-  it('lists his free days from the resolver in date order, his held day among them, within a fortnight', async () => {
-    const { jobId, tariq, row, takeHisDay } = await tariqOffers();
-    const his = await row();
-    expect(his.day).toBe('2026-11-27');
-    expect(his.availableDays).toContainEqual({ day: '2026-11-27', slots: [his.slot] });
-    expect(his.availableDays).toHaveLength(5);
-    // In date order, soonest first, his held day among them.
-    const all = his.availableDays.map((d) => d.day);
-    expect(all).toEqual([...all].sort());
-    const others = all.filter((d) => d !== '2026-11-27');
-    expect(others).toHaveLength(4);
-    const today = ukDay(new Date());
-    for (const d of others) expect(d > today && d <= addDays(today, 14)).toBe(true);
-
-    // Exactly what the one resolver says his diary can start the job on, his own offer's hold aside.
-    const [hold] = await t.admin<{ id: string; minutes: number }>(
-      `select b.id, b.minutes from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
-        where o.business_id = $1 and o.job_id = $2 and o.contractor_party_id = $3`,
-      [business.businessId, jobId, tariq],
-    );
-    const diary = await scoped((scope) => quoteDiary(scope, tariq, hold!.minutes, new Date(), hold!.id));
-    expect(his.availableDays.filter((d) => d.day !== '2026-11-27')).toEqual(
-      diary.dates.filter((d) => d.day !== '2026-11-27').slice(0, 4),
-    );
-
-    // Another job takes one of those days: it leaves his row.
-    await takeHisDay(others[0]!);
-    const after = await row();
-    expect(after.availableDays.map((d) => d.day)).toContain('2026-11-27');
-    expect(after.availableDays.map((d) => d.day)).not.toContain(others[0]);
-  }, 300_000);
-
-  it('books him on another of his days: the hold moves to it, the price stays his', async () => {
-    const { jobId, tariq, row, view, publicPost, quotePath, pay, runQueue } = await tariqOffers();
-    const his = await row();
-    const chosen = his.availableDays.filter((d) => d.day !== his.day)[0]!;
-    await pay(
-      await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
-        paymentOption: 'deposit_then_balance',
-        day: chosen.day,
-        slot: chosen.slots[0],
-      }),
-    );
-    await runQueue();
-
-    const holds = await t.admin<{ status: string; reason: string | null; first: string }>(
-      `select status, released_reason as reason, to_char(first_day, 'YYYY-MM-DD') as first from bookings
-        where business_id = $1 and job_id = $2 and contractor_party_id = $3 order by held_at, first_day`,
-      [business.businessId, jobId, tariq],
-    );
-    expect(holds).toEqual(
-      expect.arrayContaining([
-        { status: 'released', reason: 'replaced', first: '2026-11-27' },
-        { status: 'confirmed', reason: null, first: chosen.day },
-      ]),
-    );
-    const [won] = await t.admin<{ day: string; status: string; price: number }>(
-      `select to_char(day, 'YYYY-MM-DD') as day, status, price_pence as price from job_offers where business_id = $1 and job_id = $2 and contractor_party_id = $3`,
-      [business.businessId, jobId, tariq],
-    );
-    expect(won).toEqual({ day: chosen.day, status: 'won', price: his.totalPence });
-    const [version] = await t.admin<{ total: number }>(
-      `select v.total_pence as total from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
-        where q.business_id = $1 and q.job_id = $2 and v.status = 'approved' order by v.version_no desc limit 1`,
-      [business.businessId, jobId],
-    );
-    expect(version!.total).toBe(his.totalPence);
-    expect((await view()).booked).toMatchObject({ kind: 'offer', day: chosen.day });
-  }, 300_000);
-
-  it('refuses a day taken meanwhile, and keeps his held day', async () => {
-    const { jobId, row, publicPost, quotePath, takeHisDay } = await tariqOffers();
-    const his = await row();
-    const chosen = his.availableDays.filter((d) => d.day !== his.day)[1]!;
-    await takeHisDay(chosen.day);
-
-    // Straight to the orchestration: refused, slot_unavailable.
-    await expect(
-      scoped((scope) =>
-        pickOffer(
-          scope,
-          {
-            jobId,
-            offerId: his.offerId,
-            by: BY,
-            holdUntil: new Date(Date.now() + 20 * 60_000),
-            day: chosen.day,
-            slot: chosen.slots[0],
-          },
-          new Date(),
-        ),
-      ),
-    ).rejects.toSatisfy((error) => error instanceof PicksBookRefusal && error.refusal === 'slot_unavailable');
-
-    // And through the page's route: a 409 with the same word.
-    const refused = await publicPost(quotePath('bookOffer', { offerId: his.offerId }), {
-      paymentOption: 'deposit_then_balance',
-      day: chosen.day,
-      slot: chosen.slots[0],
-    });
-    expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
-
-    // Nothing moved: his offer stands on its own day, still held.
-    const still = await row();
-    expect(still.day).toBe('2026-11-27');
-    const [held] = await t.admin<{ status: string; offer_hold: boolean }>(
-      `select b.status, b.offer_hold from job_offers o join bookings b on b.business_id = o.business_id and b.id = o.booking_id
-        where o.business_id = $1 and o.id = $2`,
-      [business.businessId, his.offerId],
-    );
-    expect(held).toEqual({ status: 'held', offer_hold: true });
+    expect(checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(kept.instant!.totalPence);
   }, 300_000);
 });
 
@@ -1802,9 +1284,9 @@ describe('a paid instant job keeps its day', () => {
   const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
   /** The Wednesday she books, her morning on it, and the minute the 20-minute payment window has passed. */
   const DAY_BOOKED = '2026-11-25';
-  /** Her one message when that day is booked: the dated confirmation. */
-  const confirmationWith = (name: string) =>
-    `Hi Hannah, you're booked with ${name} on Wednesday 25 November 2026, arriving between 9am and 1pm. We'll message you when he sets off.`;
+  /** Her one message when a day is booked: the dated confirmation. */
+  const confirmationWith = (name: string, day = 'Wednesday 25 November 2026') =>
+    `Hi Hannah, you're booked with ${name} on ${day}, arriving between 9am and 1pm. We'll message you when he sets off.`;
   const HER_CHOICE = { day: DAY_BOOKED, slot: 'am', paymentOption: 'deposit_then_balance' };
   const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
   const ELIGIBLE = ['Callum', 'Dev', 'Joel', 'Tariq'];
@@ -1813,13 +1295,21 @@ describe('a paid instant job keeps its day', () => {
    * Her confident job on its price page; with `only`, every other handyman is taken off customer picks.
    * `drafted`: the quote agent drafted her price (`picksDoor`).
    */
-  async function herJob(options: { only?: string; drafted?: boolean } = {}) {
+  async function herJob(
+    options: {
+      only?: string;
+      drafted?: boolean;
+      /** What happens before she opens her price page, which starts the time her price holds. */
+      beforeSheOpens?: (probe: ReturnType<ReturnType<typeof picksDoor>['probe']>) => Promise<void>;
+    } = {},
+  ) {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor(options.drafted ? { drafted: true } : {});
     await door.prepare(journey);
     const probe = door.probe();
     await probe.runQueue();
+    if (options.beforeSheOpens) await options.beforeSheOpens(probe);
     await probe.publicPost(probe.quotePath('open'));
     const unvet = (first: string) =>
       scoped((scope) =>
@@ -1835,7 +1325,49 @@ describe('a paid instant job keeps its day', () => {
     }
     const book = (choice: Record<string, unknown> = HER_CHOICE) =>
       probe.publicPost(probe.quotePath('bookInstant'), choice);
-    return { ...probe, book, unvet };
+    const vet = (first: string) =>
+      scoped((scope) =>
+        vetHandyman(
+          scope,
+          { partyId: probe.handymanId(first), approved: true, insuredUntil: '2027-11-01', by: BY },
+          new Date(),
+        ),
+      );
+    return { ...probe, book, vet, unvet };
+  }
+
+  /** Past a week's bar from `barFor`, and clear of the diaries it writes. */
+  const AFTER_THE_BAR = '2026-12-02';
+  const PAST_HIS_HOUR = 61;
+
+  /**
+   * Another customer's paid job is booked to him, and he gives it back past his hour and inside 48
+   * hours of it: he claims nothing for a week. Only he may be on customer picks when it is called.
+   */
+  async function barFor(
+    job: Pick<ReturnType<ReturnType<typeof picksDoor>['probe']>, 'app' | 'pay' | 'handymanId' | 'runQueue'>,
+    name: string,
+    day = DAY_BOOKED,
+  ) {
+    const other = await anotherJob(job.app);
+    await job.pay(await other.book({ ...HER_CHOICE, day }));
+    wait(PAST_HIS_HOUR);
+    await scoped((scope) =>
+      dropClaim(scope, { jobId: other.jobId, contractorPartyId: job.handymanId(name) }, new Date()),
+    );
+    await job.runQueue();
+  }
+
+  /**
+   * Her paid job up to be claimed: the only diary with room for her day is Dev's, and he is barred
+   * today, though free again before the day. With `others`, the rest then come back onto picks.
+   */
+  async function paidWithABarredHolder(options: { others?: boolean } = {}) {
+    const job = await herJob({ only: 'Dev' });
+    await barFor(job, 'Dev');
+    await job.pay(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+    if (options.others) for (const first of ELIGIBLE.filter((name) => name !== 'Dev')) await job.vet(first);
+    return job;
   }
 
   /** A second customer's confident job on the same street, with its own price page. */
@@ -1931,47 +1463,320 @@ describe('a paid instant job keeps its day', () => {
     return card!.key;
   };
   /** Another job takes this handyman's whole day. */
-  const takeDay = (partyId: string, day: string) =>
-    scoped((scope) =>
-      holdOfferSlot(
+  const takeDay = async (partyId: string, day: string) => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: ['general_fixing'],
+    });
+    await scoped((scope) =>
+      holdSlot(
         scope,
         {
-          jobId: business.jobId,
+          jobId,
           contractorPartyId: partyId,
           day,
           slot: 'full_day',
           minutes: 480,
           by: BY,
-          until: new Date(Date.now() + 7 * DAY),
+          holdMinutes: 7 * 24 * 60,
         },
         new Date(),
       ),
     );
+  };
 
-  it('holds her day in a vetted diary while she pays, and keeps it until a handyman claims the job', async () => {
-    const { jobId, book, settle, deliver, runQueue, claim } = await herJob();
-    const reference = await settle(await book());
+  // The accepted plan for booking straight in: paying books the held day to its holder.
+  const handBackOf = async (jobId: string) =>
+    t.admin<{ status: string; until: Date | null; bars: Date | null }>(
+      `select status, hand_back_until as until, bars_until as bars from job_claims
+        where business_id = $1 and job_id = $2 order by created_at, opened_at nulls first`,
+      [business.businessId, jobId],
+    );
+  const alertsFor = async (jobId: string) =>
+    (
+      await t.admin<{ who: string }>(
+        `select split_part(p.display_name, ' ', 1) as who from picks_alerts a
+           join job_claims c on c.business_id = a.business_id and c.id = a.subject_id
+           join parties p on p.business_id = a.business_id and p.id = a.contractor_party_id
+          where c.business_id = $1 and c.job_id = $2 order by who`,
+        [business.businessId, jobId],
+      )
+    ).map((row) => row.who);
 
-    const [paying] = await placesOf(jobId);
-    expect(paying).toMatchObject({ status: 'held', day: DAY_BOOKED, slot: 'am' });
-    expect(ELIGIBLE).toContain(paying!.who);
+  it('holds her day in the nearest diary while she pays, and books it to him once paid', async () => {
+    const job = await herJob();
+    const reference = await job.settle(await job.book());
+
+    const [paying] = await placesOf(job.jobId);
+    expect(paying).toMatchObject({ who: 'Joel', status: 'held', day: DAY_BOOKED, slot: 'am' });
     // For the payment window and no longer.
     expect(paying!.until).toEqual(new Date(NOW.getTime() + 20 * 60_000));
 
-    expect(await deliver(reference)).toBe('booked');
-    // Hours past the payment window, the clocks run: the day is still hers, past the visit itself.
-    wait(180);
-    await runQueue();
-    const kept = await placesOf(jobId);
-    expect(kept).toEqual([expect.objectContaining({ status: 'held', day: DAY_BOOKED, slot: 'am' })]);
-    expect(kept[0]!.until.getTime()).toBeGreaterThan(Date.parse('2026-11-26T00:00:00Z'));
+    expect(await job.deliver(reference)).toBe('booked');
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Joel', status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
+    ]);
+    expect(await claimsOf(job.jobId)).toEqual([
+      { status: 'claimed', urgent: false, booking: expect.any(String) },
+    ]);
+    expect(await stageOf(job.jobId)).toBe('scheduled');
+    expect(job.toHer().filter((body) => body.includes('Joel'))).toEqual([confirmationWith('Joel')]);
+    // An hour from the payment at 17:00.
+    expect(job.toHandyman('Joel').join('\n')).toContain(
+      'Cannot do it? Hand it back in the app by 18:00 on Monday 23 November.',
+    );
+    expect((await job.feedPost('Joel')).post!.picks!.yourClaim).toMatchObject({
+      handBackUntil: '2026-11-23T18:00:00.000Z',
+    });
+    // Nothing goes up to claim, and nothing is unclaimed for Ben at 30 minutes.
+    wait(31);
+    await job.runQueue();
+    expect(await alertsFor(job.jobId)).toEqual([]);
+    expect(await openCards(job.jobId)).not.toContain('unassigned');
+  }, 300_000);
 
-    expect((await claim('Dev')).status).toBe(200);
-    expect(await placesOf(jobId)).toEqual([
+  it('books the next diary with room where the holder’s day went before her payment landed', async () => {
+    const job = await herJob();
+    const reference = await job.settle(await job.book());
+    wait(21);
+    await takeDay(job.handymanId('Joel'), DAY_BOOKED);
+
+    expect(await job.deliver(reference)).toBe('booked');
+    const places = await placesOf(job.jobId);
+    expect(places).toEqual([expect.objectContaining({ status: 'confirmed', day: DAY_BOOKED })]);
+    expect(places[0]!.who).not.toBe('Joel');
+    await job.runQueue();
+    expect(job.toHer()).toContain(confirmationWith(places[0]!.who));
+  }, 300_000);
+
+  // The accepted plan: he has 1 hour to hand it back with no penalty, which reopens the claim on the
+  // Feed with today's 30-minute alert to Ben.
+  it('reopens the claim, with no bar, when he hands the job back on the last minute of his hour', async () => {
+    const job = await herJob();
+    await job.pay(await job.book());
+    await job.runQueue();
+    const paid = () =>
+      t.admin<{ amount: number }>(
+        'select amount_pence::int as amount from payments where business_id = $1 and job_id = $2',
+        [business.businessId, job.jobId],
+      );
+    const deposit = await paid();
+    const herMessages = job.toHer().length;
+    wait(60);
+
+    expect((await job.drop('Joel')).status).toBe(200);
+    await job.runQueue();
+    expect(await handBackOf(job.jobId)).toEqual([
+      expect.objectContaining({ status: 'dropped', bars: null }),
+      { status: 'open', until: null, bars: null },
+    ]);
+    expect(await claimsOf(job.jobId)).toEqual([
+      expect.objectContaining({ status: 'dropped' }),
+      { status: 'open', urgent: false, booking: null },
+    ]);
+    expect(await alertsFor(job.jobId)).toEqual(['Callum', 'Dev', 'Tariq']);
+    expect(job.toHer().slice(herMessages)).toEqual([]);
+
+    wait(29);
+    await job.runQueue();
+    expect(await openCards(job.jobId)).not.toContain('unassigned');
+    wait(1);
+    await job.runQueue();
+    expect(
+      await t.admin(
+        `select reason from exceptions where business_id = $1 and job_id = $2 and kind = 'unassigned' and resolved_at is null`,
+        [business.businessId, job.jobId],
+      ),
+    ).toEqual([{ reason: 'unclaimed' }]);
+
+    expect((await job.claim('Dev')).status).toBe(200);
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
       expect.objectContaining({ who: 'Dev', status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
     ]);
-    expect(await stageOf(jobId)).toBe('scheduled');
+    expect(job.toHer().slice(herMessages)).toEqual([
+      "Good news, Dev's taking your job and will be in touch shortly.",
+    ]);
+    expect(await paid()).toEqual(deposit);
   }, 300_000);
+
+  // "After that, today's rule for dropping a claimed job applies."
+  it('treats a job given back after his hour as a dropped claim: a week’s bar, urgent, and Ben at once', async () => {
+    const job = await herJob();
+    await job.pay(await job.book());
+    wait(PAST_HIS_HOUR);
+
+    expect((await job.drop('Joel')).status).toBe(200);
+    expect(await handBackOf(job.jobId)).toEqual([
+      expect.objectContaining({ status: 'dropped', bars: new Date(Date.now() + 7 * DAY) }),
+      expect.objectContaining({ status: 'open' }),
+    ]);
+    expect((await claimsOf(job.jobId))[1]).toMatchObject({ urgent: true });
+    expect(await openCards(job.jobId)).toContain('unassigned');
+  }, 300_000);
+
+  // The captain's rule: "Each number (14 days, 1 hour, Sunday 6pm) is a setting."
+  it('gives the time to hand back that the setting says when the payment lands, and keeps it', async () => {
+    const job = await herJob();
+    await job.pay(await job.book());
+    await scoped((scope) => setHandBackMinutes(scope, 90, BY));
+    const second = await anotherJob(job.app);
+    await job.pay(await second.book({ ...HER_CHOICE, day: '2026-11-27' }));
+    await job.runQueue();
+
+    expect((await handBackOf(job.jobId))[0]!.until).toEqual(new Date(NOW.getTime() + 60 * 60_000));
+    expect((await handBackOf(second.jobId))[0]!.until).toEqual(new Date(NOW.getTime() + 90 * 60_000));
+    expect(job.toHandyman('Joel').join('\n')).toContain(
+      'Hand it back in the app by 18:30 on Monday 23 November.',
+    );
+  }, 300_000);
+
+  // A man barred from claiming has no job booked straight to him.
+  it('books a man free to claim before a nearer one who is barred', async () => {
+    const job = await herJob({ only: 'Joel' });
+    await barFor(job, 'Joel');
+    for (const first of ELIGIBLE.filter((name) => name !== 'Joel')) await job.vet(first);
+    await job.pay(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+
+    const places = await placesOf(job.jobId);
+    expect(places).toEqual([expect.objectContaining({ status: 'confirmed', day: AFTER_THE_BAR })]);
+    expect(places[0]!.who).not.toBe('Joel');
+  }, 300_000);
+
+  it('puts the paid job up to claim where the only diary with room is a barred man’s', async () => {
+    const job = await paidWithABarredHolder();
+    await job.runQueue();
+
+    expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: 'Dev', status: 'held', day: AFTER_THE_BAR }),
+    ]);
+    const claimed = await job.claim('Dev');
+    expect([claimed.status, await claimed.json()]).toEqual([409, { error: 'barred' }]);
+  }, 300_000);
+
+  // The founder's decision of 23 Nov 2026: she pays with the postcode from scoping and gives the
+  // address straight after. Nobody goes before it is in.
+  describe('paid before her address', () => {
+    /** Her job as scoping left it: the postcode only, no door. The address she gives afterwards. */
+    const postcodeOnly = async (jobId: string) => {
+      const [held] = await t.admin<{ postcode: string; latitude: number | null; longitude: number | null }>(
+        `select p.postcode, p.latitude, p.longitude from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
+          where j.business_id = $1 and j.id = $2`,
+        [business.businessId, jobId],
+      );
+      await scoped(async (scope) => {
+        const propertyId = randomUUID();
+        await scope.tx.insert(schema.properties).values({
+          id: propertyId,
+          businessId: scope.businessId,
+          dedupeKey: `enquiry:${jobId}:postcode-only`,
+          postcode: held!.postcode,
+          // Scoping placed the postcode on the map; only the door is missing.
+          latitude: held!.latitude,
+          longitude: held!.longitude,
+          locationSource: 'postcode',
+        });
+        await appendEvent(scope, {
+          type: 'property.created',
+          actor: BY,
+          subjectId: propertyId,
+          payload: {},
+          idempotencyKey: `picks-journey:property:${propertyId}`,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `picks-journey:postcode-only:${jobId}`,
+          jobId,
+        });
+      });
+      return { line1: '7 Fiction Row', town: 'Nottingham', postcode: held!.postcode };
+    };
+    const herJobWithoutAddress = async (options: { only?: string } = {}) => {
+      let address: Awaited<ReturnType<typeof postcodeOnly>> | undefined;
+      const job = await herJob({
+        ...options,
+        beforeSheOpens: async (probe) => {
+          address = await postcodeOnly(probe.jobId);
+        },
+      });
+      const giveAddress = () => job.publicPost(job.quotePath('serviceAddress'), address);
+      return { ...job, giveAddress };
+    };
+    const bookedNotices = (jobId: string) =>
+      t.admin(
+        `select 1 from queue.jobs where business_id = $1 and type = 'handyman.notify'
+            and payload->>'kind' = 'booked' and payload->>'jobId' = $2`,
+        [business.businessId, jobId],
+      );
+
+    it('books her day to him at once, tells him only once she gives it, and starts his hour then', async () => {
+      const job = await herJobWithoutAddress();
+      await job.pay(await job.book());
+      await job.runQueue();
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Joel', status: 'confirmed', day: DAY_BOOKED }),
+      ]);
+      expect(await bookedNotices(job.jobId)).toEqual([]);
+      expect(job.toHandyman('Joel').join('\n')).not.toContain('Hand it back');
+
+      wait(90);
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await bookedNotices(job.jobId)).toHaveLength(1);
+      // His hour runs from the notice at 18:30, not from her payment at 17:00.
+      expect((await handBackOf(job.jobId))[0]!.until).toEqual(new Date(Date.now() + 60 * 60_000));
+      expect(job.toHandyman('Joel').join('\n')).toContain(
+        'Hand it back in the app by 19:30 on Monday 23 November.',
+      );
+
+      // A change of address later tells him nothing again and moves nothing.
+      wait(10);
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await bookedNotices(job.jobId)).toHaveLength(1);
+      expect((await handBackOf(job.jobId))[0]!.until).toEqual(new Date(Date.now() + 50 * 60_000));
+    }, 300_000);
+
+    it('refuses a claim with "awaiting_address" until she gives it, then alerts and lets one take it', async () => {
+      const job = await herJobWithoutAddress({ only: 'Dev' });
+      await barFor(job, 'Dev');
+      await job.pay(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+      for (const first of ELIGIBLE.filter((name) => name !== 'Dev')) await job.vet(first);
+      await job.runQueue();
+      expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+      // Nobody is alerted to a job they cannot claim yet, and Ben's 30 minutes have not started.
+      expect(await alertsFor(job.jobId)).toEqual([]);
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).not.toContain('unassigned');
+
+      expect((await job.feedPost('Tariq')).post?.picks).toMatchObject({
+        state: 'unavailable',
+        why: 'awaiting_address',
+        action: 'none',
+      });
+      const refused = await job.claim('Tariq');
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'awaiting_address' }]);
+
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await alertsFor(job.jobId)).not.toEqual([]);
+      expect((await job.feedPost('Tariq')).post?.picks).toMatchObject({
+        state: 'claimable',
+        action: 'claim',
+      });
+      expect((await job.claim('Tariq')).status).toBe(200);
+    }, 300_000);
+  });
 
   it('sells the last place once: the second customer is refused while the first pays and once she has', async () => {
     const first = await herJob({ only: 'Dev' });
@@ -2002,7 +1807,9 @@ describe('a paid instant job keeps its day', () => {
     expect(await openCards(first.jobId)).toContain('paid_without_date');
     expect(await stageOf(first.jobId)).toBe('accepted');
     // The other customer keeps the place.
-    expect(await placesOf(second.jobId)).toEqual([expect.objectContaining({ who: 'Dev', status: 'held' })]);
+    expect(await placesOf(second.jobId)).toEqual([
+      expect.objectContaining({ who: 'Dev', status: 'confirmed' }),
+    ]);
     const told = await t.admin<{ n: number }>(
       `select count(*)::int as n from queue.jobs where business_id = $1 and type = 'picks.tell_customer' and payload->>'jobId' = $2`,
       [business.businessId, first.jobId],
@@ -2010,8 +1817,63 @@ describe('a paid instant job keeps its day', () => {
     expect(told[0]!.n).toBe(0);
   }, 300_000);
 
-  it('reopens the claim for a payment that lands after the checkout expired, while her day is free', async () => {
-    const { jobId, book, settle, deliver, runQueue, claim } = await herJob();
+  // The quote page's standing rule: she paid for the quote as it was approved, so a revision of it
+  // still waiting for an approval is withdrawn. Booking her day at payment must not leave it waiting.
+  it('withdraws a revision still waiting for approval when her payment books the day', async () => {
+    const job = await herJob({
+      beforeSheOpens: async (probe) => {
+        wait(1);
+        const jobId = probe.jobId;
+        const current = (await scoped((scope) => loadQuoteForJob(scope, jobId)))!.current!;
+        const lines = (await scoped((scope) => loadQuoteVersion(scope, current.id)))!.lines;
+        // Ben stands behind the price, so a change to it is a revision, not a redraft.
+        const stood = await approveOrEditQuote(t.db, business, {
+          versionId: current.id,
+          byPartyId: business.parties.operator,
+          edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
+        });
+        await draftAgentQuote(
+          t.db,
+          business,
+          {
+            jobId,
+            pricedForPartyId: business.parties.contractor,
+            lines: [
+              {
+                lineKey: 'shelf',
+                description: 'Put up another shelf',
+                category: 'shelving',
+                minutes: 30,
+                materials: [],
+                confidence: 0.9,
+                assumptions: ['The customer has the shelf'],
+              },
+            ],
+            openQuestions: [],
+            explanation: 'We will put up your other shelf.',
+            flexDays: {},
+            sourceVersionId: stood.versionId,
+            attemptKey: `picks-journey:revision:${jobId}`,
+          },
+          new Date(),
+        );
+      },
+    });
+    const versions = () =>
+      t.admin<{ status: string }>(
+        `select v.status from quote_versions v join quotes q on q.id = v.quote_id
+          where q.job_id = $1 and v.status in ('approved', 'revision') order by v.version_no`,
+        [job.jobId],
+      );
+    expect(await versions()).toEqual([{ status: 'approved' }, { status: 'revision' }]);
+
+    await job.pay(await job.book());
+
+    expect(await versions()).toEqual([{ status: 'approved' }]);
+  }, 300_000);
+
+  it('books a payment that lands after the checkout expired, while her day is free', async () => {
+    const { jobId, book, settle, deliver, runQueue } = await herJob();
     const reference = await settle(await book());
     wait(21);
     await runQueue();
@@ -2020,9 +1882,12 @@ describe('a paid instant job keeps its day', () => {
 
     expect(await deliver(reference)).toBe('booked');
     await runQueue();
-    expect(await claimsOf(jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
-    expect(await placesOf(jobId)).toEqual([expect.objectContaining({ status: 'held', day: DAY_BOOKED })]);
-    expect((await claim('Dev')).status).toBe(200);
+    expect(await claimsOf(jobId)).toEqual([
+      { status: 'claimed', urgent: false, booking: expect.any(String) },
+    ]);
+    expect(await placesOf(jobId)).toEqual([
+      expect.objectContaining({ status: 'confirmed', day: DAY_BOOKED }),
+    ]);
   }, 300_000);
 
   type HerJob = Awaited<ReturnType<typeof herJob>>;
@@ -2046,18 +1911,14 @@ describe('a paid instant job keeps its day', () => {
   ];
 
   it.each(CLOSES)(
-    'frees offers and her day when a checkout closes unpaid because %s',
+    'frees her day when a checkout closes unpaid because %s',
     async (_how, close) => {
       const job = await herJob();
       const reference = await job.referenceOf(await job.book());
-      const refused = await job.putForward('Tariq', '2026-11-27');
-      expect([refused.status, await refused.json()]).toEqual([409, { error: 'taken' }]);
-
       await close(job, reference);
 
       expect(await claimsOf(job.jobId)).toEqual([{ status: 'cancelled', urgent: false, booking: null }]);
       expect(await placesOf(job.jobId)).toEqual([]);
-      expect((await job.putForward('Tariq', '2026-11-27')).status).toBe(200);
       await job.referenceOf(await job.book());
     },
     300_000,
@@ -2076,20 +1937,23 @@ describe('a paid instant job keeps its day', () => {
 
   // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
   // claim, so the handyman holding it does not read it as their own work.
-  it('marks her held day in a diary as waiting for a claim once paid, and as booked once claimed', async () => {
-    const { jobId, book, settle, deliver, claim, ownDiary } = await herJob({ only: 'Dev' });
-    const inDevsDiary = async () =>
-      (await ownDiary('Dev')).bookings
-        .filter((booking) => booking.jobId === jobId)
+  it('marks a day in his diary as held while she pays, booked once paid, and waiting where nobody has it', async () => {
+    const inDevsDiary = async (job: Awaited<ReturnType<typeof herJob>>) =>
+      (await job.ownDiary('Dev')).bookings
+        .filter((booking) => booking.jobId === job.jobId)
         .map(({ day, status }) => ({ day, status }));
-    const reference = await settle(await book());
-    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'held' }]);
+    const job = await herJob({ only: 'Dev' });
+    await barFor(job, 'Dev');
+    const reference = await job.settle(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+    expect(await inDevsDiary(job)).toEqual([{ day: AFTER_THE_BAR, status: 'held' }]);
 
-    await deliver(reference);
-    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'to_claim' }]);
+    await job.deliver(reference);
+    expect(await inDevsDiary(job)).toEqual([{ day: AFTER_THE_BAR, status: 'to_claim' }]);
 
-    await claim('Dev');
-    expect(await inDevsDiary()).toEqual([{ day: DAY_BOOKED, status: 'confirmed' }]);
+    // A week on his bar has lifted, and he takes it from the Feed.
+    wait(8 * 24 * 60);
+    expect((await job.claim('Dev')).status).toBe(200);
+    expect(await inDevsDiary(job)).toEqual([{ day: AFTER_THE_BAR, status: 'confirmed' }]);
   }, 300_000);
 
   /** A handyman changes one day of their own diary: what was written, and the work it named. */
@@ -2110,12 +1974,13 @@ describe('a paid instant job keeps its day', () => {
   // handyman's to shut. They are told whose it is not and ask Ben, as My diary has them do.
   it('writes nothing when a handyman would shut a day held for a job nobody has claimed', async () => {
     const job = await herJob({ only: 'Dev' });
-    const reference = await job.settle(await job.book());
-    const off = { day: DAY_BOOKED, isAvailable: false };
-    const afternoonOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '12:00', endTime: '17:00' };
+    await barFor(job, 'Dev');
+    const reference = await job.settle(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+    const off = { day: AFTER_THE_BAR, isAvailable: false };
+    const afternoonOnly = { day: AFTER_THE_BAR, isAvailable: true, startTime: '12:00', endTime: '17:00' };
     const refusedAs = (status: 'awaiting_payment' | 'to_claim') => ({
       saved: false,
-      clashes: [{ day: DAY_BOOKED, slot: 'am', status }],
+      clashes: [{ day: AFTER_THE_BAR, slot: 'am', status }],
     });
 
     for (const choice of [undefined, 'keep', 'move'] as const)
@@ -2129,32 +1994,18 @@ describe('a paid instant job keeps its day', () => {
 
     await job.runQueue();
     expect(await placesOf(job.jobId)).toEqual([
-      expect.objectContaining({ who: 'Dev', status: 'held', day: DAY_BOOKED }),
+      expect.objectContaining({ who: 'Dev', status: 'held', day: AFTER_THE_BAR }),
     ]);
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
-    expect((await job.ownDiary('Dev')).typedDays.filter((typed) => typed.day === DAY_BOOKED)).toEqual([]);
+    expect((await job.ownDiary('Dev')).typedDays.filter((typed) => typed.day === AFTER_THE_BAR)).toEqual([]);
     // The other half is theirs to close.
-    const morningOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '08:00', endTime: '12:00' };
+    const morningOnly = { day: AFTER_THE_BAR, isAvailable: true, startTime: '08:00', endTime: '12:00' };
     expect(await changeDay(job, 'Dev', morningOnly)).toEqual({ saved: true, clashes: [] });
   }, 300_000);
 
-  // The same choice reaches only a job that is not theirs: a day they offered on it is their own hold.
-  it('leaves a handyman the usual choices on a day held for their own offer on that job', async () => {
-    const job = await herJob();
-    const offered = '2026-11-27';
-    expect((await job.putForward('Tariq', offered)).status).toBe(200);
-    await job.settle(await job.book());
-    const off = { day: offered, isAvailable: false };
-    const named = [{ day: offered, slot: 'am', status: 'held' }];
-
-    expect(await changeDay(job, 'Tariq', off)).toEqual({ saved: false, clashes: named });
-    expect(await changeDay(job, 'Tariq', off, 'keep')).toEqual({ saved: true, clashes: named });
-  }, 300_000);
-
-  it('leaves a handyman the usual choices on a day with their own claimed job', async () => {
+  it('leaves a handyman the usual choices on a day with their own booked job', async () => {
     const job = await herJob({ only: 'Dev' });
     await job.pay(await job.book());
-    expect((await job.claim('Dev')).status).toBe(200);
     const off = { day: DAY_BOOKED, isAvailable: false };
     const named = [{ day: DAY_BOOKED, slot: 'am', status: 'confirmed' }];
 
@@ -2162,31 +2013,30 @@ describe('a paid instant job keeps its day', () => {
     expect(await changeDay(job, 'Dev', off, 'keep')).toEqual({ saved: true, clashes: named });
   }, 300_000);
 
-  /** Paid, and 31 minutes on with nobody claiming it: Ben has it on his unclaimed card. */
-  async function paidAndUnclaimed(options: { only?: string } = {}) {
-    const job = await herJob(options);
-    await job.pay(await job.book());
+  /** Paid, up to claim, and 31 minutes on with nobody claiming it: Ben has it on his unclaimed card. */
+  async function paidAndUnclaimed(options: { others?: boolean } = {}) {
+    const job = await paidWithABarredHolder(options);
     wait(31);
     await job.runQueue();
-    const [held] = await placesOf(job.jobId);
     const exceptionId = await unassignedCard(job.jobId);
-    return { ...job, holder: held!.who, exceptionId };
+    return { ...job, holder: 'Dev', exceptionId };
   }
 
   // Ruling 276: the customer hears the name once, from the confirmation of the day Ben's placing books.
   it('books her paid day for the handyman Ben places, and schedules the job', async () => {
-    const { jobId, holder, exceptionId, desk, handymanId, runQueue, toHer } = await paidAndUnclaimed();
-    const chosen = ELIGIBLE.find((name) => name !== holder)!;
+    const { jobId, exceptionId, desk, handymanId, runQueue, toHer } = await paidAndUnclaimed({
+      others: true,
+    });
     const before = toHer().length;
 
     const placed = await desk(
       'reassignException',
       { exceptionId },
-      { contractorPartyId: handymanId(chosen) },
+      { contractorPartyId: handymanId('Tariq') },
     );
     expect([placed.status, await placed.json()]).toEqual([200, { id: exceptionId, outcome: 'assigned' }]);
     expect(await placesOf(jobId)).toEqual([
-      expect.objectContaining({ who: chosen, status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
+      expect.objectContaining({ who: 'Tariq', status: 'confirmed', day: AFTER_THE_BAR, slot: 'am' }),
     ]);
     expect(await claimsOf(jobId)).toEqual([
       { status: 'claimed', urgent: false, booking: expect.any(String) },
@@ -2194,15 +2044,16 @@ describe('a paid instant job keeps its day', () => {
     expect(await stageOf(jobId)).toBe('scheduled');
     expect(await openCards(jobId)).not.toContain('unassigned');
     await runQueue();
-    expect(toHer().slice(before)).toEqual([confirmationWith(chosen)]);
+    expect(toHer().slice(before)).toEqual([confirmationWith('Tariq', 'Wednesday 2 December 2026')]);
   }, 300_000);
 
   // Ruling 276: a placing that books nothing new has no confirmation to carry the name, so the notice does.
   it('names the handyman Ben places on a booked job another gave back', async () => {
     const job = await herJob();
     await job.pay(await job.book());
-    expect((await job.claim('Dev')).status).toBe(200);
-    expect((await job.drop('Dev')).status).toBe(200);
+    expect((await job.drop('Joel')).status).toBe(200);
+    // Nobody claims it, so Ben has it at 30 minutes.
+    wait(31);
     await job.runQueue();
     const before = job.toHer().length;
 
@@ -2222,14 +2073,13 @@ describe('a paid instant job keeps its day', () => {
   }, 300_000);
 
   it('refuses Ben a handyman whose day has gone, and keeps her day held', async () => {
-    const { jobId, holder, exceptionId, desk, handymanId } = await paidAndUnclaimed();
-    const chosen = ELIGIBLE.find((name) => name !== holder)!;
-    await takeDay(handymanId(chosen), DAY_BOOKED);
+    const { jobId, holder, exceptionId, desk, handymanId } = await paidAndUnclaimed({ others: true });
+    await takeDay(handymanId('Tariq'), AFTER_THE_BAR);
 
     const refused = await desk(
       'reassignException',
       { exceptionId },
-      { contractorPartyId: handymanId(chosen) },
+      { contractorPartyId: handymanId('Tariq') },
     );
     expect([refused.status, await refused.json()]).toEqual([400, { error: 'bad_request' }]);
     expect(await placesOf(jobId)).toEqual([expect.objectContaining({ who: holder, status: 'held' })]);
@@ -2266,7 +2116,7 @@ describe('a paid instant job keeps its day', () => {
   }, 300_000);
 
   it('posts an unclaimed paid job again when Ben offers it round, its day still held', async () => {
-    const { jobId, exceptionId, desk, runQueue, claim } = await paidAndUnclaimed();
+    const { jobId, exceptionId, desk, runQueue, claim } = await paidAndUnclaimed({ others: true });
 
     const offered = await desk('reassignException', { exceptionId }, { reoffer: true });
     expect([offered.status, await offered.json()]).toEqual([200, { id: exceptionId, outcome: 'reoffered' }]);
@@ -2274,7 +2124,7 @@ describe('a paid instant job keeps its day', () => {
       { status: 'cancelled', urgent: false, booking: null },
       { status: 'open', urgent: true, booking: null },
     ]);
-    expect(await placesOf(jobId)).toEqual([expect.objectContaining({ status: 'held', day: DAY_BOOKED })]);
+    expect(await placesOf(jobId)).toEqual([expect.objectContaining({ status: 'held', day: AFTER_THE_BAR })]);
     await runQueue();
     // The handymen are told of the new post, not only of the first.
     const [alerted] = await t.admin<{ n: number }>(
@@ -2283,11 +2133,11 @@ describe('a paid instant job keeps its day', () => {
       [business.businessId, jobId],
     );
     expect(alerted!.n).toBeGreaterThan(0);
-    expect((await claim('Dev')).status).toBe(200);
+    expect((await claim('Tariq')).status).toBe(200);
   }, 300_000);
 
   it('leaves the job with Ben when he offers it round and no diary can take its day', async () => {
-    const { jobId, exceptionId, desk, unvet } = await paidAndUnclaimed({ only: 'Dev' });
+    const { jobId, exceptionId, desk, unvet } = await paidAndUnclaimed();
     await unvet('Dev');
 
     const offered = await desk('reassignException', { exceptionId }, { reoffer: true });
@@ -2300,25 +2150,25 @@ describe('a paid instant job keeps its day', () => {
     const shut = await job.desk(
       'setHandymanAvailability',
       { partyId: job.handymanId(job.holder) },
-      { days: [{ day: DAY_BOOKED, isAvailable: false }], clashes: 'move' },
+      { days: [{ day: AFTER_THE_BAR, isAvailable: false }], clashes: 'move' },
     );
     expect(shut.status).toBe(200);
     await job.runQueue();
   }
 
   it('moves a paid unclaimed day to another diary when its holder takes the day off', async () => {
-    const job = await paidAndUnclaimed();
+    const job = await paidAndUnclaimed({ others: true });
     await shutHoldersDay(job);
 
     const places = await placesOf(job.jobId);
-    expect(places).toEqual([expect.objectContaining({ status: 'held', day: DAY_BOOKED, slot: 'am' })]);
+    expect(places).toEqual([expect.objectContaining({ status: 'held', day: AFTER_THE_BAR, slot: 'am' })]);
     expect(places[0]!.who).not.toBe(job.holder);
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect(await openCards(job.jobId)).not.toContain('paid_without_date');
   }, 300_000);
 
   it('gives Ben the paid job with no date when the only diary holding its day shuts it', async () => {
-    const job = await paidAndUnclaimed({ only: 'Dev' });
+    const job = await paidAndUnclaimed();
     await shutHoldersDay(job);
 
     expect(await placesOf(job.jobId)).toEqual([]);
@@ -2329,8 +2179,8 @@ describe('a paid instant job keeps its day', () => {
   it('holds no day with a handyman barred from claiming it', async () => {
     const first = await herJob({ only: 'Dev' });
     await first.pay(await first.book());
-    expect((await first.claim('Dev')).status).toBe(200);
-    // Dropped 40 hours before the visit: Dev claims nothing for a week.
+    wait(PAST_HIS_HOUR);
+    // Given back 39 hours before the visit, past his hour: Dev claims nothing for a week.
     expect((await first.drop('Dev')).status).toBe(200);
     const second = await anotherJob(first.app);
 
@@ -2358,8 +2208,6 @@ describe('a paid instant job keeps its day', () => {
       await lapsesSoon(job.handymanId('Dev'));
       return job;
     }
-    const heldByDev = [expect.objectContaining({ who: 'Dev', status: 'held', day: DAY_BOOKED, slot: 'am' })];
-
     it.each([
       ['inside her payment window', 5],
       ['after her payment window, before the checkout is closed', 21],
@@ -2371,23 +2219,26 @@ describe('a paid instant job keeps its day', () => {
         wait(minutes);
 
         expect(await job.deliver(reference)).toBe('booked');
-        expect(await placesOf(job.jobId)).toEqual(heldByDev);
-        expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+        expect(await placesOf(job.jobId)).toEqual([
+          expect.objectContaining({ who: 'Dev', status: 'confirmed', day: DAY_BOOKED, slot: 'am' }),
+        ]);
         expect(await openCards(job.jobId)).not.toContain('paid_without_date');
       },
       300_000,
     );
 
     it('posts the paid day again when Ben offers it round, and still guards its held half', async () => {
-      const job = await onlyDev();
-      await job.pay(await job.book());
+      const job = await herJob({ only: 'Dev' });
+      await barFor(job, 'Dev');
+      await lapsesSoon(job.handymanId('Dev'));
+      await job.pay(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
       wait(31);
       await job.runQueue();
 
-      const afternoonOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '12:00', endTime: '17:00' };
+      const afternoonOnly = { day: AFTER_THE_BAR, isAvailable: true, startTime: '12:00', endTime: '17:00' };
       expect(await changeDay(job, 'Dev', afternoonOnly, 'keep')).toEqual({
         saved: false,
-        clashes: [{ day: DAY_BOOKED, slot: 'am', status: 'to_claim' }],
+        clashes: [{ day: AFTER_THE_BAR, slot: 'am', status: 'to_claim' }],
       });
       const offered = await job.desk(
         'reassignException',
@@ -2395,7 +2246,9 @@ describe('a paid instant job keeps its day', () => {
         { reoffer: true },
       );
       expect([offered.status, await offered.json()]).toMatchObject([200, { outcome: 'reoffered' }]);
-      expect(await placesOf(job.jobId)).toEqual(heldByDev);
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'held', day: AFTER_THE_BAR, slot: 'am' }),
+      ]);
     }, 300_000);
 
     it('books the paid day for its holder, placed by Ben while she was paying late', async () => {
@@ -2421,7 +2274,6 @@ describe('a paid instant job keeps its day', () => {
     it('names no work when a typed day is cleared from a day already booked', async () => {
       const job = await onlyDev();
       await job.pay(await job.book());
-      expect((await job.claim('Dev')).status).toBe(200);
       const open = { day: DAY_BOOKED, isAvailable: true, startTime: '08:00', endTime: '17:00' };
       expect(await changeDay(job, 'Dev', open)).toEqual({ saved: true, clashes: [] });
       wait(5);
@@ -2491,7 +2343,7 @@ describe('a paid instant job keeps its day', () => {
         ),
       ).toEqual([{ amount: kept.priority!.depositPence }]);
       expect(await placesOf(job.jobId)).toEqual([
-        expect.objectContaining({ status: 'held', day: WITHIN[0] }),
+        expect.objectContaining({ status: 'confirmed', day: WITHIN[0] }),
       ]);
     }, 300_000);
 
@@ -2521,9 +2373,9 @@ describe('a paid instant job keeps its day', () => {
 
       await job.pay(await job.book(PRIORITY));
       expect(await placesOf(job.jobId)).toEqual([
-        expect.objectContaining({ who: 'Dev', status: 'held', day: WITHIN[1] }),
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day: WITHIN[1] }),
       ]);
-      expect(await promisedBy(job.jobId)).toEqual([{ status: 'open', through: WITHIN[1] }]);
+      expect(await promisedBy(job.jobId)).toEqual([{ status: 'claimed', through: WITHIN[1] }]);
       expect((await picksPage(job)).booked).toMatchObject({ day: WITHIN[1], priority: true });
     }, 300_000);
 
@@ -2535,31 +2387,52 @@ describe('a paid instant job keeps its day', () => {
 
       expect(await job.deliver(reference)).toBe('booked');
       expect(await placesOf(job.jobId)).toEqual([
-        expect.objectContaining({ who: 'Dev', status: 'held', day: WITHIN[1] }),
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day: WITHIN[1] }),
       ]);
     }, 300_000);
 
     it('moves a Priority day only inside the 48 hours, else gives Ben the job as paid with no date', async () => {
-      const job = await herJob({ drafted: true, only: 'Dev' });
+      // Dev gave another job back too late, and she opens her page on the last day of his week's bar,
+      // after the others have gone from customer picks: both days inside 48 hours are past it.
+      const [tuesday, wednesday] = ['2026-12-01', '2026-12-02'];
+      const job = await herJob({
+        drafted: true,
+        only: 'Dev',
+        beforeSheOpens: async (probe) => {
+          wait(1);
+          for (const first of ELIGIBLE.filter((name) => name !== 'Dev'))
+            await scoped((scope) =>
+              vetHandyman(
+                scope,
+                { partyId: probe.handymanId(first), approved: false, insuredUntil: '2027-11-01', by: BY },
+                new Date(),
+              ),
+            );
+          await barFor(probe, 'Dev');
+          vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+        },
+      });
       await job.pay(await job.book(PRIORITY));
+      expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ status: 'held', day: tuesday })]);
 
-      await takesOff(job, 'Dev', [WITHIN[0]!]);
+      await takesOff(job, 'Dev', [tuesday!]);
       expect(await placesOf(job.jobId)).toEqual([
-        expect.objectContaining({ status: 'held', day: WITHIN[1] }),
+        expect.objectContaining({ status: 'held', day: wednesday }),
       ]);
-      expect(await promisedBy(job.jobId)).toEqual([{ status: 'open', through: WITHIN[1] }]);
+      expect(await promisedBy(job.jobId)).toEqual([{ status: 'open', through: wednesday }]);
       expect(await openCards(job.jobId)).not.toContain('paid_without_date');
 
       // Dev is free the day after: too late for what she paid for.
-      await takesOff(job, 'Dev', [WITHIN[1]!]);
+      await takesOff(job, 'Dev', [wednesday!]);
       expect(await placesOf(job.jobId)).toEqual([]);
       expect(await claimsOf(job.jobId)).toEqual([{ status: 'cancelled', urgent: false, booking: null }]);
       expect(await openCards(job.jobId)).toContain('paid_without_date');
     }, 300_000);
 
-    it('says Priority on the Feed, in the alert and to Ben, through an offer round and a drop', async () => {
-      const job = await herJob({ drafted: true, only: 'Dev' });
+    it('says Priority on the Feed, in the alert and to Ben, through a hand-back, an offer round and a drop', async () => {
+      const job = await herJob({ drafted: true });
       await job.pay(await job.book(PRIORITY));
+      expect((await job.drop('Joel')).status).toBe(200);
       await job.runQueue();
       const devsPost = async () => {
         const [post] = await t.admin<{ id: string }>(
@@ -2597,9 +2470,7 @@ describe('a paid instant job keeps its day', () => {
 
       expect((await job.claim('Dev')).status).toBe(200);
       expect((await job.drop('Dev')).status).toBe(200);
-      expect(await promisedBy(job.jobId)).toEqual(
-        expect.arrayContaining([{ status: 'open', through: WITHIN[1] }]),
-      );
+      expect((await promisedBy(job.jobId)).at(-1)).toEqual({ status: 'open', through: WITHIN[1] });
     }, 300_000);
   });
 
@@ -2607,7 +2478,7 @@ describe('a paid instant job keeps its day', () => {
    * Whoever books her paid day books what she chose at checkout, as a booking with a named handyman
    * does: a line she crossed off is no work for him (PRD requirement 20), and Priority's express
    * request to start inside the cancellation period stays on the booking with when she made it (CCR
-   * reg 36). The claimant's own held day keeps them; another handyman's new place is given them.
+   * reg 36). The day held for her keeps them when booked as it stands; another handyman's new place is given them.
    */
   describe('with what she chose at checkout', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
@@ -2650,20 +2521,20 @@ describe('a paid instant job keeps its day', () => {
 
     it.each([
       {
-        way: 'Dev claims it on the day he holds',
+        way: 'her payment books it to Dev on the day he holds',
         only: 'Dev',
         books: async (job: Job, started: Response) => {
-          await job.pay(started);
           const held = await placeOf(job.jobId);
-          expect((await job.claim('Dev')).status).toBe(200);
+          await job.pay(started);
           // The day held for her is booked as it stands, not given up and held afresh.
           expect(await placeOf(job.jobId)).toBe(held);
         },
       },
       {
-        way: 'Dev claims it after Ben offers it round',
+        way: 'Dev claims it after its holder hands it back and Ben offers it round',
         books: async (job: Job, started: Response) => {
           await job.pay(started);
+          expect((await job.drop('Joel')).status).toBe(200);
           wait(31);
           await job.runQueue();
           const offered = await job.desk(
@@ -2677,9 +2548,10 @@ describe('a paid instant job keeps its day', () => {
         },
       },
       {
-        way: 'Ben places it with another handyman once nobody has claimed it',
+        way: 'Ben places it with another handyman once nobody has claimed what was handed back',
         books: async (job: Job, started: Response) => {
           await job.pay(started);
+          expect((await job.drop('Joel')).status).toBe(200);
           wait(31);
           await job.runQueue();
           await placeWithAnother(job, await unassignedCard(job.jobId));

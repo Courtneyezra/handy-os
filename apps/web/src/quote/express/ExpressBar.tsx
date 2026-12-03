@@ -44,8 +44,11 @@ export interface ExpressBarProps {
   onClose: () => void;
   state: ExpressChoice;
   handymanName: string | null;
-  /** Handy's price is on offer: Priority is chosen on its card, so the grown bar offers none. */
-  handyPrice?: boolean;
+  /**
+   * The instant price is on offer: its Priority is the API's own offer, within 48 hours with no day
+   * to pick, so the tiers' Priority days are not shown. `priorityPence` is null where it offers none.
+   */
+  handyPrice?: { priorityPence: number | null } | null;
   /** The priced add-ons on offer. Empty when there are none, or once some are lines of the quote. */
   offered: readonly ServiceOptionOffer[];
   onToggleOption: (option: ServiceOption) => void;
@@ -58,7 +61,7 @@ export interface ExpressBarProps {
   toast: string | null;
   nudge: string | null;
   problem: string | null;
-  /** In place of the chosen day and Change: the instant price's window, which she does not pick from. */
+  /** Words in place of the chosen day and Change, where there is no day to change. */
   dayText?: string | null;
   /**
    * No day is on offer: Book would lead nowhere, so the button is a message to the business instead
@@ -83,7 +86,8 @@ export function ExpressBar(props: ExpressBarProps) {
   const bookText = open
     ? state.blocker === 'day'
       ? 'Pick a day'
-      : state.blocker === 'early_start' && state.choice.kind === 'priority'
+      : state.blocker === 'early_start' &&
+          (state.choice.kind === 'priority' || state.choice.kind === 'priority_48h')
         ? 'Tick to confirm'
         : `Book · ${today}`
     : 'Book';
@@ -164,7 +168,7 @@ function Panel({
   searched,
   datesEmpty = false,
   client,
-  handyPrice = false,
+  handyPrice = null,
 }: ExpressBarProps) {
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
@@ -195,6 +199,36 @@ function Panel({
 
       {state.availability && noDayOnOffer(state.availability.tiers, state.availability.dates) && (
         <p className="ex-nodays">{NO_DAY_WORDS}</p>
+      )}
+
+      {handyPrice && handyPrice.priorityPence !== null && (
+        <>
+          <button
+            type="button"
+            className="ex-row"
+            data-kind="priority"
+            aria-pressed={choice.kind === 'priority_48h'}
+            onClick={() =>
+              onChoose(choice.kind === 'priority_48h' ? state.standard : { kind: 'priority_48h' })
+            }
+          >
+            <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
+            <span className="ex-row-name">
+              Priority <span>· within 48 hours</span>
+            </span>
+            <span className="ex-row-price">{pounds(handyPrice.priorityPence)}</span>
+          </button>
+          {choice.kind === 'priority_48h' && (
+            <label className="ex-consent">
+              <input
+                type="checkbox"
+                checked={state.earlyStart}
+                onChange={(event) => state.setEarlyStart(event.target.checked)}
+              />
+              <span>{EARLY_START_REQUEST.wording}</span>
+            </label>
+          )}
+        </>
       )}
 
       {priority && priorityDay && (

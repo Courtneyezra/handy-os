@@ -91,6 +91,8 @@ import {
 import { welcomeGiftPayPence } from '@handy-os/domain';
 import { jobPay, payAmounts } from './job-money';
 import {
+  jobNeeds,
+  setAvailabilitySetting,
   holdDateChange,
   recordImportedBooking,
   retryBookingConfirmation,
@@ -3738,5 +3740,69 @@ describe('a handyman whose diary is only typed days', () => {
     expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
     expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
     expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
+  });
+});
+
+// Keeping room in each day: a trip to collect materials has time in the diary, and costs no more.
+describe('a quote whose price includes a collection trip', () => {
+  const door = async (collection: boolean) => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    return seedQuoteFixture(t.db, seeded.first, {
+      handyman,
+      choice: { explanation: 'The sticking back door.', doorOnly: true, collection, now: NOW },
+    });
+  };
+  const collectionMinutes = (minutes: number) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setAvailabilitySetting(scope, 'scheduling.collection_minutes', minutes, systemActor('test')),
+    );
+  const bookedMinutes = async (fixture: QuoteFixture) => {
+    // Past Priority's 48 hours, so an ordinary booking.
+    const started = await checkout(fixture.token, { ...DEPOSIT, day: '2026-10-12' });
+    const [row] = await t.admin<{ minutes: number }>(`select minutes from bookings where job_id = $1`, [
+      fixture.jobId,
+    ]);
+    return { minutes: row!.minutes, started };
+  };
+  const chargesATrip = () =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.price_factors',
+        {
+          structural_costs: {
+            enabled: true,
+            version: 1,
+            attendanceFeePence: 0,
+            materialCollectionFeePence: 1_000,
+            travelBands: [],
+          },
+        },
+        systemActor('test'),
+      ),
+    );
+
+  it('books 30 minutes more than the work, at the price it was quoted', async () => {
+    await chargesATrip();
+    const fixture = await door(true);
+    await collectionMinutes(0);
+    const without = (await page(fixture.token, 'open')).quote!;
+    await collectionMinutes(30);
+    const withTrip = (await page(fixture.token)).quote!;
+    expect(withTrip.totalPence).toBe(without.totalPence);
+    const { minutes } = await bookedMinutes(fixture);
+    expect(minutes).toBe(withTrip.estimatedMinutes + 30);
+    // What matching and customer picks read of the job says the same.
+    expect(await withBusiness(t.db, seeded.first, (scope) => jobNeeds(scope, fixture.jobId))).toMatchObject({
+      minutes,
+      tripMinutes: 30,
+    });
+  });
+
+  it('books only the work where the price includes no trip', async () => {
+    await chargesATrip();
+    const fixture = await door(false);
+    const quote = (await page(fixture.token, 'open')).quote!;
+    expect((await bookedMinutes(fixture)).minutes).toBe(quote.estimatedMinutes);
   });
 });

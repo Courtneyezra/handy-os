@@ -19,21 +19,16 @@ const page = (over: Partial<QuotePageFacts> = {}): QuotePageFacts => ({
 describe("what the customer's quote page shows, as the desk may say it", () => {
   it("names Handy AI's window and no Flex or Relax on the instant page", () => {
     const said = quotePageSentences(page());
-    expect(said.dates).toBe(
-      "Book it on your link and it's done within 7 days, and we confirm the day with you.",
-    );
+    expect(said.dates).toBe('Book it on your link and pick your day there: it can be done within 7 days.');
     expect(Object.values(said).join(' ')).not.toMatch(/flex|relax|pick any/i);
     expect(said.payInFull).toBe('Paying in full on your link takes 3% off.');
   });
 
-  // The instant page promises seven days only while its first day is inside them; otherwise it names
-  // that day ("Book now, earliest start Wed 14 Oct"), and with none says there are no dates online
-  // (30 Nov 2026). The desk says what the page says.
+  // The desk names seven days only while the page's first day is inside them, otherwise that day, and
+  // with no day says there are no dates online (30 Nov 2026).
   it("names the instant page's first day where it is past the week, and no day where it has none", () => {
     const later = quotePageSentences(page({ windowDays: null, firstDay: '2026-10-14' })).dates;
-    expect(later).toBe(
-      'Book it on your link: the earliest start is Wed 14 Oct, and we confirm the day with you.',
-    );
+    expect(later).toBe('Book it on your link and pick your day there: the earliest start is Wed 14 Oct.');
     const none = quotePageSentences(page({ windowDays: null, firstDay: null })).dates;
     expect(none).toBe('Your link has no dates to show online just now, so we will find you one here.');
     expect(`${later} ${none}`).not.toMatch(/within 7 days/);

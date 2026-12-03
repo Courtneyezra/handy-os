@@ -744,33 +744,16 @@ export const FEED_GUESS_STEP_MINUTES = 15;
 // ---------------------------------------------------------------- customer picks (21 Nov 2026)
 
 /**
- * A handyman's offer on a job (customer picks): it stands, binding, with his day held, for 24
- * hours; then the customer picked him (`won`), picked someone else (`not_picked`), or it ran out
- * (`lapsed`).
+ * A handyman's own offer on a job. Handy's price is the only price since December 2026, so no offer
+ * is made any more; these stay for the offers on record, and one still standing then lapses.
  */
 export const JOB_OFFER_STATUSES = ['standing', 'won', 'not_picked', 'lapsed'] as const;
 export type JobOfferStatus = (typeof JOB_OFFER_STATUSES)[number];
 
-/** What a handyman is told of his offer, in a word: he won, or why he did not. */
+/** What became of an offer on record, in a word: won, or why not. */
 export const JOB_OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
 export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
 
-/** At most this many offers stand on a job at once. */
-export const JOB_OFFER_CAP = 3;
-/** An offer binds, with his day held, for this long. */
-export const JOB_OFFER_HOLD_HOURS = 24;
-/**
- * The window named offers are asked for in, from the price page going out: the page counts down to
- * its close, and at its close a customer with two or more offers standing is told how many.
- */
-export const JOB_OFFER_WINDOW_MINUTES = 15;
-/**
- * An unclear job with no offer this long after its price page went out: the customer is told prices
- * are on their way and Ben is alerted. Inside the offers window, not its close.
- */
-export const JOB_NO_OFFER_ALERT_MINUTES = 10;
-/** An unclear job with no offer is Ben's this long after its price page went out. */
-export const JOB_BEN_OWNS_MINUTES = 30;
 /** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
 export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
 /** Dropping a claimed job inside this many hours of its start bars him from claiming. */
@@ -781,12 +764,12 @@ export const CLAIM_DROP_BAR_DAYS = 7;
 export const INSURANCE_WARNING_DAYS = 30;
 
 /**
- * A paid job at Handy's price on the Feed, to claim (customer picks):
+ * Who has a paid job at Handy's price (customer picks):
  *
  *   awaiting_payment  the customer pressed book on Handy's price and is paying
- *   open              paid: the first eligible handyman to claim it gets it
- *   claimed           a handyman holds it
- *   dropped           he gave it back; a new `open` claim, urgent, follows
+ *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
+ *   claimed           a handyman holds it, booked to him as it was paid or claimed since
+ *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
  *   cancelled         the payment never came, or Ben placed it himself
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
@@ -795,25 +778,22 @@ export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
 /**
  * A WhatsApp alert to a handyman about a job on the Feed (customer picks):
  *
- *   claimable  a paid job is up to claim, first posted or reposted urgent after a drop. Always sent
+ *   claimable  a paid job is up to claim, posted or reposted after being given back. Always sent
  *              to every eligible handyman, never capped.
- *   offers     a job is open for named offers. Capped at `PICKS_OFFER_ALERTS_PER_DAY` a handyman a UK
- *              day, so he does not learn to ignore Handy's messages.
+ *   offers     retired: it asked for a handyman's own price. Kept for the alerts on record.
  */
 export const PICKS_ALERT_KINDS = ['claimable', 'offers'] as const;
+export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
 
 /**
- * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), each through the one
- * gate, each once:
+ * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), through the one gate,
+ * once:
  *
- *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow unless
- *                   one already holds the job
- *   prices_coming   an unclear job had no offer at `JOB_NO_OFFER_ALERT_MINUTES`
- *   offer_arrived   a named offer worth hearing of: on a job with no instant price, the first; on a
- *                   job with one, the first cheaper than Handy's price or sooner than its soonest day.
- *                   At most one a job.
- *   offers_roundup  the offers window closed with two or more offers standing and nothing booked.
- *                   At most one a job.
+ *   booked_instant  they booked Handy's price and paid and the job went up to claim: booked, a
+ *                   handyman's name to follow unless one holds it by the time this goes
+ *
+ * `prices_coming`, `offer_arrived` and `offers_roundup` spoke of handymen's own prices. Nothing
+ * sends them; they are kept so that one queued before they were retired is read and dropped.
  */
 export const PICKS_CUSTOMER_NOTICE_KINDS = [
   'booked_instant',
@@ -822,9 +802,6 @@ export const PICKS_CUSTOMER_NOTICE_KINDS = [
   'offers_roundup',
 ] as const;
 export type PicksCustomerNoticeKind = (typeof PICKS_CUSTOMER_NOTICE_KINDS)[number];
-export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
-/** The most jobs-open-for-offers alerts one handyman is sent in a UK day (the founder, 21 Nov 2026). */
-export const PICKS_OFFER_ALERTS_PER_DAY = 5;
 
 /**
  * Why the office is sent a push alert about a call (`call.alert`, @handy-os/comms `call-alert.ts`):

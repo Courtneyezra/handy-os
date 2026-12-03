@@ -11,7 +11,7 @@ import { buildSite } from './site';
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] ?? join(here, '..', 'dist'));
 rmSync(out, { recursive: true, force: true });
-const files = buildSite();
+const files = await buildSite();
 for (const [path, body] of files) {
   const file = join(out, path);
   mkdirSync(dirname(file), { recursive: true });

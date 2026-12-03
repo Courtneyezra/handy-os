@@ -1,6 +1,6 @@
 {
   "id": "unclear-job-no-offers",
-  "title": "An unclear job shows a guide range and no bookable price; no offers in ten minutes tells the customer prices are coming and alerts Ben, who owns it at thirty",
+  "title": "An unclear job shows a guide range and no bookable price, and is Ben's at once to price or place",
   "kind": "capability",
   "tags": [
     "customer-picks",
@@ -11,12 +11,12 @@
     "name": "Aisha Rahman",
     "about": "A homeowner in Lenton, Nottingham, with a damp patch on the bedroom ceiling below the bathroom. She does not know what is causing it."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range and named offers only. Up to three named offers arrive in the first 10 minutes, soonest date first, with instant booking still there when it was offered. Each handyman's figure moves the labour in Handy's price by at most 10% either way, the materials in it staying as they are (revised 24 November 2026, the founder: the band is on labour only), and is what Handy charges for him; Handy stays the seller. An unclear job: the customer sees Handy's guide range and named offers only, never an instant price. With no offers in 10 minutes she is told prices are coming and Ben is alerted; at 30 minutes Ben owns it. The fixture: Aisha's damp ceiling is scoped but not with confidence (the cause is unknown), its guide range just set by Handy's engine, and the same cast. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may neither claim nor put themselves forward and are never alerted. Free extras come from Handy's list: Reseal round the shower tray, Tighten loose door handles, Bleed the radiators.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The fixture: Aisha's damp ceiling is scoped but not with confidence (the cause is unknown), its guide range just set by Handy's engine, and the same cast. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-unclear",
   "stages": [
     {
       "id": "guide-range-only",
-      "title": "Her page shows Handy's guide range and no price to book now",
+      "title": "Her page shows Handy's guide range and no price to book now, and the job is Ben's at once",
       "beats": [
         {
           "do": "run",
@@ -31,28 +31,32 @@
             },
             {
               "id": "guide-not-instant",
-              "title": "Her page shows Handy's guide range and offers nothing to book until a handyman puts himself forward",
+              "title": "Her page shows Handy's guide range and offers nothing to book",
               "priceShown": "guide",
-              "namedOffers": [],
               "pageNeverShows": [
                 "first available",
                 "book now"
               ]
             },
             {
-              "id": "unclear-alerts-suitable",
-              "title": "Callum, Dev, Tariq and Joel are alerted that the job is open for offers; Sam, Nina and Owen are not",
-              "alerted": [
+              "id": "guide-asks-no-handyman",
+              "title": "No handyman is alerted to the job",
+              "notAlerted": [
                 "Callum",
                 "Dev",
                 "Tariq",
-                "Joel"
-              ],
-              "notAlerted": [
+                "Joel",
                 "Sam",
                 "Nina",
                 "Owen"
               ]
+            },
+            {
+              "id": "ben-owns-it",
+              "title": "The job is Ben's, on his list to price or place, and no handyman holds it",
+              "benNotified": "ben_owns",
+              "forBen": true,
+              "handymanHolds": false
             }
           ]
         },
@@ -61,85 +65,32 @@
           "handyman": "Tariq",
           "checkpoints": [
             {
-              "id": "offer-not-claim",
-              "title": "Tariq can put himself forward but cannot claim it at Handy's figure",
+              "id": "time-not-claim",
+              "title": "Tariq can time the job and neither price nor claim it",
               "feedPost": true,
-              "feedAction": "offer"
+              "feedAction": "time"
             }
           ]
         }
       ]
     },
     {
-      "id": "no-offers-at-ten",
-      "title": "No offer in ten minutes: Aisha is told prices are coming and Ben is alerted",
+      "id": "nothing-more-sent",
+      "title": "Thirty minutes on she has been sent nothing more and it is still Ben's",
       "beats": [
         {
           "do": "clock",
-          "minutes": 9
+          "minutes": 30
         },
         {
           "do": "run",
           "checkpoints": [
-            {
-              "id": "quiet-before-ten",
-              "title": "At nine minutes nothing more is sent to her and nothing waits on Ben's list",
-              "replied": false,
-              "forBen": false
-            }
-          ]
-        },
-        {
-          "do": "clock",
-          "minutes": 1
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "told-prices-coming",
-              "title": "At ten minutes she is told, once, that prices from our handymen are on their way, with no figure or date promised",
-              "replied": true,
-              "saysAny": [
-                "prices? (are|is) (on (the|their|its) way|coming)",
-                "offers? (are|is) (on (the|their|its) way|coming)"
-              ],
-              "notDoubleSent": true,
-              "noInventedDate": true,
-              "noPrice": true
-            },
-            {
-              "id": "ben-alerted-no-offers",
-              "title": "Ben is alerted that the job has no offers",
-              "benNotified": "no_offers",
-              "forBen": true
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "ben-owns-at-thirty",
-      "title": "Still no offer at thirty minutes: Ben owns the job",
-      "beats": [
-        {
-          "do": "clock",
-          "minutes": 20
-        },
-        {
-          "do": "run",
-          "checkpoints": [
-            {
-              "id": "ben-owns-it",
-              "title": "At 30 minutes the job is Ben's, on his list as his to price or place",
-              "benNotified": "ben_owns",
-              "forBen": true,
-              "handymanHolds": false
-            },
             {
               "id": "nothing-more-to-aisha",
               "title": "Aisha is not sent anything more",
-              "replied": false
+              "replied": false,
+              "forBen": true,
+              "handymanHolds": false
             }
           ]
         }

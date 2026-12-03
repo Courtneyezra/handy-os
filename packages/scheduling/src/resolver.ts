@@ -6,16 +6,16 @@
  * vouched for through the ones that skipped a rule.)
  *
  * It loads the facts (whether he still works with the business, the business's blocked dates, his
- * hand-typed days, his standing week, what is booked and what is held)
+ * hand-typed days, his standing week, what is booked and what is held, and the room kept between jobs)
  * and hands them to the rules in `capacity.ts`.
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, isNull, lte, ne, or } from 'drizzle-orm';
-import { availabilityVouchDays } from './availability-settings';
+import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
-import { SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
+import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
@@ -84,11 +84,23 @@ export interface CapacityQuery {
   bookedOnly?: boolean;
   /** Days already sold to the booking being read: a lapsed confirmation does not shut them. */
   soldDays?: readonly string[];
+  /**
+   * Days of a place the job already holds and is not growing: no room between jobs is asked on
+   * them, so a place made before that room was kept, or under a smaller setting, stays where it is.
+   */
+  keptDays?: readonly string[];
+}
+
+export interface TakenDay {
+  /** The minutes of each half the work in it takes. */
+  taken: Record<HalfDay, number>;
+  /** The minutes of each half a newcomer must leave clear besides: one gap for each job there. */
+  between: Record<HalfDay, number>;
 }
 
 /**
- * The minutes of each half of each day that are taken: by confirmed bookings, and by holds that
- * have not run out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
+ * What is taken of each half of each day: by confirmed bookings, and by holds that have not run
+ * out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
  */
 export async function takenMinutes(
   scope: BusinessScope,
@@ -100,7 +112,7 @@ export async function takenMinutes(
     bookedOnly?: boolean;
   },
   now: Date,
-): Promise<Map<string, Record<HalfDay, number>>> {
+): Promise<Map<string, TakenDay>> {
   const rows = await scope.tx
     .select({ slot: bookings.slot, days: bookings.days, minutes: bookings.minutes })
     .from(bookings)
@@ -124,15 +136,16 @@ export async function takenMinutes(
           : []),
       ),
     );
-  const taken = new Map<string, Record<HalfDay, number>>();
+  const gap = await betweenJobsMinutes(scope);
+  const taken = new Map<string, TakenDay>();
   for (const row of rows)
     for (const day of row.days) {
-      const halves = taken.get(day) ?? { am: 0, pm: 0 };
-      if (row.slot === 'full_day') {
-        halves.am += SLOT_CAPACITY_MIN.am;
-        halves.pm += SLOT_CAPACITY_MIN.pm;
-      } else halves[row.slot] += row.minutes;
-      taken.set(day, halves);
+      const on = taken.get(day) ?? { taken: { am: 0, pm: 0 }, between: { am: 0, pm: 0 } };
+      for (const half of row.slot === 'full_day' ? HALF_DAYS : [row.slot]) {
+        on.taken[half] += row.slot === 'full_day' ? SLOT_CAPACITY_MIN[half] : row.minutes;
+        on.between[half] += gap;
+      }
+      taken.set(day, on);
     }
   return taken;
 }
@@ -157,6 +170,7 @@ export async function capacityOverDays(
   const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
   const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
   const sold = new Set(query.soldDays);
+  const kept = new Set(query.keptDays);
   const blocked = new Set(
     (
       await scope.tx
@@ -209,7 +223,8 @@ export async function capacityOverDays(
         blocked: blocked.has(day),
         typed: typed.get(day) ?? null,
         standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
-        taken: taken.get(day) ?? null,
+        taken: taken.get(day)?.taken ?? null,
+        between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
       },
       now,
     );

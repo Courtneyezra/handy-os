@@ -113,6 +113,22 @@ export function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WO
     : `${dayWords(first)}, ${SLOT_WORDS[slot]}`;
 }
 
+const UK_MOMENT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "11:00 on Wednesday 7 October", by the UK clock. The day is always named: an hour can cross midnight. */
+function handBackWords(until: Date): string {
+  const part = Object.fromEntries(UK_MOMENT.formatToParts(until).map((p) => [p.type, p.value]));
+  return `${part.hour}:${part.minute} on ${part.weekday} ${part.day} ${part.month}`;
+}
+
 export type HandymanNoticeKind = keyof typeof LEADS;
 
 /** "45 minutes", "1 hour", "1 hour 30 minutes": how long he has, as he would say it. */
@@ -205,6 +221,26 @@ async function completionMissing(scope: BusinessScope, jobId: string): Promise<s
   return completionWords(failures, new Map(tasks.map((task) => [task.id, task.title]))) || null;
 }
 
+/** Until when he may hand back a job a payment booked him: null for any other job, or once passed. */
+async function openHandBack(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId'>,
+  now: Date,
+): Promise<Date | null> {
+  const [claim] = await scope.tx
+    .select({ until: schema.jobClaims.handBackUntil })
+    .from(schema.jobClaims)
+    .where(
+      and(
+        eq(schema.jobClaims.businessId, scope.businessId),
+        eq(schema.jobClaims.jobId, notice.jobId),
+        eq(schema.jobClaims.contractorPartyId, notice.contractorPartyId),
+        eq(schema.jobClaims.status, 'claimed'),
+      ),
+    );
+  return claim?.until && claim.until > now ? claim.until : null;
+}
+
 /** The app's public origin (`app.public_origin`), or null when it is not set to an https origin. */
 export async function originOf(scope: BusinessScope): Promise<string | null> {
   const [row] = await scope.tx
@@ -295,6 +331,10 @@ export async function notifyHandyman(
         notice.kind === 'booked'
           ? `A customer has booked and paid: your job is booked for ${bookingWords(booking.days, booking.slot)}.`
           : `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
+      if (notice.kind === 'booked') {
+        const until = await openHandBack(scope, notice, (deps.now ?? (() => new Date()))());
+        if (until) lead += ` Cannot do it? Hand it back in the app by ${handBackWords(until)}.`;
+      }
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };

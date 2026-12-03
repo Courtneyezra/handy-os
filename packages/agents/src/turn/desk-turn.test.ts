@@ -3946,6 +3946,19 @@ describe("a new web form enquiry is the desk's to answer, not Ben's (the founder
     30_000,
   );
 
+  // Scenario 115's sample quotes the customer's message alone, for a form with a postcode.
+  it('quotes their message back without the postcode line the form adds', async () => {
+    const { door } = leadDoor([final('silent')]);
+    await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'Kitchen tap dripping, please quote.\n\nPostcode: NG9 1AB',
+    });
+    expect(door.gate.sent.map((message) => message.template?.variables?.['2'])).toEqual([
+      'Kitchen tap dripping, please quote.',
+    ]);
+  });
+
   it('leaves the acknowledgement unsent when the lead hands the enquiry to Ben', async () => {
     const { door } = leadDoor([
       {

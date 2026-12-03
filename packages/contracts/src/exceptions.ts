@@ -60,15 +60,16 @@ export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'
  * to, or its offers ran out of time unanswered as many times as the business allows.
  * `awaiting_handyman_days`: before 18 Nov 2026, a handyman fit the job but had opened no working days,
  * so the offer was held unsent. Nothing raises it now (he accepts by picking his days); it stays for
- * the cards already raised. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
+ * the cards already raised, as does `no_offers`. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
  */
 export const UNASSIGNED_REASONS = [
   'offers_ran_out',
   'nobody_to_offer',
   'offers_expired',
   'awaiting_handyman_days',
-  // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; an unclear job with no offer at
-  // 10; still none at 30, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
+  // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; a price page with nothing to
+  // book on it, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
+  // `no_offers` was a job with no handyman's offer at 10 minutes.
   'unclaimed',
   // `unclaimed`, for a job paid as Priority: it is due sooner, and his card says so.
   'unclaimed_priority',

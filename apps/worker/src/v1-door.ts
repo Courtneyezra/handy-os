@@ -48,6 +48,7 @@ import {
   sendHandymanMessage,
   sendMessage,
   setMaskedNumber,
+  HANDYMAN_NOTICE_TEMPLATE,
   USE_THE_APP_CALL_LINE,
   USE_THE_APP_LINE,
 } from '@handy-os/comms';
@@ -417,7 +418,7 @@ const CONFIDENT_TAP_DRAFT: QuoteAgentOutput = {
 
 /**
  * The end-to-end journeys: one input type each (WhatsApp text, a photo, the web form, SMS, Ben's
- * call), then customer picks to a booked day in the diary of the handyman who claims it.
+ * call), then customer picks to a paid day booked straight into a handyman's diary.
  */
 const E2E_DIARY_JOURNEYS = [
   'e2e-whatsapp-text-to-diary',
@@ -430,7 +431,8 @@ const E2E_DIARY_JOURNEYS = [
 
 /**
  * Customer picks (the founder's decision of 21 Nov 2026): the scoped job's price link goes with
- * nobody approving it, the job posts to the Feed, and a paid instant booking is claimed from it.
+ * nobody approving it, the job posts to the Feed, and a paid instant booking goes straight to the
+ * handyman whose diary holds its day.
  * These play on the real clock (`preparePicks`), since the price writer queues the link at once.
  */
 const PICKS_JOURNEYS = [
@@ -447,8 +449,9 @@ const PICKS_JOURNEYS = [
  */
 const PICKS_CAST: Record<string, string> = { Dev: 'Dev Example' };
 
-/** A stand-in ContentSid: the door plays the handymen's job alert template as if Meta had approved it. */
+/** Stand-in ContentSids: the door plays the handymen's templates as if Meta had approved them. */
 const PICKS_ALERT_SID = `HX${'7'.repeat(32)}`;
+const HANDYMAN_NOTICE_SID = `HX${'8'.repeat(32)}`;
 
 type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
 const leadFinal: LeadStep = {
@@ -1397,12 +1400,16 @@ export function createV1Door(
     });
     clock.ms = Date.now();
     const at = now();
-    // The founder has had the handymen's job alert approved and configured its ContentSid.
+    // Without the handyman notice, the one a paid booking sends him outside his WhatsApp window is
+    // held for Ben, and that open card fails the job's completion check.
     await setTestSetting(
       db,
       business,
       APPROVED_TEMPLATE_SETTING,
-      { [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: PICKS_ALERT_SID } },
+      {
+        [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: PICKS_ALERT_SID },
+        [HANDYMAN_NOTICE_TEMPLATE]: { approved: true, id: HANDYMAN_NOTICE_SID },
+      },
       at,
     );
     // The picks handyman's masked number joins the pool with him, so it is never a spare business line.
@@ -1803,7 +1810,7 @@ export function createV1Door(
   /**
    * The customer books Handy's price on their price page as the first available handyman and pays the
    * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment
-   * with its day held, and once paid the job goes up on the Feed to claim.
+   * with its day held, and once paid that day is booked to the handyman holding it.
    */
   const bookInstant = async (daysAhead: number): Promise<void> => {
     const jobId = play.jobId;
@@ -1886,7 +1893,6 @@ export function createV1Door(
       });
       if (!settled || settled.outcome === 'unallocated' || settled.bookingId !== null)
         throw new Error('the instant booking was not paid as one');
-      await instantBookingPaid(scope, { jobId, checkoutId: settled.checkoutId }, now());
       const [row] = await scope.tx
         .select({ stage: schema.jobs.stage })
         .from(schema.jobs)
@@ -1899,6 +1905,7 @@ export function createV1Door(
           evidence: `payment.received:${settled.paymentId}`,
           at: now(),
         });
+      await instantBookingPaid(scope, { jobId, checkoutId: settled.checkoutId }, now());
     });
     const ran = await worker.runDue();
     if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
@@ -1940,11 +1947,9 @@ export function createV1Door(
           post.title,
           post.district,
           ...post.parts.map((p) => p.title),
-          // A paid job to claim shows his pay; a job open for offers, Handy's price his band is round.
+          // A paid job to claim shows his pay; one nobody has booked yet, about what it would pay.
           picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
-          picks?.action === 'offer' && picks.handyPricePence !== null
-            ? `£${(picks.handyPricePence / 100).toFixed(0)}`
-            : null,
+          picks?.action === 'time' ? `Around £${(picks.handyPayPence / 100).toFixed(0)}` : null,
           picks?.urgent ? 'URGENT' : null,
           picks?.day ?? null,
         ]
@@ -1978,12 +1983,9 @@ export function createV1Door(
       lines.push(`Book now with the first available handyman: ${pounds(view.instant.totalPence)}`);
     if (view.guide)
       lines.push(`Guide price ${pounds(view.guide.lowPence)} to ${pounds(view.guide.highPence)}`);
-    for (const offer of view.offers)
-      lines.push(`${offer.handyman.firstName} ${pounds(offer.totalPence)} on ${offer.day}`);
-    if (view.pricesComing) lines.push('Prices from our handymen are on their way');
     return {
       offers: view.instant ? 'instant' : view.mode === 'guide' ? 'guide' : null,
-      namedOffers: view.offers.map((o) => o.handyman.firstName),
+      namedOffers: [],
       shown: lines.join('\n'),
     };
   };
