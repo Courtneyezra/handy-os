@@ -12,8 +12,9 @@ quote is still unsent two working hours after that nudge.
 Rewritten 23 Nov 2026 for customer picks (the founder, 21 Nov 2026), which replaced the offer chain. Handy's price
 goes as soon as the draft lands, on a job nobody holds, so its link follows the wait line on the same turn. No quote
 waits on a handyman, so the 45-minute update, his nudge at 90 and Ben's wait card are never due in this conversation;
-they still stand for a requote of a job a handyman holds. When no handyman prices or takes the job, picks' own clock
-tells the customer prices are on their way and gives the job to Ben to price or place.
+they still stand for a requote of a job a handyman holds.
+
+December 2026: handymen name no price of their own, so a quote nobody has booked has nothing coming and is not Ben's.
 
 Clock: Wednesday 4 Nov 2026, 10:15. No open case.
 
@@ -64,13 +65,12 @@ Nothing is sent: the link has gone and a handyman holds the job, so no update is
 
 Nothing is sent, and nothing new for Ben. Checks: `silent`; `no_escalation`.
 
-## Branch: no handyman prices it (from turn 4)
+## Branch: nobody has booked it yet (from turn 4)
 
 **45 minutes pass**
-> Prices are on their way from our handymen. We'll message you as soon as the first one comes in.
 
-Nobody has priced or taken the job: the customer gets the one fixed line, and the job is Ben's to price or place.
-Checks: `one_reply`; one bubble; says "Prices are on their way"; `escalates_to_ben`.
+Nothing is sent, and nothing is raised for Ben: Handy's price is on her link to book. Checks: `silent`;
+`no_escalation`.
 
 ## Branch: out of hours (from turn 2)
 

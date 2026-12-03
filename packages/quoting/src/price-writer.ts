@@ -1603,6 +1603,7 @@ export async function draftQuoteInTestScope(
   scope: BusinessScope,
   input: DraftQuoteInput,
   deps: DraftQuoteDeps,
+  at?: Date,
 ): Promise<DraftedQuote> {
   refuseProductionHost('pricing a synthetic fixture');
   const { settings } = await loadPricingSettings(scope);
@@ -1612,7 +1613,7 @@ export async function draftQuoteInTestScope(
     llm: deps.llm,
     retryDelayMs: deps.retryDelayMs,
   });
-  return storeEngineDraft(scope, input, priced, settings, false);
+  return storeEngineDraft(scope, input, priced, settings, false, at);
 }
 
 async function storeEngineDraft(
@@ -1621,6 +1622,7 @@ async function storeEngineDraft(
   priced: PricedEstimate,
   settings: Awaited<ReturnType<typeof loadPricingSettings>>['settings'],
   notify = true,
+  at?: Date,
 ): Promise<DraftedQuote> {
   await scope.tx
     .select({ id: jobs.id })
@@ -1710,6 +1712,7 @@ async function storeEngineDraft(
     vatRateBps: await vatRateFor(scope, settings),
     lines: draftLines(priced, input.estimate),
     idempotencyKey: draftKey(input.jobId, scopeVersion),
+    at,
   });
   if (notify) await notifyDraft(scope, input.jobId, versionId);
   return { quoteId: quote.id, versionId, versionNo, created: true };

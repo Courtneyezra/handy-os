@@ -397,8 +397,10 @@ function intakeLines(user: string) {
 
 /**
  * The quote agent's draft: a line for each piece of work the intake described, an hour for each of
- * them ("Quantity: 2." is two hours), with no open question. `unsure` is a scope the agent is not
- * confident of, which Handy's price is then sold on with its Fixed-price guarantee line.
+ * them ("Quantity: 2." is two hours), with no open question. The scope is always judged, as the live
+ * agent is told to: a draft with no verdict is a guide with nothing to book, and Ben's at once. `unsure`
+ * is a scope the agent is not confident of, which Handy's price is then sold on with its Fixed-price
+ * guarantee line.
  */
 function quoteAgentDraft(user: string, unsure = false) {
   const described = /Work the customer described:\n([\s\S]*?)(?:\n\n|$)/.exec(user)?.[1] ?? '';
@@ -430,12 +432,10 @@ function quoteAgentDraft(user: string, unsure = false) {
     explanation: 'We will do the work you described.',
     headline: 'Your job, done properly',
     job_top_line: work.map((l) => l.title.toLowerCase()).join(' and '),
-    ...(unsure
-      ? {
-          scope_confident: false,
-          scope_confidence_reason: 'What is behind it cannot be seen from the photos.',
-        }
-      : {}),
+    scope_confident: !unsure,
+    scope_confidence_reason: unsure
+      ? 'What is behind it cannot be seen from the photos.'
+      : 'What is to be done is clear from the brief.',
   };
 }
 
