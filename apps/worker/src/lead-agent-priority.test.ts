@@ -150,6 +150,6 @@ it('tells the desk of Priority only while the customer’s page has a day for it
     );
   const later = await pageSentences();
   // The page still books a day this week.
-  expect(later.dates).toMatch(/done within 7 days/);
+  expect(later.dates).toMatch(/can be done within 7 days/);
   expect(later.priority).toBeUndefined();
 }, 120_000);

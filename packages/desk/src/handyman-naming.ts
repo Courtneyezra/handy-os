@@ -1,16 +1,17 @@
 /**
  * Who may be named to the customer as doing the job (ruling 276, and its clarification: "The
- * customer hears the handyman's name when he takes the job"). From the handyman's acceptance, or Ben
- * placing the job with him, the customer is told his first name; before that, nobody is named. An
- * open offer is not an acceptance: a reply saying "it's been offered to Dave, who'll be the one doing
- * it" names a man who may yet say no, and the next one offered would then be a stranger to her.
+ * customer hears the handyman's name when he takes the job"). Once a handyman holds the job, by his
+ * own acceptance, a payment booking him or Ben placing him, the customer may be told his first name;
+ * before that, nobody is named. An open offer is not an acceptance: a reply saying "it's been offered
+ * to Dave, who'll be the one doing it" names a man who may yet say no, and the next one offered would
+ * then be a stranger to her.
  *
  * Deterministic code, no model, read over the whole reply: a reply naming any of the business's
- * handymen other than the one who accepted this job is refused, and the desk holds it for Ben with
- * the reason below; nothing is sent. The accepted handyman's own first name passes. The customer's
- * own first name never counts as a handyman's (she may share it), and a handyman's name that is also
- * an everyday word ("Will", "Mark") is not read at the start of a sentence, where the word is
- * capitalised anyway ("Will you send a photo?").
+ * handymen other than the one who holds this job is refused, and the desk holds it for Ben with the
+ * reason below; nothing is sent. That handyman's own first name passes. The customer's own first name
+ * never counts as a handyman's (she may share it), and a handyman's name that is also an everyday
+ * word ("Will", "Mark") is not read at the start of a sentence, where the word is capitalised anyway
+ * ("Will you send a photo?").
  */
 import { firstNameOf } from './render';
 
@@ -18,7 +19,7 @@ import { firstNameOf } from './render';
 export interface HandymanRoster {
   /** Every handyman's name as the business holds it (display names). */
   names: readonly string[];
-  /** The full name of the handyman who accepted this job, or Ben placed it with; null while none has. */
+  /** The full name of the handyman who holds this job, however he came to; null while none does. */
   accepted: string | null;
   /** The customer's own name: never read as a handyman's, since she may share his first name. */
   customer?: string | null;

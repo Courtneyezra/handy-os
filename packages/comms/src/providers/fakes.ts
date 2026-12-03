@@ -67,6 +67,9 @@ export function createFakeMessagingProvider(
     },
     async sendWhatsApp(message) {
       refuse('whatsapp', message.to);
+      // Twilio's rule for a template's values (error 21656).
+      if (Object.values(message.template?.variables ?? {}).some((value) => /[\n\r\t]| {5}/.test(value)))
+        throw new ProviderSendError('The ContentVariables Parameter is invalid', 21656, 400);
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       const receipt = { channel: 'whatsapp' as const, ...message, id };
       sent.push(receipt);

@@ -1,16 +1,20 @@
 /**
- * Customer picks keeps the customer's quote page abilities: a named offer is on the lines she keeps.
- * Her checkout on his price charges only those lines, at his price, and her declined line is recorded
- * as declined, exactly as on any checkout. Of an either-or pair, Handy's price and his offer are on
- * the option she keeps, and he times both; once she keeps one, the Feed shows and counts that one.
- * A day he is offered, and a day his offer holds, can be booked whichever of the two she keeps, and
- * only a handyman who can do both may offer.
+ * Customer picks keeps the customer's quote page abilities: Handy's price is on the lines she keeps.
+ * Of an either-or pair it is on the option she picks, and a handyman times both; once she keeps one,
+ * the Feed shows and counts that one. Priority is sized on the way she keeps, and only a handyman who
+ * can do both ways may take the job.
  * Invented people; the fake payment provider; no model.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { QUOTE_PAGE_ROUTES, QuoteCheckoutStarted, QuotePicksView, systemActor } from '@handy-os/contracts';
+import {
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutStarted,
+  QuotePageView,
+  QuotePicksView,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -21,10 +25,8 @@ import {
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
   addFeedComment,
-  feedMine,
   feedPicksOf,
   listFeedComments,
-  makeOffer,
   memoryObjectStore,
   postJobToFeed,
   readFeed,
@@ -34,7 +36,7 @@ import {
   tidyJobPost,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
+import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
 import {
   addDays,
   confirmBooking,
@@ -116,33 +118,12 @@ async function onSale(sam: string, quote: Partial<Parameters<typeof seedQuoteFix
   );
   const handy = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
     .current!;
-  const pricePence = Math.round((handy.totalPence * 1.05) / 100) * 100;
-  return { fixture, handy, pricePence };
+  return { fixture, handy };
 }
 
-/** Sam's offer on it, 5% over Handy's price, whole pounds, on a day his diary has free. */
-async function offered(
-  sam: string,
-  quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {},
-  partMinutes?: number[],
-) {
-  const { fixture, handy, pricePence } = await onSale(sam, quote);
-  await withBusiness(t.db, business, (scope) =>
-    makeOffer(
-      scope,
-      {
-        jobId: fixture.jobId,
-        contractorPartyId: sam,
-        pricePence,
-        day: addDays(ukDay(NOW), 2),
-        slot: 'am',
-        extra: 'Bleed the radiators',
-        ...(partMinutes ? { partMinutes } : {}),
-      },
-      NOW,
-    ),
-  );
-
+/** Her page on the job, and the booking of Handy's price its Book button makes. */
+async function sold(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+  const { fixture, handy } = await onSale(sam, quote);
   const payments = createFakePaymentProvider({ now: () => NOW });
   const routes = createQuotePageRoutes({
     db: t.db,
@@ -158,32 +139,6 @@ async function offered(
     QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
   const picks = async (query = '') =>
     QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}${query}`))).json());
-  const view = await picks();
-  const offer = view.offers.find((o) => o.handyman.firstName === 'Sam')!;
-  expect(offer, 'his offer is on her page').toBeDefined();
-  const book = async (declined: string[]) => {
-    const response = await routes(
-      new Request(`${API}${path('bookOffer').replace(':offerId', offer.offerId)}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ paymentOption: 'deposit_then_balance', declined }),
-      }),
-    );
-    expect([response.status, response.status === 200 ? null : await response.clone().text()]).toEqual([
-      200,
-      null,
-    ]);
-    QuoteCheckoutStarted.parse(await response.json());
-    // His price is the quote that stands, and what the open checkout charges.
-    const picked = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
-      .current!;
-    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
-      `select lines from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
-      [business.businessId, fixture.jobId],
-    );
-    return { picked, charged: checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0) };
-  };
-  /** Handy's own price on the kept lines, booked as the page's Book button does. */
   const bookInstant = (body: Record<string, unknown>) =>
     routes(
       new Request(`${API}${path('bookInstant')}`, {
@@ -192,6 +147,30 @@ async function offered(
         body: JSON.stringify(body),
       }),
     );
+  /** Books Handy's price on the lines she keeps, on the first day Pick a Day offers her. */
+  const book = async (declined: string[]) => {
+    const page = QuotePageView.parse(await (await routes(new Request(`${API}${path('view')}`))).json());
+    const pickADay = page.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!;
+    const response = await bookInstant({
+      tier: 'pick_a_day',
+      day: pickADay.days[0]!.day,
+      slot: pickADay.days[0]!.slots[0],
+      paymentOption: 'deposit_then_balance',
+      declined,
+    });
+    expect([response.status, response.status === 200 ? null : await response.clone().text()]).toEqual([
+      200,
+      null,
+    ]);
+    QuoteCheckoutStarted.parse(await response.json());
+    const picked = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
+      .current!;
+    const [checkout] = await t.admin<{ lines: { grossPence: number }[] }>(
+      `select lines from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
+      [business.businessId, fixture.jobId],
+    );
+    return { picked, charged: checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0) };
+  };
   /** The provider's signed webhook saying a checkout's payment went through. */
   const pay = (payUrl: string) => {
     const reference = payUrl.split('/').at(-1)!;
@@ -205,54 +184,34 @@ async function offered(
       }),
     );
   };
-  return { fixture, handy, pricePence, view, picks, book, bookInstant, pay };
+  return { fixture, handy, picks, book, bookInstant, pay };
 }
-
-it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
-  const { fixture, handy, pricePence, book } = await offered(await vettedSam());
-
-  // She keeps the tap and declines the shelves.
-  const shelves = handy.lines.find((line) => /shel/i.test(line.description))!;
-  const { picked, charged } = await book([shelves.lineKey]);
-
-  // The checkout charges its kept line only. A kept line is charged as its parts (labour,
-  // materials): together, the line at his price.
-  expect(picked.totalPence).toBe(pricePence);
-  const keptLine = picked.lines.find((line) => line.lineKey !== shelves.lineKey)!;
-  expect(charged).toBe(keptLine.linePence);
-  expect(charged).toBeLessThan(pricePence);
-  // Her answer is on the record: the shelves are declined, the tap kept.
-  const answered = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
-    .current!;
-  expect(answered.lines.find((line) => line.lineKey === shelves.lineKey)?.status).toBe('declined');
-}, 120_000);
 
 // The founder's choice for a customer who asks for a price two ways: the quote shows both as
 // either-or lines and the customer keeps one.
-it('prices Handy’s price and his offer on the either-or option she picks, and books that one', async () => {
-  const { view, picks, book } = await offered(await vettedSam(), {
+it('prices Handy’s price on the either-or option she picks, and books that one', async () => {
+  const { picks, book } = await sold(await vettedSam(), {
     threeLines: true,
     choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
   });
+  const view = await picks();
   const other = await picks('?declined=line_3');
-  // The other way of doing the door is the dearer: both prices on the page move up with it.
+  // The other way of doing the door is the dearer: the price on the page moves up with it.
   expect(other.instant!.totalPence).toBeGreaterThan(view.instant!.totalPence);
-  expect(other.offers[0]!.totalPence).toBeGreaterThan(view.offers[0]!.totalPence);
 
   const { picked, charged } = await book(['line_3']);
-  expect(charged).toBe(other.offers[0]!.totalPence);
+  expect(charged).toBe(other.instant!.totalPence);
   expect(picked.lines.map((line) => [line.lineKey, line.status])).toEqual([
     ['line_1', 'accepted'],
     ['line_2', 'accepted'],
     ['line_4', 'accepted'],
   ]);
-  expect(picked.totalPence).toBe(charged);
 }, 120_000);
 
 // The captain's choice on review: the handyman times the either-or option like any line.
-it('has him time the either-or option on the Feed and with his offer, adding it to no total', async () => {
+it('has him time the either-or option on the Feed, adding it to no total', async () => {
   const sam = await vettedSam();
-  const { fixture, pricePence } = await onSale(sam, {
+  const { fixture } = await onSale(sam, {
     threeLines: true,
     choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
   });
@@ -277,31 +236,6 @@ it('has him time the either-or option on the Feed and with his offer, adding it 
     ['Rehang the back door on new hinges', 2],
   ]);
   expect(post.yourTotalMinutes).toBe(195);
-  expect(post.picks!.suggest!.parts).toBe(4);
-
-  const offer = (partMinutes: number[]) =>
-    withBusiness(t.db, business, (scope) =>
-      makeOffer(
-        scope,
-        {
-          jobId: fixture.jobId,
-          contractorPartyId: sam,
-          pricePence,
-          day: addDays(ukDay(NOW), 3),
-          slot: 'am',
-          extra: 'Bleed the radiators',
-          partMinutes,
-        },
-        NOW,
-      ),
-    );
-  // A time for the job as sold alone no longer covers its parts.
-  await expect(offer([75, 90, 45])).rejects.toMatchObject({ refusal: 'part_times_mismatch' });
-  await offer([75, 90, 45, 120]);
-  const [own] = await withBusiness(t.db, business, (scope) => listOwnPrices(scope, fixture.jobId));
-  const his = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, own!.versionId)))!;
-  expect(his.lines.map((line) => line.minutes)).toEqual([75, 90, 45]);
-  expect(his.alternatives.map((line) => line.minutes)).toEqual([120]);
 }, 120_000);
 
 /** The job's post, made now, and one handyman's view of it. */
@@ -386,25 +320,10 @@ async function photoOf(jobId: string, description: string): Promise<string> {
 it('shows and counts on the Feed only the option she keeps, for every handyman who timed it', async () => {
   const sam = await vettedSam();
   const jo = await vetted('Jo Sample');
-  const { fixture, pricePence, book } = await offered(sam, {
+  const { fixture, book } = await sold(sam, {
     threeLines: true,
     choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
   });
-  // Jo's price comes after Sam's, still offers both, and is the one she does not take.
-  await withBusiness(t.db, business, (scope) =>
-    makeOffer(
-      scope,
-      {
-        jobId: fixture.jobId,
-        contractorPartyId: jo,
-        pricePence,
-        day: addDays(ukDay(NOW), 3),
-        slot: 'am',
-        extra: 'Bleed the radiators',
-      },
-      NOW,
-    ),
-  );
   const photo = await photoOf(fixture.jobId, 'a back door hanging on rusted hinges');
   const { postId, time, seenBy } = await posted(fixture.jobId);
   await time(sam, [
@@ -443,7 +362,17 @@ it('shows and counts on the Feed only the option she keeps, for every handyman w
   expect(post.yourTotalMinutes).toBe(270);
   expect(post.totals.map((total) => total.minutes)).toEqual([270, 160]);
   expect(post.latestComment!.saidMinutes).toBe(270);
-  expect(post.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
+  // Read as the desk: while she is paying, the Feed sends her photo to no handyman.
+  const desk = await withBusiness(t.db, business, (scope) =>
+    readFeed(
+      scope,
+      { partyId: business.parties.operator, plays: false },
+      { limit: 20 },
+      { store: memoryObjectStore() },
+    ),
+  );
+  const atDesk = desk.posts.find((item) => item.id === postId)!;
+  expect(atDesk.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
   // The hinges are on the kept way's own quote line.
   expect(post.parts[2]!.supply?.note).toMatch(/^You bring .*hinge/i);
   const comments = await withBusiness(t.db, business, (scope) =>
@@ -455,9 +384,9 @@ it('shows and counts on the Feed only the option she keeps, for every handyman w
   expect([jos.guessed, jos.revealed, jos.timedBy, jos.yourTotalMinutes]).toEqual([true, true, 2, 160]);
 }, 120_000);
 
-it('names the option she keeps where the post and his list of offers are titled from it', async () => {
+it('names the option she keeps where the post is titled from it', async () => {
   const sam = await vettedSam();
-  const { fixture, book } = await offered(sam, {
+  const { fixture, book } = await sold(sam, {
     title: 'New enquiry',
     choice: { explanation: 'A door, one of two ways.', now: NOW, doorOption: true, doorOnly: true },
   });
@@ -481,8 +410,6 @@ it('names the option she keeps where the post and his list of offers are titled 
   expect(post.parts.map((part) => [part.part, part.title, part.insteadOf])).toEqual([
     [1, 'Rehang the back door on new hinges', undefined],
   ]);
-  const mine = await withBusiness(t.db, business, (scope) => feedMine(scope, sam, NOW));
-  expect(mine.items.find((item) => item.postId === postId)?.title).toBe('Rehang the back door on new hinges');
 }, 120_000);
 
 /**
@@ -495,55 +422,11 @@ const PAST_A_HALF_DAY = {
   choice: { explanation: 'A tap, shelves and a door, one of two ways.', now: NOW, doorOption: true },
 };
 
-const heldFor = (jobId: string) =>
-  t.admin<{ slot: string; minutes: number }>(
-    `select slot, minutes from bookings where business_id = $1 and job_id = $2 and status = 'held'`,
-    [business.businessId, jobId],
-  );
-
-// A bug: an offer her page showed as bookable was refused at checkout as unavailable, because the
-// part of the day held did not suit the time of the way she kept.
-it.each([
-  ['the longer way, on an offer sent with no times of his own', 'line_3', undefined, 'full_day', 255],
-  ['the shorter way, on a day his own times hold whole', 'line_4', [105, 90, 45, 60], 'am', 240],
-])(
-  'books %s',
-  async (_way, passedOver, partMinutes, slot, minutes) => {
-    const { fixture, book } = await offered(await vettedSam(), PAST_A_HALF_DAY, partMinutes);
-    expect(await heldFor(fixture.jobId)).toEqual([{ slot: 'full_day', minutes: 255 }]);
-
-    await book([passedOver]);
-
-    expect(await heldFor(fixture.jobId)).toEqual([{ slot, minutes }]);
-  },
-  120_000,
-);
-
-it('offers him no half day for a job whose longer way needs a whole one', async () => {
-  const sam = await vettedSam();
-  const { fixture } = await onSale(sam, PAST_A_HALF_DAY);
-  // Tomorrow he works the morning only.
-  const tomorrow = addDays(ukDay(NOW), 1);
-  await withBusiness(t.db, business, (scope) =>
-    setTypedDay(
-      scope,
-      { partyId: sam, day: tomorrow, isAvailable: true, startTime: '09:00', endTime: '13:00', by: BY },
-      NOW,
-    ),
-  );
-
-  const picks = await withBusiness(t.db, business, (scope) =>
-    feedPicksOf(scope, { jobId: fixture.jobId, postedAt: NOW }, { partyId: sam, plays: true }, NOW),
-  );
-
-  expect(picks!.days![0]).toEqual({ day: addDays(ukDay(NOW), 2), slot: 'full_day' });
-}, 120_000);
-
 // A bug: Priority was sized on the lines she had not yet swapped, so keeping the longer way showed
 // Priority on a half day that the longer way does not fit, and its checkout then refused it.
 it('shows Priority only where the way she keeps fits the open day, as its checkout does', async () => {
   const sam = await vettedSam();
-  const { picks, bookInstant } = await offered(sam, PAST_A_HALF_DAY);
+  const { picks, bookInstant } = await sold(sam, PAST_A_HALF_DAY);
   await withBusiness(t.db, business, async (scope) => {
     for (const other of everyone.filter((id) => id !== sam))
       await vetHandyman(
@@ -562,7 +445,7 @@ it('shows Priority only where the way she keeps fits the open day, as its checko
     );
     await setTypedDay(scope, { partyId: sam, day: after, isAvailable: false, by: BY }, NOW);
   });
-  const sold = {
+  const asPriority = {
     tier: 'priority',
     paymentOption: 'deposit_then_balance',
     startWithinCancellationPeriod: true,
@@ -573,13 +456,13 @@ it('shows Priority only where the way she keeps fits the open day, as its checko
   // The longer way needs a whole day, which none within 48 hours has: not offered, and not sold.
   expect((await picks('?declined=line_4')).instant!.priority).not.toBeNull();
   expect((await picks('?declined=line_3')).instant!.priority).toBeNull();
-  const refused = await bookInstant({ ...sold, declined: ['line_3'] });
+  const refused = await bookInstant({ ...asPriority, declined: ['line_3'] });
   expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
 }, 120_000);
 
-it('takes no offer from a handyman who cannot do one of the two ways', async () => {
+it('opens the job to no handyman who cannot do one of the two ways', async () => {
   const sam = await vettedSam();
-  const { fixture, pricePence } = await onSale(sam, {
+  const { fixture } = await onSale(sam, {
     choice: {
       explanation: 'A door, one of two ways.',
       now: NOW,
@@ -587,28 +470,17 @@ it('takes no offer from a handyman who cannot do one of the two ways', async () 
       doorOption: { category: 'carpentry' },
     },
   });
-  const offer = withBusiness(t.db, business, (scope) =>
-    makeOffer(
-      scope,
-      {
-        jobId: fixture.jobId,
-        contractorPartyId: sam,
-        pricePence,
-        day: addDays(ukDay(NOW), 2),
-        slot: 'am',
-        extra: 'Bleed the radiators',
-      },
-      NOW,
-    ),
+  const picks = await withBusiness(t.db, business, (scope) =>
+    feedPicksOf(scope, { jobId: fixture.jobId }, { partyId: sam, plays: true }, NOW),
   );
-  await expect(offer).rejects.toMatchObject({ refusal: 'not_eligible' });
+  expect(picks).toMatchObject({ state: 'unavailable', action: 'none', why: 'not_eligible' });
 }, 120_000);
 
 // Keeping room in each day: bookings already made stay where they are. A day held for a payment
 // under way was made without the room now asked, so paying for it must not lose it.
 it('keeps the day she is paying for when the room kept between jobs is raised before she pays', async () => {
   const sam = await vettedSam();
-  const { fixture, bookInstant, pay } = await offered(sam);
+  const { fixture, bookInstant, pay } = await sold(sam);
   const day = addDays(ukDay(NOW), 3);
   const between = (minutes: number) =>
     withBusiness(t.db, business, (scope) =>
@@ -644,7 +516,7 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
     contractorPartyId: sam,
     firstDay: day,
     slot: 'am',
-    status: 'held',
+    status: 'confirmed',
   });
   await between(45);
 }, 120_000);

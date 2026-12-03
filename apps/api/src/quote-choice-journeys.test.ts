@@ -1,7 +1,7 @@
 /**
  * The WP7 journeys through the real quote routes, under customer picks: Handy's price is bookable
  * now, the customer keeps some of the quote's lines and picks a date tier, the booking waits for her
- * deposit as a claim, and the handyman who does it claims it from the Feed. The quote is drafted as
+ * deposit as a claim, and the deposit books it to the handyman whose diary holds the day. The quote is drafted as
  * the quote agent drafts it, and the line answers and tiers are WP5's own records.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -25,10 +25,9 @@ import {
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
-  claimJob,
   postJobToFeed,
   setContractorProfile,
-  startPicksClocks,
+  raiseIfNothingToBook,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, retryApprovedQuoteLink } from '@handy-os/quoting';
@@ -67,7 +66,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-it('plays the WP7 journeys under customer picks: lines kept, a date tier, the claim held and the deposit', async () => {
+it('plays the WP7 journeys under customer picks: lines kept, a date tier, her day held and the deposit', async () => {
   const loaded = loadV1Journeys();
   expect(loaded.problems).toEqual([]);
   const journeys = loaded.journeys.filter((journey) => journey.fixture === 'quote-choice');
@@ -141,7 +140,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
           else if (work.type === 'feed.post_job')
             await withBusiness(t.db, business, async (scope) => {
               if ((await postJobToFeed(scope, p.jobId!, NOW)) === 'posted')
-                await startPicksClocks(scope, p.jobId!, NOW);
+                await raiseIfNothingToBook(scope, p.jobId!, NOW);
             });
           else if (work.type === 'picks.tell_customer')
             await sendPicksCustomerNotice(
@@ -262,13 +261,6 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
           case 'run':
             await runQueue();
             break;
-          case 'handyman_claim': {
-            await withBusiness(t.db, business, (scope) =>
-              claimJob(scope, { jobId: fixture.jobId, contractorPartyId: handyman }, NOW),
-            );
-            await runQueue();
-            break;
-          }
           case 'book': {
             const offered = await page();
             const quote = offered.quote!;
@@ -362,8 +354,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
         );
         const booked = booking?.status === 'confirmed' || shown.booked !== null;
         // Her place is held while she pays: a day in a diary, or, before anyone holds the job, her
-        // claim on Handy's price waiting for her payment. Once paid, the day kept in a diary until a
-        // handyman claims the job is no longer a place waiting on her.
+        // claim on Handy's price waiting for her payment. Once paid, no place waits on her.
         const held =
           (booking?.status === 'held' && booking.holdExpiresAt > NOW && checkout?.status !== 'paid') ||
           (claim?.status === 'awaiting_payment' && checkout?.status === 'open' && checkout.expires_at > NOW);
@@ -384,7 +375,7 @@ it('plays the WP7 journeys under customer picks: lines kept, a date tier, the cl
           ...(charged !== undefined ? { tierDiscountPence: full - charged } : {}),
           pricePage: {
             offers: shown.instant ? 'instant' : shown.mode === 'guide' ? 'guide' : null,
-            namedOffers: shown.offers.map((o) => o.handyman.firstName),
+            namedOffers: [],
             shown: '',
           },
           heldBy: lead ? (lead.party === handyman ? 'Sam' : 'someone else') : null,

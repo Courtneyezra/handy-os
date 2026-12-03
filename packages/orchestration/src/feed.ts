@@ -20,9 +20,7 @@
  * the pair the post shows that one alone (./feed-kept).
  *
  * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
- * prices from it. On a job he is still quoting or claiming, his time is the price's and his to
- * change until he sends, and Handy's times stay hidden until then. Once he has a time on every part
- * of a finished job the post is revealed to him: the real time
+ * prices from it. Once he has a time on every part the post is revealed to him: the real time
  * against the total of his parts, everyone's guesses, reactions (one of three per handyman, only
  * now) and comments (only now). The handyman who did the job cannot guess it and sees it revealed.
  * There are no points.
@@ -46,7 +44,6 @@ import {
   type DeskFeedPostRequest,
   type FeedCommentView,
   type FeedPassReason,
-  type FeedPicksView,
   type FeedPostView,
   type FeedReaction,
   type FeedView,
@@ -647,10 +644,6 @@ async function yourParts(
   return new Map(rows.map((row) => [row.part, row.minutes]));
 }
 
-/** The job is his to quote or claim now: he has not sent, and it is still open to him. */
-const quoting = (picks: FeedPicksView | null): boolean =>
-  picks != null && (picks.action === 'offer' || picks.action === 'claim');
-
 /** Whether the post is revealed to him: his own job, a tip, or a time on every part. */
 async function revealedTo(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
   if (!reader.plays || post.parts.length === 0 || post.doneByPartyId === reader.partyId) return true;
@@ -670,35 +663,7 @@ export async function setFeedGuess(
   const held = (await yourParts(scope, post.id, input.partyId)).get(input.part);
   if (held !== undefined) {
     if (held === input.minutes) return;
-    // A job he is still quoting or claiming: his time is his to change until he sends (the founder,
-    // 27 Nov 2026). Once sent, or on a finished job's guessing, it stays as it was set.
-    const picks =
-      post.kind === 'job'
-        ? await feedPicksOf(scope, post, { partyId: input.partyId, plays: true }, new Date())
-        : null;
-    if (!quoting(picks)) throw new FeedError('locked');
-    const [row] = await scope.tx
-      .update(feedGuesses)
-      .set({ minutes: input.minutes })
-      .where(
-        and(
-          eq(feedGuesses.businessId, scope.businessId),
-          eq(feedGuesses.postId, post.id),
-          eq(feedGuesses.part, input.part),
-          eq(feedGuesses.partyId, input.partyId),
-        ),
-      )
-      .returning({ id: feedGuesses.id });
-    if (!row) throw new FeedError('locked');
-    await appendEvent(scope, {
-      type: 'feed_guess.set',
-      actor: partyActor(input.partyId),
-      subjectId: row.id,
-      payload: { postId: post.id, part: input.part, minutes: input.minutes },
-      // A change of time is its own event; a retry of the same change returned above.
-      idempotencyKey: `feed_guess.set:${post.id}:${input.part}:${input.partyId}:${randomUUID()}`,
-    });
-    return;
+    throw new FeedError('locked');
   }
   const guessId = randomUUID();
   const inserted = await scope.tx
@@ -1001,14 +966,7 @@ async function viewOf(
   );
   const shown = await shownPost(scope, post);
   const guessed = !reader.plays || yours || timedAll(mine, shown.parts);
-  const picks =
-    post.kind === 'job' && reader.plays && post.status === 'live'
-      ? await feedPicksOf(scope, post, { ...reader, timed: guessed }, new Date())
-      : null;
   const revealed = guessed;
-  // While the job is still his to quote or claim, his times are his to change, so Handy's times stay
-  // hidden until he has sent (the founder, 27 Nov 2026). The rest of the reveal is as it was.
-  const handyTimes = revealed && !quoting(picks);
   // Who has a time on every part, and their total.
   const byParty = new Map<string, Map<number, number>>();
   for (const g of guesses) {
@@ -1049,7 +1007,7 @@ async function viewOf(
       title: part.title,
       ...(part.insteadOf === undefined ? {} : { insteadOf: part.insteadOf }),
       ...told?.parts[index],
-      estimateMinutes: handyTimes ? (part.estimateMinutes ?? null) : null,
+      estimateMinutes: revealed ? (part.estimateMinutes ?? null) : null,
       yourMinutes: mine.get(part.part) ?? null,
       guesses: revealed
         ? guesses
@@ -1086,7 +1044,10 @@ async function viewOf(
             at: latest.createdAt.toISOString(),
           }
         : null,
-    picks,
+    picks:
+      post.kind === 'job' && reader.plays && post.status === 'live'
+        ? await feedPicksOf(scope, post, reader, new Date())
+        : null,
     passed: post.kind === 'job' && reader.plays ? await passOf(scope, post.id, reader.partyId) : null,
   };
 }
@@ -1167,16 +1128,16 @@ export async function readFeed(
 }
 
 /**
- * How many live job posts he can quote or claim now: the count the Feed keeps pinned at its top. The
- * same rule the card uses to show itself (`jobToAct` in the web app): an offer he may make, or a paid
- * job with its day that he may claim. Only jobs still open are read.
+ * How many live job posts he can time or claim now: the count the Feed keeps pinned at its top. The
+ * same rule the card uses to show itself (`jobToAct` in the web app): a job he has not timed in full,
+ * or a paid job with its day that he may claim. Only jobs still open are read.
  */
 async function jobsToAct(scope: BusinessScope, reader: FeedReader): Promise<number> {
   const open = await scope.tx
     .select({
       id: feedPosts.id,
       jobId: feedPosts.jobId,
-      postedAt: feedPosts.postedAt,
+      title: feedPosts.title,
       parts: feedPosts.parts,
     })
     .from(feedPosts)
@@ -1191,12 +1152,15 @@ async function jobsToAct(scope: BusinessScope, reader: FeedReader): Promise<numb
     );
   const now = new Date();
   const passed = await passesOf(scope, reader.partyId);
+  const timedByHim = async (post: (typeof open)[number]) =>
+    timedAll(await yourParts(scope, post.id, reader.partyId), (await shownPost(scope, post)).parts);
   let total = 0;
   for (const post of open) {
     if (!post.parts.length || passed.has(post.id)) continue;
     const picks = await feedPicksOf(scope, post, reader, now);
     if (!picks || picks.why === 'not_eligible') continue;
-    if (picks.action === 'offer' || (picks.action === 'claim' && picks.day)) total += 1;
+    if (picks.action === 'claim' ? !!picks.day : picks.action === 'time' && !(await timedByHim(post)))
+      total += 1;
   }
   return total;
 }

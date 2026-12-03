@@ -12,8 +12,6 @@
  *   can book it now, done within 7 days only while the page's first day is inside the week, else
  *   from its earliest start; with no day online, that there are no dates online yet and she can
  *   message us (only when the version carries an instant price);
- * - our handymen may also look at her photos between jobs and send their own price, and we will
- *   message her if they do (with an instant price);
  * - the link exactly as given, on its own line: "👉 See your quote: <link>";
  * - the call line, word for word, only where the house rules say so (D4);
  * - *bold* allowed, light emojis (👋 👉 ⭐ and no other), signed "Handy Services";
@@ -43,7 +41,7 @@ const ALLOWED_EMOJI = ['👋', '👉', '⭐'];
 const RE_EMOJI = /\p{Extended_Pictographic}/gu;
 
 /**
- * A time the handymen or the business would have to keep. "Done within 7 days", or the earliest start,
+ * A time a handyman or the business would have to keep. "Done within 7 days", or the earliest start,
  * is the instant price's own promise, as its page makes it.
  */
 const RE_TIMING =
@@ -103,7 +101,6 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
     if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
   } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
   if (facts.instant) {
-    if (!/\bhandym[ae]n\b/i.test(prose)) problems.push('say that our handymen may also send their own price');
     if (start === null) {
       if (!/\bno dates\b/i.test(prose))
         problems.push('say there are no dates online yet, and they can message us and we will find them one');
@@ -134,7 +131,7 @@ export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a
 Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
 1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming).
 2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
-3. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "done within 7 days": they can book it now, done within 7 days. When it is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days" or "a week". When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Then: our handymen may also look at their photos between jobs and send their own price, and we will message them if they do. Do not call the price "instant".
+3. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "done within 7 days": they can book it now, done within 7 days. When it is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days" or "a week". When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
 4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
 5. Only when "callLine" is given: that line, word for word, after the link.
 6. Sign off with "Handy Services" on its own last line.

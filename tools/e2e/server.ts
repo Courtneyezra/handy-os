@@ -7,12 +7,8 @@ import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
-import { PICKS_LOGINS, customerPicks, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
-import {
-  addCustomerMedia,
-  seedCustomerPicksFixtures,
-  type CustomerPicksName,
-} from './customer-picks-fixtures';
+import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
+import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -114,7 +110,7 @@ const welcome = await seedQuoteFixture(database.db, business, {
   customer: newcomer,
   title: 'Fix the tap and put up shelves',
 });
-// The customer's price page under customer picks: real offers, seeded through the real code
+// The customer's price page under customer picks, seeded through the real code
 // (customer-picks-fixtures.ts). The Feed's picks fixtures are picks-fixtures.ts.
 const customerPage = await seedCustomerPicksFixtures(database.db, business, now);
 const draft = await seedQuoteFixture(database.db, business, {
@@ -182,7 +178,7 @@ await withBusiness(database.db, business, async (scope) => {
 await seedLadderPromotion(database.db, business);
 // One handyman's job, from the Feed to the paid balance (the journey is being ported to customer picks).
 const journey = await seedHandymanJourney(database.db, business, now());
-// Customer picks on the Feed: two invented handymen, eligible for the picks jobs seeded after the app.
+// Customer picks on the Feed: an invented handyman, eligible for the picks jobs seeded after the app.
 const picksHandymen = await seedPicksHandymen(database.db, business, now());
 const people = {
   [PICKS_LOGINS.me]: picksHandymen.me,
@@ -268,36 +264,6 @@ for (const [partyId, intro, ground, figure] of [
     await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
   });
 }
-// Dev, on the customer-picks page, has a face on his card (drawn, never anyone's photo); Joel, new,
-// shows his initial. Only the photo is set: his skills and area stay the picks cast's. A local run
-// may name real faces instead (HANDY_E2E_CAST_FACES: comma-separated JPEG paths outside the
-// repository, for Dev, Joel and Nina in turn), so the founder sees cards with photos; CI never does.
-await withBusiness(database.db, business, async (scope) => {
-  const by = systemActor('e2e-fixtures');
-  const faces = (process.env.HANDY_E2E_CAST_FACES ?? '').split(',').filter(Boolean);
-  const cast = (['Dev', 'Joel', 'Nina'] as const).map((name, i) => ({ name, face: faces[i] }));
-  for (const { name, face } of cast) {
-    if (!face && name !== 'Dev') continue;
-    const partyId = customerPage.cast[name]!;
-    const bytes = face
-      ? new Uint8Array(await readFile(face))
-      : syntheticPortrait([220, 252, 231], [22, 101, 52]);
-    const contentType = face ? 'image/jpeg' : 'image/png';
-    const asked = await prepareProfilePhoto(
-      scope,
-      {
-        partyId,
-        contentType,
-        byteLength: bytes.byteLength,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-        by,
-      },
-      photos,
-    );
-    await photos.receive(asked.url.split('/').at(-1)!, bytes, contentType);
-    await confirmProfilePhoto(scope, { partyId, documentId: asked.documentId, by }, photos, now());
-  }
-});
 // What the quote page shows of the business: its cover, a fixture Google review, and two drawn
 // gallery examples. All of it is fixture data for the preview, never a real review or photo.
 await withBusiness(database.db, business, async (scope) => {
@@ -444,7 +410,7 @@ await withBusiness(database.db, business, async (scope) => {
     idempotencyKey: `synthetic-video:${id}`,
   });
 });
-// Her own photos and video on one customer-picks job, shown on its quote page and in its lobby.
+// Her own photos and video on one customer-picks job, shown on its quote page.
 await addCustomerMedia(database.db, business, photos, customerPage.jobs.unsure);
 // The handymen's Feed: invented posts with times, reactions and comments on them.
 // HANDY_E2E_JOBS_ONLY=1 leaves them out, for looking at the job cards alone in a preview; no journey sets it.
@@ -503,7 +469,7 @@ const app = createApp({
     webBaseUrl: origin,
   },
 });
-// Jobs nobody holds, posted to the Feed and put to the handymen as the worker does, and the customer's
+// Jobs nobody holds, posted to the Feed as the worker does, and the customer's
 // payments made through the real routes and webhook.
 const picksContext = {
   db: database.db,
@@ -546,7 +512,8 @@ const server = serve({
           instant: { token: customerPage.tokens.instant },
           // The same job sold fast-track, to compare with `instant` side by side.
           fastTrack: { token: customerPage.tokens.fastTrack },
-          offers: { token: customerPage.tokens.offers },
+          // Its enquiry gave only the postcode: booking it asks for the address.
+          postcodeOnly: { token: customerPage.tokens.postcodeOnly },
           guide: { token: customerPage.tokens.guide },
           unsure: { token: customerPage.tokens.unsure },
           // Handy's price, and no eligible handyman's diary has a day for it.
@@ -555,27 +522,6 @@ const server = serve({
           tiered: { token: customerPage.tokens.tiered },
         },
       });
-    // Test-only door for what the UI cannot do: the customer, on her price page, picks one of the
-    // handymen who put himself forward. The real `bookOffer` route and payment webhook run, so the real
-    // `pickOffer` closes the other offers and records why each was not picked.
-    if (url.pathname === '/__e2e/picks/pick' && request.method === 'POST') {
-      const { job, firstName } = (await request.json()) as {
-        job: keyof typeof picks.jobs;
-        firstName: string;
-      };
-      return Response.json(await customerPicks(picksContext, { token: picks.jobs[job].token, firstName }));
-    }
-    const arrive = /^\/__e2e\/customer-picks\/(instant|fastTrack|offers|guide|unsure)\/arrive$/.exec(
-      url.pathname,
-    );
-    if (arrive && request.method === 'POST') {
-      try {
-        await customerPage.arrive(arrive[1] as CustomerPicksName);
-      } catch (error) {
-        return Response.json({ error: String(error) }, { status: 500 });
-      }
-      return Response.json({ ok: true });
-    }
     // The journey's quote link as the customer was sent it, and what is queued for his job.
     if (url.pathname === '/__e2e/journey') {
       const state = await withBusiness(database.db, business, async (scope) => {

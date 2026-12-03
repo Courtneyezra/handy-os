@@ -28,7 +28,7 @@ let web: Server;
 let siteRoot: string;
 let appRoot: string;
 let port: number;
-let files: Map<string, string>;
+let files: Map<string, string | Uint8Array>;
 const apiSaw: string[] = [];
 
 interface Reply {
@@ -59,7 +59,7 @@ const site = (path: string, method?: string): Promise<Reply> => get(CONFIG.host,
 
 beforeAll(async () => {
   useSiteConfig(CONFIG);
-  files = buildSite();
+  files = await buildSite();
   siteRoot = await mkdtemp(join(tmpdir(), 'handy-site-'));
   appRoot = await mkdtemp(join(tmpdir(), 'handy-app-'));
   for (const [path, body] of files) {
@@ -95,15 +95,17 @@ afterAll(async () => {
   await rm(appRoot, { recursive: true });
 });
 
+const written = (path: string): string => String(files.get(path) ?? '');
+
 const sitemapPaths = (): string[] =>
-  [...(files.get('sitemap.xml') ?? '').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
+  [...written('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]!).pathname);
 
 describe('the pages', () => {
   it('lists the 30 pages of the old sitemap, on the website address', () => {
     const paths = sitemapPaths();
     expect(paths).toHaveLength(30);
-    expect(files.get('sitemap.xml')).toContain(`https://${CONFIG.host}/nottingham/handyman`);
-    expect(files.get('sitemap.xml')!.replace('http://www.sitemaps.org', '')).not.toContain('www.');
+    expect(written('sitemap.xml')).toContain(`https://${CONFIG.host}/nottingham/handyman`);
+    expect(written('sitemap.xml').replace('http://www.sitemaps.org', '')).not.toContain('www.');
   });
 
   it('answers every sitemap path with 200, its own title and its own canonical address', async () => {
@@ -143,6 +145,28 @@ describe('the pages', () => {
     const reply = await site('/no-such-page');
     expect(reply.status).toBe(404);
     expect(reply.body).toContain('We could not find that page');
+  });
+
+  // The captain's words on HAO-280: the old Derby and Nottingham pages, with the number and form Handy OS uses.
+  it.each([
+    ['/nottingham', 'Nottingham'],
+    ['/derby', 'Derby'],
+  ])('serves %s as the old landing page, on the number and form of the business', async (path, city) => {
+    const { body } = await site(path);
+    const heading = /<h1[\s\S]*?<\/h1>/.exec(body)?.[0].replace(/<[^>]*>/g, ' ');
+    expect(heading?.split(/\s+/).join(' ').trim()).toBe(
+      `${city} Local Handyman Trusted local pros • Next-day slots`,
+    );
+    const links = (start: string): Set<string> =>
+      new Set([...body.matchAll(new RegExp(`href="${start}([^"?]+)`, 'g'))].map((m) => m[1]!));
+    expect(links('tel:')).toEqual(new Set(['+447700900123']));
+    expect(links('https://wa.me/')).toEqual(new Set(['447700900123']));
+    const config = /id="landing-config">([^<]+)</.exec(body)?.[1] ?? '{}';
+    expect(JSON.parse(config)).toMatchObject({ enquiryPath: `/v1/forms/${CONFIG.businessId}/enquiry` });
+
+    const assets = new Set(body.match(/\/assets\/[\w.-]+/g));
+    expect([...assets].filter((asset) => asset.endsWith('.js'))).toHaveLength(1);
+    for (const asset of assets) expect((await site(asset)).status, asset).toBe(200);
   });
 
   // The captain's choice on the HAO-207 review: the careers pages leave the form out and show the business's number.
@@ -193,7 +217,10 @@ describe('the pages', () => {
 
 describe('the number, the brand and the addresses come from the deployment', () => {
   it('writes the number, the brand and the app address into the pages and never a fixed one', () => {
-    const everything = [...files.values()].join('\n');
+    const everything = [...files]
+      .filter(([path]) => /\.(html|txt|xml|json|js|svg)$/.test(path))
+      .map(([, body]) => (typeof body === 'string' ? body : new TextDecoder().decode(body)))
+      .join('\n');
     expect(everything).toContain(CONFIG.phoneDisplay);
     expect(everything).toContain(CONFIG.brandName);
     expect(everything).toContain(CONFIG.appOrigin);
@@ -230,7 +257,7 @@ describe('cookies and scripts', () => {
   it('counts nothing and shows no switch when no project key is set', async () => {
     useSiteConfig({ ...CONFIG, posthogKey: null });
     try {
-      const bare = buildSite().get('index.html')!;
+      const bare = (await buildSite()).get('index.html');
       expect(bare).not.toContain('posthog');
       expect(bare).not.toContain('Stop counting');
     } finally {
@@ -509,10 +536,10 @@ describe('the gallery and reviews slot', () => {
 });
 
 describe('a build that is not production’s', () => {
-  it('writes every page noindex and refuses every crawler', () => {
+  it('writes every page noindex and refuses every crawler', async () => {
     useSiteConfig({ ...CONFIG, indexable: false });
     try {
-      const staged = buildSite();
+      const staged = await buildSite();
       expect(staged.get('robots.txt')).toContain('Disallow: /');
       expect(staged.get('robots.txt')).not.toContain('Allow: /');
       for (const [path, body] of staged) {
@@ -539,8 +566,10 @@ describe('a build that is not production’s', () => {
 
 describe('rating and review figures', () => {
   it('are written into no page or llms file: they come from the quote page settings at visit time', () => {
-    for (const [path, body] of files) {
+    for (const [path, whole] of files) {
       if (!/\.(html|txt)$/.test(path)) continue;
+      // Styles and drawings are full of numbers nobody reads.
+      const body = String(whole).replace(/<(style|svg)\b[\s\S]*?<\/\1>/g, '');
       for (const typed of ['4.9', ' 130', 'g.page']) {
         const at = body.indexOf(typed);
         expect(at < 0 ? '' : body.slice(Math.max(0, at - 40), at + 40), `${path} ${typed}`).toBe('');

@@ -321,8 +321,7 @@ Masked participant SMS stays on the case and runs only through its relay; desk i
 ## A change to quoted work re-prices itself
 
 `src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
-Handy's own price stands to re-price from, the lapsing of offers made on the old work and the Feed
-post's revision when the price changed, and the turn's one receipt on the decision log
+Handy's own price stands to re-price from, the Feed post's revision when the price changed, and the turn's one receipt on the decision log
 (`quote.reprice_unchanged`, `quote.reprice_updated` or `quote.reprice_repricing`), so a retried turn
 re-prices nothing twice. The intake no longer holds a change the desk will re-price
 (`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for

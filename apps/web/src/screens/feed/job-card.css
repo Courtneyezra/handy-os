@@ -1218,6 +1218,12 @@
   flex: 1;
   min-width: 0;
 }
+.fj-quote-lines small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--slate-300);
+}
 .fj-quote-lines b {
   flex: none;
   font-variant-numeric: tabular-nums;

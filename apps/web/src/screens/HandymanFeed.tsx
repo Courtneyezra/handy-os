@@ -7,8 +7,8 @@
  * job is in the Feed from the moment it has a quote, so one he times before it is finished has no
  * real time yet. A tip from Handy has nothing to time.
  *
- * A job he can put himself forward for, or claim, is the job card instead (`feed/JobCard.tsx`): the
- * same tape and the same times, a slide to a part, with his price or his claim on the last slide.
+ * A job he is eligible to be booked on is the job card instead (`feed/JobCard.tsx`): the same tape
+ * and the same times, a slide to a part, with his times or his claim on the last slide.
  */
 import {
   FEED_GUESS_MAX_MINUTES,
@@ -488,7 +488,7 @@ function Post({ post }: { post: FeedPostView }) {
       </article>
     );
 
-  // A job he can price or claim is a card of its own: its parts timed a slide at a time, then sent.
+  // A job he can time or claim is a card of its own: its parts timed a slide at a time.
   if (post.picks && (held || jobToAct(post))) return <JobCard post={post} onHold={setHeld} />;
 
   // Every line has his time (or it is his own job): the tape has done its work. From that moment the
@@ -563,8 +563,8 @@ function Post({ post }: { post: FeedPostView }) {
 }
 
 /**
- * The Feed is his inbox (the founder, 24 Nov 2026): only jobs he can price or claim, and one leaves
- * when he has. The posts of finished jobs, timed for the guessing, and Handy's tips are parked until
+ * The Feed is his inbox (the founder, 24 Nov 2026): only jobs he can time or claim, and one leaves
+ * once he has. The posts of finished jobs, timed for the guessing, and Handy's tips are parked until
  * jobs are flowing; `Post` still draws them when this is false.
  */
 const INBOX_ONLY = true;
@@ -592,7 +592,7 @@ export function hiddenFrom(posts: readonly FeedPostView[]) {
 }
 
 /**
- * Nothing left to price or claim. It says why (the founder, 24 Nov 2026): a handyman Handy has not
+ * Nothing left to time or claim. It says why (the founder, 24 Nov 2026): a handyman Handy has not
  * approved or has no insurance on record for is told so, never that he is up to date; one who is set
  * up is told how many jobs want a trade he is not matched on, and asked to open more of them.
  */

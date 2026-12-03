@@ -1,90 +1,20 @@
 /**
  * The job card's last slide (the founder, 24 Nov 2026).
  *
- *   Your quote        on a job open for offers: his quote as Handy hands it over, with his name on it,
- *                     each part and the time he set, the materials and the way to change them, and
- *                     what he earns for the time. He does not see or set the customer's price: his
- *                     times set it. His day is the soonest his diary has and his free extra the first
- *                     on Handy's list. It is sent by sliding, and only once every part has his time
- *                     and his diary has a day; until then the slide says what to do.
- *   Check and claim   on a paid job: the same card with his pay and the customer's booked day (never
- *                     the price she paid), claimed by sliding. It needs no times.
- *
- * The materials are changed here, not on a part's slide: the contract ties a materials line to the
- * quote's line, not to a part's number, and what a change does is move the price.
+ *   Check and claim   on a paid job: the job as Handy hands it over with his name on it, his pay and
+ *                     the customer's booked day (never the price she paid), claimed by sliding. It
+ *                     needs no times.
+ *   Your times        on a job nobody has booked yet: each part and the time he set, Handy's own time
+ *                     beside it once his is set for good, and the materials. Nothing to send: no
+ *                     handyman prices a job.
  */
-import type { FeedOfferRequest, FeedPicksView, FeedPostView } from '@handy-os/contracts';
-import { ownMaterialsDeltaPence } from '@handy-os/domain';
-import { useEffect, useRef, useState } from 'react';
+import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRoute } from '../../api/hooks';
 import handyMark from '../../assets/handy-mark.png';
-import {
-  MaterialsBlock,
-  MaterialsEditor,
-  OFFER_REFUSALS,
-  SLOT_WORDS,
-  changedLines,
-  costAsEdited,
-  chargedFor,
-  dayOf,
-  pounds,
-  type MaterialEdits,
-} from '../FeedPicks';
+import { MaterialsBlock, SLOT_WORDS, dayOf, pounds } from '../FeedPicks';
+import { timeWords } from '../QuoteTape';
 import { hoursWords, partName, soldMinutes } from './shared';
-
-type OfferDay = NonNullable<FeedPicksView['soonest']>;
-/** The day his offer is for: the soonest his diary has for the job. */
-export const offerDay = (picks: FeedPicksView): OfferDay | null => picks.soonest ?? picks.days?.[0] ?? null;
-
-/** His changes to the materials and his free extra, kept by the card so a look back at a part does not lose them. */
-export function useOfferDraft(picks: FeedPicksView) {
-  const [edits, setEdits] = useState<MaterialEdits>({});
-  // The first on Handy's list, until a handyman's own free extra is kept on his profile.
-  const extra = picks.extras[0] ?? null;
-  return { edits, setEdits, extra };
-}
-export type OfferDraft = ReturnType<typeof useOfferDraft>;
-
-/**
- * The price his offer starts at, in whole pounds, as the contract gives it (`FeedPicksView.suggest`):
- * Handy's price with its labour swapped for his own time at Handy's labour price per minute, kept
- * inside his range. So times that add up to Handy's start him on Handy's price. The suggestion comes
- * with the post once he has timed every part; until it does, and on a job Handy has no time for, the
- * middle of the range.
- */
-export function startingPounds(picks: FeedPicksView, totalMinutes: number): number {
-  const { minPence, maxPence } = picks.band;
-  const low = Math.ceil(minPence / 100);
-  const high = Math.floor(maxPence / 100);
-  const rate = picks.suggest?.labourPencePerMinute ?? null;
-  const start =
-    picks.suggest && rate != null && picks.handyPricePence != null && totalMinutes > 0
-      ? picks.handyPricePence - picks.suggest.handyLabourPence + Math.round(totalMinutes * rate)
-      : (minPence + maxPence) / 2;
-  return Math.min(high, Math.max(low, Math.round(start / 100)));
-}
-
-/** His offer as it stands: the price his times suggest, what it pays him, and what his materials changes do. */
-export function offerOf(picks: FeedPicksView, offer: OfferDraft, totalMinutes: number) {
-  const { minPence, maxPence } = picks.band;
-  const low = Math.ceil(minPence / 100);
-  const high = Math.max(low, Math.floor(maxPence / 100));
-  const price = Math.min(high, Math.max(low, startingPounds(picks, totalMinutes)));
-  // Materials as he has them: the range is for Handy's, so his changes move the price by the whole-pound difference.
-  const { materials } = picks;
-  const changed = changedLines(materials.lines, offer.edits);
-  const markup = materials.markupBps;
-  const delta =
-    markup == null || changed.length === 0
-      ? 0
-      : ownMaterialsDeltaPence(
-          chargedFor(materials.lines, {}, markup),
-          chargedFor(materials.lines, offer.edits, markup),
-        );
-  /** His pay at a price, worked by the server for each whole pound of the range. */
-  const payAt = (pounds: number): number | null => picks.band.payByPound?.[pounds - low] ?? null;
-  return { low, high, price, delta, changed, markup, payAt, pricePence: price * 100 + delta };
-}
 
 /** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
 export function ClaimWords({ picks }: { picks: FeedPicksView }) {
@@ -126,7 +56,7 @@ export function ClaimFoot({
 }
 
 /**
- * Slide to send: a thumb dragged to the end of its track, in place of a button a thumb can brush by
+ * Slide to claim: a thumb dragged to the end of its track, in place of a button a thumb can brush by
  * accident. Enter or Space does the same for a keyboard. It springs back if he lets go short.
  */
 function SlideTo({ words, busy, onDone }: { words: string; busy: boolean; onDone: () => void }) {
@@ -206,12 +136,6 @@ function SlideTo({ words, busy, onDone }: { words: string; busy: boolean; onDone
   );
 }
 
-/**
- * The one slide after the parts on a job open for offers (the founder, 24 Nov 2026): his quote as
- * Handy would hand it over, with his name on it, his price on the tape, and a slide to send. His day
- * is the soonest his diary has and his free extra is the first on Handy's list: neither is asked for
- * here. A paid job keeps `Confirm`.
- */
 /** A time the way he would say it: 150 is "2½ hours", 45 is "45 minutes". */
 function spokenTime(minutes: number): string {
   if (minutes < 60) return `${minutes} minutes`;
@@ -221,26 +145,58 @@ function spokenTime(minutes: number): string {
   return `${whole}${part} ${whole === 1 && part === '' ? 'hour' : 'hours'}`;
 }
 
-export function QuoteSlide({
+/** The materials, folded under their total at cost. */
+function MaterialsFold({ costPence, children }: { costPence: number; children: ReactNode }) {
+  return (
+    <details className="fj-quote-mat">
+      <summary>
+        <svg
+          className="fj-quote-mat-icon"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
+          <path d="M3 8l9 5 9-5M12 13v8" />
+        </svg>
+        <span>Materials</span>
+        <b>{pounds(costPence)}</b>
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          aria-hidden="true"
+        >
+          <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/**
+ * The last slide of a job nobody has booked yet: the times he set, for the guessing, and Handy's beside
+ * them once his are set for good. A part still without a time takes him back to it in one tap.
+ */
+export function TimesSlide({
   post,
   picks,
   times,
-  offer,
-  busy,
-  settling,
-  refused,
-  onSend,
   onTime,
 }: {
   post: FeedPostView;
   picks: FeedPicksView;
   times: readonly (number | null)[];
-  offer: OfferDraft;
-  busy: boolean;
-  /** His last time is still on its way to the server: the price it suggests comes back with it. */
-  settling: boolean;
-  refused: string | null;
-  onSend: (body: FeedOfferRequest | null) => void;
   /** Take him to a part's slide, by its place in the post, to set its time. */
   onTime: (index: number) => void;
 }) {
@@ -248,157 +204,70 @@ export function QuoteSlide({
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
   const missing = post.parts.filter((_, index) => times[index] == null);
   const total = soldMinutes(post.parts, times);
-  const { price, delta, changed, markup, payAt } = offerOf(picks, offer, total);
   const { materials } = picks;
-  const day = offerDay(picks);
-  const extra = offer.extra;
-  const partMinutes = times.filter((minutes): minutes is number => minutes != null);
-  const pay = payAt(price);
-  const ready = missing.length === 0 && day != null && extra != null;
-
   return (
-    <>
-      <div className="fj-body">
-        <div className="fj-quote">
-          <p className="fj-quote-brand">
-            <img src={handyMark} alt="" />
-            <b>{first ? `${first}'s quote` : 'Your quote'}</b>
-          </p>
-          <p className="fj-quote-job">{post.title}</p>
-          <ol className="fj-quote-lines">
-            {/* A line takes him back to its part, to see it again or change its time. */}
-            {post.parts.map((part, index) => (
-              <li key={part.part}>
-                <button
-                  type="button"
-                  className="fj-quote-line"
-                  aria-label={`${partName(part)}: ${times[index] != null ? hoursWords(times[index]) : 'no time'}. Go to this part`}
-                  onClick={() => onTime(index)}
-                >
-                  <span>{partName(part)}</span>
-                  <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
-                </button>
-              </li>
-            ))}
-          </ol>
-          {materials.lines.length > 0 && (
-            <details className="fj-quote-mat">
-              <summary>
-                <svg
-                  className="fj-quote-mat-icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
-                  <path d="M3 8l9 5 9-5M12 13v8" />
-                </svg>
-                <span>Materials</span>
-                <b>{pounds(costAsEdited(materials.lines, offer.edits))}</b>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  aria-hidden="true"
-                >
-                  <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </summary>
-              {markup != null ? (
-                <MaterialsEditor
-                  materials={materials}
-                  edits={offer.edits}
-                  setEdits={offer.setEdits}
-                  compact
-                />
-              ) : (
-                <MaterialsBlock materials={materials} paid={false} />
-              )}
-            </details>
-          )}
-          <div className="fj-quote-sum" aria-live="polite" aria-busy={settling || undefined}>
-            <i className="fj-quote-sum-who" aria-hidden="true">
-              {(first ?? 'H').slice(0, 1).toUpperCase()}
-            </i>
-            {total === 0 ? (
-              <p className="fj-quote-sum-none">No time yet</p>
-            ) : (
-              <>
-                {pay != null && (
-                  <>
-                    <p className="fj-quote-sum-cap">You earn</p>
-                    <p className="fj-quote-sum-pay">{pounds(pay)}</p>
-                  </>
+    <div className="fj-body">
+      <div className="fj-quote">
+        <p className="fj-quote-brand">
+          <img src={handyMark} alt="" />
+          <b>{first ? `${first}'s times` : 'Your times'}</b>
+        </p>
+        <p className="fj-quote-job">{post.title}</p>
+        <ol className="fj-quote-lines">
+          {post.parts.map((part, index) => (
+            <li key={part.part}>
+              <span>
+                {partName(part)}
+                {part.estimateMinutes != null && (
+                  <small>Handy said {timeWords(part.estimateMinutes).toLowerCase()}</small>
                 )}
-                <p className="fj-quote-sum-time">
-                  {pay != null && 'for '}
-                  <b>{spokenTime(total)}</b>
-                </p>
-              </>
-            )}
-          </div>
-        </div>
-        {missing.length > 0 ? (
-          // One tap takes him to the first part with no time (the founder, 24 Nov 2026), not a line telling him to swipe.
-          <button
-            type="button"
-            className="fj-fix fj-fix-go"
-            onClick={() => onTime(post.parts.indexOf(missing[0]!))}
-          >
-            <span aria-hidden="true">←</span>
-            <b>
-              {missing.length === 1
-                ? `${partName(missing[0]!)} still needs a time`
-                : `${missing.length} parts still need a time`}
-            </b>
-            <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
-          </button>
-        ) : (
-          <>
-            {!ready && (
-              <p className="fj-fix" role="note">
-                {!day
-                  ? 'Your diary has no free day for this job in the next fortnight, so there is nothing to send yet.'
-                  : 'There is no free extra to offer just now, so there is nothing to send yet.'}
-              </p>
-            )}
-          </>
+              </span>
+              <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
+            </li>
+          ))}
+        </ol>
+        {materials.lines.length > 0 && (
+          <MaterialsFold costPence={materials.costPence}>
+            <MaterialsBlock materials={materials} paid={false} />
+          </MaterialsFold>
         )}
-      </div>
-      {ready && (
-        <div className="fj-foot">
-          <SlideTo
-            words="Slide to send"
-            busy={busy}
-            onDone={() =>
-              onSend({
-                pricePence: price * 100 + delta,
-                day: day.day,
-                slot: day.slot,
-                extra,
-                // The job is sold as other parts than the post shows: his offer goes as it would with no times.
-                ...(picks.suggest && picks.suggest.parts !== partMinutes.length ? {} : { partMinutes }),
-                ...(changed.length > 0 ? { materials: changed } : {}),
-              })
-            }
-          />
-          {refused && (
-            <p className="hp-err" role="alert">
-              {OFFER_REFUSALS[refused] ?? 'That did not go in. Try again.'}
-            </p>
+        <div className="fj-quote-sum" aria-live="polite">
+          <i className="fj-quote-sum-who" aria-hidden="true">
+            {(first ?? 'H').slice(0, 1).toUpperCase()}
+          </i>
+          {total === 0 ? (
+            <p className="fj-quote-sum-none">No time yet</p>
+          ) : (
+            <>
+              <p className="fj-quote-sum-cap">Your time for the job</p>
+              <p className="fj-quote-sum-time">
+                <b>{spokenTime(total)}</b>
+              </p>
+            </>
           )}
         </div>
+      </div>
+      {missing.length > 0 ? (
+        // One tap takes him to the first part with no time (the founder, 24 Nov 2026), not a line telling him to swipe.
+        <button
+          type="button"
+          className="fj-fix fj-fix-go"
+          onClick={() => onTime(post.parts.indexOf(missing[0]!))}
+        >
+          <span aria-hidden="true">←</span>
+          <b>
+            {missing.length === 1
+              ? `${partName(missing[0]!)} still needs a time`
+              : `${missing.length} parts still need a time`}
+          </b>
+          <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
+        </button>
+      ) : (
+        <p className="fj-fix" role="note">
+          Not booked yet.
+        </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -445,39 +314,9 @@ export function ClaimSlide({
             ))}
           </ol>
           {materials.lines.length > 0 && (
-            <details className="fj-quote-mat">
-              <summary>
-                <svg
-                  className="fj-quote-mat-icon"
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
-                  <path d="M3 8l9 5 9-5M12 13v8" />
-                </svg>
-                <span>Materials</span>
-                <b>{pounds(materials.costPence)}</b>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  aria-hidden="true"
-                >
-                  <path d="M9 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </summary>
+            <MaterialsFold costPence={materials.costPence}>
               <MaterialsBlock materials={materials} paid />
-            </details>
+            </MaterialsFold>
           )}
           <div className="fj-quote-sum">
             <i className="fj-quote-sum-who" aria-hidden="true">

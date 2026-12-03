@@ -53,16 +53,59 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => t?.close());
 
-/** A chosen alert for the seeded handyman on the seeded job, as orchestration records one. */
-async function chosen(): Promise<string> {
+/** A job of the business's with a paid day up to claim. */
+async function upToClaim(): Promise<{ id: string; jobId: string }> {
+  const claim = { id: randomUUID(), jobId: randomUUID() };
+  await withBusiness(t.db, business, async (scope) => {
+    // The seed's own job already has its claim, and a job is up to claim once at a time.
+    await scope.tx.insert(schema.jobs).values({
+      id: claim.jobId,
+      businessId: scope.businessId,
+      objectiveId: business.objectiveId,
+      propertyId: business.propertyId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: TEST,
+      subjectId: claim.jobId,
+      payload: { objectiveId: business.objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job.created:${claim.jobId}`,
+      jobId: claim.jobId,
+    });
+    await scope.tx.insert(schema.jobClaims).values({
+      id: claim.id,
+      businessId: scope.businessId,
+      jobId: claim.jobId,
+      status: 'open',
+      day: '2026-10-12',
+      slot: 'am',
+      minutes: 90,
+      openedAt: NOW,
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: TEST,
+      subjectId: claim.id,
+      payload: { jobId: claim.jobId, urgent: false, status: 'open' },
+      idempotencyKey: `test:job_claim:${claim.id}`,
+    });
+  });
+  return claim;
+}
+
+/** A chosen alert for the seeded handyman about such a job, as orchestration records one. */
+async function chosen(kind: 'claimable' | 'offers' = 'claimable'): Promise<string> {
   const id = randomUUID();
-  const kind = 'offers';
-  const subjectId = randomUUID();
+  const claim = await upToClaim();
+  const subjectId = kind === 'claimable' ? claim.id : randomUUID();
+  const { jobId } = claim;
   await withBusiness(t.db, business, async (scope) => {
     await scope.tx.insert(schema.picksAlerts).values({
       id,
       businessId: scope.businessId,
-      jobId: business.jobId,
+      jobId,
       contractorPartyId: business.parties.contractor,
       kind,
       subjectId,
@@ -72,7 +115,7 @@ async function chosen(): Promise<string> {
       type: 'picks_alert.chosen',
       actor: TEST,
       subjectId: id,
-      payload: { jobId: business.jobId, contractorPartyId: business.parties.contractor, kind, subjectId },
+      payload: { jobId, contractorPartyId: business.parties.contractor, kind, subjectId },
       idempotencyKey: `test:picks_alert:${id}`,
     });
   });
@@ -81,13 +124,10 @@ async function chosen(): Promise<string> {
 
 describe('picksAlertLine', () => {
   it('says what kind of job it is, with the paid day, and never a price', () => {
-    expect(picksAlertLine({ kind: 'offers' })).toBe(
-      'A new job is open for offers. Put yourself forward on the Feed.',
-    );
-    expect(picksAlertLine({ kind: 'claimable', day: '2026-11-25', slot: 'am', urgent: false })).toBe(
+    expect(picksAlertLine({ day: '2026-11-25', slot: 'am', urgent: false })).toBe(
       'A paid job is up to claim for Wednesday 25 November, morning. The first to claim it gets it.',
     );
-    expect(picksAlertLine({ kind: 'claimable', day: '2026-11-25', slot: 'am', urgent: true })).toBe(
+    expect(picksAlertLine({ day: '2026-11-25', slot: 'am', urgent: true })).toBe(
       'Urgent: a paid job needs a handyman for Wednesday 25 November, morning. The first to claim it gets it.',
     );
   });
@@ -104,7 +144,7 @@ describe('sendPicksAlert', () => {
     const wire = providers.messaging.sent.at(-1)!;
     expect(wire.channel).toBe('whatsapp');
     expect(wire.to).toContain(business.contractorPhone);
-    expect(wire.body).toContain('A new job is open for offers.');
+    expect(wire.body).toContain('A paid job is up to claim for Monday 12 October, morning.');
     expect(wire.body).toContain('https://app.example.invalid/feed');
     expect(wire.body).not.toMatch(/£|\bprice\b/i);
   });
@@ -133,7 +173,7 @@ describe('sendPicksAlert', () => {
     });
     const wire = providers.messaging.sent.at(-1)! as { body: string; template?: { id: string } };
     expect(wire.template?.id).toBe(NOTICE_SID);
-    expect(wire.body).toContain('Handy Services job update: A new job is open for offers.');
+    expect(wire.body).toContain('Handy Services job update: A paid job is up to claim for Monday 12 October');
     expect(wire.body).toContain('https://app.example.invalid/feed');
   });
 
@@ -156,6 +196,17 @@ describe('sendPicksAlert', () => {
     expect(wire.template?.id).toBe(SID);
     expect(PROPOSED_TEMPLATES[PICKS_JOB_ALERT_TEMPLATE]!.category).toBe('utility');
     expect(wire.body).toContain('Open the Feed in your Handy Services app');
+  });
+
+  // Intent: with one AI price, the Feed's alerts stop asking handymen for prices.
+  it('never sends an alert that asked for a price, chosen before they were retired', async () => {
+    const alertId = await chosen('offers');
+    const before = providers.messaging.sent.length;
+    expect(await sendPicksAlert(t.db, business, alertId, { providers, now: () => NOW })).toEqual({
+      outcome: 'skipped',
+      reason: 'not_current',
+    });
+    expect(providers.messaging.sent).toHaveLength(before);
   });
 
   it('says nothing about a paid job that has already been claimed', async () => {

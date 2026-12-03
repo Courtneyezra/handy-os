@@ -316,7 +316,7 @@ export const feedPost = (n: number, over: Partial<FeedPostView> = {}): FeedPostV
 });
 
 /** One line: two washers at £1.50, a £4 sealant allowance, and a shelf the customer supplies. */
-export const feedMaterials = (markupBps: number | null): FeedPicksView['materials'] => ({
+export const feedMaterials = (): FeedPicksView['materials'] => ({
   lines: [
     {
       lineKey: 'tap',
@@ -351,10 +351,9 @@ export const feedMaterials = (markupBps: number | null): FeedPicksView['material
     },
   ],
   costPence: 700,
-  markupBps,
 });
 
-/** The picks block on a job's post: nothing he can do unless a test says so. Handy's price is £205, in a range of £185 to £225. */
+/** The picks block on a job's post: nothing he can do unless a test says so. His pay is £143.50. */
 export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => ({
   jobId: uuid(50),
   state: 'unavailable',
@@ -362,42 +361,24 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   why: null,
   urgent: false,
   priority: false,
-  handyPricePence: 20500,
   handyPayPence: 14350,
   day: null,
   slot: null,
-  // Pay climbs by 70p a pound from £100.00 at £185.
-  band: {
-    minPence: 18500,
-    maxPence: 22500,
-    payByPound: Array.from({ length: 41 }, (_, i) => 10000 + i * 70),
-  },
-  extras: ['Reseal round the shower tray', 'Tighten loose door handles', 'Bleed the radiators'],
-  soonest: { day: '2026-12-03', slot: 'am' },
-  days: [
-    { day: '2026-12-03', slot: 'am' },
-    { day: '2026-12-03', slot: 'pm' },
-    { day: '2026-12-07', slot: 'am' },
-  ],
-  offersCloseAt: null,
-  offersStanding: 0,
-  yourOffer: null,
   yourClaim: null,
   barredUntil: null,
-  materials: feedMaterials(null),
+  materials: feedMaterials(),
   ...over,
 });
 
-/** A job open for offers, with materials he may change (mark-up 100%). */
+/** A job nobody has booked yet: his to time. */
 export const feedPicksOpen = (over: Partial<FeedPicksView> = {}): FeedPicksView =>
-  feedPicks({ state: 'open', action: 'offer', materials: feedMaterials(10000), ...over });
+  feedPicks({ state: 'open', action: 'time', ...over });
 
 /** A paid job waiting to be claimed: his pay and the customer's day, never her price. */
 export const feedPicksClaimable = (over: Partial<FeedPicksView> = {}): FeedPicksView =>
   feedPicks({
     state: 'claimable',
     action: 'claim',
-    handyPricePence: null,
     day: '2026-12-03',
     slot: 'am',
     ...over,

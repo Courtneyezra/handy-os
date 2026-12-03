@@ -16,10 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   FeedError,
-  feedPicksOf,
   feedPostView,
-  jobNeeds,
-  makeOffer,
   vetHandyman,
   memoryObjectStore,
   readFeed,
@@ -27,8 +24,6 @@ import {
   setFeedPass,
 } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { loadCurrentQuoteVersions, releaseHeldPrice, sendHandyPrice } from '@handy-os/quoting';
-import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
   FEED_JOB_FLOOR_QUESTION,
@@ -159,17 +154,16 @@ describe("a job's Feed post", () => {
       /£|pence|\b\d+\s?(?:hours?|hrs?|minutes?|mins?)\b/i,
     );
 
-    // He may quote this job, so his times are the price's and Handy's stay hidden until he sends (the
-    // founder, 27 Nov 2026). A handyman who cannot take it is only guessing: timing every part shows him.
-    const guesser = business.parties.contractor;
     await withBusiness(t.db, business, async (scope) => {
-      for (const partyId of [dev, guesser])
-        for (const part of [0, 1, 2])
-          await setFeedGuess(scope, { postId: fixture.postId, partyId, part, minutes: 120 });
+      for (const part of [0, 1, 2])
+        await setFeedGuess(scope, {
+          postId: fixture.postId,
+          partyId: dev,
+          part,
+          minutes: 120,
+        });
     });
-    const quoting = await seen();
-    expect(quoting.parts.map((part) => part.estimateMinutes)).toEqual([null, null, null]);
-    const revealed = await seen({ partyId: guesser, plays: true });
+    const revealed = await seen();
     expect(revealed.parts.map((part) => part.estimateMinutes)).toEqual([180, 120, 240]);
     expect(JSON.stringify({ ...revealed, picks: null })).not.toMatch(/£|pence/i);
     // The words are the same blind or revealed: only the times change.
@@ -189,7 +183,7 @@ describe("a job's Feed post", () => {
     expect(desk.parts.map((part) => part.supply)).toEqual(post.parts.map((part) => part.supply));
   });
 
-  it('counts, on its first page only, the jobs he can quote or claim: the posts that ask him to', async () => {
+  it('counts, on its first page only, the jobs he can time or claim: the posts that ask him to', async () => {
     const feed = await withBusiness(t.db, business, (scope) =>
       readFeed(scope, handyman(), { limit: 20 }, files),
     );
@@ -200,7 +194,7 @@ describe("a job's Feed post", () => {
         post.parts.length > 0 &&
         post.picks &&
         post.picks.why !== 'not_eligible' &&
-        (post.picks.action === 'offer' || (post.picks.action === 'claim' && post.picks.day)),
+        (post.picks.action === 'claim' ? !!post.picks.day : post.picks.action === 'time' && !post.revealed),
     );
     expect(feed.toAct).toBe(asking.length);
     // The next pages and Ben's view carry no count.
@@ -281,7 +275,10 @@ describe('a handyman passing on a job', () => {
 
   it('takes the job off his Feed and its count, keeps the reason he gives, and Undo brings it back', async () => {
     const before = await counted();
-    const asking = (await seen()).picks?.action !== 'none';
+    // Counted only while it still asks him: a job to claim, or one he has not timed in full.
+    const post = await seen();
+    const asking =
+      post.picks?.action === 'claim' ? !!post.picks.day : post.picks?.action === 'time' && !post.revealed;
     const already = (await passEvents()).length;
 
     await pass(true, null, new Date(NOW.getTime() + 1_000));
@@ -321,93 +318,17 @@ describe('a handyman passing on a job', () => {
   });
 });
 
-// The founder, 27 Nov 2026: on a job he is quoting, his times are his to change until he sends, and
-// Handy's times stay hidden until then. Once sent, a time stays as it was set.
-describe('his times on a job he is quoting', () => {
-  it('change until he sends, keep Handy back meanwhile, and lock once his quote is sent', async () => {
-    // A job of its own: the tests above revise the shared job's scope, and a quote on a changed scope
-    // takes no offer.
-    const fixture = await seedFeedJobFixture(t.db, business, NOW);
-    const seen = (reader: Parameters<typeof feedPostView>[2]) =>
-      withBusiness(t.db, business, async (scope) =>
-        FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
-      );
-    // A job this size is held for a person's check before any handyman prices it: Ben passes it.
-    const versionId = await withBusiness(t.db, business, async (scope) => {
-      const version = (await loadCurrentQuoteVersions(scope, [fixture.jobId])).get(fixture.jobId)!;
-      expect(await sendHandyPrice(scope, version.id, NOW)).toBe(false);
-      return version.id;
-    });
-    await releaseHeldPrice(t.db, business, { versionId, byPartyId: business.parties.operator }, NOW);
-    const needs = await withBusiness(t.db, business, (scope) => jobNeeds(scope, fixture.jobId));
-    const [place] = await withBusiness(t.db, business, (scope) =>
-      scope.tx
-        .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
-        .from(schema.properties)
-        .innerJoin(
-          schema.jobs,
-          and(
-            eq(schema.jobs.businessId, schema.properties.businessId),
-            eq(schema.jobs.propertyId, schema.properties.id),
-          ),
-        )
-        .where(and(eq(schema.jobs.businessId, business.businessId), eq(schema.jobs.id, fixture.jobId))),
-    );
-    const sam = await addTestHandyman(t.db, business, {
-      displayName: 'Sam Example',
-      skills: [...needs.skills, 'general'],
-      base:
-        place?.latitude != null && place.longitude != null
-          ? { latitude: place.latitude, longitude: place.longitude }
-          : null,
-      radiusMiles: 25,
-      days: [0, 1, 2, 3, 4, 5, 6],
-      now: NOW,
-    });
-    await withBusiness(t.db, business, (scope) =>
-      vetHandyman(
-        scope,
-        { partyId: sam, approved: true, insuredUntil: '2027-11-01', by: TEST },
-        new Date(NOW.getTime() - 86_400_000),
-      ),
-    );
-    const reader = { partyId: sam, plays: true };
-    const picks = await withBusiness(t.db, business, (scope) =>
-      feedPicksOf(scope, { jobId: fixture.jobId, postedAt: NOW }, reader, new Date()),
-    );
-    expect(picks?.action).toBe('offer');
-
-    const time = (part: number, minutes: number) =>
-      withBusiness(t.db, business, (scope) =>
-        setFeedGuess(scope, { postId: fixture.postId, partyId: sam, part, minutes }),
-      );
-    for (const part of [0, 1, 2]) await time(part, 120);
-    // Every part timed, and still Handy's times are not his to see.
-    let view = await seen(reader);
-    expect(view.parts.map((part) => part.estimateMinutes ?? null)).toEqual([null, null, null]);
-    // He changes his mind on a part.
-    await time(0, 150);
-    view = await seen(reader);
-    expect(view.parts.map((part) => part.yourMinutes)).toEqual([150, 120, 120]);
-
-    await withBusiness(t.db, business, (scope) =>
-      makeOffer(
-        scope,
-        {
-          jobId: fixture.jobId,
-          contractorPartyId: sam,
-          pricePence: view.picks!.handyPricePence ?? view.picks!.band.maxPence,
-          day: addDays(ukDay(new Date()), 3),
-          slot: 'am',
-          extra: view.picks!.extras[0] ?? 'Bleed the radiators',
-          partMinutes: [150, 120, 120],
-        },
-        new Date(),
-      ),
-    );
-    // Sent: Handy's times are his to see, and his own are set.
-    view = await seen(reader);
-    expect(view.parts.map((part) => part.estimateMinutes)).toEqual([180, 120, 240]);
-    await expect(time(0, 90)).rejects.toMatchObject({ refusal: 'locked' });
+// An empty Feed says what is in his way (the founder, 24 Nov 2026): the post carries why he may not take it.
+describe('a handyman who may not take the job', () => {
+  it('is told which part of the rule he falls at, and one who may is told nothing', async () => {
+    const reader = { partyId: business.parties.contractor, plays: true };
+    const picks = (await seen(reader)).picks!;
+    expect([picks.why, picks.action]).toEqual(['not_eligible', 'none']);
+    // He is approved and insured; the job wants trades he is not matched on.
+    expect(picks.notEligible?.reason).toBe('trade');
+    expect(picks.notEligible?.trades.length).toBeGreaterThan(0);
+    const his = (await seen()).picks!;
+    expect(his.why).not.toBe('not_eligible');
+    expect(his.notEligible ?? null).toBeNull();
   });
 });

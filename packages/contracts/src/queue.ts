@@ -303,11 +303,8 @@ export const QUEUE_REGISTRY = {
    */
   'feed.post_job': { payload: z.strictObject({ jobId: id }) },
   /**
-   * Customer picks' clocks (@handy-os/orchestration `picks.ts`), each a no-op once the job has moved
-   * on: at 10 minutes an unclear job with no offer tells the customer prices are coming and alerts
-   * Ben (`picks.no_offer_alert`); at 20 the offers window closes, and a customer with two or more
-   * offers standing is told how many (`picks.offers_close`); at 30, still no offer and no booking,
-   * the job is Ben's (`picks.ben_owns`).
+   * Retired: the clocks on handymen's own prices. Nothing queues them; they stay registered so that
+   * one queued before they were retired finishes quietly instead of dying as unknown work.
    */
   'picks.no_offer_alert': { payload: z.strictObject({ jobId: id }) },
   'picks.offers_close': { payload: z.strictObject({ jobId: id }) },
@@ -315,20 +312,18 @@ export const QUEUE_REGISTRY = {
   /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
   'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
   /**
-   * WhatsApp alerts to handymen about a job on the Feed (@handy-os/orchestration `picks-alerts.ts`
-   * chooses who, @handy-os/comms `picks-alert.ts` sends): a paid job up to claim (`subjectId` is the
-   * claim), or a job open for offers (`subjectId` is the job). Run twice, it chooses and sends once.
+   * WhatsApp alerts to handymen about a paid job up to claim (`subjectId` is the claim;
+   * @handy-os/orchestration `picks.ts` chooses who, @handy-os/comms `picks-alert.ts` sends). Run
+   * twice, it chooses and sends once.
    */
   'picks.alert': {
     payload: z.strictObject({ jobId: id, kind: z.enum(PICKS_ALERT_KINDS), subjectId: id }),
   },
-  /** A handyman's offer has stood 24 hours unpicked: it lapses and his day is freed. */
+  /** An offer made before they were retired has stood its 24 hours: it lapses and his day is freed. */
   'picks.offer_lapse': { payload: z.strictObject({ offerId: id }) },
   /**
-   * Tell the customer what picks did (@handy-os/comms `picks-notice.ts`): booked at Handy's price (no
-   * name yet; `subjectId` the claim), prices from our handymen are on their way (the job), a named
-   * offer worth hearing of has arrived (`offer_arrived`; the offer), or the window closed with two or
-   * more offers standing (`offers_roundup`; the job). His name, once one holds the job, is
+   * Tell the customer what picks did (@handy-os/comms `picks-notice.ts`): booked at Handy's price,
+   * no name yet (`subjectId` the claim). His name, once one holds the job, is
    * `customer.handyman_assigned`.
    */
   'picks.tell_customer': {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The job card: a job he can price or claim. Each slide, each gesture's rule, the pause after the
- * tape and its cancel, the quote he sends by sliding and when he can, the paid job he claims the
- * same way, and the card with every optional field absent.
+ * The job card: a job he can time or claim. Each slide, each gesture's rule, the pause after the
+ * tape and its cancel, his times on a job nobody has booked, the paid job he claims by sliding, and
+ * the card with every optional field absent.
  */
 import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { feedPicks, feedPicksClaimable, feedPicksOpen, feedPost, meAs, uuid } from '../../test/fixtures';
 import { answer, refusal, renderApp, type Call } from '../../test/harness';
 import { ADVANCE_MS, PART_QUARTER_PX } from './JobCard';
-import { startingPounds } from './Confirm';
 
 type Part = FeedPostView['parts'][number];
 const part = (n: number, title: string, over: Partial<Part> = {}): Part => ({
@@ -60,28 +59,9 @@ const full = (picks: FeedPicksView, times: [number | null, number | null] = [nul
     ],
   });
 
-const offerUrl = `/v1/feed/${uuid(1)}/offer`;
 const claimUrl = `/v1/feed/${uuid(1)}/claim`;
 const guessUrl = `/v1/feed/${uuid(1)}/guess`;
 const sent = (calls: Call[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
-const put = feedPicks({
-  state: 'put_forward',
-  why: 'already_offered',
-  yourOffer: {
-    offerId: uuid(60),
-    pricePence: 20500,
-    payPence: 14350,
-    day: '2026-12-03',
-    slot: 'am',
-    extra: 'Reseal round the shower tray',
-    expiresAt: '2026-11-22T10:00:00.000Z',
-    status: 'standing',
-    outcome: null,
-    wonBy: null,
-    slotHeld: true,
-  },
-});
-
 async function open(view: FeedPostView, extra: Record<string, unknown> = {}, more: FeedPostView[] = []) {
   const answers: Record<string, unknown> = {
     ...answer('me', meAs('contractor')),
@@ -139,10 +119,9 @@ describe('the job card: page one', () => {
     const page = within(card).getByRole('group', { name: 'The job' });
     expect(within(page).getByRole('heading', { name: 'Bathroom floor and door' })).toBeVisible();
     expect(page).not.toHaveTextContent('NG5');
-    // What it could pay him across the prices he may offer, and the free slot it fills.
-    expect(page).toHaveTextContent('Around £100 to £128');
-    expect(page).toHaveTextContent('Fills your Thursday morning');
-    expect(page).not.toHaveTextContent('quotes in');
+    // About what it would pay him: nobody has booked it, and there is nothing for him to price.
+    expect(page).toHaveTextContent('Around £144');
+    expect(page).toHaveTextContent('Not booked yet');
     // No summary line, no parts list and no hint: the slides have the parts.
     expect(page).not.toHaveTextContent('2 parts, customer supplies tiles and door');
     expect(within(page).queryByRole('list', { name: 'Parts' })).toBeNull();
@@ -155,8 +134,6 @@ describe('the job card: page one', () => {
     expect(within(card).queryByRole('button', { name: 'Show more detail' })).toBeNull();
     drag(card.querySelector('.fj-slide')!, 0, -80);
     expect(sheetOf(card)).toBe('rest');
-    // His pay only: never Handy's price.
-    expect(card).not.toHaveTextContent('£205');
     // The picture of the whole job fills the card, and how far through he is shows on the one bar.
     expect(
       within(card).getByRole('img', { name: 'Photo 1 of 1: The bathroom from the landing' }),
@@ -164,11 +141,9 @@ describe('the job card: page one', () => {
     expect(card.querySelector<HTMLElement>('.fj-progress i')!.style.width).toBe('25%');
   });
 
-  it('says how many quotes are in once somebody has, and marks an urgent job', async () => {
-    const { card } = await open(full(feedPicksOpen({ offersStanding: 2, urgent: true })));
-    const page = within(card).getByRole('group', { name: 'The job' });
-    expect(page).toHaveTextContent('Urgent · 2 quotes in');
-    expect(page).not.toHaveTextContent('Fills your');
+  it('marks a paid job back up as urgent on its first page', async () => {
+    const { card } = await open(full(feedPicksClaimable({ urgent: true })));
+    expect(within(card).getByRole('group', { name: 'The job' })).toHaveTextContent('Urgent');
   });
 
   it('shows every picture of the job in a strip: one of a part goes to that part, one of the whole job goes up', async () => {
@@ -259,7 +234,7 @@ describe('the job card: a part', () => {
     expect(sheetOf(card)).toBe('rest');
   });
 
-  it("never shows Handy's own time while he is still quoting: his times are his to change", async () => {
+  it("keeps Handy's own time for a part back until his is set", async () => {
     const view = full(feedPicksOpen(), [120, null]);
     view.parts[0]!.estimateMinutes = 180;
     view.parts[1]!.estimateMinutes = 60;
@@ -267,7 +242,7 @@ describe('the job card: a part', () => {
     const { card } = await open(view);
     await swipeOn(card);
     await userEvent.click(within(card).getByRole('button', { name: 'Show more detail' }));
-    expect(card).not.toHaveTextContent('Handy said');
+    expect(card).toHaveTextContent('Handy said 3h');
     // Raised on one part, it stays raised on the next.
     await swipeOn(card);
     expect(sheetOf(card)).toBe('up');
@@ -306,10 +281,10 @@ describe('the job card: gestures', () => {
     // A swipe on the sheet moves on as well.
     await swipe(card.querySelector('.fj-slide')!, -120);
     expect(slideOf(card)).toBe(2);
-    // After the parts, one last slide: his quote.
+    // After the parts, one last slide: his times.
     await swipeOn(card);
     expect(slideOf(card)).toBe(3);
-    expect(within(card).getByRole('group', { name: 'Your quote' })).toBeVisible();
+    expect(within(card).getByRole('group', { name: 'Your times' })).toBeVisible();
     expect(card.querySelector<HTMLElement>('.fj-progress i')!.style.width).toBe('100%');
     await swipeOn(card);
     expect(slideOf(card)).toBe(3);
@@ -401,7 +376,7 @@ describe('the job card: gestures', () => {
       'The job',
       'Part 1 of 2: Tile the floor, 2h',
       'Part 2 of 2: Hang the door, no time yet',
-      'Your quote',
+      'Your times',
     ]);
     expect(dots[0]).toHaveAttribute('aria-current', 'step');
     dots[0]!.focus();
@@ -494,19 +469,12 @@ describe('the job card: the tape', () => {
     expect(sent(calls, guessUrl)[0]!.body).toEqual({ part: 0, minutes: 60 });
   });
 
-  it('a time he has set is his to change until he sends, and a change goes back to his quote', async () => {
-    const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
-      ...answer('feedGuess', full(feedPicksOpen(), [150, 90]), { postId: uuid(1) }),
-    });
+  it('a time he has set is his for good: the tape is locked when he goes back', async () => {
+    const { card } = await open(full(feedPicksOpen(), [120, null]));
     await swipeOn(card);
     const tape = within(card).getByRole('slider', { name: 'Time for Tile the floor' });
     expect(tape).toHaveAttribute('aria-valuetext', '2h');
-    expect(tape).not.toHaveAttribute('aria-disabled', 'true');
-    dragTape(card, 2);
-    expect(card.querySelector('.fj-time')).toHaveTextContent('2h 30m');
-    // Every other part already has a time: after the pause, his quote, not the next part.
-    await waitFor(() => expect(slideOf(card)).toBe(3), { timeout: ADVANCE_MS + 1000 });
-    expect(sent(calls, guessUrl).map((call) => call.body)).toEqual([{ part: 0, minutes: 150 }]);
+    expect(tape).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('reads the Feed again when the server refuses his time', async () => {
@@ -522,53 +490,41 @@ describe('the job card: the tape', () => {
   });
 });
 
-describe('the job card: his quote, the last slide of a job open for offers', () => {
-  const toQuote = async (card: HTMLElement) => {
-    await userEvent.click(within(card).getByRole('button', { name: 'Your quote' }));
-    return within(card).getByRole('group', { name: 'Your quote' });
+describe('the job card: his times, the last slide of a job nobody has booked', () => {
+  const toTimes = async (card: HTMLElement) => {
+    await userEvent.click(within(card).getByRole('button', { name: 'Your times' }));
+    return within(card).getByRole('group', { name: 'Your times' });
   };
 
-  it('has nothing to slide until every part has a time, and says which way to go', async () => {
+  it('says which part still needs a time, and one tap takes him back to it', async () => {
     const { card } = await open(full(feedPicksOpen(), [120, null]));
-    const slide = await toQuote(card);
+    const slide = await toTimes(card);
     expect(quoteLines(slide)).toEqual(['Tile the floor2h', 'Hang the doorNo time']);
     const back = within(slide).getByRole('button', { name: /Hang the door still needs a time/ });
-    expect(within(slide).queryByRole('button', { name: 'Slide to send' })).toBeNull();
     // One tap on it is the way back: it lands on the part with no time.
     await userEvent.click(back);
     expect(slideOf(card)).toBe(2);
   });
 
-  it('takes him back to a part when he taps its line', async () => {
-    const { card } = await open(full(feedPicksOpen(), [120, 90]));
-    const slide = await toQuote(card);
-    await userEvent.click(
-      within(slide).getByRole('button', { name: /^Tile the floor: 2h\. Go to this part$/ }),
-    );
-    expect(slideOf(card)).toBe(1);
-  });
-
-  it('is his quote as Handy hands it over: his name, each part and its time, and what he earns for the time', async () => {
-    const { card } = await open(full(feedPicksOpen(), [120, 90]));
-    const slide = await toQuote(card);
+  it('is his times as Handy hands them over: his name, each part and its time, and nothing to price or send', async () => {
+    const view = full(feedPicksOpen(), [120, 90]);
+    view.parts[0]!.estimateMinutes = 180;
+    const { card } = await open(view);
+    const slide = await toTimes(card);
     expect(slideOf(card)).toBe(3);
-    expect(await within(slide).findByText('Test’s quote'.replace('’', "'"))).toBeVisible();
+    expect(await within(slide).findByText("Test's times")).toBeVisible();
     expect(slide).toHaveTextContent('Bathroom floor and door');
-    expect(quoteLines(slide)).toEqual(['Tile the floor2h', 'Hang the door1h 30m']);
-    // No suggested rate: the middle of his range, and his pay at it from the server's list.
-    const sum = slide.querySelector('.fj-quote-sum')!;
-    expect(sum).toHaveTextContent('You earn£114for 3½ hours');
-    // He does not see or set the customer's price, his day or his free extra here.
-    expect(slide).not.toHaveTextContent('£205');
-    expect(slide).not.toHaveTextContent('to the customer');
-    expect(slide).not.toHaveTextContent('Thu 3 Dec');
-    expect(slide).not.toHaveTextContent('Reseal round the shower tray');
+    expect(quoteLines(slide)).toEqual(['Tile the floorHandy said 3h2h', 'Hang the door1h 30m']);
+    expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('Your time for the job3½ hours');
+    expect(within(slide).getByRole('note')).toHaveTextContent('Not booked yet.');
+    expect(slide).not.toHaveTextContent(/message the handymen/);
+    // No handyman prices a job: no pay to set, no day, no free extra, and nothing to slide.
+    expect(slide).not.toHaveTextContent('£114');
     expect(within(slide).queryByRole('slider')).toBeNull();
     expect(within(slide).queryByRole('radio')).toBeNull();
-    // The running total has done its work, and one control sends: the slide.
+    expect(within(card).queryByRole('button', { name: /send|slide to/i })).toBeNull();
+    // The running total has done its work.
     expect(card).not.toHaveTextContent('so far');
-    expect(within(card).queryByRole('button', { name: 'Send' })).toBeNull();
-    expect(within(slide).getByRole('button', { name: 'Slide to send' })).toBeEnabled();
   });
 
   it('says his time the way he would: quarters of an hour, and minutes under the hour', async () => {
@@ -580,281 +536,23 @@ describe('the job card: his quote, the last slide of a job open for offers', () 
       [[240, 240], '8 hours'],
     ] as const) {
       const { card, unmount } = await open(full(feedPicksOpen(), [...times]));
-      const slide = await toQuote(card);
-      expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent(`for ${words}`);
+      const slide = await toTimes(card);
+      expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent(`Your time for the job${words}`);
       unmount();
     }
   });
 
-  it('sends his times with the price they suggest, his soonest day and the first free extra, by sliding', async () => {
-    const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
-      [`POST ${offerUrl}`]: full(put, [120, 90]),
-    });
-    const slide = await toQuote(card);
-    slideTo(slide, 'Slide to send');
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).toEqual({
-      pricePence: 20500,
-      day: '2026-12-03',
-      slot: 'am',
-      extra: 'Reseal round the shower tray',
-      partMinutes: [120, 90],
-    });
-  });
-
-  it('a slide let go short of the end sends nothing; to the end, it sends', async () => {
-    const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
-      [`POST ${offerUrl}`]: full(put, [120, 90]),
-    });
-    const slide = await toQuote(card);
-    const track = slide.querySelector<HTMLElement>('.fj-slideto')!;
-    Object.defineProperty(track, 'clientWidth', { value: 340 });
-    const thumb = within(slide).getByRole('button', { name: 'Slide to send' });
-    thumb.setPointerCapture = () => {};
-    const pull = (to: number) => {
-      fireEvent.pointerDown(thumb, { pointerId: 5, button: 0, clientX: 30, clientY: 600 });
-      fireEvent.pointerMove(thumb, { pointerId: 5, clientX: 30 + to, clientY: 600 });
-      fireEvent.pointerUp(thumb, { pointerId: 5, clientX: 30 + to, clientY: 600 });
-    };
-    pull(150);
-    await wait(50);
-    expect(sent(calls, offerUrl)).toHaveLength(0);
-    // The pull was the thumb's, never the card's swipe to another slide.
-    expect(slideOf(card)).toBe(3);
-    pull(280);
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-  });
-
-  it('starts his price from his own time at Handy’s labour price per minute, inside his range', () => {
-    // Handy's price is £205, of which £14 is materials: £191 of labour over Handy's 3h 30m.
-    const suggest = { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 2 };
-    const picks = feedPicksOpen({ suggest });
-    // His times add up to Handy's: Handy's price.
-    expect(startingPounds(picks, 210)).toBe(205);
-    // Half an hour less: £14 of materials and 3h of labour at £191 for 3h 30m.
-    expect(startingPounds(picks, 180)).toBe(185);
-    expect(startingPounds(picks, 195)).toBe(191);
-    // Kept inside his range at both ends.
-    expect(startingPounds(picks, 600)).toBe(225);
-    expect(startingPounds(picks, 15)).toBe(185);
-    // Not suggested yet (he has not timed every part), or Handy has no time to measure from: the middle.
-    expect(startingPounds(feedPicksOpen(), 210)).toBe(205);
-    expect(startingPounds(feedPicksOpen({ suggest: null }), 180)).toBe(205);
-    expect(startingPounds(feedPicksOpen({ suggest: { ...suggest, labourPencePerMinute: null } }), 180)).toBe(
-      205,
-    );
-  });
-
-  it('his times set the price he sends and what he is shown he earns', async () => {
-    // Three hours against Handy's 3h 30m: £185 to the customer, the bottom of his range, £100 for him.
-    const picks = feedPicksOpen({
-      suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 2 },
-    });
-    const { card, calls } = await open(full(picks, [120, 60]), {
-      [`POST ${offerUrl}`]: full(put, [120, 60]),
-    });
-    const slide = await toQuote(card);
-    expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('You earn£100for 3 hours');
-    slideTo(slide, 'Slide to send');
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ pricePence: 18500, partMinutes: [120, 60] });
-  });
-
   // The captain's choice on review of the either-or lines: the handyman times the option like any
-  // line. One of the pair is done, so his hours and price count the line, never both.
-  it('shows an either-or option as a part he timed, adds it to no total and sends its time', async () => {
-    const picks = feedPicksOpen({
-      suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 3 },
-    });
-    const withOption = (view: FeedPostView): FeedPostView => ({
+  // line. One of the pair is done, so his hours count the line, never both.
+  it('shows an either-or option as a part he timed, and adds it to no total', async () => {
+    const view = full(feedPicksOpen(), [120, 60]);
+    const { card } = await open({
       ...view,
       parts: [...view.parts, part(2, 'Replace the door', { insteadOf: 1, yourMinutes: 240 })],
     });
-    const { card, calls } = await open(withOption(full(picks, [120, 60])), {
-      [`POST ${offerUrl}`]: withOption(full(put, [120, 60])),
-    });
-    const slide = await toQuote(card);
+    const slide = await toTimes(card);
     expect(quoteLines(slide)).toEqual(['Tile the floor2h', 'Hang the door1h', 'Or: Replace the door4h']);
-    expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('You earn£100for 3 hours');
-    slideTo(slide, 'Slide to send');
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ pricePence: 18500, partMinutes: [120, 60, 240] });
-  });
-
-  it('sends his offer without times when the job is sold as other parts than the post shows', async () => {
-    const picks = feedPicksOpen({
-      suggest: { handyLabourPence: 19100, labourPencePerMinute: 19100 / 210, parts: 3 },
-    });
-    const { card, calls } = await open(full(picks, [120, 90]), {
-      [`POST ${offerUrl}`]: full(put, [120, 90]),
-    });
-    slideTo(await toQuote(card), 'Slide to send');
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).not.toHaveProperty('partMinutes');
-  });
-
-  it('plays the send, says Sent, moves the Feed down to the next job, and leaves the Feed', async () => {
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
-    const next = feedPost(2, { title: 'Hang a mirror', picks: feedPicksOpen() });
-    const { card, feedNow } = await open(
-      full(feedPicksOpen(), [120, 90]),
-      { [`POST ${offerUrl}`]: full(put, [120, 90]) },
-      [next],
-    );
-    feedNow(full(put, [120, 90]), next);
-    slideTo(await toQuote(card), 'Slide to send');
-    const status = await within(card).findByText('Sent');
-    expect(status.closest('[role="status"]')).toHaveClass('fj-sent', 'sent');
-    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1), { timeout: 3000 });
-    expect(scrolled.mock.contexts[0]).toBe(screen.getByRole('article', { name: 'Hang a mirror' }));
-    // Then it is gone from his inbox: a quote he has sent is under Work.
-    await waitFor(
-      () => expect(screen.queryByRole('article', { name: 'Bathroom floor and door' })).toBeNull(),
-      {
-        timeout: 3000,
-      },
-    );
-    expect(screen.queryByText('Sent')).toBeNull();
-    expect(screen.queryByText('You are in.')).toBeNull();
-    expect(screen.getByRole('article', { name: 'Hang a mirror' })).toBeVisible();
-  });
-
-  it('a refused offer comes back to the last slide and says why', async () => {
-    const { card } = await open(full(feedPicksOpen(), [120, 90]), {
-      [`POST ${offerUrl}`]: refusal(409, 'offers_full'),
-    });
-    const slide = await toQuote(card);
-    slideTo(slide, 'Slide to send');
-    expect(await within(slide).findByRole('alert')).toHaveTextContent('Three offers are in already.');
-    expect(within(card).queryByText('Sent')).toBeNull();
-    expect(within(slide).getByRole('button', { name: 'Slide to send' })).toBeEnabled();
-  });
-
-  it('sends every time the tape can show, a part of twelve hours included', async () => {
-    const { card, calls } = await open(full(feedPicksOpen(), [720, 90]), {
-      [`POST ${offerUrl}`]: full(put, [720, 90]),
-    });
-    slideTo(await toQuote(card), 'Slide to send');
-    await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-    expect(sent(calls, offerUrl)[0]!.body).toMatchObject({ partMinutes: [720, 90] });
-  });
-
-  it('cannot send with no day in his diary', async () => {
-    const { card } = await open(full(feedPicksOpen({ soonest: null, days: [] }), [120, 90]));
-    // Page one has no free slot to name.
-    expect(card).not.toHaveTextContent('Fills your');
-    const slide = await toQuote(card);
-    expect(within(slide).getByRole('note')).toHaveTextContent('Your diary has no free day for this job');
-    expect(within(slide).queryByRole('button', { name: 'Slide to send' })).toBeNull();
-  });
-
-  describe('materials, changed from his quote', () => {
-    const materials = async (card: HTMLElement) => {
-      const slide = await toQuote(card);
-      const row = slide.querySelector<HTMLElement>('.fj-quote-mat > summary')!;
-      expect(row).toHaveTextContent('Materials£7');
-      await userEvent.click(row);
-      return { slide, row };
-    };
-
-    it('a changed quantity sends that line only, and the price moves by the whole-pound difference', async () => {
-      const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
-        [`POST ${offerUrl}`]: full(put, [120, 90]),
-      });
-      const { slide, row } = await materials(card);
-      await userEvent.click(within(slide).getByRole('button', { name: 'More Tap washer' }));
-      expect(within(slide).getByLabelText('Quantity of Tap washer')).toHaveTextContent('3');
-      // What he buys, at cost: a third washer is £1.50 more. Never what the customer pays for it.
-      expect(row).toHaveTextContent('Materials£8.50');
-      expect(slide).not.toHaveTextContent('£208');
-      slideTo(slide, 'Slide to send');
-      await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-      const body = sent(calls, offerUrl)[0]!.body as Record<string, unknown>;
-      // At cost plus 100% the customer pays £3 more.
-      expect(body.pricePence).toBe(20800);
-      expect(body.materials).toEqual([
-        {
-          lineKey: 'tap',
-          items: [
-            { ref: 'washer', quantity: 3, customerSupplies: false },
-            { name: 'Sealant', unitCostPence: 400, quantity: 1, customerSupplies: false },
-            { ref: 'shelf', quantity: 1, customerSupplies: true },
-          ],
-        },
-      ]);
-    });
-
-    it('marking an item as the customer’s lowers the price sent, and an untouched list sends none', async () => {
-      const first = await open(full(feedPicksOpen(), [120, 90]), {
-        [`POST ${offerUrl}`]: full(put, [120, 90]),
-      });
-      const opened = await materials(first.card);
-      const washer = within(opened.slide).getByRole('checkbox', { name: 'Customer supplies Tap washer' });
-      expect(washer.closest('label')).toHaveTextContent('Customer brings');
-      await userEvent.click(washer);
-      expect(opened.row).toHaveTextContent('Materials£4');
-      // He looks back at a part: his changes are kept.
-      await swipeBack(first.card);
-      slideTo(await toQuote(first.card), 'Slide to send');
-      await waitFor(() => expect(sent(first.calls, offerUrl)).toHaveLength(1));
-      expect((sent(first.calls, offerUrl)[0]!.body as Record<string, unknown>).pricePence).toBe(19900);
-      first.unmount();
-
-      const second = await open(full(feedPicksOpen(), [120, 90]), {
-        [`POST ${offerUrl}`]: full(put, [120, 90]),
-      });
-      slideTo(await toQuote(second.card), 'Slide to send');
-      await waitFor(() => expect(sent(second.calls, offerUrl)).toHaveLength(1));
-      expect(sent(second.calls, offerUrl)[0]!.body).not.toHaveProperty('materials');
-    });
-
-    it('removes a part with the bin, and keeps adding one behind a tap', async () => {
-      const { card } = await open(full(feedPicksOpen(), [120, 90]));
-      const { slide, row } = await materials(card);
-      await userEvent.click(within(slide).getByRole('button', { name: 'Remove Sealant' }));
-      expect(row).toHaveTextContent('Materials£3');
-      // Adding one is behind "+ Add a part", and the fields for a part that is not on the list wait
-      // for "Not on the list?".
-      await userEvent.click(within(slide).getByText('+ Add a part'));
-      expect(within(slide).getByRole('searchbox', { name: 'Add a material' })).toBeVisible();
-      expect(within(slide).queryByLabelText('Part name')).toBeNull();
-      const own = within(slide).getByRole('button', { name: 'Not on the list?' });
-      expect(own).toHaveAttribute('aria-expanded', 'false');
-      await userEvent.click(own);
-      expect(within(slide).getByLabelText('Part name')).toBeVisible();
-      await userEvent.click(own);
-      expect(within(slide).queryByLabelText('Part name')).toBeNull();
-    });
-
-    it('adds a part not on the list as an estimate, and words a material refusal', async () => {
-      const { card, calls } = await open(full(feedPicksOpen(), [120, 90]), {
-        [`POST ${offerUrl}`]: refusal(422, 'unknown_material'),
-      });
-      const { slide, row } = await materials(card);
-      await userEvent.click(within(slide).getByText('+ Add a part'));
-      await userEvent.click(within(slide).getByRole('button', { name: 'Not on the list?' }));
-      await userEvent.type(within(slide).getByLabelText('Part name'), 'Silicone gun');
-      await userEvent.type(within(slide).getByLabelText('Estimated cost in pounds'), '5');
-      await userEvent.click(within(slide).getByRole('button', { name: 'Add this part' }));
-      expect(row).toHaveTextContent('Materials£12');
-      slideTo(slide, 'Slide to send');
-      await waitFor(() => expect(sent(calls, offerUrl)).toHaveLength(1));
-      const body = sent(calls, offerUrl)[0]!.body as {
-        pricePence: number;
-        materials: { items: unknown[] }[];
-      };
-      expect(body.pricePence).toBe(21500);
-      expect(body.materials[0]!.items.at(-1)).toEqual({
-        name: 'Silicone gun',
-        unitCostPence: 500,
-        quantity: 1,
-        customerSupplies: false,
-      });
-      expect(await within(card).findByRole('alert')).toHaveTextContent(
-        'That material is not on the price list.',
-      );
-    });
+    expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('Your time for the job3 hours');
   });
 });
 
@@ -862,10 +560,9 @@ describe('the job card: a paid job', () => {
   const claimed = feedPicks({
     state: 'claimed',
     why: 'held_by_you',
-    handyPricePence: null,
     day: '2026-12-03',
     slot: 'am',
-    yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true },
+    yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true, handBackUntil: null },
   });
   const toClaim = async (card: HTMLElement) => {
     await userEvent.click(within(card).getByRole('button', { name: 'Check and claim' }));
@@ -961,17 +658,17 @@ describe('the job card: a paid job', () => {
 });
 
 describe('the job card: who gets it', () => {
-  it('a job he cannot act on is not on the Feed at all', async () => {
-    for (const picks of [
-      null,
-      feedPicks({ why: 'not_eligible' }),
-      feedPicks({ state: 'taken', why: 'taken' }),
-      put,
+  it('a job he cannot act on, or has timed in full, is not on the Feed at all', async () => {
+    for (const post of [
+      feedPost(1, { picks: null }),
+      feedPost(1, { picks: feedPicks({ why: 'not_eligible' }) }),
+      feedPost(1, { picks: feedPicks({ state: 'taken', why: 'taken' }) }),
+      feedPost(1, { picks: feedPicksOpen(), revealed: true }),
     ]) {
       const { unmount } = renderApp({
         answers: {
           ...answer('me', meAs('contractor')),
-          ...answer('feed', { posts: [feedPost(1, { picks })], next: null }),
+          ...answer('feed', { posts: [post], next: null }),
         },
         at: '/feed',
       });
@@ -982,14 +679,14 @@ describe('the job card: who gets it', () => {
     }
   });
 
-  it('a job of one part is the card too: page one, the part, his quote', async () => {
+  it('a job of one part is the card too: page one, the part, his times', async () => {
     const { card } = await open(feedPost(1, { picks: feedPicksOpen() }));
     expect(card).toHaveClass('fj');
     expect(
       within(within(card).getByRole('navigation', { name: 'Slides' }))
         .getAllByRole('button')
         .map((dot) => dot.getAttribute('aria-label')),
-    ).toEqual(['The job', 'Part 1 of 1: Fix a dripping tap, no time yet', 'Your quote']);
+    ).toEqual(['The job', 'Part 1 of 1: Fix a dripping tap, no time yet', 'Your times']);
     expect(card).not.toHaveTextContent('Swipe to time the job');
   });
 });

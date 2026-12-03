@@ -32,7 +32,7 @@ export const PACKAGES = {
   website: {
     dir: 'apps/website',
     about:
-      'The public website (handyservices.app): plain build-time pages, no sign-in, forms into the desk. Phase 1.',
+      'The public website (handyservices.app): build-time pages, no sign-in, forms into the desk. Phase 1.',
     mayImport: ['contracts'],
   },
   api: {

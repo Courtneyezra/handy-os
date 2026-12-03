@@ -204,8 +204,8 @@ export interface LeadCase {
    */
   answering?: string[];
   /**
-   * Who is doing the job (ruling 276): the first name of the handyman who accepted it, or whom Ben
-   * placed it with, and null while none has. An open offer is not an acceptance, so nobody offered
+   * Who is doing the job (ruling 276): the first name of the handyman who holds it, however he came
+   * to, and null while none does. An open offer is not an acceptance, so nobody offered
    * the job is named here. Absent where the host read no job; it reads as none accepted.
    */
   handyman?: { accepted: string | null };
@@ -275,7 +275,7 @@ export interface QuoteSummary {
  * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
  * inside it, otherwise from that day, and with no day at all, none to book online; its one date option
  * is Priority, a faster Handy's price, while the page offers it. `guide`: Handy's
- * guide range and the handymen's own prices to pick from. `full`: the quote page with its own dates,
+ * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
  * where the quote carries them).
  */

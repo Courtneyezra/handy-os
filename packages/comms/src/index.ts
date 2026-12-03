@@ -163,6 +163,7 @@ export {
 } from './gate';
 export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
+  formMessageOf,
   receiveEmail,
   receiveForm,
   receiveMessage,
@@ -199,13 +200,9 @@ export { picksAlertLine, sendPicksAlert, type PicksAlertResult } from './picks-a
 export {
   CUSTOMER_SIGN_OFF,
   jobTopic,
-  offerArrivedWords,
-  offersRoundupWords,
   PICKS_CUSTOMER_WORDS,
   picksNoticeKey,
-  ratingWords,
   sendPicksCustomerNotice,
-  type InstantPriceReader,
   type PicksCustomerNoticeKind,
   type PicksCustomerNoticeResult,
 } from './picks-notice';

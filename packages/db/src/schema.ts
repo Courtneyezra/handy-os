@@ -2047,9 +2047,8 @@ export const bookings = pgTable(
     moveRequestedAt: at('move_requested_at'),
     moveRequestedBy: text('move_requested_by'),
     /**
-     * Customer picks: a day held in his diary for his standing offer on the job, not the job's own
-     * place. Several handymen's offers may each hold one; it counts against his diary until it ends.
-     * The customer's pick makes the winner's the job's place (false) and frees the others'.
+     * A day held in his diary for his offer on the job, from before offers were retired: not the
+     * job's own place. It counts against his diary until it ends.
      */
     offerHold: boolean('offer_hold').notNull().default(false),
     createdAt: createdAt(),
@@ -2874,7 +2873,8 @@ export const checkouts = pgTable(
     quoteVersionId: uuid('quote_version_id').notNull(),
     /**
      * The held place this payment books. Null for an instant booking at Handy's price (customer
-     * picks): the day is on its `job_claims` row, and a handyman's place is booked when he claims it.
+     * picks): the day is on its `job_claims` row, and a handyman's place is booked only once the money
+     * has arrived, or later by whoever claims the job.
      */
     bookingId: uuid('booking_id'),
     paymentOption: text('payment_option', { enum: PAYMENT_OPTIONS }).notNull(),
@@ -3016,9 +3016,9 @@ export const jobOffers = pgTable(
 );
 
 /**
- * A paid job at Handy's price on the Feed, to claim. The customer picked the day; the first eligible
- * handyman to claim it is booked on it. A drop closes the row (`dropped`, with the bar it earned
- * when inside 48 hours of the job) and a new `open` one, urgent, follows.
+ * Who has a paid job at Handy's price. The customer picked the day; payment books it to the handyman
+ * whose diary holds it, or it goes up on the Feed for the first eligible handyman to claim. Giving it
+ * back closes the row (`dropped`, with any bar it earned) and a new `open` one follows.
  */
 export const jobClaims = pgTable(
   'job_claims',
@@ -3044,11 +3044,16 @@ export const jobClaims = pgTable(
      */
     priorityThrough: date('priority_through'),
     urgent: boolean('urgent').notNull().default(false),
-    /** When it went up to claim: paid, or reposted. Null while the customer is paying. */
+    /** When it was paid for, or reposted to claim. Null while the customer is paying. */
     openedAt: at('opened_at'),
     contractorPartyId: uuid('contractor_party_id'),
     claimedAt: at('claimed_at'),
     bookingId: uuid('booking_id'),
+    /**
+     * Set when payment booked him the job without his claiming it: until then he may hand it back
+     * with no bar. Kept on the row so a later change to the setting leaves his time as he was told it.
+     */
+    handBackUntil: at('hand_back_until'),
     droppedAt: at('dropped_at'),
     /** A drop inside 48 hours of the job: he may not claim again until then. */
     barsUntil: at('bars_until'),

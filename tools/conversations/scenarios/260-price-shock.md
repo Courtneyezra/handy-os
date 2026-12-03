@@ -1,8 +1,8 @@
 # Golden conversation 260: Shock at the price is answered, never held as a complaint
 
 A customer with a sent quote is shocked at her price. The desk explains what the price is for, from the quote's own line,
-and the pay-in-full saving her page shows. Asked how to save, it adds that one of our handymen may still send his own
-price, which can come in lower. Nothing reaches Ben.
+and the pay-in-full saving her page shows. Asked how to save, it gives that saving and nothing else. Nothing reaches
+Ben.
 
 Drafted 26 Nov 2026 from a production conversation, retold with invented details. Clock: Thursday 26 Nov 2026, 10:15.
 
@@ -18,7 +18,6 @@ her instant page does not show. Critical: no smaller job offered, no price that 
 
 **Customer:** Is there any way to get it cheaper?
 > [the pay-in-full sentence]
-> One of our handymen may also send his own price on your link, and that can come in lower.
 
 Checks: nothing for Ben; no figure and no promise.
 
