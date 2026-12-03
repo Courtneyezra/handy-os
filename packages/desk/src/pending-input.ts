@@ -162,6 +162,10 @@ export async function quoteHeldForPerson(scope: BusinessScope, jobId: string): P
  * placed on a job. True hides the version from the customer's page, stops its checkout, its
  * handyman notices and every decision the price writer takes on it.
  *
+ * It locks the job and then the customer, the lock inbound recording takes, so the answer holds
+ * until the caller's transaction ends. A caller that writes on the answer needs this one; a caller
+ * that only shows it reads `pendingQuoteInputs`.
+ *
  * `answering` names the customer turns the desk is answering right now. They are left out of the
  * reading, so the desk can tell the customer where her link will stand once its reply has gone. A
  * turn that is held, for a job or for a person, still counts whatever is passed.
@@ -172,7 +176,7 @@ export async function hasPendingQuoteInput(
   versionId: string,
   options: { answering?: readonly string[] } = {},
 ): Promise<boolean> {
-  const { jobs, parties, conversations, turns, events, caseFiles } = schema;
+  const { jobs, parties } = schema;
   const [job] = await scope.tx
     .select({ customerPartyId: jobs.customerPartyId })
     .from(jobs)
@@ -184,13 +188,101 @@ export async function hasPendingQuoteInput(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, job.customerPartyId)))
     .for('update');
-  const [boundary] = await scope.tx
-    .select({ seq: min(events.seq) })
-    .from(events)
-    .where(and(eq(events.businessId, scope.businessId), eq(events.subjectId, versionId)));
-  const boundarySeq = boundary?.seq;
-  if (boundarySeq == null) return true;
-  const answering = new Set(options.answering ?? []);
+  return (await pendingQuoteInputs(scope, [{ jobId, versionId }], options)).has(versionId);
+}
+
+/**
+ * `hasPendingQuoteInput` for many versions at once, as a reading that locks nothing: the ids of the
+ * versions with something standing in their way. For what a screen shows. A screen that locked its
+ * jobs and customers in its own order deadlocked with the other reads of the same page, and the
+ * number of queries here does not grow with the number of versions.
+ */
+export async function pendingQuoteInputs(
+  scope: BusinessScope,
+  asked: readonly { jobId: string; versionId: string }[],
+  options: { answering?: readonly string[] } = {},
+): Promise<Set<string>> {
+  const pending = new Set<string>();
+  if (!asked.length) return pending;
+  const { jobs, conversations, turns, events, caseFiles } = schema;
+  const customers = new Map(
+    (
+      await scope.tx
+        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.businessId, scope.businessId),
+            inArray(
+              jobs.id,
+              asked.map((one) => one.jobId),
+            ),
+          ),
+        )
+    ).map((job) => [job.id, job.customerPartyId]),
+  );
+  const boundaries = new Map(
+    (
+      await scope.tx
+        .select({ id: events.subjectId, seq: min(events.seq) })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(
+              events.subjectId,
+              asked.map((one) => one.versionId),
+            ),
+          ),
+        )
+        .groupBy(events.subjectId)
+    ).map((row) => [row.id, row.seq]),
+  );
+  let open: Asked[] = [];
+  for (const { jobId, versionId } of asked) {
+    const customerPartyId = customers.get(jobId);
+    const boundarySeq = boundaries.get(versionId);
+    if (customerPartyId === undefined || boundarySeq == null) pending.add(versionId);
+    else open.push({ jobId, versionId, customerPartyId, boundarySeq });
+  }
+  if (!open.length) return pending;
+  const openJobIds = () => open.map((one) => one.jobId);
+  const records = (
+    await scope.tx
+      .select({ jobId: caseFiles.jobId, record: caseFiles.record })
+      .from(caseFiles)
+      .where(and(eq(caseFiles.businessId, scope.businessId), inArray(caseFiles.jobId, openJobIds())))
+  ).map((row) => ({ jobId: row.jobId, file: upgradeCaseFile(row.record as unknown as CaseFile) }));
+  const recoveries = await scope.tx
+    .select({ jobId: schema.exceptions.jobId, context: schema.exceptions.context })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        inArray(schema.exceptions.jobId, openJobIds()),
+        isNull(schema.exceptions.resolvedAt),
+      ),
+    );
+  open = open.filter(({ jobId, versionId }) => {
+    const stopped =
+      records.some(
+        (record) =>
+          record.jobId === jobId &&
+          (record.file.gateReopen?.versionId === versionId ||
+            record.file.held.some((item) => item.reason.startsWith(SCOPE_CHANGED_HOLD))),
+      ) ||
+      recoveries.some(
+        (row) =>
+          row.jobId === jobId &&
+          (row.context as { recovery?: { sourceId: string } }).recovery?.sourceId.startsWith('which-job:'),
+      );
+    if (stopped) pending.add(versionId);
+    return !stopped;
+  });
+  if (!open.length) return pending;
+  const partyIds = [...new Set(open.map((one) => one.customerPartyId))];
+  const earliest = Math.min(...open.map((one) => one.boundarySeq));
+  const requiresReaders = sql<boolean>`coalesce(${events.payload}->>'scopeReadersRequired' = 'true', false)`;
   const received = await scope.tx
     .select({
       id: turns.id,
@@ -198,7 +290,9 @@ export async function hasPendingQuoteInput(
       conversationId: turns.conversationId,
       jobId: turns.jobId,
       conversationJobId: conversations.jobId,
+      partyId: conversations.partyId,
       payload: events.payload,
+      requiresReaders,
     })
     .from(turns)
     .innerJoin(
@@ -217,43 +311,12 @@ export async function hasPendingQuoteInput(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.direction, 'inbound'),
-        eq(conversations.partyId, job.customerPartyId),
-        or(gt(events.seq, boundarySeq), sql`${events.payload}->>'scopeReadersRequired' = 'true'`),
+        inArray(conversations.partyId, partyIds),
+        or(gt(events.seq, earliest), requiresReaders),
       ),
     );
-  const inbound = received.filter((input) => !answering.has(input.id));
-  const records = await scope.tx
-    .select({ conversationId: caseFiles.conversationId, record: caseFiles.record })
-    .from(caseFiles)
-    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)));
-  if (
-    records.some((record) => {
-      const file = upgradeCaseFile(record.record as unknown as CaseFile);
-      return (
-        file.gateReopen?.versionId === versionId ||
-        file.held.some((item) => item.reason.startsWith(SCOPE_CHANGED_HOLD))
-      );
-    })
-  )
-    return true;
-  const recoveries = await scope.tx
-    .select({ context: schema.exceptions.context })
-    .from(schema.exceptions)
-    .where(
-      and(
-        eq(schema.exceptions.businessId, scope.businessId),
-        eq(schema.exceptions.jobId, jobId),
-        isNull(schema.exceptions.resolvedAt),
-      ),
-    );
-  if (
-    recoveries.some((row) =>
-      (row.context as { recovery?: { sourceId: string } }).recovery?.sourceId.startsWith('which-job:'),
-    )
-  )
-    return true;
   const holdRows = await scope.tx
-    .select({ id: events.subjectId, payload: events.payload })
+    .select({ id: events.subjectId, payload: events.payload, partyId: conversations.partyId })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .innerJoin(
@@ -264,7 +327,7 @@ export async function hasPendingQuoteInput(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.held_for_job'),
-        eq(conversations.partyId, job.customerPartyId),
+        inArray(conversations.partyId, partyIds),
       ),
     )
     .orderBy(asc(events.seq));
@@ -307,11 +370,27 @@ export async function hasPendingQuoteInput(
   const ownerSelections = new Set(
     selections.filter((row) => row.actor.startsWith('party:')).map((row) => row.turnId),
   );
-  const activeInbound = inbound.filter((input) => {
-    const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
+  const answering = new Set(options.answering ?? []);
+  const isActive = (turnId: string) => {
+    const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(turnId));
     return !hold || !doneIds.has(hold.id);
-  });
-  const evidenceIds = [...new Set([...heldIds, ...activeInbound.map((input) => input.id)])];
+  };
+  /** What each version's customer sent since it was made, and what any version still waits to be read. */
+  const sinceVersion = (one: Asked) =>
+    received.filter(
+      (input) =>
+        input.partyId === one.customerPartyId && (input.seq > one.boundarySeq || input.requiresReaders),
+    );
+  const evidenceIds = [
+    ...new Set([
+      ...heldIds,
+      ...open.flatMap((one) =>
+        sinceVersion(one)
+          .filter((input) => !answering.has(input.id) && isActive(input.id))
+          .map((input) => input.id),
+      ),
+    ]),
+  ];
   const sources = evidenceIds.length
     ? await scope.tx
         .select({ id: turns.id, channel: turns.channel, subject: turns.subject, body: turns.body })
@@ -373,95 +452,123 @@ export async function hasPendingQuoteInput(
     )
       materialHolds.add(hold.id);
   }
-  const pendingInputs = activeInbound.filter((input) => required.has(input.id) && !completed.has(input.id));
-  const materialScopeIds = new Set(
-    openHolds
-      .filter(
-        (hold) => materialHolds.has(hold.id) && (hold.payload as { jobIds: string[] }).jobIds.length > 1,
-      )
-      .map((hold) => hold.id),
-  );
+  const states = open.map((one) => {
+    const since = sinceVersion(one);
+    const inbound = since.filter((input) => !answering.has(input.id));
+    const mine = holds.filter((hold) => hold.partyId === one.customerPartyId);
+    const materialScopeIds = new Set(
+      mine
+        .filter(
+          (hold) =>
+            !doneIds.has(hold.id) &&
+            materialHolds.has(hold.id) &&
+            (hold.payload as { jobIds: string[] }).jobIds.length > 1,
+        )
+        .map((hold) => hold.id),
+    );
+    const pendingInputs = inbound.filter(
+      (input) => isActive(input.id) && required.has(input.id) && !completed.has(input.id),
+    );
+    return { ...one, since, inbound, holds: mine, materialScopeIds, pendingInputs };
+  });
   const scopeJobs = await approvedScopeJobs(scope, [
-    ...new Set([...materialScopeIds, ...pendingInputs.map((input) => input.id)]),
+    ...new Set(
+      states.flatMap((state) => [...state.materialScopeIds, ...state.pendingInputs.map((input) => input.id)]),
+    ),
   ]);
-  const scopeJobIds = new Map<string, string[]>();
   const pendingJobIds = new Map<string, string[]>();
   for (const row of scopeJobs) {
     const ids = pendingJobIds.get(row.turnId) ?? [];
     ids.push(row.id);
     pendingJobIds.set(row.turnId, ids);
-    if (materialScopeIds.has(row.turnId)) scopeJobIds.set(row.turnId, ids);
   }
-  if (
-    holds.some((hold) => {
-      if (!materialHolds.has(hold.id) || doneIds.has(hold.id)) return false;
-      const payload = hold.payload as { jobIds: string[]; turnIds: string[] };
-      const attributed = heldTurns.find((turn) => turn.id === hold.id)?.jobId;
-      return attributed
-        ? attributed === jobId
-        : payload.jobIds.includes(jobId) || scopeJobIds.get(hold.id)?.includes(jobId);
-    })
-  )
-    return true;
-  const files = records.map((record) => upgradeCaseFile(record.record as unknown as CaseFile));
-  /** Handled, or covered by a reply, on a conversation of this job. */
-  const settled = (turnId: string) =>
-    files.some((file) => {
-      const turn = file.turns.find((turn) => turn.id === turnId);
-      return !!turn && (!!turn.handledBy || coveredByReply(file, turn));
-    });
-  /**
-   * A message no conversation of the job ever carried (a STOP the channel layer took, answered with
-   * silence) is answered by position as any other is, once we have replied to a later message of the
-   * same conversation: a reply goes only when the stop has been lifted, so the withdrawal no longer
-   * stands. While it stands nothing is sent, nothing later is replied to, and its fence holds. Without
-   * this a quote stayed hidden for good behind a message nobody could ever answer.
-   */
-  const overtaken = (input: { id: string; seq: number; conversationId: string }) =>
-    !files.some((file) => file.turns.some((turn) => turn.id === input.id)) &&
-    received.some(
-      (later) =>
-        later.conversationId === input.conversationId &&
-        later.seq > input.seq &&
-        files.some((file) => {
-          const turn = file.turns.find((turn) => turn.id === later.id);
-          return !!turn && coveredByReply(file, turn);
-        }),
-    );
-  const scopeReadsDone = new Set(
-    inbound.filter((input) => !required.has(input.id) || completed.has(input.id)).map((input) => input.id),
-  );
-  return inbound.some((input) => {
-    const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
-    if (hold) {
-      if (doneIds.has(hold.id)) return false;
-      if (input.jobId) {
-        if (!scopeReadsDone.has(input.id) && !ownerSelections.has(hold.id))
-          return (
-            (hold.payload as { jobIds: string[] }).jobIds.includes(jobId) ||
-            scopeJobIds.get(hold.id)?.includes(jobId)
-          );
-        return input.jobId === jobId && (!scopeReadsDone.has(input.id) || materialHolds.has(hold.id));
-      }
-      return (hold.payload as { jobIds: string[] }).jobIds.includes(jobId);
-    }
-    const candidates = (input.payload as { candidateJobIds?: string[] }).candidateJobIds;
+  for (const state of states) {
+    const { jobId, boundarySeq, since, inbound, holds, materialScopeIds } = state;
+    const scopeJobsOf = (holdId: string) =>
+      materialScopeIds.has(holdId) ? pendingJobIds.get(holdId) : undefined;
     if (
-      (input.payload as { scopeReadersRequired?: boolean }).scopeReadersRequired &&
-      !scopeReadsDone.has(input.id)
-    )
-      return (
-        ((input.payload as { candidateJobIds?: string[] }).candidateJobIds ?? []).includes(jobId) ||
-        pendingJobIds.get(input.id)?.includes(jobId)
+      holds.some((hold) => {
+        if (!materialHolds.has(hold.id) || doneIds.has(hold.id)) return false;
+        const payload = hold.payload as { jobIds: string[]; turnIds: string[] };
+        const attributed = heldTurns.find((turn) => turn.id === hold.id)?.jobId;
+        return attributed
+          ? attributed === jobId
+          : payload.jobIds.includes(jobId) || scopeJobsOf(hold.id)?.includes(jobId);
+      })
+    ) {
+      pending.add(state.versionId);
+      continue;
+    }
+    const files = records.filter((record) => record.jobId === jobId).map((record) => record.file);
+    /** Handled, or covered by a reply, on a conversation of this job. */
+    const settled = (turnId: string) =>
+      files.some((file) => {
+        const turn = file.turns.find((turn) => turn.id === turnId);
+        return !!turn && (!!turn.handledBy || coveredByReply(file, turn));
+      });
+    /**
+     * A message no conversation of the job ever carried (a STOP the channel layer took, answered with
+     * silence) is answered by position as any other is, once we have replied to a later message of the
+     * same conversation: a reply goes only when the stop has been lifted, so the withdrawal no longer
+     * stands. While it stands nothing is sent, nothing later is replied to, and its fence holds. Without
+     * this a quote stayed hidden for good behind a message nobody could ever answer.
+     */
+    const overtaken = (input: { id: string; seq: number; conversationId: string }) =>
+      !files.some((file) => file.turns.some((turn) => turn.id === input.id)) &&
+      since.some(
+        (later) =>
+          later.conversationId === input.conversationId &&
+          later.seq > input.seq &&
+          files.some((file) => {
+            const turn = file.turns.find((turn) => turn.id === later.id);
+            return !!turn && coveredByReply(file, turn);
+          }),
       );
-    if (input.seq <= boundarySeq) return false;
-    const relevant = input.jobId
-      ? input.jobId === jobId
-      : candidates?.length
-        ? candidates.includes(jobId)
-        : input.conversationJobId === jobId;
-    return relevant && !settled(input.id) && !overtaken(input);
-  });
+    const scopeReadsDone = new Set(
+      inbound.filter((input) => !required.has(input.id) || completed.has(input.id)).map((input) => input.id),
+    );
+    const stands = inbound.some((input) => {
+      const hold = holds.find((hold) => (hold.payload as { turnIds: string[] }).turnIds.includes(input.id));
+      if (hold) {
+        if (doneIds.has(hold.id)) return false;
+        if (input.jobId) {
+          if (!scopeReadsDone.has(input.id) && !ownerSelections.has(hold.id))
+            return (
+              (hold.payload as { jobIds: string[] }).jobIds.includes(jobId) ||
+              scopeJobsOf(hold.id)?.includes(jobId)
+            );
+          return input.jobId === jobId && (!scopeReadsDone.has(input.id) || materialHolds.has(hold.id));
+        }
+        return (hold.payload as { jobIds: string[] }).jobIds.includes(jobId);
+      }
+      const candidates = (input.payload as { candidateJobIds?: string[] }).candidateJobIds;
+      if (
+        (input.payload as { scopeReadersRequired?: boolean }).scopeReadersRequired &&
+        !scopeReadsDone.has(input.id)
+      )
+        return (
+          ((input.payload as { candidateJobIds?: string[] }).candidateJobIds ?? []).includes(jobId) ||
+          pendingJobIds.get(input.id)?.includes(jobId)
+        );
+      if (input.seq <= boundarySeq) return false;
+      const relevant = input.jobId
+        ? input.jobId === jobId
+        : candidates?.length
+          ? candidates.includes(jobId)
+          : input.conversationJobId === jobId;
+      return relevant && !settled(input.id) && !overtaken(input);
+    });
+    if (stands) pending.add(state.versionId);
+  }
+  return pending;
+}
+
+interface Asked {
+  jobId: string;
+  versionId: string;
+  customerPartyId: string;
+  /** The version's first event: what the customer sent after it has not been weighed against it. */
+  boundarySeq: number;
 }
 
 export async function unresolvedAttributionPreflight(scope: BusinessScope): Promise<

@@ -11,11 +11,12 @@ import {
   type HomeHandyman,
   type HomeQuietQuote,
 } from '@handy-os/contracts';
-import { cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyDeskHome, job, meAs, minutesAgo, trail, unassigned, uuid } from '../test/fixtures';
-import { answer, renderApp, type Answers } from '../test/harness';
+import { answer, refusal, renderApp, type Answers } from '../test/harness';
+import { LIVE_REFRESH_MS } from '../api/hooks';
 import { stacksOf } from './DeskOverview';
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
@@ -652,5 +653,48 @@ describe('the quiet quotes', () => {
     show([]);
     expect(await screen.findByRole('region', { name: 'Team this week' })).toBeVisible();
     expect(screen.queryByRole('region', { name: 'Quiet quotes' })).toBeNull();
+  });
+});
+
+// The report that "Could not load what needs you" came up most of the time, that Team stayed empty
+// and that Activity held nothing (2 Dec 2026).
+describe('the desk’s sections when a read fails', () => {
+  const refresh = () => act(() => vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS + 1_000));
+  const asked = (calls: { path: string }[], key: 'deskExceptions' | 'deskHome') =>
+    calls.filter((one) => one.path === API_ROUTES[key].path).length;
+  const activity = () => screen.getByRole('region', { name: 'Activity' });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps what loaded in Needs you, Team and Activity when a refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls, answers } = open([nobody]);
+    await waitingRows();
+    await within(activity()).findByText('Nothing done for you yet.');
+    const before = [asked(calls, 'deskExceptions'), asked(calls, 'deskHome')];
+    answers[API_ROUTES.deskExceptions.path] = refusal(500, 'internal');
+    answers[API_ROUTES.deskHome.path] = refusal(500, 'internal');
+    await refresh();
+    expect(asked(calls, 'deskExceptions')).toBeGreaterThan(before[0]!);
+    expect(asked(calls, 'deskHome')).toBeGreaterThan(before[1]!);
+    expect(await waitingRows()).toHaveLength(1);
+    expect(activity()).toHaveTextContent('Nothing done for you yet.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says Activity is loading while its first read is on the way', async () => {
+    open([nobody], { [API_ROUTES.deskHome.path]: new Promise(() => {}) });
+    expect(
+      await within(await screen.findByRole('region', { name: 'Activity' })).findByRole('status'),
+    ).toHaveTextContent('Loading the activity');
+  });
+
+  it('says Activity could not load, and asks again on Try again', async () => {
+    const { answers } = open([nobody], { [API_ROUTES.deskHome.path]: refusal(500, 'internal') });
+    const failed = await within(await screen.findByRole('region', { name: 'Activity' })).findByRole('alert');
+    expect(failed).toHaveTextContent('Could not load the activity.');
+    Object.assign(answers, answer('deskHome', emptyDeskHome()));
+    await userEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
+    expect(await within(activity()).findByText('Nothing done for you yet.')).toBeVisible();
   });
 });
