@@ -5,9 +5,11 @@
  */
 import {
   JOB_CATEGORIES,
+  RUNNING_LATE_MINUTES,
   type JobCategory,
   type JobReceiptResult,
   type JobSheet as Sheet,
+  type RunningLateMinutes,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, ProgressBar } from '@handy-os/ui';
@@ -15,17 +17,90 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { refusalOf, useApiClient, useJobFileUpload, usePost, useRoute } from '../api/hooks';
-import { wordsOf } from '../lib/format';
+import { dayWords, wordsOf } from '../lib/format';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 
+const VISIT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
 const EXTRA_STEP = 30;
 const EXTRA_MAX = 240;
 
-let messageKeys = 0;
-const freshKey = (): string => {
-  messageKeys += 1;
-  return `day-${messageKeys}-${Date.now()}`;
-};
+const SHORT_WAITS: readonly RunningLateMinutes[] = RUNNING_LATE_MINUTES.filter((minutes) => minutes <= 60);
+const LONG_WAITS: readonly RunningLateMinutes[] = RUNNING_LATE_MINUTES.filter((minutes) => minutes > 60);
+
+const waitWords = (minutes: number): string =>
+  minutes <= 60
+    ? `${minutes} min`
+    : `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60}` : 's'}`;
+
+const people = (count: number): string => (count === 1 ? '1 customer is' : `${count} customers are`);
+
+/** He says how late, once; the app works out who today has to be told. */
+function RunningLate({ jobId }: { jobId: string }) {
+  const report = usePost('jobRunningLate', { jobId }, ['jobSheet']);
+  const [asking, setAsking] = useState(false);
+  const [more, setMore] = useState(false);
+  const say = (minutes: RunningLateMinutes) => {
+    setAsking(false);
+    setMore(false);
+    report.mutate({ minutes });
+  };
+  return (
+    <>
+      <Button
+        variant="ghost"
+        aria-expanded={asking}
+        onClick={() => setAsking(!asking)}
+        busy={report.isPending}
+      >
+        Running late
+      </Button>
+      {asking && (
+        <div role="group" aria-label="How late are you" className="hs-stack">
+          <p>How late are you? Today’s customers are told for you.</p>
+          <div className="hs-row" style={{ flexWrap: 'wrap' }}>
+            {SHORT_WAITS.map((minutes) => (
+              <Button key={minutes} variant="ghost" onClick={() => say(minutes)}>
+                {waitWords(minutes)}
+              </Button>
+            ))}
+            <Button variant="ghost" aria-expanded={more} onClick={() => setMore(!more)}>
+              More
+            </Button>
+          </div>
+          {more && (
+            <div className="hs-row" style={{ flexWrap: 'wrap' }}>
+              {LONG_WAITS.map((minutes) => (
+                <Button key={minutes} variant="ghost" onClick={() => say(minutes)}>
+                  {waitWords(minutes)}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {report.isError && (
+        <p role="alert">
+          {refusalOf(report.error) === 'not_booked'
+            ? 'You have no visit on this job today, so nobody has been told.'
+            : 'Nobody has been told. Try again.'}
+        </p>
+      )}
+      {report.data && !asking && (
+        <p role="status">
+          {report.data.told + report.data.toMove === 0
+            ? 'Noted. There is nobody left to tell today.'
+            : [
+                report.data.told && `${people(report.data.told)} being told the new time.`,
+                report.data.toMove &&
+                  `${people(report.data.toMove)} being offered another day, as the visit no longer fits.`,
+              ]
+                .filter(Boolean)
+                .join(' ')}
+        </p>
+      )}
+    </>
+  );
+}
 
 const MATERIAL_MAX = 500;
 const SEARCH_MIN = 3;
@@ -246,13 +321,11 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
   const upload = useJobFileUpload(jobId);
   const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork']);
   const extra = usePost('jobExtraWork', { jobId }, ['jobSheet']);
-  const message = usePost('handymanMessage', { jobId }, ['handymanThread', 'handymanInbox']);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState('');
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
-  const [lateError, setLateError] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<JobCategory>('general_fixing');
   const [minutes, setMinutes] = useState(EXTRA_STEP);
@@ -282,19 +355,6 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
     });
   };
 
-  const tellHerLate = () => {
-    setLateError(false);
-    message.mutate(
-      { preset: 'running_late', idempotencyKey: freshKey() },
-      {
-        onSuccess: (result) => {
-          if (result.outcome !== 'sent') setLateError(true);
-        },
-        onError: () => setLateError(true),
-      },
-    );
-  };
-
   const finish = () => {
     if (!canFinish || complete.isPending || finishing) return;
     const leftover = note.trim();
@@ -312,6 +372,13 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
     <section aria-label="On the day" className="hs-stack">
       <ProgressBar current={step === 'complete' ? 3 : current} steps={['On my way', 'Arrived', 'Complete']} />
       <p>Paid after sign-off.</p>
+      {sheet.extraVisits?.map((visit) => (
+        <p key={visit.days[0]} role="note">
+          Extra work is booked for{' '}
+          {visit.days.map((day) => dayWords(new Date(`${day}T12:00:00Z`))).join(', ')},{' '}
+          {VISIT_WORDS[visit.slot]}. Finish the job after that visit.
+        </p>
+      ))}
       {sheet.tasks.length > 0 && (
         <ul className="hs-stack">
           {sheet.tasks.map((task) => (
@@ -422,11 +489,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       )}
       {step !== 'complete' && (
         <>
-          <Button variant="ghost" onClick={tellHerLate} busy={message.isPending}>
-            Running late
-          </Button>
-          {lateError && <p role="alert">She has not been told. Try again.</p>}
-          {message.data?.outcome === 'sent' && <p role="status">Sent. {message.data.body}</p>}
+          <RunningLate jobId={jobId} />
           <details className="hs-disc">
             <summary>Add a receipt</summary>
             <DayReceipt jobId={jobId} />

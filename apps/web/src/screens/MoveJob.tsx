@@ -11,7 +11,7 @@
 import type {
   ApiRouteKey,
   BookingMoveKind,
-  BookingMoveReason,
+  DeskMoveReason,
   JobBookingView,
   MoveJobOutcome,
 } from '@handy-os/contracts';
@@ -64,7 +64,7 @@ const OPEN: Record<BookingMoveKind, string> = {
   day: 'The customer has been asked to choose another day. Nothing changes until they pick.',
 };
 
-const REASONS: ReadonlyArray<{ value: BookingMoveReason; label: (name: string | null) => string }> = [
+const REASONS: ReadonlyArray<{ value: DeskMoveReason; label: (name: string | null) => string }> = [
   { value: 'desk', label: () => 'We are moving it' },
   { value: 'handyman_notice', label: (name) => `${name ?? 'The handyman'} gave notice` },
 ];
@@ -85,7 +85,7 @@ export function MoveJob({
   changes?: readonly ApiRouteKey[];
 }) {
   const move = usePost('deskMoveJob', { jobId }, changes);
-  const [reason, setReason] = useState<BookingMoveReason>('desk');
+  const [reason, setReason] = useState<DeskMoveReason>('desk');
   const [to, setTo] = useState<BookingMoveKind | null>(null);
   const who = handymanName ?? 'The handyman';
   const refused = move.isError

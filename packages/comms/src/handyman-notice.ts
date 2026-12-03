@@ -51,6 +51,8 @@ const LEADS = {
     'Your customer has sent you a message. They have two jobs with you, so it is on the newest one. Read and reply in the app.',
   day_move_sent:
     'We have sent your customer a link to choose another day for this job. You will be told the day.',
+  extra_visit_booked:
+    'Your customer accepted the extra work. It is booked as a later visit: see the day in the app.',
   // A complaint about the work he did (the founder, 26 Nov 2026): it is his to deal with, and her
   // words are on the job's thread in the app, never in this notice.
   complaint:

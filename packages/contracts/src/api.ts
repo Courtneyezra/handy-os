@@ -77,6 +77,8 @@ import {
 import {
   BOOKING_MOVE_KINDS,
   BOOKING_MOVE_REASONS,
+  DESK_MOVE_REASONS,
+  RUNNING_LATE_MINUTES,
   BRIDGE_STATUSES,
   CHANNELS,
   CONVERSATION_CONTROLS,
@@ -550,7 +552,7 @@ export type JobBookingView = z.infer<typeof JobBookingView>;
 /** Where Ben moves a booked job, and why. */
 export const MoveJobRequest = z.strictObject({
   to: z.enum(BOOKING_MOVE_KINDS),
-  reason: z.enum(BOOKING_MOVE_REASONS),
+  reason: z.enum(DESK_MOVE_REASONS),
 });
 export type MoveJobRequest = z.infer<typeof MoveJobRequest>;
 
@@ -623,6 +625,10 @@ export const JobSheet = z.object({
   ),
   /** The handyman's last tap, and the day he is booked. Omitted for a handyman who has only been offered the job. */
   progress: z.object({ step: z.enum(PROGRESS_STEPS), day: z.iso.date() }).optional(),
+  /** The later visits accepted extra work was given. Shown with `progress`; absent when there is none. */
+  extraVisits: z
+    .array(z.object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }))
+    .optional(),
   /**
    * Who and where. The desk always sees it. The assigned handyman sees it only once the job is
    * booked (scheduled, in progress, or being checked) and still open. Offered, he never does.
@@ -2065,6 +2071,10 @@ export const QuotePageView = z.object({
       invoiceUrl: z.string().nullable(),
       /** The provider's page for the balance, once it is presented and something is still due. */
       balancePayUrl: z.string().nullable().optional(),
+      /** The later visits accepted extra work was given, beside the booked days. Absent when none. */
+      extraVisits: z
+        .array(z.object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }))
+        .optional(),
     })
     .nullable(),
   /**
@@ -2272,13 +2282,23 @@ export const QuotePageView = z.object({
       lines: z.array(QuotePageLine),
 
       totalPence: pence,
+      /** The day only the extra work would be done, when the visit already booked cannot hold it. */
+      later: z.object({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) }).nullable(),
+      /** No day ahead can take it, so it cannot be accepted as things stand. */
+      noDay: z.boolean(),
     })
     .nullable(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
 
-/** The customer's answer to the extra work the page showed them, named by its id. */
-export const QuoteExtraWorkAnswer = z.strictObject({ extraWorkId: z.uuid() });
+/**
+ * The customer's answer to the extra work the page showed them, named by its id. Accepting names
+ * the later day the page showed, and nothing when it showed none: a day that has changed is refused.
+ */
+export const QuoteExtraWorkAnswer = z.strictObject({
+  extraWorkId: z.uuid(),
+  laterDay: z.iso.date().optional(),
+});
 export type QuoteExtraWorkAnswer = z.infer<typeof QuoteExtraWorkAnswer>;
 
 /** The customer says a finished job is not right. Opens one complaint for Ben. */
@@ -3183,6 +3203,9 @@ export const JobProgressRequest = z.strictObject({
 });
 export type JobProgressRequest = z.infer<typeof JobProgressRequest>;
 
+export const RunningLateRequest = z.strictObject({ minutes: z.literal(RUNNING_LATE_MINUTES) });
+export type RunningLateRequest = z.infer<typeof RunningLateRequest>;
+
 /**
  * A file the assignee will PUT to a signed URL. Photos and a signature are images; so is a receipt,
  * and a shelf or web price photo taken at quote time.
@@ -3275,6 +3298,13 @@ const ProgressResponse = z.object({
   words: z.string(),
 });
 const CompleteResponse = z.object({ step: z.literal('complete'), words: z.string() });
+const RunningLateResponse = z.object({
+  /** Today's customers who are being told their new arrival time. */
+  told: z.number().int().min(0),
+  /** Today's customers whose visit no longer fits his hours, who are being offered another day. */
+  toMove: z.number().int().min(0),
+});
+export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
 const ExtraProposedResponse = z.object({
   extraWorkId: id,
   status: z.enum(['proposed', 'held']),
@@ -3286,7 +3316,7 @@ const ExtraAcceptedResponse = z.object({
   taskId: id,
   lineKey: z.string(),
   day: z.iso.date(),
-  dateChanged: z.boolean(),
+  laterDay: z.iso.date().nullable(),
 });
 const ExtraDeclinedResponse = z.object({
   extraWorkId: id,
@@ -3647,6 +3677,13 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: ProgressResponse,
+  },
+  /** He is running late on a job he has a visit for today: that customer and each later one are told. */
+  jobRunningLate: {
+    path: '/v1/jobs/:jobId/running-late',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: RunningLateResponse,
   },
   /**
    * Ask for a signed upload URL for a photo, a receipt or a signature. The assignee PUTs the bytes

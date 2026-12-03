@@ -138,7 +138,7 @@ function useDiaryChange(
       </p>
       <ul className="hs-stack">
         {pending.clashes.map((clash) => (
-          <li key={clash.jobId}>
+          <li key={`${clash.jobId}:${clash.day}`}>
             {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${standingOf(clash)})`}
           </li>
         ))}

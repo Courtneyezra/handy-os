@@ -54,9 +54,13 @@ An 08:00–17:00 afternoon starts at 13:00 UK time; a standard 09:00–18:00 aft
 14:00. Morning and Full day use the morning start. Proved by `src/date-change.test.ts`;
 the [money guide](../money/README.md#the-balance-invoice) owns the fee and its invoice treatment.
 
-A move the desk asked for is kept on the booking (`move_kind`, `move_reason`, when and by whom) until
+A job has one booking. A later visit for accepted extra work is kept on the extra work itself
+(`src/extra-visits.ts`), and the resolver counts it in his diary beside the bookings.
+
+A move the business asked for is kept on the booking (`move_kind`, `move_reason`, when and by whom) until
 it ends, and the booking itself stands unchanged meanwhile (`src/bookings.ts` `requestBookingMove`,
-`closeBookingMove`). Confirming a new day ends the move
+`closeBookingMove`). A move for a handyman running late (`src/running-late.ts`) also leaves the
+picker open after the booked start. Confirming a new day ends the move
 (`booking.move_closed`); the [money guide](../money/README.md#the-balance-invoice) owns the fee exemption.
 While a move to another handyman is open the picker is closed:
 its days would be read from a diary that is no longer the job's. `transferBooking` passes a confirmed
@@ -120,6 +124,8 @@ imported at the cutover gets no confirmation, and a change of date sends no new 
 following day's run; the worker queues the first when it starts. A booking not confirmed, moved off
 the day, waiting to be moved, or on a job reported done or ended gets none, read again as it sends.
 Each booked day of a longer job has its own reminder, and none goes on any day but the one before.
+A later visit for extra work has its own too, by SMS: the booking templates would call it the
+booking.
 
 Proved by `apps/worker/src/booking-messages.test.ts`; the one message at a claim by
 `apps/api/src/picks-journeys.test.ts`.

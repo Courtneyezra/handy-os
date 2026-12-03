@@ -18,6 +18,7 @@ import {
   type HandymanAvailabilityView,
 } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { raiseDateClash } from '@handy-os/desk';
 import { can, loadPrincipal, type Principal } from '@handy-os/identity';
 import {
   addDays,
@@ -35,6 +36,7 @@ import {
   ukParts,
   weekdayOf,
   workOnClosingDays,
+  heldExtraVisits,
   type WorkOnClosingDay,
 } from '@handy-os/scheduling';
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
@@ -215,7 +217,7 @@ async function bookedDays(
 ): Promise<HandymanAvailabilityView['bookings']> {
   const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
   const last = addDays(monday, DIARY_DAYS_SHOWN - 1);
-  const rows = await scope.tx
+  const booked = await scope.tx
     .select({
       jobId: bookings.jobId,
       status: bookings.status,
@@ -239,6 +241,17 @@ async function bookedDays(
       ),
     )
     .orderBy(asc(bookings.firstDay));
+  const later = (await heldExtraVisits(scope, partyId))
+    .filter((visit) => visit.days.at(-1)! >= monday && visit.days[0]! <= last)
+    .map(({ jobId, slot, days, minutes }) => ({
+      jobId,
+      status: 'confirmed' as const,
+      slot,
+      days,
+      minutes,
+      startsAt: null,
+    }));
+  const rows = [...booked, ...later];
   if (!rows.length) return [];
   const records = await loadJobs(
     scope,
@@ -528,16 +541,20 @@ export async function changeHandymanAvailability(
   for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
   // Moving it is the customer's choice of day: she is sent the date picker by itself, and the
   // handyman is told (ruling 252, the founder's decision of 18 Nov 2026). Ben has it only when no link can go.
+  // A later extra-work visit has no picker of its own, so a shut one is Ben's to move.
   if (change.clashes === 'move')
     for (const item of work)
-      await enqueueJob(
-        scope,
-        {
-          type: 'booking.day_move',
-          payload: { jobId: item.jobId, reason: 'date_clash', subjectId: item.bookingId },
-          dedupeKey: `booking.day_move:date_clash:${item.bookingId}:${now.toISOString()}`,
-        },
-        now,
-      );
+      if (item.extraWorkId)
+        await raiseDateClash(scope, { jobId: item.jobId, bookingId: item.extraWorkId, by, at: now });
+      else
+        await enqueueJob(
+          scope,
+          {
+            type: 'booking.day_move',
+            payload: { jobId: item.jobId, reason: 'date_clash', subjectId: item.bookingId },
+            dedupeKey: `booking.day_move:date_clash:${item.bookingId}:${now.toISOString()}`,
+          },
+          now,
+        );
   return { saved: true, clashes, diary: await viewOf(scope, owner, now) };
 }

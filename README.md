@@ -446,6 +446,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Who.** The homeowner. She gets the link in the thread within a minute of the handyman sending it.
 - **Shown.** What was found, in his words, with a photo. The new fixed price, the previous price, and
   the extra as its own line, marked new. The deposit she has already paid, and the balance if she says yes.
+  Where the visit booked cannot hold the extra, the later day only the extra would get; the visit
+  already agreed never moves.
 - **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the job thread).
 - **Empty.** Not used. The page is the revision.
 - **Loading.** The new total is being prepared. The old quote remains the one she can still see until the new one is ready (ruling 243).
@@ -727,18 +729,16 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 #### Running late — not drawn
 
-- **Purpose.** Tell her the truth when the arrival window will be missed, without a call to Ben.
+- **Purpose.** No customer waits without knowing, without a call to Ben.
 - **Who.** The handyman, from S8-A.
-- **Shown.** The job and the window. A few fixed offsets (the same spirit as the time stepper: small
-  fixed steps, not a free-typed time). The words she will get.
-- **Actions.** Choose how late. Send. It uses the Running late preset where the words fit, and his own words where they do not (S9's checks still run).
-- **Empty.** No offset chosen. Send waits.
-- **Loading.** The message is being checked.
-- **Error.** It did not send. He can retry. She has not been told a new time.
-- **Expired.** The window has already passed. The offsets are from now, and the copy says he is late rather than naming a time that has gone.
-- **Waiting.** She has the original window until he sends.
-- **Rules.** 262, 257. The customer wording is visible before it sends, as on S8-A.
-- **Chosen variant.** Not drawn. Keep it to one screen and a few steps.
+- **Shown.** How late: 15, 30 or 60 minutes, or more (90 minutes to 4 hours).
+- **Actions.** One tap on how late. Each of today's customers from this visit on is told their new
+  arrival time. A later visit that no longer fits his hours is sent the date picker with no fee.
+- **Done.** He sees how many are being told and how many are being offered another day.
+- **Error.** Nobody has been told. He can tap again.
+- **Rules.** The visit he is on is never moved. The same tap again sends nothing more. See
+  [the orchestration guide](packages/orchestration/README.md#extra-work-and-a-handyman-running-late).
+- **Chosen variant.** Not drawn. One tap opens the choices.
 
 #### Ask Ben — not drawn as its own screen
 

@@ -54,7 +54,7 @@ import {
   quoteQuietness,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { capacityOverDays } from '@handy-os/scheduling';
+import { capacityOverDays, heldExtraVisits } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
@@ -291,7 +291,10 @@ async function weeks(
       { contractorPartyId: partyId, from: monday, days: 5 },
       now,
     );
-    const mine = booked.filter((row) => row.partyId === partyId);
+    const mine: Pick<(typeof booked)[number], 'days' | 'slot'>[] = [
+      ...booked.filter((row) => row.partyId === partyId),
+      ...(await heldExtraVisits(scope, partyId)),
+    ];
     let bookedHalves = 0;
     let workingHalves = 0;
     const days = week.map((day, index): HomeDay => {

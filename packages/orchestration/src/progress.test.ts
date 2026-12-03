@@ -1,6 +1,6 @@
 /**
- * From booked to done: the taps, the photos, the completion gate, extra work and the date it
- * re-walks. An embedded Postgres, a fake model and the fake gate.
+ * From booked to done: the taps, the photos, the completion gate, extra work and where it goes, and
+ * a handyman running late. An embedded Postgres, a fake model and the fake gate.
  *
  * The seeded handyman works Mondays, except 2026-10-19, and already holds the morning of
  * 2026-10-07. Each test books a different Monday so the two do not take the same half day.
@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { systemActor, type QueueJobPayload, type RunningLateMinutes } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -26,16 +26,24 @@ import {
   type IntakeLine,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import { confirmBooking, holdSlot, type SlotType } from '@handy-os/scheduling';
+import {
+  confirmBooking,
+  holdSlot,
+  sendBookingReminder,
+  SlotUnavailableError,
+  type SlotType,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
   acceptExtraWork,
   completeJob,
   decideHeldExtraWork,
   declineExtraWork,
+  pendingExtraWork,
   proposeExtraWork,
   reportProgress,
 } from './job-progress';
+import { reportRunningLate, sendLateNotice } from './running-late';
 import { confirmJobFile, prepareJobFile, type JobFileKind } from './job-files';
 import { documentStorageKey, memoryObjectStore, type MemoryObjectStore } from './storage';
 
@@ -232,10 +240,11 @@ const offerText = (
   title: string,
   offer: { offered: number; added: number; token: string },
   otherWorkChanged = false,
+  where = '',
 ) =>
   `${handymanName()} has found extra work: ${title}, ${formatPence(offer.added)}` +
   (otherWorkChanged ? ', and the other work has been updated' : '') +
-  `; new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts. ` +
+  `; new job total ${formatPence(offer.offered)}. It waits for you to accept it before he starts. ${where}` +
   `Accept or decline it here: ${LINKS}${offer.token}`;
 
 const signedOff = (jobId: string) => ({
@@ -556,7 +565,9 @@ describe('from booked to done', () => {
     expect(versionId).toBeTruthy();
   });
 
-  it('offers extra work and moves the day when the afternoon is already taken', async () => {
+  // The accepted plan for extra work: it never moves the visit already agreed, and the customer is
+  // shown any later day before accepting.
+  it('keeps the booked visit and gives only the extra work a later day when the visit cannot hold it', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     // 200 minutes still fits a morning. The extra pushes it past a half day, and the afternoon of
@@ -576,32 +587,97 @@ describe('from booked to done', () => {
     expect(proposed.status).toBe('proposed');
     const offer = await offerOf(proposed.extraWorkId);
     expect(offer.added).toBeGreaterThan(0);
-    expect(texts(offerText(title, offer))).toEqual([
+    const asked = offerText(
+      title,
+      offer,
+      false,
+      'It does not fit the visit already booked, so only the extra work would be done on Monday 2 November 2026, between 9am and 1pm. ',
+    );
+    expect(texts(asked)).toEqual([
       expect.objectContaining({ to: seeded.first.customerPhone, channel: 'sms' }),
     ]);
 
-    const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    const accept = (shownLaterDay: string | null) =>
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer(), shownLaterDay }, notices());
+    // Someone who was shown no later day has not agreed to one.
+    await expect(accept(null)).rejects.toMatchObject({ code: 'visit_changed' });
+    expect(await extraStatus(proposed.extraWorkId)).toBe('proposed');
+
+    const accepted = await accept('2026-11-02');
     expect(accepted).toMatchObject({
       status: 'accepted',
       extraWorkId: proposed.extraWorkId,
-      day: '2026-11-02',
-      dateChanged: true,
+      day: '2026-10-26',
+      laterDay: '2026-11-02',
     });
     expect(await t.admin(`select id from tasks where job_id = $1 and title = $2`, [jobId, title])).toEqual([
       { id: accepted.taskId },
     ]);
     expect(
       await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [bookingId]),
-    ).toEqual([{ first_day: '2026-11-02', slot: 'full_day', minutes: 200 + offer.minutes }]);
-    expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
-    expect(texts(`Your booking with ${handymanName()} is now Monday 2 November 2026.`)).toHaveLength(1);
+    ).toEqual([{ first_day: '2026-10-26', slot: 'am', minutes: 200 }]);
+    expect(
+      await t.admin(
+        `select visit_days::text[] as days, visit_slot, visit_minutes from extra_work where id = $1`,
+        [proposed.extraWorkId],
+      ),
+    ).toEqual([{ days: ['2026-11-02'], visit_slot: 'am', visit_minutes: offer.minutes }]);
+    const told = `${handymanName()} will do the extra work (${title}) on a later visit, Monday 2 November 2026, between 9am and 1pm. The visit already booked stays as it is.`;
+    expect(texts(told)).toHaveLength(1);
     const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
     expect(standing?.current).toMatchObject({ status: 'approved' });
     expect(standing?.current?.id).not.toBe(versionId);
 
-    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
-    expect(texts(`${handymanName()} will do the extra work (${title}).`)).toHaveLength(1);
+    await accept('2026-11-02');
+    expect(texts(told)).toHaveLength(1);
     expect(await jobTasks(jobId)).toHaveLength(3);
+    // The later visit is in his diary: nobody else can be given that morning.
+    await expect(book(await newJob(), '2026-11-02', 'am', 240)).rejects.toBeInstanceOf(SlotUnavailableError);
+
+    // The evening before it, she is reminded of it.
+    expect(
+      await sendBookingReminder(
+        t.db,
+        seeded.first,
+        { bookingId, day: '2026-11-02' },
+        { providers, now: () => new Date('2026-11-01T18:00:00Z') },
+      ),
+    ).toBe('sent');
+    expect(
+      texts(
+        // A dated message names him by his first name.
+        'Test will be back tomorrow, Monday 2 November 2026, between 9am and 1pm, to do the extra work you accepted.',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('refuses a later day that was taken before the customer answered, and shows the next one', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-02-01', 'am', 200);
+    await book(await newJob(), '2027-02-01', 'pm', 240);
+    await arrive(jobId);
+    const proposed = await extra(jobId, {
+      title: 'Hang the back door',
+      category: 'general_fixing',
+      minutes: 90,
+    });
+    const shown = () =>
+      withBusiness(t.db, seeded.first, (scope) => pendingExtraWork(scope, jobId, new Date()));
+    expect((await shown())?.later).toEqual({ day: '2027-02-08', slot: 'am' });
+    await book(await newJob(), '2027-02-08', 'am', 240);
+    await book(await newJob(), '2027-02-08', 'pm', 240);
+
+    await expect(
+      acceptExtraWork(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: customer(), shownLaterDay: '2027-02-08' },
+        notices(),
+      ),
+    ).rejects.toMatchObject({ code: 'visit_changed' });
+    expect(await extraStatus(proposed.extraWorkId)).toBe('proposed');
+    expect((await shown())?.later).toEqual({ day: '2027-02-15', slot: 'am' });
   });
 
   it('grows the booking by the time of lines he re-timed as well as the new one', async () => {
@@ -932,4 +1008,88 @@ it('requires a full service address before the handyman sets off', async () => {
     [seeded.first.businessId, jobId],
   );
   expect(job!.progress_step).toBeNull();
+});
+
+// The accepted plan for a late job: one tap tells each of today's later customers once.
+describe('running late', () => {
+  /** A Monday in March 2027, 9.30am in the UK: before the clocks go forward. */
+  const halfNine = (day: string) => new Date(`${day}T09:30:00Z`);
+  afterAll(() => vi.setSystemTime(NOW));
+
+  /** His morning and afternoon on one Monday, neither paid through a quote page. */
+  async function twoVisits(day: string) {
+    vi.setSystemTime(halfNine(day));
+    const morning = await newJob();
+    await book(morning, day, 'am', 240);
+    const afternoon = await newJob();
+    await book(afternoon, day, 'pm', 240);
+    return { morning, afternoon };
+  }
+
+  const late = (jobId: string, minutes: RunningLateMinutes) =>
+    reportRunningLate(t.db, seeded.first, { jobId, byPartyId: handyman(), minutes }, new Date());
+
+  /** The worker's turn on every notice queued for the day. */
+  async function sendQueued(day: string) {
+    const queued = await t.admin<{ payload: QueueJobPayload<'booking.late_notice'> }>(
+      `select payload from queue.jobs where type = 'booking.late_notice' and payload->>'day' = $1 order by id`,
+      [day],
+    );
+    for (const { payload } of queued)
+      await sendLateNotice(t.db, seeded.first, payload, { gate: { providers }, now: new Date() });
+  }
+
+  const arrival = (minutes: string, window: string) =>
+    `Hi Test, Test is running about ${minutes} late today. Your new arrival time is ${window}. Sorry for the wait.`;
+  const heard = (words: string) =>
+    providers.messaging.sent.filter((message) => message.body === words).length;
+
+  it('tells the customer he is with and the later one their new arrival times, once for one tap', async () => {
+    const { morning } = await twoVisits('2027-03-01');
+    expect(await late(morning, 30)).toEqual({ told: 2, toMove: 0 });
+    await sendQueued('2027-03-01');
+    expect(await late(morning, 30)).toEqual({ told: 2, toMove: 0 });
+    await sendQueued('2027-03-01');
+    expect(heard(arrival('30 minutes', 'between 9.30am and 1.30pm'))).toBe(1);
+    expect(heard(arrival('30 minutes', 'between 2.30pm and 6.30pm'))).toBe(1);
+  });
+
+  it('sends only what he said last when he says again before the first has gone', async () => {
+    const { morning } = await twoVisits('2027-03-08');
+    await late(morning, 15);
+    await late(morning, 60);
+    await sendQueued('2027-03-08');
+    expect(heard(arrival('15 minutes', 'between 2.15pm and 6.15pm'))).toBe(0);
+    expect(heard(arrival('1 hour', 'between 3pm and 7pm'))).toBe(1);
+  });
+
+  it('tells a visit that no longer fits, and gives Ben a card when it has no date picker', async () => {
+    const { morning, afternoon } = await twoVisits('2027-03-15');
+    expect(await late(morning, 120)).toEqual({ told: 1, toMove: 1 });
+    await sendQueued('2027-03-15');
+    expect(
+      heard(
+        'Test is running about 2 hours late today and may not be able to fit your visit in. Handy will be in touch about it.',
+      ),
+    ).toBe(1);
+    expect(
+      await t.admin(`select reason from exceptions where job_id = $1 and resolved_at is null`, [afternoon]),
+    ).toEqual([{ reason: 'late_no_day' }]);
+  });
+
+  it('tells nobody he has already reached, and refuses a job with no visit today', async () => {
+    const { morning } = await twoVisits('2027-03-22');
+    // Tapped on the day itself, not on the file's fixed notice clock.
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(
+        t.db,
+        seeded.first,
+        { jobId: morning, byPartyId: handyman(), step },
+        { ...notices(), now: () => new Date() },
+      );
+    expect(await late(morning, 30)).toEqual({ told: 1, toMove: 0 });
+    const another = await newJob();
+    await book(another, '2027-04-05', 'am', 90);
+    await expect(late(another, 30)).rejects.toMatchObject({ code: 'not_booked' });
+  });
 });

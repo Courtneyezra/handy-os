@@ -11,6 +11,7 @@ import {
   JobFileStoredRequest,
   JobFileUploadRequest,
   JobProgressRequest,
+  RunningLateRequest,
 } from '@handy-os/contracts';
 import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -25,6 +26,7 @@ import {
   proposeExtraWork,
   raiseExtraWorkBelowPaid,
   reportProgress,
+  reportRunningLate,
   requireJobFileLead,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -82,6 +84,23 @@ export async function postProgress(deps: CommandDeps, principal: Principal, jobI
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, step: parsed.step },
     deps.notices,
+  );
+}
+
+export async function postRunningLate(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const parsed = RunningLateRequest.parse(await body(request));
+  // The worker sends the words; a service with no messaging set up must not say anyone is being told.
+  if (!deps.notices) throw new JobCommandError('notices_not_configured');
+  return reportRunningLate(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, minutes: parsed.minutes },
+    deps.notices.now?.(),
   );
 }
 
@@ -212,7 +231,7 @@ async function answered(request: Request): Promise<{ extraWorkId?: string }> {
 export async function acceptOrRaiseBelowPaid(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; extraWorkId?: string },
+  input: { jobId: string; byPartyId: string; extraWorkId?: string; shownLaterDay?: string | null },
   notices?: GateDeps | null,
 ) {
   try {

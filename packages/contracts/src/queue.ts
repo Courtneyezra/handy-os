@@ -68,6 +68,8 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'completion_returned',
   'message_filed',
   'day_move_sent',
+  /** Extra work his customer accepted was given a later visit of its own. */
+  'extra_visit_booked',
   /** A customer complained about the work he did: her words are on his job thread (the founder, 26 Nov 2026). */
   'complaint',
 ] as const;
@@ -215,8 +217,9 @@ export const QUEUE_REGISTRY = {
    * The handyman-first nudges (the founder's decision of 18 Nov 2026) go the same way: his customer is still waiting on his
    * reply (`message_waiting`) or his quote (`quote_waiting`), a job he accepted still waits for his
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
-   * a text to his number was put on the newest of two jobs (`message_filed`), and his customer was
-   * sent the link to choose another day (`day_move_sent`).
+   * a text to his number was put on the newest of two jobs (`message_filed`), his customer was
+   * sent the link to choose another day (`day_move_sent`), and extra work they accepted was given a
+   * later visit (`extra_visit_booked`).
    *
    * His customer rang and did not reach him, because he did not take the call or was on another
    * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
@@ -245,6 +248,24 @@ export const QUEUE_REGISTRY = {
    */
   'booking.day_move': {
     payload: z.strictObject({ jobId: id, reason: z.enum(['date_clash', 'booking_change']), subjectId: id }),
+  },
+  /**
+   * His handyman is running late: the customer of `jobId` is told the new arrival time or, where the
+   * visit no longer fits his hours, is sent the date picker with no fee. `shiftMinutes` is how far
+   * the arrival window they were sold moves. Nothing is sent once he has made a later report that
+   * day, or has arrived.
+   */
+  'booking.late_notice': {
+    payload: z.strictObject({
+      jobId: id,
+      bookingId: id,
+      handymanPartyId: id,
+      day: z.iso.date(),
+      round: z.number().int().min(1),
+      lateMinutes: z.number().int().min(1),
+      shiftMinutes: z.number().int().min(0),
+      fits: z.boolean(),
+    }),
   },
   /**
    * An approved quote's link, sent again until it has gone. Queued beside the first try, a little

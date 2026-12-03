@@ -1,4 +1,4 @@
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence, nudgeHandyman } from '@handy-os/comms';
 /**
  * From booked to done: the handyman's taps, the photos, the completion gate, and extra work found
  * on site.
@@ -6,8 +6,9 @@ import { customerInputSequence } from '@handy-os/comms';
  * A tap is recorded here and the customer is told afterwards, through the scheduling notices (SMS,
  * the one gate). The price of extra work is written only by the price writer. Accepting it extends
  * the job's invoice through the money package, so the balance asked is the balance the customer is
- * shown. A date moves only through `rewalkBooking`. The customer's acceptance and that move are one
- * transaction, so a diary that cannot take the work leaves the quote unaccepted.
+ * shown. Extra work never moves the visit under way: scheduling's `placeExtraWork` keeps it there or
+ * gives the extra alone a later day, which the customer is shown before they answer. The acceptance
+ * and the diary are one transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
  * EXTRA_WORK: the customer is asked, and the quote that stands is replaced only when they accept.
  * The time is his to set. Extra work he sends to the operator is held for the operator first; what
@@ -54,13 +55,19 @@ import {
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import {
+  arrivalWords,
   BookingNotConfirmedError,
+  closeBookingMove,
+  growVisit,
   loadJobBooking,
-  NoDayError,
-  rewalkBooking,
+  lockDiary,
+  lockedBooking,
+  openMoveOf,
+  placeExtraWork,
   sendJobNotice,
   ukDateWords,
-  diaryMinutes,
+  collectionTripMinutes,
+  type SlotType,
 } from '@handy-os/scheduling';
 import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
@@ -78,6 +85,7 @@ export class JobCommandError extends Error {
       | 'out_of_order'
       | 'not_ready'
       | 'no_day'
+      | 'visit_changed'
       | 'waiting_for_operator'
       | 'quote_not_approved'
       | 'invalid'
@@ -102,8 +110,10 @@ export interface ExtraWorkResult {
   lineKey: string;
   /** Set once the customer has accepted and the task exists. */
   taskId?: string;
+  /** The job's booked day, which accepting never changes. */
   day?: string;
-  dateChanged?: boolean;
+  /** The first day of the later visit only the extra work was given; null when it stays with a visit already there. */
+  laterDay?: string | null;
 }
 
 interface Assigned {
@@ -127,7 +137,7 @@ const progressWords = (name: string, step: ProgressResult['step']): string => {
   return `${name} has finished the work.`;
 };
 
-async function assignedJob(
+export async function assignedJob(
   scope: BusinessScope,
   partyId: string,
   jobId: string,
@@ -178,7 +188,7 @@ async function assignedJob(
  * waits for the other, and sees what it did. An accept on a finished job adds nothing; a completion
  * after an accept counts the new task.
  */
-async function lockJob(scope: BusinessScope, jobId: string): Promise<void> {
+export async function lockJob(scope: BusinessScope, jobId: string): Promise<void> {
   if (!isUuid(jobId)) return;
   await scope.tx
     .select({ id: jobs.id })
@@ -187,7 +197,7 @@ async function lockJob(scope: BusinessScope, jobId: string): Promise<void> {
     .for('update');
 }
 
-function requireBooked(
+export function requireBooked(
   job: Assigned,
 ): asserts job is Assigned & { bookingId: string; bookingMinutes: number } {
   if (FINISHED.has(job.stage)) throw new JobCommandError('out_of_order');
@@ -208,6 +218,7 @@ async function markInProgress(
   jobId: string,
   job: Assigned,
   actor: Actor,
+  now: Date,
 ): Promise<void> {
   const step = job.progressStep!;
   if (ALREADY_WORKING.has(job.stage)) {
@@ -233,7 +244,7 @@ async function markInProgress(
     idempotencyKey: `progress:${jobId}:${step}`,
     jobId,
     // When he tapped, on the process's clock: arrived to complete is the job's real time (the Feed).
-    occurredAt: new Date(),
+    occurredAt: now,
   });
 }
 
@@ -264,7 +275,12 @@ export async function reportProgress(
       throw new JobCommandError('out_of_order');
     if (!notices) throw new JobCommandError('notices_not_configured');
     const actor = partyActor(input.byPartyId);
-    await markInProgress(scope, input.jobId, { ...job, progressStep: input.step }, actor);
+    const now = notices.now?.() ?? new Date();
+    // He is setting off after all: a day the customer was asked to change for his lateness is kept.
+    const booking = await lockedBooking(scope, job.bookingId);
+    if (openMoveOf(booking)?.reason === 'running_late')
+      await closeBookingMove(scope, { booking, outcome: 'visit_kept', by: actor }, now);
+    await markInProgress(scope, input.jobId, { ...job, progressStep: input.step }, actor, now);
     return {
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
@@ -515,11 +531,15 @@ async function jobPeople(scope: BusinessScope, jobId: string) {
 
 const proposedWords = (
   name: string,
-  offer: { title: string; pricePence: number; otherWorkChanged: boolean; totalPence: number },
+  offer: Pick<ExtraWorkOffer, 'title' | 'pricePence' | 'otherWorkChanged' | 'totalPence' | 'later' | 'noDay'>,
 ): string =>
   `${name} has found extra work: ${offer.title}, ${formatPence(offer.pricePence)}` +
   (offer.otherWorkChanged ? ', and the other work has been updated' : '') +
   `; new job total ${formatPence(offer.totalPence)}. It waits for you to accept it before he starts. ` +
+  (offer.later
+    ? `It does not fit the visit already booked, so only the extra work would be done on ${ukDateWords(offer.later.day)}, ${arrivalWords(offer.later.slot)}. `
+    : '') +
+  (offer.noDay ? 'There is no free day for it in the next four weeks yet. ' : '') +
   'Accept or decline it here:';
 
 /** What extra work is texted with: the gate, and the address the job's quote link opens at. */
@@ -538,16 +558,36 @@ export interface ExtraWorkOffer {
   /** The job as it would stand once accepted. */
   version: QuoteVersionView;
   totalPence: number;
+  /** The days only the extra work would be given. Null when it stays with a visit the job has. */
+  later: { day: string; slot: SlotType } | null;
+  /** No day ahead can take it, so it cannot be accepted as things stand. */
+  noDay: boolean;
+}
+
+/**
+ * How much more of the diary the job takes: the new line, any line he re-timed, and a collection trip
+ * the new price takes on.
+ */
+async function addedMinutes(
+  scope: BusinessScope,
+  offered: QuoteVersionView,
+  standing: QuoteVersionView,
+): Promise<number> {
+  const sized = async (version: QuoteVersionView) =>
+    onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) +
+    (await collectionTripMinutes(scope, version));
+  return (await sized(offered)) - (await sized(standing));
 }
 
 /**
  * The offer behind an open row: the price of the new lines themselves, whether the lines that stood
- * were changed too, and the new total.
+ * were changed too, the new total, and when the extra would be done as the diary stands now.
  */
 async function offerOf(
   scope: BusinessScope,
   jobId: string,
   row: { id: string; lineKey: string; quoteVersionId: string },
+  now: Date,
 ): Promise<ExtraWorkOffer> {
   const offered = await loadQuoteVersion(scope, row.quoteVersionId);
   const standing = (await loadQuoteForJob(scope, jobId))?.current;
@@ -555,6 +595,11 @@ async function offerOf(
   const before = new Map(standing.lines.map((line) => [line.lineKey, line]));
   const added = offered.lines.filter((line) => !before.has(line.lineKey));
   const kept = offered.lines.filter((line) => before.has(line.lineKey));
+  const booking = await loadJobBooking(scope, jobId);
+  const place =
+    booking?.status === 'confirmed'
+      ? await placeExtraWork(scope, { jobId, minutes: await addedMinutes(scope, offered, standing) }, now)
+      : undefined;
   return {
     extraWorkId: row.id,
     title: offered.lines.find((line) => line.lineKey === row.lineKey)?.description ?? 'Extra work',
@@ -564,13 +609,19 @@ async function offerOf(
       kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
     totalPence: offered.totalPence,
+    later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
+    noDay: place === null,
   };
 }
 
 /** The extra work waiting for the customer's answer, as their quote page shows it. Null when none is. */
-export async function pendingExtraWork(scope: BusinessScope, jobId: string): Promise<ExtraWorkOffer | null> {
+export async function pendingExtraWork(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<ExtraWorkOffer | null> {
   const row = await openExtra(scope, jobId);
-  return row?.status === 'proposed' ? offerOf(scope, jobId, row) : null;
+  return row?.status === 'proposed' ? offerOf(scope, jobId, row, now) : null;
 }
 
 /** Whether the customer has accepted extra work on this job since they paid for it. */
@@ -603,11 +654,12 @@ async function standingExtra(
   jobId: string,
   row: { id: string; status: string; lineKey: string; quoteVersionId: string },
   by: Actor,
+  now: Date,
 ): Promise<StandingExtra> {
   const status = row.status === 'held' ? 'held' : 'proposed';
   const answer = { extraWorkId: row.id, status, lineKey: row.lineKey } as const;
   if (status === 'held') return { ...answer, notice: null };
-  const offer = await offerOf(scope, jobId, row);
+  const offer = await offerOf(scope, jobId, row, now);
   const people = await jobPeople(scope, jobId);
   const link = await createQuoteLink(scope, { quoteId: offer.version.quoteId, by });
   return {
@@ -668,12 +720,14 @@ export async function proposeExtraWork(
   notices?: ExtraWorkNotices | null,
 ): Promise<ExtraWorkResult> {
   if (!input.materialsOnly && input.line.minutes < 1) throw new JobCommandError('out_of_order');
+  const at = () => notices?.now?.() ?? new Date();
   const preview = await withBusiness(db, context, async (scope) => {
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'quotes.approve_within_guardrails');
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
     const open = await openExtra(scope, input.jobId);
-    if (open) return { open: await standingExtra(scope, input.jobId, open, partyActor(input.byPartyId)) };
+    if (open)
+      return { open: await standingExtra(scope, input.jobId, open, partyActor(input.byPartyId), at()) };
     const quote = await loadQuoteForJob(scope, input.jobId);
     if (!quote?.current || quote.current.status !== 'approved')
       throw new JobCommandError('quote_not_approved');
@@ -701,7 +755,7 @@ export async function proposeExtraWork(
   const extraWorkId = randomUUID();
   const saved = await withBusiness(db, context, async (scope) => {
     const again = await openExtra(scope, input.jobId);
-    if (again) return standingExtra(scope, input.jobId, again, partyActor(input.byPartyId));
+    if (again) return standingExtra(scope, input.jobId, again, partyActor(input.byPartyId), at());
     const version = await loadQuoteVersion(scope, decision.versionId);
     // Another proposal made at the same moment has already replaced this one.
     if (version?.status !== 'offered' && version?.status !== 'held')
@@ -726,7 +780,7 @@ export async function proposeExtraWork(
       idempotencyKey: `extra.work_proposed:${extraWorkId}`,
       jobId: input.jobId,
     });
-    return standingExtra(scope, input.jobId, row, partyActor(input.byPartyId));
+    return standingExtra(scope, input.jobId, row, partyActor(input.byPartyId), at());
   });
   return askCustomer(db, context, input.jobId, saved, notices);
 }
@@ -773,7 +827,13 @@ export async function decideHeldExtraWork(
   const offered = await withBusiness(db, context, async (scope) => {
     const row = await openExtra(scope, input.jobId);
     if (row?.id !== open.id || row.status !== 'proposed') throw new JobCommandError('not_found');
-    return standingExtra(scope, input.jobId, row, partyActor(input.byPartyId));
+    return standingExtra(
+      scope,
+      input.jobId,
+      row,
+      partyActor(input.byPartyId),
+      notices?.now?.() ?? new Date(),
+    );
   });
   return askCustomer(db, context, input.jobId, offered, notices);
 }
@@ -840,8 +900,9 @@ export async function raiseExtraWorkBelowPaid(
 }
 
 /**
- * The customer accepts the extra work. The diary is re-walked first, in the same transaction as
- * the acceptance: if no day can take it, the quote stays as it was. Accepting adds the quote's
+ * The customer accepts the extra work. The diary is written first, in the same transaction as the
+ * acceptance: if no day can take it, the quote stays as it was. The visit under way keeps its day
+ * and start; extra it cannot hold gets a later visit of its own. Accepting adds the quote's
  * lines, VAT on each one, to the job's invoice, so the balance asked of the provider is the balance
  * the customer is shown. His pay stays his share of the labour net of VAT, and is written when the
  * job is signed off. The handyman's answer is not this function; he does not see the price here either.
@@ -849,7 +910,16 @@ export async function raiseExtraWorkBelowPaid(
 export async function acceptExtraWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; extraWorkId?: string },
+  input: {
+    jobId: string;
+    byPartyId: string;
+    extraWorkId?: string;
+    /**
+     * The later day the person answering was shown, or null when they were shown none. The diary
+     * may have changed since: another answer is refused. Left out, nothing was shown to hold it to.
+     */
+    shownLaterDay?: string | null;
+  },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
   const answer = async (scope: BusinessScope) => {
@@ -867,7 +937,7 @@ export async function acceptExtraWork(
         lineKey: accepted.lineKey,
         taskId: accepted.taskId,
         day: booking.firstDay,
-        dateChanged: false,
+        later: accepted.visitDays ? { day: accepted.visitDays[0]!, slot: accepted.visitSlot! } : null,
         toPartyId: '',
         preparedThrough: 0,
         handymanName: '',
@@ -887,23 +957,23 @@ export async function acceptExtraWork(
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
     const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
-    // The booking grows by everything the offer changes: the new line and any line he re-timed. Time
-    // booked beyond the standing quote's own, such as a gift's, stays. A materials trip that was cut
-    // short to fit the old work's place is counted in full again where the longer work has room.
-    const kept = offered.lines.filter((line) => line.status !== 'declined');
-    const stood = standing.lines.filter((line) => line.status !== 'declined');
-    const beyond = open.bookedMinutes - (await diaryMinutes(scope, onSiteMinutes(stood), stood));
-    const minutes = await diaryMinutes(scope, onSiteMinutes(kept) + beyond, kept);
     const actor = partyActor(input.byPartyId);
-    const moved = await rewalkBooking(
+    const now = notices.now?.() ?? new Date();
+    await lockDiary(scope, booking.contractorPartyId);
+    const place = await placeExtraWork(
       scope,
-      { bookingId: booking.id, minutes: Math.max(1, minutes), by: actor, cause: open.id },
-      notices.now?.() ?? new Date(),
+      { jobId: input.jobId, minutes: await addedMinutes(scope, offered, standing) },
+      now,
     ).catch((error: unknown) => {
-      if (error instanceof NoDayError) throw new JobCommandError('no_day');
       if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');
       throw error;
     });
+    if (!place) throw new JobCommandError('no_day');
+    const later = place.kind === 'later' ? place : null;
+    if (input.shownLaterDay !== undefined && input.shownLaterDay !== (later?.day ?? null))
+      throw new JobCommandError('visit_changed');
+    if (place.kind === 'current')
+      await growVisit(scope, { jobId: input.jobId, place, by: actor, cause: open.id }, now);
     await acceptOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
     const taskId = randomUUID();
     await scope.tx.insert(tasks).values({
@@ -926,7 +996,14 @@ export async function acceptExtraWork(
     });
     const answered = await scope.tx
       .update(extraWork)
-      .set({ status: 'accepted', taskId, acceptedBy: input.byPartyId })
+      .set({
+        status: 'accepted',
+        taskId,
+        acceptedBy: input.byPartyId,
+        visitDays: later?.days ?? null,
+        visitSlot: later?.slot ?? null,
+        visitMinutes: later?.minutes ?? null,
+      })
       .where(
         and(
           eq(extraWork.businessId, scope.businessId),
@@ -940,10 +1017,26 @@ export async function acceptExtraWork(
       type: 'extra.work_accepted',
       actor,
       subjectId: open.id,
-      payload: { quoteVersionId: open.quoteVersionId, taskId },
+      payload: {
+        quoteVersionId: open.quoteVersionId,
+        taskId,
+        ...(later ? { visit: { day: later.day, slot: later.slot, minutes: later.minutes } } : {}),
+      },
       idempotencyKey: `extra.work_accepted:${open.id}`,
       jobId: input.jobId,
     });
+    if (later)
+      await nudgeHandyman(
+        scope,
+        {
+          jobId: input.jobId,
+          contractorPartyId: booking.contractorPartyId,
+          kind: 'extra_visit_booked',
+          subjectId: open.id,
+          key: `extra_visit:${open.id}`,
+        },
+        now,
+      );
     await extendInvoice(scope, {
       jobId: input.jobId,
       lines: offered.lines
@@ -964,13 +1057,12 @@ export async function acceptExtraWork(
       extraWorkId: open.id,
       lineKey: open.lineKey,
       taskId,
-      day: moved.day,
-      dateChanged: moved.dateChanged,
+      day: booking.firstDay,
+      later: later ? { day: later.day, slot: later.slot } : null,
       toPartyId: customerPartyId,
       preparedThrough: await customerInputSequence(scope, customerPartyId),
       handymanName: lead.name,
       title,
-      bookingId: booking.id,
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
@@ -988,25 +1080,13 @@ export async function acceptExtraWork(
         toPartyId: plan.toPartyId,
         preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
-        body: `${plan.handymanName} will do the extra work (${plan.title}).`,
+        body: plan.later
+          ? `${plan.handymanName} will do the extra work (${plan.title}) on a later visit, ${ukDateWords(plan.later.day)}, ${arrivalWords(plan.later.slot)}. The visit already booked stays as it is.`
+          : `${plan.handymanName} will do the extra work (${plan.title}).`,
         idempotencyKey: `extra.accepted:${plan.extraWorkId}`,
       },
       notices,
     );
-    if (plan.write && plan.dateChanged) {
-      await send(
-        db,
-        context,
-        {
-          toPartyId: plan.toPartyId,
-          preparedThrough: plan.preparedThrough,
-          jobId: input.jobId,
-          body: `Your booking with ${plan.handymanName} is now ${ukDateWords(plan.day)}.`,
-          idempotencyKey: `booking.moved.notice:${plan.bookingId}:${plan.day}`,
-        },
-        notices,
-      );
-    }
   }
   return {
     extraWorkId: plan.extraWorkId,
@@ -1014,7 +1094,7 @@ export async function acceptExtraWork(
     lineKey: plan.lineKey,
     taskId: plan.taskId,
     day: plan.day,
-    dateChanged: plan.dateChanged,
+    laterDay: plan.later?.day ?? null,
   };
 }
 

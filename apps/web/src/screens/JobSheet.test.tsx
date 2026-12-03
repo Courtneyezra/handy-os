@@ -332,17 +332,7 @@ describe('the job sheet', () => {
           },
           { jobId: JOB_ID },
         ),
-        ...answer(
-          'handymanMessage',
-          {
-            outcome: 'sent',
-            turnId: '00000000-0000-4000-8000-000000000881',
-            channel: 'whatsapp',
-            fellBackToSms: false,
-            body: 'Running late. On my way.',
-          },
-          { jobId: JOB_ID },
-        ),
+        ...answer('jobRunningLate', { told: 2, toMove: 1 }, { jobId: JOB_ID }),
       },
     });
     const day = await screen.findByRole('region', { name: 'On the day' });
@@ -363,12 +353,22 @@ describe('the job sheet', () => {
         .some((status) => status.textContent?.includes('Test Handyman has finished the work.')),
     ).toBe(true);
 
+    // The accepted plan for a late job: the tap asks how late, and the app tells today's customers.
     await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
+    const how = within(day).getByRole('group', { name: 'How late are you' });
     expect(
-      calls.find((call) => call.method === 'POST' && call.path.endsWith('/messages'))?.body,
-    ).toMatchObject({
-      preset: 'running_late',
-    });
+      within(how)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['15 min', '30 min', '60 min', 'More']);
+    await userEvent.click(within(how).getByRole('button', { name: 'More' }));
+    await userEvent.click(within(how).getByRole('button', { name: '1 hr 30' }));
+    expect(calls.find((call) => call.path.endsWith('/running-late'))?.body).toEqual({ minutes: 90 });
+    expect(
+      await within(day).findByText(
+        '2 customers are being told the new time. 1 customer is being offered another day, as the visit no longer fits.',
+      ),
+    ).toBeInTheDocument();
 
     await userEvent.click(within(day).getByText('Found more work', { exact: true }));
     await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));

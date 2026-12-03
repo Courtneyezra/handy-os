@@ -23,12 +23,14 @@ import {
   greetingFirstName,
   PROPOSED_TEMPLATES,
   systemActor,
+  VISIT_RUNNING_LATE_TEMPLATE,
   type Actor,
   type BOOKING_REMINDER_TEMPLATE,
   type SendRefusal,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
+import { extraVisitsOfJob } from './extra-visits';
 import { SLOT_TIMES, type SlotType } from './slot-times';
 import { ukDateWords } from './uk-time';
 
@@ -78,16 +80,40 @@ function clockWords(time: string): string {
   return `${hour % 12 || 12}${minutes}${hour < 12 ? 'am' : 'pm'}`;
 }
 
+const later = (time: string, minutes: number): string => {
+  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  const total = (hour * 60 + minute + minutes) % (24 * 60);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
 /**
  * When to expect him: the window of the slot as the quote page sold it to her, not the hours of the
- * handyman who took it. A full day names only its start.
+ * handyman who took it, moved by `lateMinutes` when he is running late. A full day names only its
+ * start.
  */
-export function arrivalWords(slot: SlotType): string {
-  const { start, end } = SLOT_TIMES[slot];
+export function arrivalWords(slot: SlotType, lateMinutes = 0): string {
+  const start = clockWords(later(SLOT_TIMES[slot].start, lateMinutes));
   return slot === 'full_day'
-    ? `from ${clockWords(start)}`
-    : `between ${clockWords(start)} and ${clockWords(end)}`;
+    ? `from ${start}`
+    : `between ${start} and ${clockWords(later(SLOT_TIMES[slot].end, lateMinutes))}`;
 }
+
+/** "30 minutes", "1 hour", "1 hour 30 minutes". */
+export function lateWords(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours && `${hours} hour${hours > 1 ? 's' : ''}`, rest && `${rest} minutes`]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** A late visit that no longer fits his day, with the link to the date picker. */
+export const lateMoveWords = (handymanName: string, lateMinutes: number, url: string): string =>
+  `${handymanName} is running about ${lateWords(lateMinutes)} late today and your visit no longer fits the rest of the day. Please choose another day here: ${url}\n\nYour price and your deposit stay the same, and there is no fee. Your booking stays as it is until you choose.`;
+
+/** A late visit that no longer fits and has no date picker to send: Ben has it. */
+export const lateNoDayWords = (handymanName: string, lateMinutes: number): string =>
+  `${handymanName} is running about ${lateWords(lateMinutes)} late today and may not be able to fit your visit in. Handy will be in touch about it.`;
 
 /** A booked visit as a dated message names it. */
 export interface Visit {
@@ -99,6 +125,8 @@ export interface Visit {
   handymanName: string;
   day: string;
   slot: SlotType;
+  /** The day is a later visit for extra work, not one of the booking's own. */
+  extraWork?: true;
 }
 
 /**
@@ -114,6 +142,7 @@ export async function bookedVisit(
     .select({
       jobId: bookings.jobId,
       firstDay: bookings.firstDay,
+      days: bookings.days,
       slot: bookings.slot,
       contractorPartyId: bookings.contractorPartyId,
       status: bookings.status,
@@ -133,6 +162,11 @@ export async function bookedVisit(
     .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, booking.jobId)));
   if (!handyman || !customer) return null;
+  const extra =
+    day && !booking.days.includes(day)
+      ? (await extraVisitsOfJob(scope, booking.jobId)).find((visit) => visit.days.includes(day))
+      : undefined;
+  if (day && !booking.days.includes(day) && !extra) return null;
   return {
     jobId: booking.jobId,
     customerPartyId: customer.partyId,
@@ -140,7 +174,8 @@ export async function bookedVisit(
     preparedThrough: await customerInputSequence(scope, customer.partyId),
     handymanName: (!handyman.erasedAt && greetingFirstName(handyman.name)) || 'our handyman',
     day: day ?? booking.firstDay,
-    slot: booking.slot,
+    slot: extra?.slot ?? booking.slot,
+    ...(extra ? { extraWork: true as const } : {}),
   };
 }
 
@@ -156,27 +191,108 @@ export async function sendVisitNotice(
   idempotencyKey: string,
   deps: GateDeps,
 ): Promise<SendResult> {
-  const variables: Record<string, string> = {
-    '1': visit.customerFirstName,
-    '2': visit.handymanName,
-    '3': ukDateWords(visit.day),
-    '4': arrivalWords(visit.slot),
-  };
-  const message = {
-    sender: 'system.notification' as const,
-    preparedThrough: visit.preparedThrough,
-    approver: NOTIFIER,
-    toPartyId: visit.customerPartyId,
-    jobId: visit.jobId,
-    body: PROPOSED_TEMPLATES[template]!.body.replace(
-      /\{\{(\d+)\}\}/g,
-      (_, slot: string) => variables[slot] || 'there',
-    ),
-  };
+  return sendTemplated(
+    db,
+    context,
+    visit,
+    template,
+    {
+      '1': visit.customerFirstName,
+      '2': visit.handymanName,
+      '3': ukDateWords(visit.day),
+      '4': arrivalWords(visit.slot),
+    },
+    idempotencyKey,
+    deps,
+  );
+}
+
+/** Tell the customer of a visit today how late he is running and when to expect him now. */
+export async function sendRunningLateNotice(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  late: { lateMinutes: number; shiftMinutes: number },
+  idempotencyKey: string,
+  deps: GateDeps,
+): Promise<SendResult> {
+  return sendTemplated(
+    db,
+    context,
+    visit,
+    VISIT_RUNNING_LATE_TEMPLATE,
+    {
+      '1': visit.customerFirstName,
+      '2': visit.handymanName,
+      '3': lateWords(late.lateMinutes),
+      '4': arrivalWords(visit.slot, late.shiftMinutes),
+    },
+    idempotencyKey,
+    deps,
+  );
+}
+
+/** Words about a visit that have no template: free text inside her window, or else by SMS. */
+export async function sendVisitWords(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  body: string,
+  idempotencyKey: string,
+  deps: GateDeps,
+): Promise<SendResult> {
+  return whatsappElseText(db, context, aboutVisit(visit, body), undefined, idempotencyKey, deps);
+}
+
+const aboutVisit = (visit: Visit, body: string) => ({
+  sender: 'system.notification' as const,
+  preparedThrough: visit.preparedThrough,
+  approver: NOTIFIER,
+  toPartyId: visit.customerPartyId,
+  jobId: visit.jobId,
+  body,
+});
+
+async function sendTemplated(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  template: string,
+  variables: Record<string, string>,
+  idempotencyKey: string,
+  deps: GateDeps,
+): Promise<SendResult> {
+  const body = PROPOSED_TEMPLATES[template]!.body.replace(
+    /\{\{(\d+)\}\}/g,
+    (_, slot: string) => variables[slot] || 'there',
+  );
+  return whatsappElseText(
+    db,
+    context,
+    aboutVisit(visit, body),
+    { id: template, variables },
+    idempotencyKey,
+    deps,
+  );
+}
+
+async function whatsappElseText(
+  db: Database,
+  context: BusinessContext,
+  message: ReturnType<typeof aboutVisit>,
+  closedWindowTemplate: { id: string; variables: Record<string, string> } | undefined,
+  idempotencyKey: string,
+  deps: GateDeps,
+): Promise<SendResult> {
   const result = await sendMessage(
     db,
     context,
-    { ...message, channel: 'whatsapp', closedWindowTemplate: { id: template, variables }, idempotencyKey },
+    {
+      ...message,
+      channel: 'whatsapp',
+      ...(closedWindowTemplate ? { closedWindowTemplate } : {}),
+      idempotencyKey,
+    },
     deps,
   );
   if (result.outcome !== 'refused' || !SENT_BY_TEXT_INSTEAD.has(result.reason)) return result;

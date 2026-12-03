@@ -23,9 +23,9 @@ import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/d
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { dayFits, daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
-import { capacityOverDays, takenMinutes } from './resolver';
+import { capacityOverDays, heldExtraVisits, takenMinutes } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
-import { isDay, ukInstant, weekdayOf } from './uk-time';
+import { daysBetween, isDay, ukDay, ukInstant, weekdayOf } from './uk-time';
 
 const { bookings, events, tasks } = schema;
 
@@ -80,13 +80,15 @@ export interface WorkOnClosingDay {
   slot: SlotType;
   /** `held`: not booked, and kept until its hold runs out (`BOOKING_STATUSES`). */
   status: 'held' | 'confirmed';
+  /** Set when the day is a later extra-work visit of the job, whose booked day is not the one shut. */
+  extraWorkId?: string;
 }
 
 /**
  * The held and booked work, from `from` on, that a change to his diary would leave on a shut day:
  * a day named in `days`, or a day of a weekday named in `weekdays` that `keepOpen` (a day he has
- * typed in as a working day) does not hold open. A hold that has run out is nobody's. Each booking
- * once, at its first such day. Captain, 25 Oct 2026: a day off over Handy work is never silent.
+ * typed in as a working day) does not hold open. A hold that has run out is nobody's. Each booking,
+ * and each later extra-work visit, once, at its first such day. Captain, 25 Oct 2026: a day off over Handy work is never silent.
  */
 export async function workOnClosingDays(
   scope: BusinessScope,
@@ -124,7 +126,13 @@ export async function workOnClosingDays(
   const shuts = (day: string) =>
     day >= input.from &&
     (input.days.includes(day) || (input.weekdays.includes(weekdayOf(day)) && !keepOpen.has(day)));
-  return rows
+  const extra = (await heldExtraVisits(scope, input.contractorPartyId)).map((visit) => ({
+    ...visit,
+    id: visit.bookingId,
+    status: 'confirmed' as const,
+  }));
+  const booked: Array<(typeof rows)[number] & { extraWorkId?: string }> = rows;
+  return [...booked, ...extra]
     .flatMap((row) => {
       const day = [...row.days].sort().find(shuts);
       return day
@@ -135,6 +143,7 @@ export async function workOnClosingDays(
               day,
               slot: row.slot,
               status: row.status === 'held' ? ('held' as const) : ('confirmed' as const),
+              ...(row.extraWorkId ? { extraWorkId: row.extraWorkId } : {}),
             },
           ]
         : [];
@@ -835,9 +844,6 @@ export async function confirmBooking(
   return { ...answer, booked: true, closedDays: await closedDaysOf(scope, booking, now) };
 }
 
-/** How far ahead a booking may move when extra work no longer fits the day it is on. */
-const SEARCH_DAYS = 28;
-
 /** The booking is not a confirmed place in the diary. */
 export class BookingNotConfirmedError extends Error {
   constructor(readonly bookingId: string) {
@@ -846,7 +852,7 @@ export class BookingNotConfirmedError extends Error {
   }
 }
 
-/** No day in the search can take the work. */
+/** The diary cannot take the work where it was asked for. */
 export class NoDayError extends Error {
   constructor(readonly bookingId: string) {
     super(`no day in the diary can take booking ${bookingId}`);
@@ -860,58 +866,71 @@ export interface RewalkResult {
   slot: SlotType;
   days: string[];
   minutes: number;
-  /** True only when the first day changed. A longer slot on the same day is not a new date. */
-  dateChanged: boolean;
   /** False when the booking was already this long: nothing was written. */
   moved: boolean;
 }
 
 /**
- * Where the work can sit, preferring the slot it already has so a morning that still fits stays a
- * morning. A half day tries the other half of the same day before a later day. Longer work takes
- * whole days. The booking itself is ignored, so growing it is not blocked by the room it already holds.
+ * The part of the day a visit takes once it is `minutes` long, on the days it already has, or null
+ * when they cannot hold it. A visit never changes day or start to grow: a morning may run on into a
+ * free afternoon, and an afternoon has nowhere to go.
  */
-async function placeAt(
+export async function stretchedSlot(
   scope: BusinessScope,
-  booking: BookingRow,
+  visit: {
+    contractorPartyId: string;
+    days: readonly string[];
+    slot: SlotType;
+    minutes: number;
+    /** Which place in the diary is the visit itself. */
+    bookingId?: string;
+    extraWorkId?: string;
+  },
   minutes: number,
   now: Date,
-): Promise<{ slot: SlotType; days: string[]; window?: DayCapacity['window'] } | null> {
+): Promise<SlotType | null> {
+  if (minutes <= visit.minutes) return visit.slot;
+  const today = ukDay(now);
+  const ahead = visit.days.filter((day) => day >= today);
+  if (!ahead.length) return null;
   const capacities = await capacityOverDays(
     scope,
     {
-      contractorPartyId: booking.contractorPartyId,
-      from: booking.firstDay,
-      days: SEARCH_DAYS,
-      ignoreBookingId: booking.id,
-      soldDays: booking.days,
-      // Work that shrinks stays put whatever room is kept now; work that grows must leave it.
-      ...(minutes < booking.minutes ? { keptDays: booking.days } : {}),
+      contractorPartyId: visit.contractorPartyId,
+      from: ahead[0]!,
+      days: daysBetween(ahead[0]!, ahead.at(-1)!) + 1,
+      ignoreBookingId: visit.bookingId,
+      ignoreExtraWorkId: visit.extraWorkId,
+      visitUnderWay: true,
+      soldDays: visit.days,
     },
     now,
   );
-  if (minutes <= SLOT_CAPACITY_MIN.am) {
-    const preferred: 'am' | 'pm' = booking.slot === 'pm' ? 'pm' : 'am';
-    const other = preferred === 'am' ? 'pm' : 'am';
-    for (const capacity of capacities) {
-      for (const slot of [preferred, other] as const) {
-        if (capacity.freeMinutes[slot] >= minutes)
-          return { slot, days: [capacity.day], window: capacity.window };
-      }
-    }
-    return null;
+  const on = new Map(capacities.map((capacity) => [capacity.day, capacity]));
+  if (visit.slot !== 'full_day') {
+    const capacity = on.get(ahead[0]!)!;
+    if (capacity.freeMinutes[visit.slot] >= minutes) return visit.slot;
+    return visit.slot === 'am' &&
+      minutes > SLOT_CAPACITY_MIN.am &&
+      minutes <= SLOT_CAPACITY_MIN.full_day &&
+      dayFits(capacity, minutes)
+      ? 'full_day'
+      : null;
   }
-  for (let i = 0; i < capacities.length; i++) {
-    const days = workingDaysFrom(capacities.slice(i), minutes);
-    if (days) return { slot: 'full_day', days, window: capacities[i]!.window };
-  }
-  return null;
+  const spare = ahead.reduce((sum, day) => {
+    const free = on.get(day)!.freeMinutes;
+    const planned = Math.min(
+      SLOT_CAPACITY_MIN.full_day,
+      Math.max(0, visit.minutes - SLOT_CAPACITY_MIN.full_day * visit.days.indexOf(day)),
+    );
+    return sum + Math.max(0, free.am + free.pm - planned);
+  }, 0);
+  return minutes - visit.minutes <= spare ? 'full_day' : null;
 }
 
 /**
- * Give a confirmed booking a new length, and another day when the one it is on cannot take it.
- * The customer is told of a new date by the caller, and only when `dateChanged` is set: the first
- * day moved. The row change is `booking.moved` either way, because the diary changed.
+ * Give a confirmed booking a new length where it is: its days and its start stand. `NoDayError` when
+ * those days cannot hold it. The row change is `booking.moved`, because the diary changed.
  */
 export async function rewalkBooking(
   scope: BusinessScope,
@@ -919,7 +938,7 @@ export async function rewalkBooking(
     bookingId: string;
     minutes: number;
     by: Actor;
-    /** What moved it, the same when the same change is retried: the accepted extra work's id. */
+    /** What changed it, the same when the same change is retried: the accepted extra work's id. */
     cause: string;
   },
   now: Date = new Date(),
@@ -928,55 +947,32 @@ export async function rewalkBooking(
     throw new RangeError('work takes a whole number of minutes');
   const booking = await lockedBooking(scope, input.bookingId);
   if (booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking.id);
-  const held = {
+  const stands = {
     bookingId: booking.id,
     day: booking.firstDay,
-    slot: booking.slot,
     days: booking.days,
-    minutes: booking.minutes,
-    dateChanged: false,
-    moved: false,
   };
-  if (booking.minutes === input.minutes) return held;
+  if (booking.minutes === input.minutes)
+    return { ...stands, slot: booking.slot, minutes: booking.minutes, moved: false };
 
   await lockDiary(scope, booking.contractorPartyId);
-  const placed = await placeAt(scope, booking, input.minutes, now);
-  if (!placed) throw new NoDayError(booking.id);
-  const day = placed.days[0]!;
+  const slot = await stretchedSlot(scope, { ...booking, bookingId: booking.id }, input.minutes, now);
+  if (!slot) throw new NoDayError(booking.id);
   await scope.tx
     .update(bookings)
-    .set({
-      slot: placed.slot,
-      days: placed.days,
-      firstDay: day,
-      lastDay: placed.days.at(-1)!,
-      minutes: input.minutes,
-      // The same day and part keeps the start it was given; a new place starts as his hours there say.
-      startsAt:
-        day === booking.firstDay && placed.slot === booking.slot
-          ? booking.startsAt
-          : bookedStart(day, placed.slot, placed.window),
-    })
+    .set({ slot, minutes: input.minutes })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
   await appendEvent(scope, {
     type: 'booking.moved',
     actor: input.by,
     subjectId: booking.id,
-    payload: { day, slot: placed.slot, days: placed.days.length, minutes: input.minutes },
+    payload: { day: booking.firstDay, slot, days: booking.days.length, minutes: input.minutes },
     idempotencyKey: `booking.moved:${booking.id}:${input.cause}`,
     occurredAt: now,
     jobId: booking.jobId,
     partyId: booking.contractorPartyId,
   });
-  return {
-    bookingId: booking.id,
-    day,
-    slot: placed.slot,
-    days: placed.days,
-    minutes: input.minutes,
-    dateChanged: day !== booking.firstDay,
-    moved: true,
-  };
+  return { ...stands, slot, minutes: input.minutes, moved: true };
 }
 
 /** Two diary places clash when they share a day and one of them is a full day, or they are the same part of the day. */
