@@ -3,10 +3,11 @@
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
- * "your job", "shortly"); a missing link, handyman, visit day or arrival window refuses the send,
+ * "your job", "shortly"); a missing link, handyman, visit day, arrival window or list of working
+ * days refuses the send,
  * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival';
+export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival' | 'days';
 
 export interface ApprovedTemplate {
   id: string;
@@ -207,6 +208,20 @@ export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 
 /**
+ * The proposed utility copy of the weekly question to a handyman about his usual working days
+ * (`PROPOSED_TEMPLATES`), with its one-tap Yes. Sent by `system.handyman_notice`.
+ */
+export const WEEK_CONFIRM_TEMPLATE = 'week_confirm_v1';
+
+/** A button that sends its own words back as the person's reply. */
+export interface TemplateQuickReplyButton {
+  type: 'quick_reply';
+  text: string;
+  /** What the provider reports as the button pressed. */
+  id: string;
+}
+
+/**
  * A button on a template: a URL button whose address ends in one of the template's numbered
  * variables. The address up to the variable is fixed when the template is submitted to Meta.
  */
@@ -244,6 +259,7 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
+ *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -257,10 +273,16 @@ export const PROPOSED_TEMPLATES: Readonly<
       body: string;
       category: 'utility' | 'marketing';
       variables: Readonly<Record<string, TemplateVariableKind>>;
-      buttons?: readonly TemplateUrlButton[];
+      buttons?: readonly (TemplateUrlButton | TemplateQuickReplyButton)[];
     }
   >
 > = {
+  [WEEK_CONFIRM_TEMPLATE]: {
+    body: 'Hi {{1}}, are these still your usual working days? {{2}}. Tap Yes and customers can keep booking them. If any date is different, mark it at {{3}} first, then tap Yes.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'days', '3': 'link' },
+    buttons: [{ type: 'quick_reply', text: 'Yes', id: 'week_confirm' }],
+  },
   handy_handyman_notice: HANDYMAN_NOTICE_COPY,
   /**
    * A job on the Feed for him: {{1}} is the alert's line (a paid job up to claim on its day, the

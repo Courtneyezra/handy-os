@@ -118,7 +118,7 @@ export const SENDER_REGISTRY = {
     kind: 'transactional',
   },
   'system.handyman_notice': {
-    what: "a notice to a handyman: an offer, a quote to approve, or a change to his job, with a link and never the customer's price",
+    what: "a notice to a handyman: an offer, a quote to approve, a change to his job or the weekly question about his usual days, never the customer's price",
     actor: { is: 'system', name: 'handyman_notice' },
     purpose: 'service_reply',
     kind: 'transactional',

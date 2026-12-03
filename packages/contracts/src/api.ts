@@ -1256,12 +1256,14 @@ export const DIARY_DAY_BASES = [
 export type DiaryDayBasis = (typeof DIARY_DAY_BASES)[number];
 
 /**
- * The state of a standing week: `published` offers days; `unconfirmed` has days nobody has vouched
- * for, so nothing is offered; `switched_off` has every day off; `never_published` has none;
- * `retired` belongs to someone who no longer works with us.
+ * The state of a standing week: `published` offers days; `lapsed` has days whose confirmation is too
+ * old, and none still open; `unconfirmed` has days nobody has vouched for, so nothing is offered;
+ * `switched_off` has every day off; `never_published` has none; `retired` belongs to someone who no
+ * longer works with us.
  */
 export const STANDING_WEEK_STATES = [
   'published',
+  'lapsed',
   'unconfirmed',
   'switched_off',
   'never_published',
@@ -1279,8 +1281,6 @@ export const HandymanAvailabilityView = z.object({
   partyId: id,
   name: z.string(),
   state: z.enum(STANDING_WEEK_STATES),
-  /** Published, but nobody has vouched for it in a quarter: it still offers, and wants a look. */
-  isStale: z.boolean(),
   week: z.array(
     z.object({
       /** 0 is Sunday, 6 is Saturday. */
@@ -1290,6 +1290,8 @@ export const HandymanAvailabilityView = z.object({
       endTime: timeOfDay,
       vouchedBy: z.string().nullable(),
       vouchedAt: at.nullable(),
+      /** Confirmed too long ago: customers are not offered this weekday until it is confirmed again. */
+      lapsed: z.boolean(),
     }),
   ),
   /** The days typed in from today on: a day off, or a one-off day with its hours. */

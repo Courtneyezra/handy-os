@@ -143,7 +143,7 @@ import {
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
-import { raiseCallTask } from '@handy-os/scheduling';
+import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -192,6 +192,8 @@ export type IntakeSkip =
    */
   | 'router_unattached'
   | 'masked_relay'
+  /** A handyman's Yes to the weekly question: his usual week is vouched for again. */
+  | 'week_confirmed'
   | 'communication_held'
   | 'acknowledgement'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
@@ -429,6 +431,7 @@ async function readInboundTurn(
       .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId), maskedRelayTurn(scope)))
       .limit(1);
     if (relayed) return 'masked_relay' as const;
+    if (await confirmWeekFromReply(scope, turnId, now())) return 'week_confirmed' as const;
     return (await prefilterTurn(scope, turnId)) ? ('prefiltered' as const) : null;
   });
   if (stopped) return { outcome: 'skipped', reason: stopped };

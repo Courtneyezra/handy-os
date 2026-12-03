@@ -178,8 +178,10 @@ tracker and the web form:
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
   no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
-  one-off for that date through the same route; his standing week is unchanged. On a day with work the
-  first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
+  one-off for that date through the same route; his standing week is unchanged. A usual day whose
+  confirmation has lapsed shows as off, and the diary says why and how to open it. On a day with
+  work the first tap lists it under the grid, and a half with work in it never closes: he is told to
+  ask Ben.
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
   never closes by tap. My pay sits under the diary.
@@ -261,7 +263,7 @@ tracker and the web form:
   standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
   corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
-  plain words (photo, intro, working week, sign-in, masked number, tax paperwork, HMRC verification,
+  plain words (photo, intro, confirmed working week, sign-in, masked number, tax paperwork, HMRC verification,
   bank payee), in red, under a line such as "2 of 3 profiles complete" that counts working handymen
   only. His page has a **Quote page** section: **Choose photo** or **Replace photo** uploads his
   picture through a signed URL (hashed in the browser, PUT to the store, then confirmed), and
@@ -270,10 +272,9 @@ tracker and the web form:
   and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
   **Working days and days off** opens `/desk/handymen/:partyId/availability`:
-  Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
-  in his name. **Add a day** records a day off or a one-off working day with its own hours;
-  **Take back** makes that date follow the standing week again. Dates can be changed from today
-  up to a year ahead. If a change closes a day with held or booked Handy work, the panel names
+  one calendar of the next four weeks of weekdays. Each tap moves a day on (off, full day, morning,
+  afternoon) and saves it by itself as a one-off for that date, in the name of whoever tapped. If a
+  change closes a day with held or booked Handy work, the panel names
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
   **Move it to another day** (**Ask the customer to pick a day** on the handyman's own panel) also
   moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
@@ -282,10 +283,12 @@ tracker and the web form:
   ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
   such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
   no date.
-  The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and holds. On **My working days** (`/days`), the
-  handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
-  owns how those hours become customer slots.
+  When the usual days are closed to customers because their confirmation has lapsed, the panel shows
+  them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
+  the days that are on, as they stand, in the name of whoever presses it. A day typed in by date
+  opens that date alone.
+  On **My working days** (`/days`), the handyman uses this same panel and vouches in his own name.
+  The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity) owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;
   legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new

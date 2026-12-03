@@ -128,7 +128,7 @@ export const CUSTOMER_LEAD_WORDS: Readonly<Record<CustomerVersion['leadWith'], s
 const GAP_WORDS: Readonly<Record<HandymanProfileGap, string>> = {
   photo: 'photo',
   intro: 'intro',
-  working_week: 'working week',
+  working_week: 'confirmed working week',
   sign_in: 'sign-in',
   masked_number: 'masked number',
   tax_profile: 'tax paperwork',

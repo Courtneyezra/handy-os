@@ -469,7 +469,7 @@ function Rows({
 const GAP_WORDS: Record<HandymanProfileGap, string> = {
   photo: 'No photo',
   intro: 'No introduction',
-  working_week: 'No working week set',
+  working_week: 'No confirmed working week',
   sign_in: 'Has not signed in',
   masked_number: 'No customer-facing number',
   tax_profile: 'No tax details',

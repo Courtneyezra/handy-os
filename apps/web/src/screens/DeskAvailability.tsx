@@ -1,7 +1,8 @@
 /**
  * One handyman's working days, as Ben keeps them or as he keeps his own: the standing week, the days
  * off and one-off days, and the fortnight ahead as customers are offered it. Saving vouches for what
- * is saved in the name of whoever saves it; a day nobody has vouched for is never offered. Ben's
+ * is saved in the name of whoever saves it; a day nobody has vouched for is never offered, and a
+ * usual weekday confirmed too long ago is shown closed until the usual days are confirmed again. Ben's
  * screen and the handyman's (`HandymanDays`) are the one panel on the one route.
  */
 import type {
@@ -11,6 +12,7 @@ import type {
   HandymanAvailabilityView,
   StandingWeekState,
 } from '@handy-os/contracts';
+import { usualDaysWords } from '@handy-os/domain';
 import { Button, Chip, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -20,13 +22,14 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { SHUTS_WORK } from './MyDiary';
+import { SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
 
 const STATE_WORDS: Record<StandingWeekState, { tone: 'g' | 'a' | 's'; words: string }> = {
   published: { tone: 'g', words: 'Offered to customers' },
+  lapsed: { tone: 'a', words: 'Usual days not confirmed lately: closed to customers' },
   unconfirmed: { tone: 'a', words: 'Not confirmed: no day is offered' },
   switched_off: { tone: 'a', words: 'Every weekday switched off' },
   never_published: { tone: 'a', words: 'No working week yet' },
@@ -199,14 +202,14 @@ const kindOf = (hours: { startTime: string; endTime: string } | null): DayKind =
 function diaryReader(diary: HandymanAvailabilityView) {
   const usual = (day: string) => {
     const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
-    // A weekday nobody has confirmed is never offered, so it shows as off until somebody taps it.
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
-      ? { startTime: row.startTime, endTime: row.endTime }
+      ? { startTime: row.startTime, endTime: row.endTime, lapsed: row.lapsed }
       : null;
   };
   const storedKind = (day: string): DayKind => {
     const typed = diary.typedDays.find((item) => item.day === day);
-    if (!typed) return kindOf(usual(day));
+    // A weekday customers are not offered, never confirmed or confirmed too long ago, shows as off.
+    if (!typed) return usual(day)?.lapsed ? 'off' : kindOf(usual(day));
     return kindOf(
       typed.isAvailable && typed.startTime && typed.endTime
         ? { startTime: typed.startTime, endTime: typed.endTime }
@@ -215,7 +218,8 @@ function diaryReader(diary: HandymanAvailabilityView) {
   };
   /** The hours a kind writes: his usual hours for that weekday, cut at midday for a half. */
   const hoursFor = (day: string, kind: Exclude<DayKind, 'off'>) => {
-    const base = usual(day) ?? DEFAULT_HOURS;
+    const { startTime, endTime } = usual(day) ?? DEFAULT_HOURS;
+    const base = { startTime, endTime };
     if (kind === 'full') return base.startTime < MIDDAY && base.endTime > MIDDAY ? base : DEFAULT_HOURS;
     return kind === 'am'
       ? { startTime: base.startTime < MIDDAY ? base.startTime : DEFAULT_HOURS.startTime, endTime: MIDDAY }
@@ -416,6 +420,48 @@ function DiaryCalendar({
   );
 }
 
+/**
+ * Reopens a lapsed usual week without waiting for the weekly question: it writes the days that are on
+ * back as they stand, which vouches for them in the name of whoever pressed. The days are named
+ * because the calendar draws a lapsed one as off.
+ */
+function ConfirmWeek({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(view.partyId, keeper, setSaid);
+  const on = view.week.filter((row) => row.isActive);
+  const lapsed = on.some((row) => row.lapsed);
+  const confirm = () => {
+    setSaid(null);
+    save.send(
+      {
+        week: on.map(({ dayOfWeek, isActive, startTime, endTime }) => ({
+          dayOfWeek,
+          isActive,
+          startTime,
+          endTime,
+        })),
+      },
+      () => setSaid('Confirmed.'),
+    );
+  };
+  return (
+    <>
+      {lapsed && (
+        <div className="hs-stack">
+          {keeper === 'self' && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
+          <p>{`Usual days: ${usualDaysWords(on)}.`}</p>
+          <div className="hs-row">
+            <Button variant={PRIMARY[keeper]} disabled={save.busy} onClick={confirm}>
+              Confirm these days
+            </Button>
+          </div>
+        </div>
+      )}
+      {said && <p role="status">{said}</p>}
+    </>
+  );
+}
+
 /** The panel itself, for whichever keeper. */
 function AvailabilityPanel({
   partyId,
@@ -473,9 +519,12 @@ function AvailabilityPanel({
           ) : (
             <Chip tone="a">No day offered to customers yet</Chip>
           )}
-          {view.isStale && <Chip tone="a">Not confirmed for over three months</Chip>}
+          {view.state !== 'retired' && view.week.some((row) => row.lapsed) && (
+            <Chip tone="a">{STATE_WORDS.lapsed.words}</Chip>
+          )}
         </div>
       )}
+      <ConfirmWeek view={view} keeper={keeper} />
       <DiaryCalendar
         diary={view}
         today={ukToday(now)}

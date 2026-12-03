@@ -365,7 +365,7 @@ describe('profile gaps', () => {
     expect(await screen.findByText('1 of 2 profiles complete')).toBeInTheDocument();
     const rows = within(screen.getByRole('list', { name: 'Handymen' })).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Profile complete');
-    expect(rows[1]).toHaveTextContent('Missing: photo, intro, working week');
+    expect(rows[1]).toHaveTextContent('Missing: photo, intro, confirmed working week');
     expect(within(rows[1]!).getByText(/^Missing:/).parentElement).toHaveStyle({ color: 'var(--bad)' });
   });
 });
