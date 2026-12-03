@@ -282,6 +282,12 @@ export const QUEUE_REGISTRY = {
   'booking.reminder_run': { payload: z.strictObject({ day: z.iso.date() }) },
   /** One booking's reminder of its visit on `day`; nothing once that day is no longer tomorrow's. */
   'booking.reminder': { payload: z.strictObject({ bookingId: id, day: z.iso.date() }) },
+  /** The weekly question's day: queues one `availability.nudge` each and the next week's run. */
+  'availability.nudge_run': { payload: z.strictObject({ day: z.iso.date() }) },
+  /** One handyman's question whether his usual days still stand; nothing once `day` has passed. */
+  'availability.nudge': { payload: z.strictObject({ partyId: id, day: z.iso.date() }) },
+  /** His Yes was recorded: the line back to him, keyed on the message that said it. */
+  'availability.week_confirmed': { payload: z.strictObject({ partyId: id, turnId: id }) },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

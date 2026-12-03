@@ -178,8 +178,10 @@ tracker and the web form:
   `handymanAvailability` view's `bookings`), free time grey, time he does not work dark; a day off has
   no bar and a dashed edge, today is outlined amber and gone days are faded. A tap on a day still to
   come moves it on (all day, morning, afternoon, off, split at 12:00) and is saved a moment later as a
-  one-off for that date through the same route; his standing week is unchanged. On a day with work the
-  first tap lists it under the grid, and a half with work in it never closes: he is told to ask Ben.
+  one-off for that date through the same route; his standing week is unchanged. A usual day whose
+  confirmation has lapsed shows as off, and the diary says why and how to open it. On a day with
+  work the first tap lists it under the grid, and a half with work in it never closes: he is told to
+  ask Ben.
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
   never closes by tap. My pay sits under the diary.
@@ -261,7 +263,7 @@ tracker and the web form:
   standing as a word ("Not approved", "No insurance date", "Insurance expired", "Can take jobs").
   Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
   corrected number. Each handyman on the list reads **Profile complete** or **Missing:** his gaps in
-  plain words (photo, intro, working week, sign-in, masked number, tax paperwork, HMRC verification,
+  plain words (photo, intro, confirmed working week, sign-in, masked number, tax paperwork, HMRC verification,
   bank payee), in red, under a line such as "2 of 3 profiles complete" that counts working handymen
   only. His page has a **Quote page** section: **Choose photo** or **Replace photo** uploads his
   picture through a signed URL (hashed in the browser, PUT to the store, then confirmed), and
@@ -270,10 +272,9 @@ tracker and the web form:
   and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
   **Working days and days off** opens `/desk/handymen/:partyId/availability`:
-  Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
-  in his name. **Add a day** records a day off or a one-off working day with its own hours;
-  **Take back** makes that date follow the standing week again. Dates can be changed from today
-  up to a year ahead. If a change closes a day with held or booked Handy work, the panel names
+  one calendar of the next four weeks of weekdays. Each tap moves a day on (off, full day, morning,
+  afternoon) and saves it by itself as a one-off for that date, in the name of whoever tapped. If a
+  change closes a day with held or booked Handy work, the panel names
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
   **Move it to another day** (**Ask the customer to pick a day** on the handyman's own panel) also
   moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
@@ -282,10 +283,12 @@ tracker and the web form:
   ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
   such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
   no date.
-  The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and holds. On **My working days** (`/days`), the
-  handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
-  owns how those hours become customer slots.
+  When the usual days are closed to customers because their confirmation has lapsed, the panel shows
+  them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
+  the days that are on, as they stand, in the name of whoever presses it. A day typed in by date
+  opens that date alone.
+  On **My working days** (`/days`), the handyman uses this same panel and vouches in his own name.
+  The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity) owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;
   legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new
@@ -431,7 +434,7 @@ presentation and variation.
 
 | What                      | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Loading                   | A skeleton of the quote (`Skeleton.tsx`). On the first open of a link it plays a staged reveal of at least 4 seconds (1.5 under reduced motion, with nothing moving), or the real load when that is slower: the row for Handy's fixed price ticks ready, then the handymen's row rises in. The header is grey shapes until the quote arrives. A payment return or a link opened before skips it and leaves the moment the quote arrives. The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                                                                                                                                                                                  |
+| Loading                   | A skeleton of the quote (`Skeleton.tsx`). On the first open of a link it plays a staged reveal of at least 4 seconds (1.5 under reduced motion, with nothing moving), or the real load when that is slower: the row for Handy's fixed price ticks ready, then the handymen's row rises in. The header is grey shapes until the quote arrives. A payment return or a link opened before skips it and leaves the moment the quote and the handymen’s prices (`usePicksPage`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash). The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                    |
 | Job detail                | Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the 12-month guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                                                                                                            |
 | Defaults                  | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                                 |
 | Welcome gift card         | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                                                                                             |

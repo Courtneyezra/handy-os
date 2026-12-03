@@ -141,6 +141,7 @@ function LastMessages({ jobId, canDecide }: { jobId: string; canDecide: boolean 
       {shown.map((message) => (
         <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'}>
           {message.body}
+          {message.button && <small className="dk-quiet">{`Button: ${message.button}`}</small>}
         </Message>
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
@@ -468,7 +469,7 @@ function Rows({
 const GAP_WORDS: Record<HandymanProfileGap, string> = {
   photo: 'No photo',
   intro: 'No introduction',
-  working_week: 'No working week set',
+  working_week: 'No confirmed working week',
   sign_in: 'Has not signed in',
   masked_number: 'No customer-facing number',
   tax_profile: 'No tax details',

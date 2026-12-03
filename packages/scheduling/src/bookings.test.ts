@@ -369,6 +369,30 @@ describe('a hold ends by itself, and paying books it', () => {
     },
   );
 
+  // A lapsed confirmation stops new sales; it must not tell Ben a day already sold has been shut.
+  it('books a held day whose week lapsed while she paid, and does not report the day shut', async () => {
+    const handyman = await newHandyman();
+    const jobId = await newJob();
+    // Confirmed at NOW: 14 days later, to the minute, is the last moment it sells.
+    const holdAt = new Date(NOW.getTime() + 14 * 86_400_000 - 60_000);
+    const paidAt = new Date(holdAt.getTime() + 5 * 60_000);
+    const day = '2026-10-22';
+    const booked = await inFirst(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: handyman, day, slot: 'am', minutes: 60, by: TEST },
+        holdAt,
+      );
+      return confirmBooking(scope, { bookingId: held.bookingId, by: TEST }, paidAt);
+    });
+    expect(booked).toMatchObject({ booked: true, closedDays: [] });
+    expect(
+      await inFirst((scope) =>
+        dayCapacity(scope, { contractorPartyId: handyman, day: '2026-10-23' }, paidAt),
+      ),
+    ).toMatchObject({ offered: false });
+  });
+
   it('gives up a hold when the payment fails', async () => {
     const handyman = await newHandyman();
     const jobId = await newJob();

@@ -29,6 +29,12 @@ export const PACKAGES = {
     about: 'Customer pages, the contractor app and the Handy Desk dashboards (React). Phase 1.',
     mayImport: ['contracts', 'domain', 'ui'],
   },
+  website: {
+    dir: 'apps/website',
+    about:
+      'The public website (handyservices.app): plain build-time pages, no sign-in, forms into the desk. Phase 1.',
+    mayImport: ['contracts'],
+  },
   api: {
     dir: 'apps/api',
     about: 'Typed routes, the auth middleware, webhooks mounted apart with raw bodies and signatures.',

@@ -102,7 +102,14 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import { addDays, holdOfferSlot, quoteDiary, retryBookingConfirmation, ukDay } from '@handy-os/scheduling';
+import {
+  addDays,
+  holdOfferSlot,
+  quoteDiary,
+  retryBookingConfirmation,
+  setStandingDay,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, eq, type AnyColumn } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -2331,6 +2338,98 @@ describe('a paid instant job keeps its day', () => {
     expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
     expect(await placesOf(second.jobId)).toEqual([]);
   }, 300_000);
+
+  // The captain's choice of confirmed days only (a usual day opens while confirmed in the last 14
+  // days) stops new sales; a day already paid for stays with the diary holding it.
+  describe('when the holder’s week lapses after the day is held', () => {
+    /** Confirms their usual days again, dated so that the confirmation lapses a minute from now. */
+    const lapsesSoon = (partyId: string) =>
+      scoped(async (scope) => {
+        const confirmed = new Date(Date.now() - 14 * DAY + 60_000);
+        for (const dayOfWeek of [1, 2, 3, 4, 5])
+          await setStandingDay(
+            scope,
+            { partyId, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
+            confirmed,
+          );
+      });
+    async function onlyDev() {
+      const job = await herJob({ only: 'Dev' });
+      await lapsesSoon(job.handymanId('Dev'));
+      return job;
+    }
+    const heldByDev = [expect.objectContaining({ who: 'Dev', status: 'held', day: DAY_BOOKED, slot: 'am' })];
+
+    it.each([
+      ['inside her payment window', 5],
+      ['after her payment window, before the checkout is closed', 21],
+    ])(
+      'keeps her paid day when she pays %s',
+      async (_when, minutes) => {
+        const job = await onlyDev();
+        const reference = await job.settle(await job.book());
+        wait(minutes);
+
+        expect(await job.deliver(reference)).toBe('booked');
+        expect(await placesOf(job.jobId)).toEqual(heldByDev);
+        expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+        expect(await openCards(job.jobId)).not.toContain('paid_without_date');
+      },
+      300_000,
+    );
+
+    it('posts the paid day again when Ben offers it round, and still guards its held half', async () => {
+      const job = await onlyDev();
+      await job.pay(await job.book());
+      wait(31);
+      await job.runQueue();
+
+      const afternoonOnly = { day: DAY_BOOKED, isAvailable: true, startTime: '12:00', endTime: '17:00' };
+      expect(await changeDay(job, 'Dev', afternoonOnly, 'keep')).toEqual({
+        saved: false,
+        clashes: [{ day: DAY_BOOKED, slot: 'am', status: 'to_claim' }],
+      });
+      const offered = await job.desk(
+        'reassignException',
+        { exceptionId: await unassignedCard(job.jobId) },
+        { reoffer: true },
+      );
+      expect([offered.status, await offered.json()]).toMatchObject([200, { outcome: 'reoffered' }]);
+      expect(await placesOf(job.jobId)).toEqual(heldByDev);
+    }, 300_000);
+
+    it('books the paid day for its holder, placed by Ben while she was paying late', async () => {
+      const job = await onlyDev();
+      const reference = await job.settle(await job.book());
+      await scoped((scope) =>
+        raiseUnassigned(scope, { jobId: job.jobId, reason: 'no_offers', by: BY, at: new Date() }),
+      );
+      const placed = await job.desk(
+        'reassignException',
+        { exceptionId: await unassignedCard(job.jobId) },
+        { contractorPartyId: job.handymanId('Dev') },
+      );
+      expect(placed.status).toBe(200);
+      wait(21);
+
+      expect(await job.deliver(reference)).toBe('booked');
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day: DAY_BOOKED }),
+      ]);
+    }, 300_000);
+
+    it('names no work when a typed day is cleared from a day already booked', async () => {
+      const job = await onlyDev();
+      await job.pay(await job.book());
+      expect((await job.claim('Dev')).status).toBe(200);
+      const open = { day: DAY_BOOKED, isAvailable: true, startTime: '08:00', endTime: '17:00' };
+      expect(await changeDay(job, 'Dev', open)).toEqual({ saved: true, clashes: [] });
+      wait(5);
+
+      const cleared = await job.changeOwnDiary('Dev', { clearDays: [DAY_BOOKED] });
+      expect(cleared).toMatchObject({ saved: true, clashes: [] });
+    }, 300_000);
+  });
 
   /**
    * The founder's ruling: Priority on Handy's price names no day. It is the faster price, done within

@@ -22,3 +22,5 @@ allowBuilds:
   '@embedded-postgres/darwin-arm64': true
   # protobufjs (an OTLP exporter dependency) only prepares its own CLI in postinstall; nothing of ours needs it.
   protobufjs: false
+  # core-js (a posthog-js dependency) only prints a funding banner in postinstall.
+  core-js: false

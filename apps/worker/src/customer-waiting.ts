@@ -65,6 +65,7 @@ export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
   'acknowledgement',
   'prefiltered',
   'masked_relay',
+  'week_confirmed',
   'not_a_customer',
   'call',
 ]);

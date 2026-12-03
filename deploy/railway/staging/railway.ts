@@ -98,6 +98,22 @@ export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
 /** One replica, restarted when it fails, as staging's per-service files had it. */
 const placed = { numReplicas: 1, restartPolicyType: 'ON_FAILURE', restartPolicyMaxRetries: 3 } as const;
 
+/**
+ * What the image writes the public website from at build time; the web service also reads
+ * `WEBSITE_ADDRESS` to tell the website's address from the app's. Staging's website address is a
+ * second Railway domain on the web service, set by hand with the rest. Every service builds the same
+ * image, so each keeps them.
+ */
+export const WEBSITE_BUILD = [
+  'WEBSITE_ADDRESS',
+  'SITE_ADDRESS',
+  'WEBSITE_BRAND_NAME',
+  'WEBSITE_MAIN_NUMBER',
+  'WEBSITE_BUSINESS_ID',
+  'WEBSITE_POSTHOG_KEY',
+  'WEBSITE_POSTHOG_HOST',
+] as const;
+
 export default defineRailway((ctx) => {
   if (!ctx.isEnvironment(STAGING_ENVIRONMENT)) {
     throw new Error(`deploy/railway/staging/railway.ts is for the "${STAGING_ENVIRONMENT}" environment only`);
@@ -109,6 +125,7 @@ export default defineRailway((ctx) => {
     ...kept([...KEPT, ...STAGING_REQUIRED]),
     // The image builds the web app, so every build of it needs the public Clerk key.
     ...kept(['VITE_CLERK_PUBLISHABLE_KEY']),
+    ...kept(WEBSITE_BUILD),
     ...FIXED,
   };
 
@@ -150,6 +167,7 @@ export default defineRailway((ctx) => {
     env: {
       ...kept(KEPT_OPTIONAL.web),
       ...kept(['VITE_CLERK_PUBLISHABLE_KEY']),
+      ...kept(WEBSITE_BUILD),
       PORT: String(PORTS.web),
       API_INTERNAL_URL: privateUrl('api', PORTS.api),
     },

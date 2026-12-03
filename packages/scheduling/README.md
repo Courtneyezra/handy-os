@@ -6,8 +6,9 @@ the test that proves it.
 
 ## Working days and capacity
 
-The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
-days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
+The [working-days panel](../../apps/web/README.md#working-days-panel), Ben's and the handyman's own,
+keeps typed days and confirms a lapsed standing week through the shared availability route in
+`apps/api/src/availability.ts`. `diaries.manage`
 permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
 change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
 claimed (paid, or still being paid for), or close its held half with a typed day's hours:
@@ -55,6 +56,26 @@ after hold expiry; the API raises a date clash for Ben and notifies the handyman
 An expired hold on an open day must still fit the resolver's effective capacity; competing work
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
+
+## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
+
+A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
+unless set otherwise, read by the one resolver at the moment of asking. A typed day is a statement
+about that date and does not lapse. Days already sold are read as they were vouched (`soldDays`,
+`vouchedWeek`): a booking's days, a paid claim's held day and a change of date held while she pays.
+So a lapse stops new sales and neither reports a sold day shut nor moves it or its start. Proved by
+`src/standing-availability.test.ts`, `src/resolver.test.ts`, `src/bookings.test.ts`,
+`src/date-change-diary.test.ts` and `apps/api/src/picks-journeys.test.ts`.
+
+On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
+asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
+within seven days of the question confirms every usual day that is on, in his name at the moment he
+sent it, and he is told so. Any other words go on to be read as any message from him is. A lapsed
+week can also be confirmed at any time with **Confirm these days** on the
+[working-days panel](../../apps/web/README.md#working-days-panel), by the handyman or by Ben. The
+[deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not) owns the template the
+question needs once his WhatsApp window has shut. Ben's brief names the handymen with lapsed days.
+Proved by `apps/worker/src/week-nudge.test.ts`.
 
 ## Who may take a job (`src/vetting.ts`, `src/job-needs.ts`)
 

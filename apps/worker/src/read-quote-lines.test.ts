@@ -23,6 +23,7 @@ import {
   draftAgentQuote,
   loadQuoteForJob,
 } from '@handy-os/quoting';
+import { setStandingDay } from '@handy-os/scheduling';
 import { leadAgentFor } from './lead-agent';
 
 const TEST = systemActor('test');
@@ -32,6 +33,21 @@ let business: SeededBusiness;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  // His week is confirmed as of the test's day, so the quote's page has days to pick.
+  await withBusiness(t.db, business, (scope) =>
+    setStandingDay(
+      scope,
+      {
+        partyId: business.parties.contractor,
+        dayOfWeek: 1,
+        startTime: '09:00',
+        endTime: '18:00',
+        isActive: true,
+        by: TEST,
+      },
+      now(),
+    ),
+  );
 });
 afterAll(() => t.close());
 

@@ -30,6 +30,7 @@ import {
   setStandingDay,
   setTypedDay,
   standingWeek,
+  vouchedWeek,
   ukDay,
   ukParts,
   weekdayOf,
@@ -166,7 +167,6 @@ async function viewOf(
     partyId: owner.partyId,
     name: owner.name,
     state: standing.state,
-    isStale: standing.isStale,
     week: week.map((row) => ({
       dayOfWeek: row.dayOfWeek,
       isActive: row.isActive,
@@ -174,6 +174,7 @@ async function viewOf(
       endTime: row.endTime,
       vouchedBy: row.confirmedBy ? (names.get(row.confirmedBy) ?? null) : null,
       vouchedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+      lapsed: standing.lapsedDays.includes(row.dayOfWeek),
     })),
     typedDays: typed.map((row) => ({
       day: row.day,
@@ -355,7 +356,7 @@ async function halvesClosedUnder(
       if (!typed) continue;
       const [open] = await capacityOverDays(
         scope,
-        { contractorPartyId: partyId, from: day, days: 1, ignoreBookingId: bookingId },
+        { contractorPartyId: partyId, from: day, days: 1, ignoreBookingId: bookingId, soldDays: days },
         now,
       );
       if (!open?.window) continue;
@@ -431,7 +432,7 @@ async function clashesOf(
         isNull(availabilityExceptions.clearedAt),
       ),
     );
-  const standing = await standingWeek(scope, partyId, now);
+  const standing = await vouchedWeek(scope, partyId);
   const wasActive = new Set(week.filter((row) => row.isActive).map((row) => row.dayOfWeek));
   const typedOff = new Set(typed.filter((row) => !row.isAvailable).map((row) => row.day));
   const typedOn = new Set(typed.filter((row) => row.isAvailable).map((row) => row.day));

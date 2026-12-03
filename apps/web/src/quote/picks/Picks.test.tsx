@@ -13,6 +13,7 @@ import { ClockProvider } from '../../lib/clock';
 import { QuoteFailure } from '../api';
 import { expressView, fakeApi } from '../express/fixtures';
 import { QuoteRouter } from '../express/QuoteRouter';
+import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { ExpressSkeleton } from '../express/Skeleton';
 import { comingWords, REVIEW_NOTE, versusWords } from './ChooseHandyman';
 import { DEV, JOEL, picksView, TARIQ, withPicks } from './fixtures';
@@ -21,13 +22,31 @@ import { EARLY_START_REQUEST, type QuotePicksView } from '@handy-os/contracts';
 const NOW = new Date('2026-10-06T10:00:00.000Z');
 const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
 
-function show(start: QuotePicksView, page = expressView()) {
+interface Arrival {
+  /** The quote is in hand before the page starts, as when the boot script's early open has answered. */
+  quoteFirst?: boolean;
+  /** The picks read answers only once this settles. */
+  picksAnswered?: Promise<void>;
+}
+
+function show(start: QuotePicksView, page = expressView(), arrival: Arrival = {}) {
   const api = fakeApi(page);
-  const client = withPicks(api.client, start);
+  const held = withPicks(api.client, start);
+  const { picksAnswered } = arrival;
+  const client = picksAnswered
+    ? {
+        ...held,
+        picks: async (declined?: readonly string[]) => {
+          await picksAnswered;
+          return held.picks!(declined);
+        },
+      }
+    : held;
   const paid: string[] = [];
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
+  if (arrival.quoteFirst) queries.setQueryData(QUOTE_QUERY_KEY, page);
   render(
     <QueryClientProvider client={queries}>
       <ClockProvider value={() => NOW}>
@@ -909,6 +928,28 @@ describe('Handy’s own price shows no robot, no priced badge and no AI name', (
     expectNamed(document.body, 'Handy’s fixed price');
     expectLetterMark(screen.getByText('Handy’s fixed price').closest('.ex-skel-ai')!.firstElementChild!);
     expectNoAiName();
+  });
+});
+
+// Intent: the report of 2 Dec 2026 that on page load the hero flashed the job's description for a
+// split second. The quote arrived before the handymen's prices, and the page drew itself as one
+// without them until they did.
+describe('while the handymen’s prices are still being read', () => {
+  it('keeps the skeleton, so the hero never shows the job’s description before Handy’s price', async () => {
+    let answer!: () => void;
+    const picksAnswered = new Promise<void>((resolve) => (answer = resolve));
+    const { quote } = expressView();
+    const description = 'We will fix the dripping kitchen tap and put up three shelves.';
+    show(picksView(), expressView({ quote: { ...quote!, explanation: description } }), {
+      quoteFirst: true,
+      picksAnswered,
+    });
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+    answer();
+    await screen.findByRole('button', { name: INSTANT });
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What we will do' })).not.toBeInTheDocument();
   });
 });
 

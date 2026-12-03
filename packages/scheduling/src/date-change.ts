@@ -20,7 +20,7 @@ import {
 
 export { bookedStart };
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';
-import { capacityOverDays, standingWeek } from './resolver';
+import { capacityOverDays, vouchedWeek } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, type DayWindow, type SlotType } from './slot-times';
 import { addDays, isDay, ukDay, ukInstant, weekdayOf } from './uk-time';
 const { bookings, jobs } = schema;
@@ -41,6 +41,7 @@ export async function bookingStart(scope: BusinessScope, booking: BookingRow): P
       from: booking.firstDay,
       days: 1,
       ignoreBookingId: booking.id,
+      soldDays: booking.days,
     },
     new Date(`${booking.firstDay}T00:00:00Z`),
   );
@@ -50,8 +51,9 @@ export async function bookingStart(scope: BusinessScope, booking: BookingRow): P
     dayHalves(capacity.window)[booking.slot === 'pm' ? 'pm' : 'am']
   )
     return bookedStart(booking.firstDay, booking.slot, capacity.window);
-  const week = await standingWeek(scope, booking.contractorPartyId);
-  const window = capacity?.window ?? week.publishableDays.get(weekdayOf(booking.firstDay));
+  const window =
+    capacity?.window ??
+    (await vouchedWeek(scope, booking.contractorPartyId)).publishableDays.get(weekdayOf(booking.firstDay));
   const opening = window?.startTime ?? '00:00';
   return ukInstant(booking.firstDay, opening);
 }
@@ -70,6 +72,7 @@ export async function backfillBookingStarts(scope: BusinessScope): Promise<void>
         from: booking.firstDay,
         days: 1,
         ignoreBookingId: booking.id,
+        soldDays: booking.days,
       },
       new Date(`${booking.firstDay}T00:00:00Z`),
     );
@@ -278,6 +281,7 @@ export async function confirmDateChange(
       from: held.firstDay,
       days: daysNeeded(held.minutes) + MULTI_DAY_SLACK_DAYS,
       ignoreBookingId: current.id,
+      soldDays: held.days,
     },
     now,
   );

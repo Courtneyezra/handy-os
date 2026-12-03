@@ -301,6 +301,7 @@ export async function bookPaidDay(
       slot,
       minutes,
       by,
+      ...(standing?.contractorPartyId === contractorPartyId ? { soldDays: standing.days } : {}),
       ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
     },
     now,

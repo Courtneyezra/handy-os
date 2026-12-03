@@ -54,7 +54,14 @@ import {
   lapseOffer,
   startPicksClocks,
 } from '@handy-os/orchestration';
-import { retryBookingConfirmation, runBookingReminders, sendBookingReminder } from '@handy-os/scheduling';
+import {
+  retryBookingConfirmation,
+  runBookingReminders,
+  runWeekNudges,
+  sendBookingReminder,
+  sendWeekConfirmed,
+  sendWeekNudge,
+} from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
 import { sendQuoteFollowUp } from './quote-follow-up';
@@ -253,6 +260,31 @@ export function queueHandlers({
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the booking confirmation has not gone (${outcome})`);
+      return outcome;
+    },
+    'availability.nudge_run': (work, now) =>
+      runWeekNudges(db, { businessId: work.businessId }, work.payload.day, now),
+    'availability.nudge': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the weekly question's transport is not configured");
+      const outcome = await sendWeekNudge(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the weekly question has not gone (${outcome})`);
+      return outcome;
+    },
+    'availability.week_confirmed': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the weekly question's transport is not configured");
+      const outcome = await sendWeekConfirmed(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the weekly question's thanks have not gone (${outcome})`);
       return outcome;
     },
     'booking.reminder_run': (work, now) =>

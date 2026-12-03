@@ -1,6 +1,7 @@
 /**
- * The journey `handyman-feed` on its door (fixture `feed`): a booked job of two lines with the
- * customer's photo, finished through the real taps and the completion route; the worker's posting
+ * The journey `handyman-feed` on its door (fixture `feed`): a quoted job of two lines with the
+ * customer's photo, any of the handymen's to take until Callum is booked on it, and finished through
+ * the real taps and the completion route; the worker's posting
  * run as the queue runs it; then every handyman's and Ben's step through the Feed's own routes.
  * Fakes only: the memory object store and the fake channel providers, no model call.
  *
@@ -40,15 +41,18 @@ import {
 } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
+  assignLead,
   confirmJobFile,
   memoryObjectStore,
   postJobToFeed,
   prepareJobFile,
   reportProgress,
+  vetHandyman,
 } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { confirmBooking, holdSlot } from '@handy-os/scheduling';
 import { createApp } from './app';
-import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { seedFixtureCustomer, seedQuoteFixture } from './quote-fixtures';
 
 const API = 'https://api.handy.example.invalid';
 const NOW = new Date('2026-10-06T10:00:00Z');
@@ -94,6 +98,7 @@ function feedDoor(): JourneyDoor {
   let handyPostId: string | null = null;
   /** The Feed postings the door has already run, by their queue key. */
   const ran = new Set<string>();
+  let jobBooked = false;
   let jobClosed = false;
   let app!: ReturnType<typeof createApp>;
   let stages: Journey['stages'] = [];
@@ -228,9 +233,12 @@ function feedDoor(): JourneyDoor {
     });
   }
 
-  /** Book the job's morning with Callum and move it to scheduled, as a paid deposit would. */
+  /** Give the job to Callum, book its morning and move it to scheduled, as a paid deposit would. */
   async function book(): Promise<void> {
+    if (jobBooked) return;
+    jobBooked = true;
     await withBusiness(t.db, business, async (scope) => {
+      await assignLead(scope, { jobId, contractorPartyId: doneBy, by: BY }, NOW);
       const held = await holdSlot(
         scope,
         { jobId, contractorPartyId: doneBy, day: '2026-10-12', slot: 'am', minutes: 180, by: BY },
@@ -305,8 +313,17 @@ function feedDoor(): JourneyDoor {
       expect(journey.fixture).toBe('feed');
       stages = journey.stages;
       const seed = journey.stages[0]!.seed as unknown as FeedSeed;
-      for (const name of seed.handymen)
-        handymen.set(firstName(name), await seedFixtureHandyman(t.db, business, name, NOW));
+      for (const displayName of seed.handymen) {
+        const partyId = await addTestHandyman(t.db, business, {
+          displayName,
+          skills: ['plumbing', 'shelving'],
+          now: NOW,
+        });
+        await withBusiness(t.db, business, (scope) =>
+          vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-10-06', by: BY }, NOW),
+        );
+        handymen.set(firstName(displayName), partyId);
+      }
       doneByName = seed.doneBy;
       doneBy = handymen.get(doneByName)!;
       customer = await seedFixtureCustomer(t.db, business, journey.persona.name);
@@ -332,8 +349,7 @@ function feedDoor(): JourneyDoor {
         for (const [name, partyId] of handymen)
           await linkLogin(scope, { partyId, provider: 'clerk', subject: `feed_${name}`, by: BY });
       });
-      jobId = (await seedQuoteFixture(t.db, business, { handyman: doneBy, customer })).jobId;
-      await book();
+      jobId = (await seedQuoteFixture(t.db, business, { handyman: doneBy, customer, lead: false })).jobId;
       await customerPhoto(seed.customerPhoto);
       const expiresAt = new Date(NOW.getTime() + 400 * DAY);
       app = createApp({
@@ -364,6 +380,7 @@ function feedDoor(): JourneyDoor {
       const which = 'post' in beat ? (beat.post ?? 'job') : 'job';
       switch (beat.do) {
         case 'handyman_progress':
+          await book();
           if (beat.step === 'on_my_way' || beat.step === 'arrived')
             await reportProgress(t.db, business, { jobId, byPartyId: doneBy, step: beat.step }, notices);
           else if (beat.step === 'photo') await photograph();

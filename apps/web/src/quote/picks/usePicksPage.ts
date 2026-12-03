@@ -30,7 +30,11 @@ export interface PicksPage {
   book: (declined?: readonly string[]) => void;
 }
 
-export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => void): PicksPage | null {
+/** The customer-picks page; null when the link has none; undefined until the first read has answered. */
+export function usePicksPage(
+  client: QuoteClient,
+  onPay: (payUrl: string) => void,
+): PicksPage | null | undefined {
   const read = usePicks(client);
   const view = read.data ?? null;
   const selection = usePickSelection(view?.offers ?? []);
@@ -66,7 +70,9 @@ export function usePicksPage(client: QuoteClient, onPay: (payUrl: string) => voi
       void read.refetch();
     },
   });
-  if (!view || !client.picks) return null;
+  if (!client.picks) return null;
+  if (read.isPending) return undefined;
+  if (!view) return null;
   return {
     view,
     selection,

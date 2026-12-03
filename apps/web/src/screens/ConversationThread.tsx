@@ -15,6 +15,7 @@ export function ConversationThread({ conversationId }: { conversationId: string 
         thread.data.messages.map((message) => (
           <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'} meta={message.at}>
             {message.body}
+            {message.button && <small>{`Button: ${message.button}`}</small>}
           </Message>
         ))
       ) : (

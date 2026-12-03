@@ -17,7 +17,6 @@ const diary: HandymanAvailabilityView = {
   partyId: ME,
   name: 'Test Person',
   state: 'published',
-  isStale: false,
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
@@ -25,6 +24,7 @@ const diary: HandymanAvailabilityView = {
     endTime: '17:00',
     vouchedBy: 'Test Person',
     vouchedAt: '2026-10-01T09:00:00.000Z',
+    lapsed: false,
   })),
   typedDays: [
     {
@@ -94,6 +94,20 @@ describe('Me', () => {
     expect(days[4]).toHaveTextContent(/^9$/);
     expect(screen.getByRole('link', { name: 'My working days' })).toHaveAttribute('href', '/days');
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
+  });
+
+  // Confirmed days only: a lapsed usual day is closed to customers, and his diary must say why.
+  it('shows lapsed usual days as off and says how to open them', async () => {
+    const lapsed = { ...diary, week: diary.week.map((row) => ({ ...row, lapsed: true })) };
+    renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', lapsed, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    expect(within(panel).getByRole('button', { name: 'Friday 9: off' })).toHaveClass('off');
+    expect(panel).toHaveTextContent(
+      'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.',
+    );
   });
 
   it('moves a free day on with each tap and saves it as a one-off for that date', async () => {

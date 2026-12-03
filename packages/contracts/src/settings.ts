@@ -130,6 +130,10 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'desk.waiting_notice.owner_minutes': value('comms'),
   'desk.waiting_notice.owner_e164': value('comms'),
 
+  'availability.vouch_days': value('scheduling'),
+  'availability.nudge_weekday': value('scheduling'),
+  'availability.nudge_uk_time': value('scheduling'),
+
   'routing.day_aim_pence': value('orchestration'),
   'routing.max_drive_minutes': value('orchestration'),
   'routing.grouped_days_first': flag('orchestration'),
