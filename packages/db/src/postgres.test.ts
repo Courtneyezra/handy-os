@@ -88,7 +88,12 @@ describe('openDatabase', () => {
 
     const lines = logged.mock.calls.map((call) => call.map(String).join(' '));
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
-      { about: 'database pool', error: 'error: terminating connection due to administrator command' },
+      {
+        about: 'database pool',
+        message: 'error: terminating connection due to administrator command',
+        error: 'error: terminating connection due to administrator command',
+        code: '57P01',
+      },
     ]);
     expect(lines.join('\n')).not.toContain('s3cret-password');
 

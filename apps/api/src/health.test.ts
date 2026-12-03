@@ -97,6 +97,7 @@ describe('health and channel mounting', () => {
         [
           JSON.stringify({
             route: '/v1/*',
+            message: 'Error: duplicate key value violates unique constraint "phone"',
             error: 'Error: duplicate key value violates unique constraint "phone"',
           }),
         ],
