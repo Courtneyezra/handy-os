@@ -139,7 +139,6 @@ export {
   scheduleWeekNudges,
   sendWeekConfirmed,
   sendWeekNudge,
-  usualDaysWords,
   WEEK_NUDGE_PAGE,
   WEEK_NUDGE_SLOTS,
   WEEK_REPLY_DAYS,

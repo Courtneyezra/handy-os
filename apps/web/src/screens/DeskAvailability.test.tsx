@@ -99,8 +99,7 @@ const staleConfirmed = {
     { dayOfWeek: 6, isActive: true, startTime: '09:00', endTime: '12:00' },
   ],
 };
-const STALE_DAYS =
-  'Usual days: Monday, Tuesday, Wednesday, Thursday, Friday 08:00 to 17:00; Saturday 09:00 to 12:00.';
+const STALE_DAYS = 'Usual days: Mon to Fri 08:00 to 17:00; Sat 09:00 to 12:00.';
 
 /** What the route answers once the week is confirmed. */
 const confirmed: HandymanAvailabilityView = {
