@@ -250,8 +250,11 @@ happens only after the stop is lifted: it used to hide the quote for good, with 
 
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
-Desk's existing `handledBy`/reply coverage as processing receipts. It takes the
-customer lock used by inbound recording. Job relevance and routing holds follow the
+Desk's existing `handledBy`/reply coverage as processing receipts. It locks the job
+and then takes the customer lock used by inbound recording, so a writer's answer holds
+until it commits. `pendingQuoteInputs` is the same predicate for many versions at once
+and locks nothing: screens read it (`loadCurrentQuoteVersions`, `readUnsentQuotes`),
+because screens that locked these rows deadlocked with each other. Job relevance and routing holds follow the
 [arrival-attribution rules below](#arrival-attribution-and-staged-legacy-readiness),
 including their legacy evidence limits and cutover prerequisite; this is not
 language interpretation.
@@ -266,7 +269,7 @@ available. A missing version event cannot certify freshness.
 | Current single/batch quote reads; historical version reads | `desk-currentness.test.ts`: pending inbound matrix and preserved history                                                                                                                                                                                                                                       |
 | Unresolved material review after processing                | `scope-review-currentness.test.ts`: human takeover, real Desk handling, preserved approved history, named-owner release, unrelated resolution and normal-question controls, signed payment and duplicate receipts; shared predicate covers quote mutation/current-read/delivery/notice/offer/payment consumers |
 | Payment settlement                                         | `quote-page.test.ts`: signed withdrawal-before-payment, duplicates, completed-booking replay and healthy/superseded-price controls                                                                                                                                                                             |
-| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, blocked single/bulk readers followed by checkout, and reversed multi-job reads                                                                                                                                                       |
+| Job/contact lock ordering                                  | `quote-currentness-contention.test.ts`: private real PostgreSQL sessions, a checkout behind a blocked single or bulk read, and a multi-job read that neither waits for a held job nor holds one                                                                                                                |
 | New offer acceptance and accepted replay                   | `routes.test.ts`: pending withdrawal, reconciled scope, repriced scope, replacement acceptance, accepted replay and legacy proof controls; `offers.test.ts`: normal acceptance, decline and expiry                                                                                                             |
 | Immediate API approval before Desk consumption             | `routes.test.ts`: pending customer correction                                                                                                                                                                                                                                                                  |
 | Same-turn STOP, prior opt-out, human control               | `desk-currentness.test.ts`: restricted scope matrix, including question-shaped corrections and informational negatives                                                                                                                                                                                         |

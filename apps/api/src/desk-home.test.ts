@@ -9,15 +9,19 @@ import {
   BUSINESS_HEADER,
   DeskHomeView,
   ExceptionsView,
+  HOME_DONE_LIMIT,
   systemActor,
   type HomeProposal,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { openEnquiryJob, projectEnquiry, raiseUnassigned, recordFact } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
@@ -406,5 +410,74 @@ describe('the nudge', () => {
     expect((await request('POST', nudgePath(fixtures.second.jobs.worktop), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath('not-a-job'), 'ben', {})).status).toBe(404);
     expect((await request('POST', nudgePath(seeded.first.jobId), 'handyman', {})).status).toBe(403);
+  });
+});
+
+/**
+ * The report that "Team" was empty and "Activity" held nothing (2 Dec 2026): both come from this
+ * one read. These two add rows, so they run after the counts above.
+ */
+describe('Team and Activity hold what there is', () => {
+  it('loads when a job on the queue is titled by all its quote lines', async () => {
+    const business = seeded.first;
+    const lines = [
+      'Replace the leaking kitchen mixer tap and its isolation valves',
+      'Put up four floating shelves on the plasterboard wall in the study',
+      'Re-hang the sticking bathroom door and fit a new latch',
+      'Reseal round the bath and the shower tray with white silicone',
+    ].map((title, index) => ({
+      lineId: `line-${index}`,
+      title,
+      detail: '',
+      category: 'plumbing_minor' as const,
+      assumptions: [],
+      notIncluded: [],
+    }));
+    const { file, turn } = openConversation(
+      { personId: business.parties.customer, text: 'Several jobs at 24 Fiction Lane, Nottingham, NG1 1AA.' },
+      { newId: () => randomUUID() },
+    );
+    for (const [key, value] of [
+      ['job_type', 'Several repairs'],
+      ['location', 'NG1 1AA'],
+      [
+        'service_address',
+        JSON.stringify({ line1: '24 Fiction Lane', town: 'Nottingham', postcode: 'NG1 1AA' }),
+      ],
+    ] as const)
+      recordFact(file, { key, value, source: { kind: 'thread', turnId: turn.id }, by: 'scoping' });
+    const jobId = await withBusiness(t.db, business, async (scope) => {
+      const opened = await openEnquiryJob(scope, { customerPartyId: business.parties.customer, by });
+      await projectEnquiry(scope, { jobId: opened.jobId, file, by, lines });
+      await raiseUnassigned(scope, { jobId: opened.jobId, reason: 'offers_ran_out', by, at: NOW });
+      return opened.jobId;
+    });
+    const view = await home();
+    const listed = view.proposals.find((proposal) => 'jobId' in proposal && proposal.jobId === jobId);
+    expect(listed).toMatchObject({ title: lines.map((line) => line.title).join('; ') });
+  });
+
+  it('lists a follow-up the desk sent, however many other messages were recorded after it', async () => {
+    const message = (key: string, sender: string, at: Date) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: by,
+          subjectId: seeded.first.outboundTurnId,
+          jobId: seeded.first.jobId,
+          payload: {
+            conversationId: seeded.first.conversationId,
+            direction: 'outbound',
+            channel: 'whatsapp',
+            sender,
+          },
+          idempotencyKey: `desk-home-message:${key}`,
+          occurredAt: at,
+        }),
+      );
+    const chase = await message('chase', 'system.quote_followup', ago(30));
+    for (let reply = 0; reply <= HOME_DONE_LIMIT * 4; reply += 1)
+      await message(`reply-${reply}`, 'agent.desk', ago(20));
+    expect((await home()).done).toContainEqual(expect.objectContaining({ id: chase.id, kind: 'chased' }));
   });
 });

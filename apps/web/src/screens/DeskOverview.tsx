@@ -148,7 +148,7 @@ export function DeskOverview() {
         onHandyman={(partyId) => openNote({ kind: 'handyman', partyId })}
       />
     ),
-    activity: () => <ActivityPanel view={home.data} now={now} />,
+    activity: () => <ActivityPanel home={home} now={now} />,
   };
 
   const card = note ? (
