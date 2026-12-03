@@ -515,9 +515,8 @@ describe('the job card: his times, the last slide of a job nobody has booked', (
     expect(slide).toHaveTextContent('Bathroom floor and door');
     expect(quoteLines(slide)).toEqual(['Tile the floorHandy said 3h2h', 'Hang the door1h 30m']);
     expect(slide.querySelector('.fj-quote-sum')).toHaveTextContent('Your time for the job3½ hours');
-    expect(within(slide).getByRole('note')).toHaveTextContent(
-      'Not booked yet. If the customer books it, we will message the handymen who can take it.',
-    );
+    expect(within(slide).getByRole('note')).toHaveTextContent('Not booked yet.');
+    expect(slide).not.toHaveTextContent(/message the handymen/);
     // No handyman prices a job: no pay to set, no day, no free extra, and nothing to slide.
     expect(slide).not.toHaveTextContent('£114');
     expect(within(slide).queryByRole('slider')).toBeNull();

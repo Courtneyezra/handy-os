@@ -264,7 +264,7 @@ export function TimesSlide({
         </button>
       ) : (
         <p className="fj-fix" role="note">
-          Not booked yet. If the customer books it, we will message the handymen who can take it.
+          Not booked yet.
         </p>
       )}
     </div>
