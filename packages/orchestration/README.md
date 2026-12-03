@@ -138,7 +138,8 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 ## Extra work and a handyman running late
 
 **Extra work never moves the visit under way** (`job-progress.ts`; where it goes is scheduling's
-`placeExtraWork`). When the visit cannot hold it, or too little of today is left for it, only the
+`placeExtraWork`). A morning visit may run on into an afternoon that holds nothing else, and the day
+is then held in full. When the visit cannot hold it, or too little of today is left for it, only the
 extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
 that day and part of the day on the text and the page before they answer; an answer to a visit that
 has since changed is refused, and nothing is accepted while there is no free day in the next four

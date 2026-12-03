@@ -27,6 +27,7 @@ import { capacityOverDays, heldExtraVisits, takenMinutes } from './resolver';
 import {
   dayHalves,
   dayShare,
+  halfCapacity,
   minuteOfDay,
   SLOT_CAPACITY_MIN,
   SLOT_TIMES,
@@ -516,7 +517,8 @@ export async function bookingFits(
     capacities.length === 0 ||
     !capacities.every((capacity) =>
       booking.slot === 'full_day'
-        ? dayFits(capacity, booking.minutes)
+        ? // A morning grown into a full day can be short, and still needs both halves.
+          dayFits(capacity, Math.max(booking.minutes, SLOT_CAPACITY_MIN.am + 1))
         : capacity.freeMinutes[booking.slot] >= booking.minutes,
     )
   )
@@ -861,14 +863,6 @@ export class BookingNotConfirmedError extends Error {
   }
 }
 
-/** The diary cannot take the work where it was asked for. */
-export class NoDayError extends Error {
-  constructor(readonly bookingId: string) {
-    super(`no day in the diary can take booking ${bookingId}`);
-    this.name = 'NoDayError';
-  }
-}
-
 export interface RewalkResult {
   bookingId: string;
   day: string;
@@ -881,9 +875,10 @@ export interface RewalkResult {
 
 /**
  * The part of the day a visit takes once it is `minutes` long, on the days it already has, or null
- * when they cannot hold it. A visit never changes day or start to grow: a morning may run on into a
- * free afternoon, and an afternoon has nowhere to go. On a day of the visit that is today, the added
- * work starts no earlier than now or the visit's booked end, and must finish inside that part.
+ * when they cannot hold it. A visit never changes day or start to grow: a morning may run on into
+ * the afternoon, becoming a full day, when the rest of the day holds nothing else, and an afternoon
+ * has nowhere to go. On a day of the visit that is today, the added work starts no earlier than now
+ * or the visit's booked end, and must finish inside that part.
  */
 export async function stretchedSlot(
   scope: BusinessScope,
@@ -938,11 +933,11 @@ export async function stretchedSlot(
     const day = ahead[0]!;
     const capacity = on.get(day)!;
     if (capacity.freeMinutes[visit.slot] >= minutes && clockLeft(day, visit.slot) >= added) return visit.slot;
-    return visit.slot === 'am' &&
-      minutes > SLOT_CAPACITY_MIN.am &&
-      minutes <= SLOT_CAPACITY_MIN.full_day &&
-      dayFits(capacity, minutes) &&
-      clockLeft(day, 'full_day') >= added
+    if (visit.slot !== 'am') return null;
+    const room = halfCapacity(capacity.window);
+    const { am, pm } = capacity.freeMinutes;
+    // A full day takes both halves, so another job in either would be pushed back by this one.
+    return am === room.am && pm === room.pm && minutes <= am + pm && clockLeft(day, 'full_day') >= added
       ? 'full_day'
       : null;
   }
@@ -955,14 +950,16 @@ export async function stretchedSlot(
 }
 
 /**
- * Give a confirmed booking a new length where it is: its days and its start stand. `NoDayError` when
- * those days cannot hold it. The row change is `booking.moved`, because the diary changed.
+ * Give a confirmed booking a new length where it is: its days and its start stand, and `slot` is the
+ * part of the day `stretchedSlot` found it takes at that length, with the diary locked since. The
+ * row change is `booking.moved`, because the diary changed.
  */
 export async function rewalkBooking(
   scope: BusinessScope,
   input: {
     bookingId: string;
     minutes: number;
+    slot: SlotType;
     by: Actor;
     /** What changed it, the same when the same change is retried: the accepted extra work's id. */
     cause: string;
@@ -981,9 +978,7 @@ export async function rewalkBooking(
   if (booking.minutes === input.minutes)
     return { ...stands, slot: booking.slot, minutes: booking.minutes, moved: false };
 
-  await lockDiary(scope, booking.contractorPartyId);
-  const slot = await stretchedSlot(scope, { ...booking, bookingId: booking.id }, input.minutes, now);
-  if (!slot) throw new NoDayError(booking.id);
+  const { slot } = input;
   await scope.tx
     .update(bookings)
     .set({ slot, minutes: input.minutes })

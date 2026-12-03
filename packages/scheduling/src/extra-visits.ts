@@ -78,11 +78,13 @@ export async function placeExtraWork(
     days: booking.days,
     slot: booking.slot,
     minutes: booking.minutes,
+    startsAt: booking.startsAt,
   };
   const visits = [
     main,
     ...(await extraVisitsOfJob(scope, input.jobId)).map(({ extraWorkId, ...rest }) => ({
       visit: { extraWorkId },
+      startsAt: null,
       ...rest,
     })),
   ];
@@ -113,6 +115,7 @@ export async function placeExtraWork(
         days: current.days,
         slot: current.slot,
         minutes: current.minutes,
+        startsAt: current.startsAt,
       },
       minutes,
       now,
@@ -162,7 +165,13 @@ export async function growVisit(
   if ('bookingId' in place.visit) {
     await rewalkBooking(
       scope,
-      { bookingId: place.visit.bookingId, minutes: place.minutes, by: input.by, cause: input.cause },
+      {
+        bookingId: place.visit.bookingId,
+        minutes: place.minutes,
+        slot: place.slot,
+        by: input.by,
+        cause: input.cause,
+      },
       now,
     );
     return;

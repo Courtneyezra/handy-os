@@ -9,8 +9,8 @@
  *
  * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held until a time,
  * then booked, and the resolver takes both off what a day can offer. Extra work the customer accepts
- * never moves the visit under way: `placeExtraWork` keeps it there (`rewalkBooking`, which only
- * changes a length) or gives the extra alone a later visit. A customer date change holds a proposed
+ * never moves the visit under way: `placeExtraWork` keeps it there (`rewalkBooking`, which
+ * never changes a day or a start) or gives the extra alone a later visit. A customer date change holds a proposed
  * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
  * late fee and the queued handyman notice commit with the move. A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
@@ -48,7 +48,6 @@ export {
   loadJobBooking,
   lockDiary,
   lockedBooking,
-  NoDayError,
   openMoveOf,
   recordImportedBooking,
   releaseHold,
