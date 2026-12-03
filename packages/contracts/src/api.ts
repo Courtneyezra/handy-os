@@ -2132,7 +2132,7 @@ export const QuotePageView = z.object({
   heroImageSrcSet: z.string().min(1).max(2000).optional(),
   /**
    * Examples of the kind of work the business does, curated by the business (`quoting.work_gallery`).
-   * They are illustrations: the page labels them as examples and never ties one to the handyman.
+   * The page puts no label on a tile and never ties one to the handyman.
    * Each `url` is this link's own address for the file. Absent while the gallery is empty.
    */
   workGallery: z
@@ -2141,13 +2141,19 @@ export const QuotePageView = z.object({
         url: z.url({ protocol: /^https?$/ }),
         media: z.enum(WORK_EXAMPLE_MEDIA),
         caption: z.string().min(1).max(80),
-        /** The business's own work, not an illustration: labelled as its work. Absent for an example. */
+        /** The business's own work, not an illustration: a video so marked is a reel. Absent for an example. */
         real: z.literal(true).optional(),
         /**
          * A video's first frame as a web-sized still, at this link's cacheable image address. Absent
          * for a photo, and for a video whose poster has not been made: the page then paints a dark card.
          */
         posterUrl: z.url({ protocol: /^https?$/ }).optional(),
+        /**
+         * A video's short muted preview clip, this link's own address for it
+         * (`QUOTE_PAGE_ROUTES.workPreview`). Absent for a photo, and for a video that has none: its
+         * card then moves with `url`.
+         */
+        previewUrl: z.url({ protocol: /^https?$/ }).optional(),
       }),
     )
     .min(1)
@@ -2488,6 +2494,11 @@ export const QUOTE_PAGE_ROUTES = {
    * for a photo with no web-sized copy.
    */
   workExample: '/public/v1/quotes/:token/work/:documentId',
+  /**
+   * GET: a gallery video's muted preview clip. Redirects to a short-lived signed read of it; 404
+   * when the video is not in the gallery or has no clip. The page's `workGallery[].previewUrl`.
+   */
+  workPreview: '/public/v1/quotes/:token/work/:documentId/preview',
   /**
    * GET: one web-sized copy (WebP) of a picture the page shows: its hero, a gallery example or
    * video poster, the handyman's face or one of his scenes, or a team member's face. `:sha256` is

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IMAGE_VARIANT_NAMES, type ImageVariantName } from './image-variants';
+import { COPY_NAMES, type CopyName } from './image-variants';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -583,14 +583,14 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ durability: z.literal('stored') }),
   },
   /**
-   * Web-sized copies of a photo were made and stored beside it (`documents.image_variants`): the
-   * names made. The original is kept as it was.
+   * Web-sized copies of an uploaded file were made and stored beside it
+   * (`documents.image_variants`): the names the row holds. The original is kept as it was.
    */
   'document.variants_made': {
     subject: 'documents',
     version: 1,
     payload: z.strictObject({
-      variants: z.array(z.enum(IMAGE_VARIANT_NAMES as [ImageVariantName, ...ImageVariantName[]])).min(1),
+      variants: z.array(z.enum(COPY_NAMES as [CopyName, ...CopyName[]])).min(1),
     }),
   },
   'conversation.opened': { subject: 'conversations', version: 1, payload: z.strictObject({ partyId: id }) },

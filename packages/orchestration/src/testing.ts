@@ -206,6 +206,8 @@ export async function sampleVideo(
   height = 640,
   seconds = 2,
   pattern: 'testsrc2' | 'smptebars' | 'rgbtestsrc' = 'testsrc2',
+  /** Add a tone, as a phone's clip carries sound. */
+  tone = false,
 ): Promise<Uint8Array | null> {
   const { execFile } = await import('node:child_process');
   const { mkdtemp, readFile, rm } = await import('node:fs/promises');
@@ -220,6 +222,7 @@ export async function sampleVideo(
         [
           ...['-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi'],
           ...['-i', `${pattern}=size=${width}x${height}:rate=24:duration=${seconds}`],
+          ...(tone ? ['-f', 'lavfi', '-i', `sine=frequency=440:duration=${seconds}`] : []),
           ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-movflags', '+faststart'],
           out,
         ],
