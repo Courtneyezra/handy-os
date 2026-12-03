@@ -2965,7 +2965,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           jobId: standing.jobId,
           byPartyId: standing.customerPartyId,
           extraWorkId: parsed.data.extraWorkId,
-          ...(decision === 'accept' ? { shownLaterDay: parsed.data.laterDay ?? null } : {}),
+          ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
         },
         deps.notices,
       );

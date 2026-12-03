@@ -259,6 +259,8 @@ export async function reportProgress(
   notices?: GateDeps | null,
 ): Promise<ProgressResult> {
   const plan = await withBusiness(db, context, async (scope) => {
+    // The job before its booking, the order a date change takes them in: the other way round deadlocks.
+    await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     requireBooked(job);
     if (!(await serviceAddressOf(scope, input.jobId)))
@@ -915,10 +917,10 @@ export async function acceptExtraWork(
     byPartyId: string;
     extraWorkId?: string;
     /**
-     * The later day the person answering was shown, or null when they were shown none. The diary
+     * The later visit the person answering was shown, or null when they were shown none. The diary
      * may have changed since: another answer is refused. Left out, nothing was shown to hold it to.
      */
-    shownLaterDay?: string | null;
+    shownLater?: { day: string; slot: SlotType } | null;
   },
   notices?: GateDeps | null,
 ): Promise<ExtraWorkResult> {
@@ -970,7 +972,8 @@ export async function acceptExtraWork(
     });
     if (!place) throw new JobCommandError('no_day');
     const later = place.kind === 'later' ? place : null;
-    if (input.shownLaterDay !== undefined && input.shownLaterDay !== (later?.day ?? null))
+    const shown = input.shownLater;
+    if (shown !== undefined && (shown?.day !== later?.day || shown?.slot !== later?.slot))
       throw new JobCommandError('visit_changed');
     if (place.kind === 'current')
       await growVisit(scope, { jobId: input.jobId, place, by: actor, cause: open.id }, now);

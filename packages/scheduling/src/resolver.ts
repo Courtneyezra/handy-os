@@ -158,8 +158,9 @@ export async function takenMinutes(
  * The later extra-work visits that stand in a handyman's diary. One stands while its job's booking
  * is confirmed with him and the work is not reported done, so a cancelled, finished or reassigned
  * job frees or moves its days with nothing else to write.
+ * Left without a handyman, every diary's.
  */
-export async function heldExtraVisits(scope: BusinessScope, contractorPartyId: string) {
+export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: string) {
   const rows = await scope.tx
     .select({
       extraWorkId: extraWork.id,
@@ -183,7 +184,7 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId: s
     .where(
       and(
         eq(extraWork.businessId, scope.businessId),
-        eq(bookings.contractorPartyId, contractorPartyId),
+        contractorPartyId ? eq(bookings.contractorPartyId, contractorPartyId) : undefined,
         isNotNull(extraWork.visitDays),
         notInArray(jobs.stage, ['verifying', 'done', 'closed', 'cancelled']),
       ),

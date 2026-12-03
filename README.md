@@ -446,8 +446,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Who.** The homeowner. She gets the link in the thread within a minute of the handyman sending it.
 - **Shown.** What was found, in his words, with a photo. The new fixed price, the previous price, and
   the extra as its own line, marked new. The deposit she has already paid, and the balance if she says yes.
-  Where the visit booked cannot hold the extra, the later day only the extra would get; the visit
-  already agreed never moves.
+  Where the visit booked cannot hold the extra, the later day and part of the day only the extra would
+  get; the visit already agreed never moves.
 - **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the job thread).
 - **Empty.** Not used. The page is the revision.
 - **Loading.** The new total is being prepared. The old quote remains the one she can still see until the new one is ready (ruling 243).
@@ -733,7 +733,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Who.** The handyman, from S8-A.
 - **Shown.** How late: 15, 30 or 60 minutes, or more (90 minutes to 4 hours).
 - **Actions.** One tap on how late. Each of today's customers from this visit on is told their new
-  arrival time. A later visit that no longer fits his hours is sent the date picker with no fee.
+  arrival time, moved only by the delay that reaches it: a gap in his day takes lateness up. A later
+  visit that no longer fits his hours is sent the date picker with no fee.
 - **Done.** He sees how many are being told and how many are being offered another day.
 - **Error.** Nobody has been told. He can tap again.
 - **Rules.** The visit he is on is never moved. The same tap again sends nothing more. See

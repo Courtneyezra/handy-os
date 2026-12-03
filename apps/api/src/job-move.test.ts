@@ -12,6 +12,8 @@
  * And a handyman running late (the accepted plan for late jobs: no customer waits without knowing):
  * a later visit that no longer fits his day gets the same picker by itself, free.
  *
+ * And extra work given a later visit of its own: a visit nobody's list may leave out.
+ *
  * Driven as Ben drives it, through `POST /v1/desk/jobs/:jobId/move`, on a job a customer really
  * booked and paid a deposit for on the quote page. An embedded Postgres, the fake payment provider
  * and fake channels: nothing is sent to anybody, and everyone here is invented.
@@ -23,6 +25,9 @@ import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  DeskBriefView,
+  DeskHomeView,
+  HandymanWorkView,
   JobEventTimeline,
   JobSheet,
   MoveJobResult,
@@ -54,6 +59,8 @@ import {
   assignLead,
   claimJob,
   PicksRefusal,
+  proposeExtraWork,
+  reportProgress,
   runDayMove,
   sendLateNotice,
   vetHandyman,
@@ -139,12 +146,12 @@ beforeEach(async () => {
         ben: {
           provider: 'clerk',
           subject: seeded.first.operatorLogin.subject,
-          expiresAt: new Date(NOW.getTime() + 24 * 3_600_000),
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
         },
         dave: {
           provider: 'clerk',
           subject: 'user_dave_example',
-          expiresAt: new Date(NOW.getTime() + 24 * 3_600_000),
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
         },
       }),
       clerkWebhookSigningSecret: null,
@@ -1123,5 +1130,55 @@ describe('running three hours late with a paid afternoon to follow', () => {
       headers: as('ben'),
     });
     expect(response.status).toBe(400);
+  });
+});
+
+describe('extra work given a later visit', () => {
+  const read = async (path: string, who: 'ben' | 'dave') => {
+    const response = await app.request(`${API}${path}`, { headers: as(who) });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+
+  // The accepted plan: only the extra work gets a later day, with the same handyman.
+  it('is on the handyman’s Work list, Ben’s home and the 8am count as well as in the diary', async () => {
+    const job = await booked();
+    await inside((scope) =>
+      linkLogin(scope, { partyId: job.sam, provider: 'clerk', subject: 'user_dave_example', by: TEST }),
+    );
+    clock = WED_NINE;
+    const notices = { providers, now: () => clock };
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId: job.jobId, byPartyId: job.sam, step }, notices);
+    await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId: job.jobId,
+        byPartyId: job.sam,
+        line: { title: 'Rehang the shed door', category: 'general_fixing', minutes: 360 },
+      },
+      { ...notices, quoteLinkUrl: () => `${WEB}${quoteLinkPath(job.token)}` },
+    );
+    const shown = (await page(job.token)).extraWork!;
+    const accepted = await customerPost('acceptExtraWork', job.token, {
+      extraWorkId: shown.extraWorkId,
+      later: shown.later,
+    });
+    expect(accepted.status).toBe(200);
+    const later = shown.later!;
+    expect(later.day > WED).toBe(true);
+
+    // 9am on the later day, the booked Wednesday behind him.
+    clock = new Date(`${later.day}T09:00:00Z`);
+    const work = HandymanWorkView.parse(await read(API_ROUTES.handymanWork.path, 'dave'));
+    expect(work.booked.find((card) => card.jobId === job.jobId)?.extraVisits).toEqual([
+      { days: [later.day], slot: later.slot },
+    ]);
+    const home = DeskHomeView.parse(await read(API_ROUTES.deskHome.path, 'ben'));
+    const rows = home.team.find((card) => card.partyId === job.sam)!.customers;
+    expect(rows.find((row) => row.jobId === job.jobId)?.bookedDay).toBe(later.day);
+    const brief = DeskBriefView.parse(await read(API_ROUTES.deskBrief.path, 'ben'));
+    expect(brief.lines).toContain('1 job is on today, and every one has a handyman.');
   });
 });

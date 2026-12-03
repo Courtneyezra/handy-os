@@ -45,8 +45,9 @@ tracker and the web form:
   been sent appear **With Handy**, open quote review, and do not count as needing the handyman.
   The glance line combines the open-offer and quote-check count with a job booked today, when present,
   even when nothing needs his response. Today uses actual booked days in UK time, including later days
-  of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
-  day and show a date badge, arrival slot and area; missing booking times say they are to be confirmed.
+  of a multi-day booking without treating gaps as booked days, and the later visit extra work was
+  given. Booked cards are ordered by the visit they show (today's, else the next one ahead) and show
+  its date badge, arrival slot and area; missing booking times say they are to be confirmed.
   Other cards show a customer-photo thumbnail when readable.
   A quote to check is a yellow-edged card, **Your quote to {customer} is drafted**, with the job, how
   many jobs it has, the area and what he would earn; it opens the quote check, and a confirmed send

@@ -24,8 +24,17 @@ import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { dayFits, daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays, heldExtraVisits, takenMinutes } from './resolver';
-import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
-import { daysBetween, isDay, ukDay, ukInstant, weekdayOf } from './uk-time';
+import {
+  dayHalves,
+  dayShare,
+  minuteOfDay,
+  SLOT_CAPACITY_MIN,
+  SLOT_TIMES,
+  slotOpens,
+  type DayWindow,
+  type SlotType,
+} from './slot-times';
+import { daysBetween, isDay, ukDay, ukInstant, ukParts, weekdayOf } from './uk-time';
 
 const { bookings, events, tasks } = schema;
 
@@ -873,7 +882,8 @@ export interface RewalkResult {
 /**
  * The part of the day a visit takes once it is `minutes` long, on the days it already has, or null
  * when they cannot hold it. A visit never changes day or start to grow: a morning may run on into a
- * free afternoon, and an afternoon has nowhere to go.
+ * free afternoon, and an afternoon has nowhere to go. On a day of the visit that is today, the added
+ * work starts no earlier than now or the visit's booked end, and must finish inside that part.
  */
 export async function stretchedSlot(
   scope: BusinessScope,
@@ -882,6 +892,8 @@ export async function stretchedSlot(
     days: readonly string[];
     slot: SlotType;
     minutes: number;
+    /** Its own start on its first day, where one is kept. */
+    startsAt?: Date | null;
     /** Which place in the diary is the visit itself. */
     bookingId?: string;
     extraWorkId?: string;
@@ -907,25 +919,39 @@ export async function stretchedSlot(
     now,
   );
   const on = new Map(capacities.map((capacity) => [capacity.day, capacity]));
+  const added = minutes - visit.minutes;
+  /** The minutes of the clock left for more work on `day` before `slot` ends there. */
+  const clockLeft = (day: string, slot: SlotType): number => {
+    if (day !== today) return Infinity;
+    const window = on.get(day)!.window;
+    const kept = visit.startsAt && ukDay(visit.startsAt) === day ? ukParts(visit.startsAt) : null;
+    const start = kept ? kept.hour * 60 + kept.minute : slotOpens(visit.slot, window);
+    const clock = ukParts(now);
+    const from = Math.max(clock.hour * 60 + clock.minute, start + dayShare(visit, day));
+    const end =
+      slot === 'full_day'
+        ? minuteOfDay(window?.endTime || SLOT_TIMES.full_day.end)
+        : (dayHalves(window)[slot]?.end ?? minuteOfDay(SLOT_TIMES[slot].end));
+    return end - from;
+  };
   if (visit.slot !== 'full_day') {
-    const capacity = on.get(ahead[0]!)!;
-    if (capacity.freeMinutes[visit.slot] >= minutes) return visit.slot;
+    const day = ahead[0]!;
+    const capacity = on.get(day)!;
+    if (capacity.freeMinutes[visit.slot] >= minutes && clockLeft(day, visit.slot) >= added) return visit.slot;
     return visit.slot === 'am' &&
       minutes > SLOT_CAPACITY_MIN.am &&
       minutes <= SLOT_CAPACITY_MIN.full_day &&
-      dayFits(capacity, minutes)
+      dayFits(capacity, minutes) &&
+      clockLeft(day, 'full_day') >= added
       ? 'full_day'
       : null;
   }
   const spare = ahead.reduce((sum, day) => {
     const free = on.get(day)!.freeMinutes;
-    const planned = Math.min(
-      SLOT_CAPACITY_MIN.full_day,
-      Math.max(0, visit.minutes - SLOT_CAPACITY_MIN.full_day * visit.days.indexOf(day)),
-    );
-    return sum + Math.max(0, free.am + free.pm - planned);
+    const room = Math.min(free.am + free.pm - dayShare(visit, day), clockLeft(day, 'full_day'));
+    return sum + Math.max(0, room);
   }, 0);
-  return minutes - visit.minutes <= spare ? 'full_day' : null;
+  return added <= spare ? 'full_day' : null;
 }
 
 /**

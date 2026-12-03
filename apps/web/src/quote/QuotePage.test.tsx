@@ -174,8 +174,8 @@ function renderQuote(
       harness.cancels += 1;
       return next();
     },
-    acceptExtraWork: async ({ extraWorkId, laterDay }) => {
-      harness.answers.push(`accept:${extraWorkId}${laterDay ? ` on ${laterDay}` : ''}`);
+    acceptExtraWork: async ({ extraWorkId, later }) => {
+      harness.answers.push(`accept:${extraWorkId}${later ? ` on ${later.day} ${later.slot}` : ''}`);
       if (options.answerFail) throw options.answerFail;
       return next();
     },
@@ -643,7 +643,7 @@ describe('the customer’s quote', () => {
       later: { day: '2026-10-14', slot: 'am' as const },
       noDay: false,
       says: 'It does not fit the visit already booked, which stays as it is. Only the extra work would be done on Wed 14 Oct, morning, by Sam.',
-      answers: [`accept:${EXTRA_ID} on 2026-10-14`],
+      answers: [`accept:${EXTRA_ID} on 2026-10-14 am`],
     },
     {
       name: 'offers no yes for extra work there is no free day for',

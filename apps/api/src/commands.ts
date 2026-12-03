@@ -231,7 +231,7 @@ async function answered(request: Request): Promise<{ extraWorkId?: string }> {
 export async function acceptOrRaiseBelowPaid(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; extraWorkId?: string; shownLaterDay?: string | null },
+  input: Parameters<typeof acceptExtraWork>[2],
   notices?: GateDeps | null,
 ) {
   try {

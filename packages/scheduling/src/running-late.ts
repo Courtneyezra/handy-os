@@ -1,13 +1,14 @@
 /**
- * What a handyman running late does to the rest of his day. The visit he is on is never moved. Each
- * later one starts when he can get to it, the work before it done end to end, and no earlier than it
- * was booked; it fits when its work then ends inside his working hours. A visit that does not fit
- * takes no time from the ones after it.
+ * What a handyman running late does to the rest of his day. The visit he is on is never moved. The
+ * rest of the day is walked twice, with the lateness and without it, each visit starting when he can
+ * get to it, the work before it done end to end, and no earlier than it was booked. A later visit is
+ * delayed by the difference, so a gap before it absorbs lateness. A delayed visit fits when its work
+ * still ends inside his working hours; one that does not takes no time from the ones after it.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { capacityOverDays, heldExtraVisits, standingWeek } from './resolver';
-import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type SlotType } from './slot-times';
+import { dayShare, minuteOfDay, SLOT_TIMES, slotOpens, type SlotType } from './slot-times';
 import { ukDay, ukParts, weekdayOf } from './uk-time';
 
 const { bookings, events, jobs } = schema;
@@ -18,7 +19,7 @@ export interface LateVisit {
   bookingId: string;
   /** The day is one the booking holds, not a later visit for extra work. */
   booked: boolean;
-  /** How far the arrival window the customer was sold moves. */
+  /** How far the arrival window the customer was sold moves: the delay that reaches this visit. */
   shiftMinutes: number;
   fits: boolean;
   /** He has already tapped that he arrived there today. */
@@ -36,11 +37,6 @@ interface Today {
 
 const ENDED: ReadonlySet<string> = new Set(['verifying', 'done', 'closed', 'cancelled']);
 
-const minuteOfDay = (time: string): number => {
-  const [hour = 0, minute = 0] = time.split(':').map(Number);
-  return hour * 60 + minute;
-};
-
 /**
  * Today's visits from the one he is reporting on, in the order he reaches them. Empty when that job
  * has no visit of his today.
@@ -55,16 +51,7 @@ export async function lateDay(
   const [capacity] = await capacityOverDays(scope, { contractorPartyId, from: day, days: 1 }, now);
   const window =
     capacity?.window ?? (await standingWeek(scope, contractorPartyId)).publishableDays.get(weekdayOf(day));
-  const halves = dayHalves(window);
-  const opens = (slot: SlotType) =>
-    halves[slot === 'pm' ? 'pm' : 'am']?.start ?? minuteOfDay(SLOT_TIMES[slot].start);
   const closes = minuteOfDay(window?.endTime || SLOT_TIMES.full_day.end);
-  /** The minutes of a visit's work that fall on today, filled a full day at a time. */
-  const todaysShare = (visit: { days: string[]; minutes: number }) =>
-    Math.min(
-      SLOT_CAPACITY_MIN.full_day,
-      Math.max(0, visit.minutes - SLOT_CAPACITY_MIN.full_day * visit.days.indexOf(day)),
-    );
 
   const rows = await scope.tx
     .select({ booking: bookings, stage: jobs.stage, closedAt: jobs.closedAt })
@@ -94,8 +81,8 @@ export async function lateDay(
       start:
         booking.startsAt && ukDay(booking.startsAt) === day
           ? ukParts(booking.startsAt).hour * 60 + ukParts(booking.startsAt).minute
-          : opens(booking.slot),
-      minutes: todaysShare(booking),
+          : slotOpens(booking.slot, window),
+      minutes: dayShare(booking, day),
     }));
   for (const visit of await heldExtraVisits(scope, contractorPartyId))
     if (visit.days.includes(day))
@@ -104,8 +91,8 @@ export async function lateDay(
         bookingId: visit.bookingId,
         booked: false,
         slot: visit.slot,
-        start: opens(visit.slot),
-        minutes: todaysShare(visit),
+        start: slotOpens(visit.slot, window),
+        minutes: dayShare(visit, day),
       });
 
   const current = today.find((visit) => visit.jobId === input.jobId);
@@ -126,14 +113,18 @@ export async function lateDay(
     fits,
     arrived: arrived.has(jobId),
   });
-  let free = current.start + lateMinutes + current.minutes;
+  let onTime = current.start + current.minutes;
+  let free = onTime + lateMinutes;
   return [
     visit(current, lateMinutes, true),
     ...later.map((next) => {
+      const due = Math.max(next.start, onTime);
       const begins = Math.max(next.start, free);
-      const fits = begins + next.minutes <= closes;
+      const delay = Math.max(0, begins - due);
+      const fits = delay === 0 || begins + next.minutes <= closes;
+      onTime = due + next.minutes;
       if (fits) free = begins + next.minutes;
-      return visit(next, Math.max(lateMinutes, begins - next.start), fits);
+      return visit(next, delay, fits);
     }),
   ];
 }

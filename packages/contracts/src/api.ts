@@ -493,6 +493,10 @@ export const AssignedJobCard = JobCard.extend({
   /** Actual booked days; gaps are not booked. Use membership for today's work. */
   bookingDays: z.array(z.iso.date()).optional(),
   bookingSlot: z.enum(DIARY_SLOTS).optional(),
+  /** The later visits accepted extra work was given, beside the booking; absent when there is none. */
+  extraVisits: z
+    .array(z.object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }))
+    .optional(),
 });
 export type AssignedJobCard = z.infer<typeof AssignedJobCard>;
 
@@ -2293,11 +2297,12 @@ export type QuotePageView = z.infer<typeof QuotePageView>;
 
 /**
  * The customer's answer to the extra work the page showed them, named by its id. Accepting names
- * the later day the page showed, and nothing when it showed none: a day that has changed is refused.
+ * the later visit the page showed, its day and part of the day, and nothing when it showed none: a
+ * visit that has changed is refused.
  */
 export const QuoteExtraWorkAnswer = z.strictObject({
   extraWorkId: z.uuid(),
-  laterDay: z.iso.date().optional(),
+  later: z.strictObject({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) }).optional(),
 });
 export type QuoteExtraWorkAnswer = z.infer<typeof QuoteExtraWorkAnswer>;
 

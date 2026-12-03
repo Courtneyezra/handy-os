@@ -895,7 +895,7 @@ function ExtraWork({
       decision === 'accept'
         ? client.acceptExtraWork({
             extraWorkId: extra.extraWorkId,
-            ...(extra.later ? { laterDay: extra.later.day } : {}),
+            ...(extra.later ? { later: extra.later } : {}),
           })
         : client.declineExtraWork({ extraWorkId: extra.extraWorkId }),
     onSuccess: (next) => queries.setQueryData(['quote'], next),

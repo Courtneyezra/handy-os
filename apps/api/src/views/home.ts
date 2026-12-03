@@ -137,12 +137,27 @@ interface LiveJob {
   createdAt: Date;
   lead: { partyId: string; assignedAt: Date } | null;
   bookedDay: string | null;
-  /** Every day its confirmed booking takes. */
+  /** Every day its confirmed booking and its later visits for extra work take. */
   bookedDays: string[];
 }
 
-/** Every live job: its title, district, standing, who holds it, and its first booked day. */
-async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
+/**
+ * The days a job is booked on, its later visits for extra work among them. The day it is known by
+ * is the booking's first, until the booking is past and a later visit is ahead.
+ */
+function bookedOn(
+  place: { firstDay: string; days: string[] } | undefined,
+  later: readonly { days: string[] }[],
+  today: string,
+): { bookedDay: string | null; bookedDays: string[] } {
+  if (!place) return { bookedDay: null, bookedDays: [] };
+  const extra = later.flatMap((visit) => visit.days).sort();
+  const next = place.days.some((day) => day >= today) ? undefined : extra.find((day) => day >= today);
+  return { bookedDay: next ?? place.firstDay, bookedDays: [...place.days, ...extra] };
+}
+
+/** Every live job: its title, district, standing, who holds it, and the days it is booked on. */
+async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]> {
   const rows = await scope.tx
     .select({
       jobId: jobs.id,
@@ -195,6 +210,7 @@ async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
       ),
     );
   const placeOf = new Map(places.map((row) => [row.jobId, row]));
+  const later = await heldExtraVisits(scope);
   return rows.map((row) => {
     const lead = leadOf.get(row.jobId);
     return {
@@ -205,8 +221,11 @@ async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
       progress: row.progress,
       createdAt: row.createdAt,
       lead: lead ? { partyId: lead.partyId, assignedAt: lead.assignedAt } : null,
-      bookedDay: placeOf.get(row.jobId)?.firstDay ?? null,
-      bookedDays: placeOf.get(row.jobId)?.days ?? [],
+      ...bookedOn(
+        placeOf.get(row.jobId),
+        later.filter((visit) => visit.jobId === row.jobId),
+        today,
+      ),
     };
   });
 }
@@ -597,7 +616,7 @@ export async function deskHome(
   const queue = await exceptionsQueue(scope, now, extras);
   const handymen = await loadHandymen(scope);
   const names = new Map(handymen.map((handyman) => [handyman.partyId, handyman.name]));
-  const live = await liveJobs(scope);
+  const live = await liveJobs(scope, day);
   const liveById = new Map(live.map((job) => [job.jobId, job]));
   const { byHandyman, bookedPence } = await weeks(
     scope,
