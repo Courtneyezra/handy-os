@@ -80,6 +80,7 @@ import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
+import { useSheetPhase, useStepBack } from './sheetMotion';
 import { YourPhotos } from './YourPhotos';
 import type { PicksModel } from '../picks/model';
 import { trackFailure, useTrackedFailure, type Track } from './track';
@@ -572,11 +573,19 @@ export function ExpressPage({
       : COULD_NOT_PRICE
     : null;
   const shownProblem = problem ?? priceProblem;
+  // The sheet also stays while a wallet payment is under way.
+  const sheet = useSheetPhase(review || Boolean(activeWallet.current));
+  const page = useRef<HTMLDivElement>(null);
+  useStepBack(page, sheet);
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="cq-tw ex-ground">
-        <div className="ex ex-arrive min-h-screen bg-slate-50 font-sans relative text-slate-900">
+      <div className={sheet ? 'cq-tw ex-ground ex-stage' : 'cq-tw ex-ground'}>
+        <div
+          ref={page}
+          className="ex ex-arrive ex-page min-h-screen bg-slate-50 font-sans relative text-slate-900"
+          data-behind={sheet ?? undefined}
+        >
           <StickyHeader business={view.business} skin={shown.skin ?? null} express />
           <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
@@ -848,7 +857,11 @@ export function ExpressPage({
           {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
               link to the privacy notice can be scrolled clear of them. */}
           <div className="h-48 bg-slate-50" aria-hidden="true" />
+        </div>
 
+        {/* Outside the page, which shrinks behind Review and pay: a shrunken page would carry these
+            with it. */}
+        <div className="ex font-sans text-slate-900">
           {!rangeOnly && !activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
@@ -880,8 +893,9 @@ export function ExpressPage({
               noDays={noDays ? { href: noDaysLink } : null}
             />
           )}
-          {(review || activeWallet.current) && (
+          {sheet && (
             <ReviewSheet
+              leaving={sheet === 'leaving'}
               view={view}
               quote={quote}
               state={state}

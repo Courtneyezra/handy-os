@@ -5,7 +5,7 @@
  * Every colour is a design token from @handy-os/ui (tokens.css): the slates, navy, amber, and the
  * quote page's own green and yellow. A tint is the token mixed with transparent, never a new hex.
  * Sizes are the prototype's. Everything that moves stops under prefers-reduced-motion (the block
- * at the end), as the handoff's section 9 asks.
+ * at the end), as the handoff's section 9 asks; Review and pay keeps a short fade there.
  */
 .ex {
   --ex-green: var(--quote-green);
@@ -1113,18 +1113,69 @@ a.ex-book {
   z-index: 70;
   display: flex;
   justify-content: center;
-  background: color-mix(in srgb, var(--slate-900) 70%, transparent);
-  animation: ex-fade 0.25s ease-out both;
+  background: color-mix(in srgb, black 45%, transparent);
+  animation: ex-dim 0.45s ease both;
 }
 .ex-sheet-body {
   width: 100%;
   max-width: 480px;
-  height: 100%;
+  /* The strip left above shows the page stepped back, and a tap on it closes the sheet. */
+  margin-top: calc(44px + env(safe-area-inset-top, 0px));
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
   background: var(--ex-ink);
   color: var(--white);
-  animation: ex-sheet 0.35s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: ex-sheet 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+/* The sheet's parts follow it up one after another. Filled backwards only: a transform held after
+   the end would become the containing block of anything fixed inside a part. */
+.ex-sheet-head,
+.ex-sheet-main > *,
+.ex-sheet-foot {
+  animation: ex-part 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+.ex-sheet-main > * {
+  animation-delay: 0.24s;
+}
+.ex-sheet-main > .ex-visit {
+  animation-delay: 0s;
+}
+.ex-sheet-main > .ex-consent,
+.ex-sheet-main > .ex-receipt {
+  animation-delay: 0.08s;
+}
+.ex-sheet-main > .ex-group,
+.ex-sheet-foot {
+  animation-delay: 0.16s;
+}
+.ex-sheet[data-leaving] {
+  pointer-events: none;
+  animation: ex-undim 0.45s ease both;
+}
+.ex-sheet[data-leaving] .ex-sheet-body {
+  animation: ex-sheet-away 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+/* The page behind: what is on screen of it shrinks about its own middle (sheetMotion.ts measures
+   it), with the dark of the stage around it. */
+.ex-stage {
+  background: var(--slate-900);
+}
+.ex-page[data-behind] {
+  transform-origin: 50% var(--ex-view-mid);
+}
+/* Both lists keep .ex-arrive's fade first: dropped here, it would start again, from nothing, once
+   the sheet had gone. */
+.ex-page[data-behind='open'] {
+  animation:
+    ex-fade 0.6s ease,
+    ex-step-back 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+}
+.ex-page[data-behind='leaving'] {
+  animation:
+    ex-fade 0.6s ease,
+    ex-step-forward 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
 }
 .ex-sheet-head {
   flex-shrink: 0;
@@ -1155,6 +1206,7 @@ a.ex-book {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 16px 16px;
   display: grid;
   grid-auto-rows: max-content;
@@ -1776,6 +1828,55 @@ a.ex-book {
     transform: none;
   }
 }
+@keyframes ex-sheet-away {
+  0% {
+    transform: none;
+  }
+  100% {
+    transform: translateY(100%);
+  }
+}
+@keyframes ex-part {
+  0% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+@keyframes ex-dim {
+  0% {
+    background-color: transparent;
+  }
+}
+@keyframes ex-undim {
+  100% {
+    background-color: transparent;
+  }
+}
+@keyframes ex-fade-away {
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ex-step-back {
+  0% {
+    transform: none;
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 0);
+  }
+  100% {
+    transform: translateY(-8px) scale(0.92);
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 22px);
+  }
+}
+@keyframes ex-step-forward {
+  0% {
+    transform: translateY(-8px) scale(0.92);
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 22px);
+  }
+  100% {
+    transform: none;
+    clip-path: inset(var(--ex-view-top) 0 var(--ex-view-bottom) 0 round 0);
+  }
+}
 @keyframes ex-pop {
   0% {
     opacity: 0;
@@ -1793,6 +1894,8 @@ a.ex-book {
 /*
  * Reduced motion: nothing turns, waves, builds, fades in, sweeps, pulses, slides or pops. The toast
  * still appears and still leaves (the page removes it on a timer), it just does not move or fade.
+ * Review and pay fades in and out briefly instead of sliding, with the page behind it left where it
+ * is.
  */
 @media (prefers-reduced-motion: reduce) {
   .ex-bone,
@@ -1804,8 +1907,12 @@ a.ex-book {
   .ex-nudge,
   .ex-panel,
   .ex-scrim,
-  .ex-sheet,
   .ex-sheet-body,
+  .ex-sheet[data-leaving] .ex-sheet-body,
+  .ex-sheet-head,
+  .ex-sheet-main > *,
+  .ex-sheet-foot,
+  .ex-page[data-behind],
   .ex-booked-tick,
   .ex-booked-tick[data-waiting='true'] {
     animation: none;
@@ -1813,6 +1920,12 @@ a.ex-book {
   }
   .ex-gift-sweep {
     display: none;
+  }
+  .ex-sheet {
+    animation: ex-fade 0.2s ease both;
+  }
+  .ex-sheet[data-leaving] {
+    animation: ex-fade-away 0.2s ease both;
   }
   .ex-bar,
   .ex-gift-tile {
