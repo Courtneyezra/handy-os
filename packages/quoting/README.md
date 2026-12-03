@@ -915,6 +915,13 @@ a listed item or an allowance: it stays on the line and nothing is charged for i
 never priced at nothing in silence: an allowance needs a cost, and a part with neither an item nor an
 estimate is written on its line (`unresolved`) and asked as an open question.
 
+A line with a part we supply keeps diary time for a materials trip: the price writer sets
+`quote_lines.requires_material_collection`, false when the customer supplies every part on the line
+or it has none. A receipt does not count, extra work found on site is not marked, and an answered
+line keeps the mark it was answered with. The mark never reaches a price: the engine's collection fee
+does not read it. [Scheduling](../scheduling/README.md) owns the minutes. Proved by
+`src/agent-quote.test.ts` and `src/price-writer.test.ts`.
+
 The quote agent reads the price list by search (`searchMaterialsCatalogue`) as well as by category.
 The guide band is on labour only (`priceBand` in `@handy-os/domain` leaves the materials in Handy's
 price where they are). `jobMaterialsOf` is what a handyman is shown: materials at cost, never a
