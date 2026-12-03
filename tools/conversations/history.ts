@@ -34,7 +34,7 @@ import { requiredFields } from '@handy-os/domain';
 import type { RealPostgres, SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
 import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { setQuotingSetting } from '@handy-os/quoting';
+import { sendHandyPrice, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, draftTestQuote } from '@handy-os/quoting/testing';
 import { assignLead } from '@handy-os/orchestration';
 import { addDays, setTypedDay } from '@handy-os/scheduling';
@@ -514,7 +514,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     .map((l) => `${l.title}${l.pricePence ? ` £${(l.pricePence / 100).toFixed(2)}` : ''}`)
     .join('; ');
 
-  // ---- the handyman holds the job; Handy's price has already gone to the customer ---------------
+  // ---- the handyman holds the job, and Handy's price goes to the customer ----------------------
   // The runner's handyman takes the job, as a claim makes him its lead. He approves nothing.
   const contractor = business.parties.contractor;
   const [held] = await kit.admin<{ contractor_party_id: string }>(
@@ -528,6 +528,9 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     await withBusiness(kit.db, business, (scope) =>
       assignLead(scope, { jobId, contractorPartyId: contractor, by: partyActor(contractor) }, kit.now()),
     );
+  // `draftTestQuote` queues no send, so the scenario's prices go out here. A draft the quote agent
+  // wrote has gone already, and this leaves it alone.
+  await withBusiness(kit.db, business, (scope) => sendHandyPrice(scope, version.id, kit.now()));
   await kit.settle();
   const [link] = await kit.admin<{ body: string }>(
     `select t.body from turns t join conversations v on v.business_id=t.business_id and v.id=t.conversation_id

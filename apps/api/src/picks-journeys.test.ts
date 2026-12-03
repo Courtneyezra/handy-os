@@ -102,7 +102,7 @@ import {
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
 import { holdSlot, retryBookingConfirmation, setStandingDay, ukDay } from '@handy-os/scheduling';
-import { and, eq, type AnyColumn } from 'drizzle-orm';
+import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { createApp } from './app';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { seedQuoteFixture } from './quote-fixtures';
@@ -1693,13 +1693,30 @@ describe('a paid instant job keeps its day', () => {
         const jobId = probe.jobId;
         const current = (await scoped((scope) => loadQuoteForJob(scope, jobId)))!.current!;
         const lines = (await scoped((scope) => loadQuoteVersion(scope, current.id)))!.lines;
-        // Ben stands behind the price, so a change to it is a revision, not a redraft.
         const stood = await approveOrEditQuote(t.db, business, {
           versionId: current.id,
           byPartyId: business.parties.operator,
           edit: { lines: [{ lineKey: lines[0]!.lineKey, minutes: lines[0]!.minutes + 30 }] },
         });
-        await draftAgentQuote(
+        // Nothing writes a revision now. This one is as the record keeps those left from when
+        // handymen priced: a later draft waiting beside the approved price.
+        const asRecorded = (versionId: string, columns: SQL) =>
+          scoped(async (scope) => {
+            const view = (await loadQuoteVersion(scope, versionId))!;
+            await scope.tx.execute(
+              sql`update quote_versions set ${columns} where business_id = ${scope.businessId} and id = ${versionId}`,
+            );
+            await appendEvent(scope, {
+              type: 'quote.clarified',
+              actor: BY,
+              subjectId: versionId,
+              jobId,
+              payload: { quoteId: view.quoteId, versionNo: view.versionNo },
+              idempotencyKey: `picks-journey:recorded:${versionId}:${randomUUID()}`,
+            });
+          });
+        await asRecorded(stood.versionId, sql`status = 'superseded'`);
+        const left = await draftAgentQuote(
           t.db,
           business,
           {
@@ -1719,11 +1736,16 @@ describe('a paid instant job keeps its day', () => {
             openQuestions: [],
             explanation: 'We will put up your other shelf.',
             flexDays: {},
-            sourceVersionId: stood.versionId,
+            awaitingAnswers: true,
             attemptKey: `picks-journey:revision:${jobId}`,
           },
           new Date(),
         );
+        await asRecorded(
+          left.versionId,
+          sql`status = 'revision', supersedes_version_id = ${stood.versionId}`,
+        );
+        await asRecorded(stood.versionId, sql`status = 'approved'`);
       },
     });
     const versions = () =>
