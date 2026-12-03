@@ -332,22 +332,21 @@ export async function pendingQuoteInputs(
     )
     .orderBy(asc(events.seq));
   const holds = [...new Map(holdRows.map((row) => [row.id, row])).values()];
-  const holdIds = holds.map((hold) => hold.id);
-  const done = holdIds.length
-    ? await scope.tx
-        .select({ id: events.subjectId })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            eq(events.type, 'turn.hold_done'),
-            inArray(events.subjectId, holdIds),
-          ),
-        )
-    : [];
+  const done = await scope.tx
+    .select({ id: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.hold_done'),
+        inArray(
+          events.subjectId,
+          holds.map((hold) => hold.id),
+        ),
+      ),
+    );
   const doneIds = new Set(done.map((row) => row.id));
   const openHolds = holds.filter((hold) => !doneIds.has(hold.id));
-  const openHoldIds = openHolds.map((hold) => hold.id);
   const heldIds = openHolds.flatMap((hold) => (hold.payload as { turnIds: string[] }).turnIds);
   const heldTurns = heldIds.length
     ? await scope.tx
@@ -355,18 +354,19 @@ export async function pendingQuoteInputs(
         .from(turns)
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, heldIds)))
     : [];
-  const selections = openHoldIds.length
-    ? await scope.tx
-        .select({ turnId: events.subjectId, actor: events.actor })
-        .from(events)
-        .where(
-          and(
-            eq(events.businessId, scope.businessId),
-            eq(events.type, 'turn.job_attributed'),
-            inArray(events.subjectId, openHoldIds),
-          ),
-        )
-    : [];
+  const selections = await scope.tx
+    .select({ turnId: events.subjectId, actor: events.actor })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.job_attributed'),
+        inArray(
+          events.subjectId,
+          openHolds.map((hold) => hold.id),
+        ),
+      ),
+    );
   const ownerSelections = new Set(
     selections.filter((row) => row.actor.startsWith('party:')).map((row) => row.turnId),
   );
