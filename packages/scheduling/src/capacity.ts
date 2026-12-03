@@ -14,7 +14,8 @@
  *   6. the standing week opens a day only where somebody vouched for it;
  *   7. his hours are split into a morning and an afternoon (`dayHalves`), each holding what its
  *      length allows, up to a half day;
- *   8. what is already booked, or under a live hold, comes off the half it takes.
+ *   8. what is already booked, or under a live hold, comes off the half it takes, and so does the
+ *      room a newcomer must leave between itself and each job there.
  */
 import { isEnglandBankHoliday } from './bank-holidays';
 import {
@@ -43,10 +44,11 @@ export interface DayCapacity {
   basis: CapacityBasis;
   /** The hours the winning path opens. Absent when no path opens the day. */
   window?: DayWindow;
-  /** The minutes still free in each half of the day. */
+  /** The longest work each half of the day can still take, the room between jobs already left. */
   freeMinutes: Readonly<Record<HalfDay, number>>;
   /** Resolver capacity before bookings, including fully booked days; present on new measurements. */
   availableMinutes?: number;
+  /** The share of it that work is booked or held in: the room between jobs is not work. */
   bookedMinutes?: number;
 }
 
@@ -62,6 +64,8 @@ export interface DayFacts {
   standing?: DayWindow | null;
   /** The minutes of each half already booked, or under a live hold. */
   taken?: Readonly<Record<HalfDay, number>> | null;
+  /** The minutes of each half a newcomer must leave clear between itself and the jobs there. */
+  between?: Readonly<Record<HalfDay, number>> | null;
 }
 
 const NOTHING_FREE: Readonly<Record<HalfDay, number>> = { am: 0, pm: 0 };
@@ -93,12 +97,15 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   const room = halfCapacity(window);
   const freeMinutes = { am: 0, pm: 0 };
   let availableMinutes = 0;
+  let bookedMinutes = 0;
   for (const half of HALF_DAYS) {
-    if (hour < cutoff[half]) availableMinutes += room[half];
     if (hour >= cutoff[half]) continue;
+    availableMinutes += room[half];
     // What is booked or held comes off the half it takes. Diary items of his own come off here too
     // when that table exists (plan 3.5).
-    freeMinutes[half] = Math.max(0, room[half] - (facts.taken?.[half] ?? 0));
+    const taken = Math.min(room[half], facts.taken?.[half] ?? 0);
+    bookedMinutes += taken;
+    freeMinutes[half] = Math.max(0, room[half] - taken - (facts.between?.[half] ?? 0));
   }
   return {
     day,
@@ -107,7 +114,7 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
     window,
     freeMinutes,
     availableMinutes,
-    bookedMinutes: availableMinutes - freeMinutes.am - freeMinutes.pm,
+    bookedMinutes,
   };
 }
 

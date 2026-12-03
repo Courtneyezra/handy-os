@@ -263,6 +263,7 @@ import {
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
+  collectionTripMinutes,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
@@ -1252,7 +1253,9 @@ async function pageBody(
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
-  const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
+  const minutes =
+    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    (await collectionTripMinutes(scope, version));
   // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
   const diary = !payable
     ? NO_DIARY
@@ -1521,6 +1524,7 @@ async function startCheckout(
   );
   const minutes =
     onSiteMinutes(picked.version.lines.filter((line) => accepted.includes(line.lineKey))) +
+    (await collectionTripMinutes(scope, picked.version)) +
     (gift?.minutes ?? 0) +
     (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? [])));
   // The same dates the page offered: kept to the customer's window.
@@ -2070,7 +2074,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       await picksDiary(
         scope,
         jobId,
-        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))),
+        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))) +
+          (await collectionTripMinutes(scope, picked)),
         now,
       ),
       window,
@@ -2834,6 +2839,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
         const minutes =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
+          (await collectionTripMinutes(scope, version)) +
           (gift?.minutes ?? 0) +
           (await optionMinutes(scope, version, adding));
         const { dates, nextWorkingDay } = insideWindow(

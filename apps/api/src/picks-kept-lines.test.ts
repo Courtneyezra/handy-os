@@ -35,10 +35,18 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { judgeInstantPrice, listOwnPrices, loadQuoteForJob, loadQuoteVersion } from '@handy-os/quoting';
-import { addDays, setTypedDay, ukDay } from '@handy-os/scheduling';
+import {
+  addDays,
+  confirmBooking,
+  holdSlot,
+  loadJobBooking,
+  setAvailabilitySetting,
+  setTypedDay,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
-import { createQuotePageRoutes } from './quote-page';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
 const NOW = new Date('2026-10-06T10:00:00Z');
@@ -184,7 +192,20 @@ async function offered(
         body: JSON.stringify(body),
       }),
     );
-  return { fixture, handy, pricePence, view, picks, book, bookInstant };
+  /** The provider's signed webhook saying a checkout's payment went through. */
+  const pay = (payUrl: string) => {
+    const reference = payUrl.split('/').at(-1)!;
+    payments.settlePayment(reference, NOW);
+    const delivery = payments.webhookFor(reference, 'kept-lines-test-secret', NOW);
+    return routes(
+      new Request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        body: delivery.rawBody,
+      }),
+    );
+  };
+  return { fixture, handy, pricePence, view, picks, book, bookInstant, pay };
 }
 
 it('charges a named offer on the lines she keeps, at his price, and records her declined line', async () => {
@@ -581,4 +602,49 @@ it('takes no offer from a handyman who cannot do one of the two ways', async () 
     ),
   );
   await expect(offer).rejects.toMatchObject({ refusal: 'not_eligible' });
+}, 120_000);
+
+// Keeping room in each day: bookings already made stay where they are. A day held for a payment
+// under way was made without the room now asked, so paying for it must not lose it.
+it('keeps the day she is paying for when the room kept between jobs is raised before she pays', async () => {
+  const sam = await vettedSam();
+  const { fixture, bookInstant, pay } = await offered(sam);
+  const day = addDays(ukDay(NOW), 3);
+  const between = (minutes: number) =>
+    withBusiness(t.db, business, (scope) =>
+      setAvailabilitySetting(scope, 'scheduling.between_jobs_minutes', minutes, BY),
+    );
+  await withBusiness(t.db, business, async (scope) => {
+    for (const other of everyone.filter((id) => id !== sam))
+      await vetHandyman(
+        scope,
+        { partyId: other, approved: false, insuredUntil: '2027-11-01', by: BY },
+        new Date(NOW.getTime() + 180_000),
+      );
+  });
+  await between(0);
+  // Another job fills the morning but for exactly the three hours of hers.
+  const neighbour = await seedQuoteFixture(t.db, business, { handyman: sam });
+  await withBusiness(t.db, business, async (scope) => {
+    const held = await holdSlot(
+      scope,
+      { jobId: neighbour.jobId, contractorPartyId: sam, day, slot: 'am', minutes: 60, by: BY },
+      NOW,
+    );
+    await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
+  });
+  const pressed = await bookInstant({ day, slot: 'am', paymentOption: 'deposit_then_balance' });
+  expect(pressed.status).toBe(200);
+  const { payUrl } = QuoteCheckoutStarted.parse(await pressed.json());
+  await between(45);
+
+  expect((await pay(payUrl)).status).toBe(200);
+
+  expect(await withBusiness(t.db, business, (scope) => loadJobBooking(scope, fixture.jobId))).toMatchObject({
+    contractorPartyId: sam,
+    firstDay: day,
+    slot: 'am',
+    status: 'held',
+  });
+  await between(45);
 }, 120_000);

@@ -236,6 +236,7 @@ export {
   scopeReviewLineTitles,
   onSiteMinutes,
   longestPickMinutes,
+  includesCollectionTrip,
   partsAsTimed,
   type DraftedQuote,
   type JobQuote,
