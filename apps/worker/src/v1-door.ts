@@ -48,6 +48,7 @@ import {
   sendHandymanMessage,
   sendMessage,
   setMaskedNumber,
+  HANDYMAN_NOTICE_TEMPLATE,
   USE_THE_APP_CALL_LINE,
   USE_THE_APP_LINE,
 } from '@handy-os/comms';
@@ -448,8 +449,9 @@ const PICKS_JOURNEYS = [
  */
 const PICKS_CAST: Record<string, string> = { Dev: 'Dev Example' };
 
-/** A stand-in ContentSid: the door plays the handymen's job alert template as if Meta had approved it. */
+/** Stand-in ContentSids: the door plays the handymen's templates as if Meta had approved them. */
 const PICKS_ALERT_SID = `HX${'7'.repeat(32)}`;
+const HANDYMAN_NOTICE_SID = `HX${'8'.repeat(32)}`;
 
 type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
 const leadFinal: LeadStep = {
@@ -1398,12 +1400,16 @@ export function createV1Door(
     });
     clock.ms = Date.now();
     const at = now();
-    // The founder has had the handymen's job alert approved and configured its ContentSid.
+    // Without the handyman notice, the one a paid booking sends him outside his WhatsApp window is
+    // held for Ben, and that open card fails the job's completion check.
     await setTestSetting(
       db,
       business,
       APPROVED_TEMPLATE_SETTING,
-      { [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: PICKS_ALERT_SID } },
+      {
+        [PICKS_JOB_ALERT_TEMPLATE]: { approved: true, id: PICKS_ALERT_SID },
+        [HANDYMAN_NOTICE_TEMPLATE]: { approved: true, id: HANDYMAN_NOTICE_SID },
+      },
       at,
     );
     // The picks handyman's masked number joins the pool with him, so it is never a spare business line.
