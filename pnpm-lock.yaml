@@ -423,6 +423,12 @@ importers:
         specifier: ^8.3.2
         version: 8.3.2(@types/node@24.19.1)(esbuild@0.28.2)(jiti@1.21.7)(tsx@4.23.15)(yaml@2.9.1)
 
+  apps/website:
+    dependencies:
+      '@handy-os/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+
   apps/worker:
     dependencies:
       '@dbos-inc/dbos-sdk':

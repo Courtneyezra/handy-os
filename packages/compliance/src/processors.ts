@@ -222,15 +222,17 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the quote page and the app, to see which pages are used. It records a page name for each visit, never a name, address or message. Screen recordings stay off unless a person agrees',
+      'Counting visits to the public website, the quote page and the app, to see which pages are used and bring in work. All three share one PostHog project and one cookie, which tells one visit from another and lets a visitor be followed from the website to a quote. No advertising. Screen recordings stay off unless a person agrees; a website visitor can switch counting off from any page',
     data: [
-      'for every visitor: their IP address, browser details and an anonymous visitor identifier',
-      'for a person who agrees to a screen recording: the screen, with every word and field hidden',
+      'for every visitor: their IP address, browser details, an anonymous visitor identifier and the approximate location PostHog looks up from the connection',
+      'on the website: page address and referrer',
+      'on the quote page and the app: a page name for each visit with ids left out, never a name, address or message',
+      'for a person who agrees to a screen recording on the app: the screen, with every word and field hidden',
     ],
-    location: 'European Union (PostHog Cloud EU)',
+    location: 'United States (PostHog Cloud US); UK International Data Transfer Addendum',
     noTraining: true,
     status: 'in_use',
     agreement:
-      'PostHog DPA; confirm the project is the EU region and that recordings stay off unless a person agrees; the key is set as VITE_POSTHOG_KEY on the web build',
+      "PostHog's data processing agreement, with the UK addendum for the US Cloud project, accepted before the key is set; the website, the quote page and the app use that one project (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; website visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a website visitor who opts out or sends Global Privacy Control or Do Not Track",
   },
 ];

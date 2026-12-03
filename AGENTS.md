@@ -42,6 +42,7 @@ allow.
 | `apps/api`               | Typed routes, auth middleware, webhooks                                                                                                                                                                 | read routes, job commands, the quote page, quote approval, the handyman's thread write, the call command, Ben's resolve and reassign, Clerk, channel, payment and voice webhooks; production server with health and readiness                                                                                                       |
 | `apps/worker`            | The only process that consumes the queue and runs clocks and agents                                                                                                                                     | queue consumer, handyman notices, checkout clocks, the desk's queue with its gate adapter, and a production entry point                                                                                                                                                                                                             |
 | `apps/web`               | Customer pages, the contractor app, the dashboards                                                                                                                                                      | quote approval, the customer's quote page, Ben's desk with the 8am brief, and the founder view with its settings, changed through a preview (the deposit, pay share, service area and cancellation terms after a co-sign); Ben resolves and reassigns from his queue, closes a held message, and keeps each handyman's working days |
+| `apps/website`           | The public website at `handyservices.app`: home, city landings, service and suburb pages, recruiting pages, written as static HTML at build time from the deployment's variables                        | built; PostHog visit counting with an opt-out; the web service serves it by address and passes old customer links to the old app                                                                                                                                                                                                    |
 
 The dependency rule:
 
@@ -51,7 +52,7 @@ The dependency rule:
   `contracts`, and each other.
 - `agents` imports the other packages' services, never `db`: an agent can never reach a table.
 - `telemetry` imports no workspace package; the services, `agents`, `orchestration` and the apps may import it.
-- `apps/*` import packages, never each other. `apps/web` imports only `contracts`, `domain` and `ui`.
+- `apps/*` import packages, never each other. `apps/web` imports only `contracts`, `domain` and `ui`; `apps/website` imports only `contracts`.
 - Every cross-package import is the package's name (`@handy-os/db`) or a subpath its `package.json`
   exports (`@handy-os/db/testing`). Never a path into another package's `src`.
 
