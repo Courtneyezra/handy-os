@@ -94,7 +94,8 @@ Proved by `apps/api/src/picks-kept-lines.test.ts`.
 | His day shows his offers and jobs in visit order with the drive between them, and a customer's hold or confirmed booking (PRD 19)                                                                                                                                                                                                                                                                                                                                                                                                             | `day.ts` `suggestedDay`                                                        | `day.test.ts` ("his suggested day")                                                                                                               |
 
 Forward utilisation counts booked or held minutes against working capacity before bookings are
-deducted, plus accepted work not yet booked, capped at full. Fully booked working days count as full;
+deducted, plus accepted work not yet booked, capped at full. The room the diary keeps between jobs
+is not counted as work. Fully booked working days count as full;
 non-working days and today’s halves past their booking cut-offs are excluded. Unanswered offers do
 not count as work, and handymen with no working capacity in the fortnight are left out of the average.
 See `day.ts` `forwardUtilisation` and the fully booked working-day cases in `day.test.ts`.

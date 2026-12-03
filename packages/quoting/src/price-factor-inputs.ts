@@ -140,11 +140,13 @@ async function utilisationOf(
   let capacity = 0;
   let free = 0;
   for (const day of days) {
-    if (!day.offered) continue;
+    // How full he is, by the work itself: the room a diary keeps between jobs moves no price.
+    const left = (day.availableMinutes ?? 0) - (day.bookedMinutes ?? 0);
+    if (left <= 0) continue;
     const start = minutesOf(day.window?.startTime);
     const end = minutesOf(day.window?.endTime);
     capacity += start != null && end != null && end > start ? end - start : NOMINAL_DAY_MINUTES;
-    free += day.freeMinutes.am + day.freeMinutes.pm;
+    free += left;
   }
   return capacity > 0
     ? Math.min(10_000, Math.max(0, Math.round(((capacity - free) / capacity) * 10_000)))

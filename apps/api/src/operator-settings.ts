@@ -83,7 +83,7 @@ const waitingNotice = (key: string, kind: 'integer' | 'text', about: string): Se
   write: (scope, value, by) => setWaitingNoticeSetting(scope, key, value, by),
 });
 
-/** A diary setting: how long a confirmed week stays open, and when each handyman is asked again. */
+/** A diary setting: the confirmed week and its weekly question, and the minutes kept in a day. */
 const availability = (key: string, kind: 'integer' | 'text', about: string): SettingRule => ({
   key,
   kind,
@@ -286,6 +286,16 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     'the weekday each handyman is asked whether his usual week still stands, 0 Sunday to 6 Saturday (0)',
   ),
   availability('availability.nudge_uk_time', 'text', 'the UK time that question is sent, HH:MM (18:00)'),
+  availability(
+    'scheduling.between_jobs_minutes',
+    'integer',
+    'minutes of drive and spare time a half day keeps between two jobs (45)',
+  ),
+  availability(
+    'scheduling.collection_minutes',
+    'integer',
+    'minutes a job books on top when its price includes a materials collection trip (30)',
+  ),
 ];
 
 function read(kind: ValueKind, key: string, raw: string, blank = false): unknown {

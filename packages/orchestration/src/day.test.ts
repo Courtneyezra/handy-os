@@ -389,7 +389,7 @@ describe('how full his fortnight is', () => {
   /** Monday 12 October 2026, 08:00 in the UK: ten weekdays in the fortnight, no bank holiday. */
   const MONDAY = new Date('2026-10-12T07:00:00Z');
   const WEEK = { startTime: '09:00', endTime: '18:00' };
-  const fortnight = (booked: (day: string) => boolean, now = MONDAY) =>
+  const fortnight = (booked: (day: string) => boolean, now = MONDAY, room = 0) =>
     Array.from({ length: 14 }, (_, i) => {
       const day = addDays('2026-10-12', i);
       const weekend = weekdayOf(day) === 0 || weekdayOf(day) === 6;
@@ -400,7 +400,8 @@ describe('how full his fortnight is', () => {
           blocked: false,
           typed: null,
           standing: weekend ? null : WEEK,
-          taken: booked(day) ? { am: 240, pm: 240 } : null,
+          taken: booked(day) ? { am: room ? 120 : 240, pm: room ? 0 : 240 } : null,
+          between: booked(day) ? { am: room, pm: 0 } : null,
         },
         now,
       );
@@ -427,6 +428,18 @@ describe('how full his fortnight is', () => {
         MONDAY,
       ),
     ).toBe(1);
+  });
+
+  // Keeping room in each day: the room between jobs is not work, so it does not make him fuller.
+  it('counts the work in a day, not the room kept beside it', () => {
+    // Ten working days of eight hours, each holding one two-hour job and 45 minutes kept clear.
+    expect(
+      forwardUtilisation(
+        fortnight(() => true, MONDAY, 45),
+        [],
+        MONDAY,
+      ),
+    ).toBeCloseTo(0.25);
   });
 
   it('does not count a half of today past its cut-off as taken', () => {

@@ -100,6 +100,7 @@ import {
   requeueQuoteFollowUps,
 } from '@handy-os/quoting';
 import {
+  collectionTripMinutes,
   quoteDiary,
   loadJobBooking,
   capacityOverDays,
@@ -226,7 +227,7 @@ async function readQuote(
           longestPickMinutes(
             version.lines.filter((line) => line.status !== 'declined'),
             version.alternatives,
-          ),
+          ) + (await collectionTripMinutes(scope, version)),
           now,
           own,
         )
