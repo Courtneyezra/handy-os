@@ -12,7 +12,7 @@ import {
 import { eraseParty, type FileEraser } from './erasure';
 import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
 import { recordAgentDecision } from '@handy-os/desk';
-import { draftAgentQuote, recordQuoteClarification } from '@handy-os/quoting';
+import { draftAgentQuote } from '@handy-os/quoting';
 import { ERASED_NAME, ERASED_WORDS } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
@@ -599,8 +599,7 @@ describe("the customer's words on the job's own records", () => {
     const [job] = await t.admin<{ objective_id: string }>('select objective_id from jobs where id = $1', [
       history.jobId,
     ]);
-    // A handyman already holds the job, so the draft waits for him (a requote of his booked job)
-    // instead of going out as Handy's price under customer picks: the clarification needs a draft.
+    // A handyman holds the job.
     await withBusiness(t.db, seeded.first, async (scope) => {
       const assignmentId = randomUUID();
       await scope.tx.insert(schema.assignments).values({
@@ -639,10 +638,20 @@ describe("the customer's words on the job's own records", () => {
       flexDays: {},
       attemptKey: `test:${history.jobId}`,
     });
-    await recordQuoteClarification(t.db, seeded.first, {
-      versionId: draft.versionId,
-      byPartyId: seeded.first.parties.operator,
-      text: WORDS.clarification,
+    // What a handyman wrote on a draft while he could still answer one: kept rows hold it.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.quoteVersions)
+        .set({ clarification: WORDS.clarification })
+        .where(eq(schema.quoteVersions.id, draft.versionId));
+      await appendEvent(scope, {
+        type: 'quote.clarified',
+        actor: by,
+        subjectId: draft.versionId,
+        jobId: history.jobId,
+        payload: { quoteId: draft.quoteId, versionNo: draft.versionNo },
+        idempotencyKey: `words:clarified:${draft.versionId}`,
+      });
     });
     const completionId = randomUUID();
     await withBusiness(t.db, seeded.first, async (scope) => {

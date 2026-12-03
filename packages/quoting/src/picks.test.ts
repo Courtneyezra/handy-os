@@ -21,7 +21,6 @@ import { listOpenExceptions, QUOTE_FROZEN, raiseConversationHolds, transitionJob
 import {
   approveForPicks,
   repriceableVersion,
-  revisableVersion,
   sameCharge,
   draftAgentQuote,
   PICKS_APPROVER,
@@ -611,8 +610,6 @@ describe('a re-price after the customer changed the work (the founder, 24 Nov 20
     expect(await at(business())((scope) => repriceableVersion(scope, jobId))).toMatchObject({
       versionId: first.versionId,
     });
-    // Handy's own price is re-priced, never revised for a handyman (the captain, 30 Nov 2026).
-    expect(await at(business())((scope) => revisableVersion(scope, jobId))).toBeNull();
     const lock = await at(business())((scope) => recordQuoteOpened(scope, standing));
     expect(lock.state).toBe('live');
     const eventsBefore = await t.admin<{ n: number }>(

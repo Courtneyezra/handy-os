@@ -1,7 +1,7 @@
 /**
- * The handyman's work: everything that is his, one list at a time. Three tabs that never move: To do
- * (what needs him), Waiting (what is with someone else) and Booked. Every job is the same card, and
- * each opens the one job page.
+ * The handyman's work: everything that is his, one list at a time. Two tabs that never move: Booked
+ * and Waiting (what is with someone else). Every job is the same card, and each opens the one job
+ * page. Nothing here asks him to price or approve a quote.
  */
 import type { AssignedJobCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -9,48 +9,14 @@ import { OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
-import { plural } from '../lib/format';
 import { Muted } from '../ui/chrome';
 import { WorkSkeleton } from '../ui/skeleton';
 import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
 import { ukDayOf } from '../quote/format';
-import { QuoteWorkNotice } from './QuoteSent';
 import { visitsOf, WeekStrip, type Visit } from './WeekStrip';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
-
-/**
- * A quote drafted for him to check, as his home shows it and as the customer's card in Messages
- * opens it: who it is for, how many jobs, where, and what he would earn. Never the customer's price.
- */
-export function DraftedQuoteCard({ job }: { job: AssignedJobCard }) {
-  const draft = job.quoteDraft;
-  const about = [
-    job.customerName,
-    draft && draft.lineCount > 1 ? plural(draft.lineCount, 'job') : null,
-    job.area,
-  ].filter(Boolean);
-  return (
-    <Link href={jobHref(job.jobId)} className="hs-work-link">
-      <WorkCard>
-        <Thumb url={job.thumbnailUrl} />
-        <div className="hs-work-main">
-          <h3 className="hs-work-title" title={job.title}>
-            {job.title}
-          </h3>
-          <p className="hs-tiny hs-mut">{about.join(' · ')}</p>
-          <p className="hs-work-status good">
-            {draft ? `You'd earn ${formatPence(draft.payPence)}` : 'Ready for your check'}
-          </p>
-        </div>
-        <OutlineIcon>
-          <path d="M9 6l6 6-6 6" />
-        </OutlineIcon>
-      </WorkCard>
-    </Link>
-  );
-}
 
 /** A job's photo, or the job icon in the same square when the customer sent none. */
 function Thumb({ url }: { url?: string | null | undefined }) {
@@ -84,7 +50,7 @@ export function AssignedRow({
   job: AssignedJobCard;
   actions?: ReactNode;
   href?: string;
-  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
+  state?: 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
 }) {
   const today = todayUK();
   const visit = visitToShow(job, today);
@@ -92,7 +58,7 @@ export function AssignedRow({
   const displayDay = isToday ? today : visit?.days[0];
   return (
     <li className="hs-stack">
-      <Link href={state === 'desk' ? `/jobs/${job.jobId}/quote` : href} className="hs-work-link">
+      <Link href={href} className="hs-work-link">
         <WorkCard>
           {state === 'booked' && displayDay ? (
             <span className={`hs-work-date${isToday ? ' today' : ''}`} aria-label={displayDay}>
@@ -114,10 +80,11 @@ export function AssignedRow({
               <p className="hs-tiny hs-mut">
                 {job.quoteAttention === 'held'
                   ? 'Ben is checking a change. The customer does not have it yet.'
-                  : 'Approved · customer link not sent. Handy needs to send the link.'}
+                  : job.quoteAttention === 'pricing'
+                    ? 'Handy is pricing this. The customer does not have it yet.'
+                    : 'Approved · customer link not sent. Handy needs to send the link.'}
               </p>
             )}
-            {state === 'check' && <p className="hs-tiny hs-mut">Ready for your check</p>}
             {state === 'customer' &&
               (job.pay?.approvedPayPence !== null && job.pay?.approvedPayPence !== undefined ? (
                 <p className="hs-tiny hs-mut">
@@ -179,21 +146,15 @@ function AssignedList({
   about: string;
   none: string;
   jobs: AssignedJobCard[];
-  state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
+  state?: 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
 }) {
   return (
-    <WorkGroup title={title} count={jobs.length} hot={title === 'Quotes to check'}>
+    <WorkGroup title={title} count={jobs.length}>
       {jobs.length ? (
         <ul className="hs-stack">
-          {jobs.map((job) =>
-            state === 'check' ? (
-              <li key={job.jobId}>
-                <DraftedQuoteCard job={job} />
-              </li>
-            ) : (
-              <AssignedRow key={job.jobId} job={job} state={state} />
-            ),
-          )}
+          {jobs.map((job) => (
+            <AssignedRow key={job.jobId} job={job} state={state} />
+          ))}
         </ul>
       ) : (
         <Muted>{none}</Muted>
@@ -203,51 +164,38 @@ function AssignedList({
 }
 
 const TABS = [
-  { id: 'todo', label: 'To do' },
-  { id: 'waiting', label: 'Waiting' },
   { id: 'booked', label: 'Booked' },
+  { id: 'waiting', label: 'Waiting' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
 export function HandymanWork() {
   const [location, navigate] = useLocation();
   const asked = new URLSearchParams(useSearch()).get('tab');
-  const tab: TabId = TABS.find((item) => item.id === asked)?.id ?? 'todo';
+  const tab: TabId = TABS.find((item) => item.id === asked)?.id ?? 'booked';
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
+  const { quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
   const nextDay = (job: AssignedJobCard) => visitToShow(job, todayUK())?.days[0] ?? '9999-12-31';
   const sortedBooked = [...booked].sort((a, b) => nextDay(a).localeCompare(nextDay(b)));
   const todayBooking = sortedBooked.find((job) =>
     visitsOf(job).some((visit) => visit.days.includes(todayUK())),
   );
-  const needYou = toApprove.length;
   const counts: Record<TabId, number> = {
-    todo: needYou,
     waiting: quoted.length + withDesk.length + verifying.length,
     booked: booked.length,
   };
   const nothing =
-    !toApprove.length &&
-    !quoted.length &&
-    !booked.length &&
-    !verifying.length &&
-    !completed.length &&
-    !withDesk.length;
+    !quoted.length && !booked.length && !verifying.length && !completed.length && !withDesk.length;
 
   return (
     <div className="hs-stack">
       {/* No visible title: the week strip and the tabs are the page. Screen readers keep both lines. */}
       <header className="hs-sr">
         <h1>My work</h1>
-        <p>
-          {`${
-            needYou ? `${needYou} need you` : 'Nothing needs you.'
-          }${todayBooking ? ` · today, ${todayBooking.title.toLowerCase()}` : ''}`}
-        </p>
+        <p>{todayBooking ? `Today, ${todayBooking.title.toLowerCase()}` : 'Nothing booked today.'}</p>
       </header>
-      <QuoteWorkNotice quotedJobIds={quoted.map((job) => job.jobId)} />
       <WeekStrip today={todayUK()} booked={booked} done={[...verifying, ...completed]} />
       <div className="hs-work-tabs" role="tablist" aria-label="My work">
         {TABS.map((item) => (
@@ -257,7 +205,7 @@ export function HandymanWork() {
             role="tab"
             aria-selected={tab === item.id}
             onClick={() =>
-              navigate(item.id === 'todo' ? location : `${location}?tab=${item.id}`, { replace: true })
+              navigate(item.id === 'booked' ? location : `${location}?tab=${item.id}`, { replace: true })
             }
           >
             {item.label}
@@ -274,17 +222,6 @@ export function HandymanWork() {
         </Empty>
       ) : (
         <div role="tabpanel" aria-label={TABS.find((item) => item.id === tab)?.label} className="hs-stack">
-          {tab === 'todo' && (
-            <>
-              <AssignedList
-                title="Quotes to check"
-                about="The quote is yours to check"
-                none="Nothing to approve."
-                jobs={toApprove}
-                state="check"
-              />
-            </>
-          )}
           {tab === 'waiting' && (
             <>
               {quoted.length > 0 && (

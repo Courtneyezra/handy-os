@@ -277,7 +277,7 @@ async function handymanApprovedQuote(customerPartyId: string) {
   const { versionId } = await approveOrEditQuote(
     t.db,
     business,
-    { versionId: drafted.versionId, byPartyId: business.parties.contractor },
+    { versionId: drafted.versionId, byPartyId: business.parties.operator },
     now(),
   );
   await withBusiness(t.db, business, async (scope) =>

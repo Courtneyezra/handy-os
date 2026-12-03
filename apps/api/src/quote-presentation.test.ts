@@ -78,10 +78,9 @@ async function served(token: string): Promise<{ body: string; view: QuotePageVie
 }
 const page = async (token: string) => (await served(token)).view;
 
-const quoted = (approve = true) =>
+const quoted = () =>
   seedQuoteFixture(t.db, business, {
     handyman,
-    approve,
     choice: { explanation: 'A tap, three shelves and a sticking door, in one visit.', now: NOW },
   });
 
@@ -222,7 +221,7 @@ describe("the quote page's presentation", () => {
       business,
       {
         versionId: fixture.versionId,
-        byPartyId: handyman,
+        byPartyId: business.parties.operator,
         edit: { lines: [{ lineKey: 'line_2', minutes: 75 }] },
       },
       NOW,

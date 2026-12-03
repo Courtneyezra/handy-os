@@ -88,7 +88,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
-  revisableVersion,
+  waitingRevision,
   quoteLink,
   quoteLinkStandingOf,
   type QuoteVersionView,
@@ -586,9 +586,9 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
-        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // A revision still waiting for a person is read past the pending-input fence `loadQuoteForJob`
         // keeps: her message being answered does not hide that the new link is still to come.
-        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
+        const revising = !!(await waitingRevision(scope, jobId));
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the

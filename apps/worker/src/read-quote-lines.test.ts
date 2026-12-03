@@ -124,7 +124,7 @@ async function sentQuote(): Promise<{ jobId: string; quoteId: string; versionId:
   });
   const approved = await approveOrEditQuote(t.db, business, {
     versionId: draft.versionId,
-    byPartyId: business.parties.contractor,
+    byPartyId: business.parties.operator,
   });
   const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
   expect(

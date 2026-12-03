@@ -131,10 +131,8 @@ nothing open).
     `last_desk_message` is the desk's last reply; `unanswered` with `asked` is a question held for
     Ben). `kind: quote` is that enquiry made ready and drafted through the price writer, with the
     engine aiming for the `lines`' prices while history is seeded. If the engine cannot reach those
-    prices exactly, the report records the actual amounts; `state: awaiting_handyman_approval` has the
-    handyman accept the offer and stops before quote approval, `drafted_hours_ago` before the clock;
-    `sent` also has him approve it,
-    which sends the link; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
+    prices exactly, the report records the actual amounts; `state: sent` is that quote with its link
+    sent at Handy's price; `expired` was sent and opened 60 days before. `kind: job` is a sent quote
     booked on the quote page using the full-price Pick a Day tier when available, otherwise the
     page's dates, with the deposit paid. It uses `date` when offered, otherwise the first offered day
     on or after the setup clock (or the first offered day if none is that late), reporting any
@@ -168,13 +166,11 @@ nothing open).
     production `HANDY_POSTCODE_LOCATIONS` would place them. Any other postcode is unplaced, which
     sends the enquiry to Ben.
 - **Events the runner plays:**
-  - `... handyman approves ... link sent`: the handyman approves the newest draft as it is, through
-    the API, which sends the customer the link, taking the job first if he does not hold it. Under
-    customer picks (21 Nov 2026) Handy's price on a job nobody holds goes when the draft lands,
-    approved by `agent:picks`, so the link is expected on that turn and this event does nothing
-    there: nobody takes the job and nothing is sent. It is for a draft a handyman holds.
-  - `the handyman accepts the offer`: the matched handyman takes the job through the API and approves
-    nothing yet, so the customer waits on his price (the quote wait).
+  - `... handyman approves ... link sent`: handymen approve no quote. Handy's price goes when the
+    draft lands, approved by `agent:picks`, so the link is expected on that turn; the event only
+    records where the newest version stands.
+  - `the handyman accepts the offer`: the matched handyman takes the job; he prices and approves
+    nothing.
   - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
     number.
   - `Ben replies ...`: Ben's own message, the turn's `sample`, through the desk's human reply path.

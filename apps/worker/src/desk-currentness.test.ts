@@ -10,7 +10,7 @@ import {
   boundedScope,
   classifiedSource,
 } from '@handy-os/agents/testing';
-import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
+import { receiveMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
@@ -443,7 +443,7 @@ it.each([
   await holdJob(version.jobId);
   await approveOrEditQuote(t.db, seeded.first, {
     versionId: version.id,
-    byPartyId: seeded.first.parties.contractor,
+    byPartyId: seeded.first.parties.operator,
   });
   const approved = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, version.id));
   expect(approved).toMatchObject({
@@ -1078,7 +1078,7 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
       await holdJob(version.jobId);
       const held = await approveOrEditQuote(t.db, seeded.first, {
         versionId: version.id,
-        byPartyId: seeded.first.parties.contractor,
+        byPartyId: seeded.first.parties.operator,
         edit: { lines: [{ lineKey: version.lines[0]!.lineKey, minutes: 400 }] },
         sentToOperator: [version.lines[0]!.lineKey],
       });
@@ -1153,19 +1153,6 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
       approveForPicks(scope, version.id, now()),
     ).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
     expect(picked).not.toBe(true);
-    const notice = await notifyHandyman(
-      t.db,
-      seeded.first,
-      {
-        kind: 'quote_to_approve',
-        jobId: version.jobId,
-        quoteVersionId: version.id,
-        contractorPartyId: seeded.first.parties.contractor,
-        idempotencyKey: `pending:${version.id}`,
-      },
-      { providers, now },
-    );
-    expect(notice.outcome).toBe('skipped');
     if (status === 'approved')
       expect(
         await deliverApprovedQuote(t.db, seeded.first, {

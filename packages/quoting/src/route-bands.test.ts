@@ -287,7 +287,7 @@ describe("the price writer and Pick a Day's route bands", () => {
     const { versionId } = await approveOrEditQuote(
       t.db,
       business,
-      { versionId: draftId, byPartyId: business.parties.contractor },
+      { versionId: draftId, byPartyId: business.parties.operator },
       NOW,
     );
     const customer = partyActor(business.parties.customer);

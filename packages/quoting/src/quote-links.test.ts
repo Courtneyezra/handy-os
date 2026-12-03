@@ -110,7 +110,7 @@ async function approvedQuote(business: SeededBusiness = seeded.first) {
   );
   const approved = await approveOrEditQuote(t.db, business, {
     versionId: drafted.versionId,
-    byPartyId: business.parties.contractor,
+    byPartyId: business.parties.operator,
   });
   return { jobId, quoteId: drafted.quoteId, versionId: approved.versionId };
 }
@@ -262,7 +262,7 @@ describe('reissuing a lapsed quote', () => {
     const { versionId } = await approvedQuote();
     const held = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
-      byPartyId: seeded.first.parties.contractor,
+      byPartyId: seeded.first.parties.operator,
       edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
       sentToOperator: ['line_1'],
     });
@@ -322,7 +322,7 @@ describe('reissuing a lapsed quote', () => {
     // The handyman adds time: the engine prices a new version, which is no reissue (answer 244).
     const revised = await approveOrEditQuote(t.db, seeded.first, {
       versionId: reissued.versionId,
-      byPartyId: seeded.first.parties.contractor,
+      byPartyId: seeded.first.parties.operator,
       edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
     });
     expect((await version(revised.versionId)).reissueKind).toBeNull();

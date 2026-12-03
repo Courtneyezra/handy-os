@@ -501,7 +501,7 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   if (mixed) {
     const held = await approveOrEditQuote(t.db, business, {
       versionId: quoted.versionId,
-      byPartyId: handyman,
+      byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: history!.lines[0]!.lineKey, minutes: history!.lines[0]!.minutes + 120 }] },
       sentToOperator: [history!.lines[0]!.lineKey],
     });

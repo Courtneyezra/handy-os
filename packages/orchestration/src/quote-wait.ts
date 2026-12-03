@@ -1,11 +1,11 @@
 /**
- * THE QUOTE WAIT: what a customer hears between "that's everything we need" and their quote, when a
- * handyman has to price the job.
+ * THE QUOTE WAIT: what a customer hears between "that's everything we need" and their quote, when it
+ * does not go at once.
  *
- * Under customer picks (21 Nov 2026) Handy's price on a job nobody holds is approved by the system at
- * once (`agent:picks`) and the desk's turn sends it as its own reply, so nothing waits and no line is
- * said (the founder, 26 Nov 2026). A requote of a job a handyman holds waits for him: while no
- * version of the quote has gone to her, the customer is told once, honestly, in the desk's own reply:
+ * Handy's price is approved by the system at once (`agent:picks`), on a job a handyman holds or not,
+ * and the desk's turn sends it as its own reply, so nothing waits and no line is said (the founder,
+ * 26 Nov 2026). Where it has not gone, and no version of the quote has gone to her, the customer is
+ * told once, honestly, in the desk's own reply:
  *
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
  *                    inside working hours: "We'll have your price over within the hour."
@@ -22,20 +22,17 @@
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
  *
  * Once a wait message that promises a price has gone (`startQuoteWait`), two clocks run from it, in working minutes on
- * the offer clock, so neither falls due overnight. They are kept for the requote of a job a handyman
- * holds (the founder, 24 Nov 2026). The desk's turn puts them on the queue behind every wait line but
- * `no_handyman` and `review`, so a new job under picks has them too: there they settle as `quote_sent` when
- * Handy's link goes, and say or raise something only if that link has still not gone.
+ * the offer clock, so neither falls due overnight. The desk's turn puts them on the queue behind every
+ * wait line but `no_handyman` and `review`: they settle as `quote_sent` when Handy's link goes, and say
+ * or raise something only if that link has still not gone.
  *
  *   quote.wait_update  after `updateMinutes` (45) with no quote sent, the customer gets one fixed
  *                      update. Once only for a wait message, and never after the quote has gone, the
  *                      thread is held for Ben (he has taken the conversation, or the case holds an
  *                      item for him), the customer has opted out or the job has closed.
- *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, the handyman who holds the
- *                      draft is nudged, and Ben has a card naming the job and since when the customer
- *                      has waited only if it is still unsent two working hours after that nudge
- *                      (the founder's decision of 18 Nov 2026, ruling 248). With no handyman holding it,
- *                      Ben has the card at once. No second card when the quote is already his to decide.
+ *   quote.wait_alert   after `alertMinutes` (90) with still no quote sent, Ben has a card naming the
+ *                      job and since when the customer has waited (ruling 248). No handyman is
+ *                      nudged: none has a quote to price. No second card when it is already his.
  */
 import {
   exceptionKey,
@@ -52,9 +49,6 @@ import {
 import {
   conversationOf,
   customerInputSequence,
-  handymanFirstDue,
-  handymanOf,
-  nudgeHandyman,
   ENDED_JOB_STAGES,
   sendMessage,
   sendStatusesByKey,
@@ -151,9 +145,8 @@ export async function quoteWaitFor(
   if (version?.jobId === input.jobId && awaitsRelease(version))
     return { promise: 'review', line: wait.reviewLine };
   if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
-  // A draft waits on the handyman who holds the job. Handy's own price, approved by the system for
-  // customer picks, is still to go until its link has: where the desk's turn sends it as its own
-  // reply (the founder, 26 Nov 2026), this line never goes beside it (`deliverQuote` in
+  // A draft is still to go, and so is Handy's own price, approved by the system, until its link has:
+  // where the desk's turn sends it as its own reply (the founder, 26 Nov 2026), this line never goes beside it (`deliverQuote` in
   // @handy-os/agents' desk turn); it is said only when that send could not be made on the turn. No
   // line is said once any version of the quote has gone to her.
   if (!version || version.jobId !== input.jobId) return null;
@@ -169,7 +162,7 @@ export async function quoteWaitFor(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job || job.closedAt || (ENDED_JOB_STAGES as readonly string[]).includes(job.stage)) return null;
   // The promise is kept only if the whole promised time is working time: the offer clock stops at
-  // the day's close, and a handyman asked at five to is not answering until the morning.
+  // the day's close, and Ben, asked at five to, is not answering until the morning.
   const promised = new Date(now.getTime() + wait.promiseMinutes * 60_000);
   const fits =
     isWithinClock(now, DEFAULT_OFFER_CLOCK) &&
@@ -410,13 +403,10 @@ export async function sendQuoteWaitUpdate(
 
 export type QuoteWaitAlertResult =
   | { outcome: 'skipped'; reason: QuoteWaitSettled }
-  | { outcome: 'nudged'; dueAt: Date }
   | { outcome: 'raised'; exceptionId: string; waitingSince: Date };
 
 /**
- * Ben's card for a customer still waiting for their price, once the handyman holding the draft has
- * had his two working hours since the nudge (or at once when nobody holds it): the job, and since
- * when. One card for a
+ * Ben's card for a customer still waiting for their price: the job, and since when. One card for a
  * job (`quote_wait:<jobId>`); none when the chain has already handed him the job or the quote is
  * already his to decide, and none once the quote has gone or the job has closed. A customer who has
  * opted out, or whose thread Ben holds, is still waiting on a price, so the card is still raised.
@@ -429,37 +419,6 @@ export async function raiseQuoteWaitAlert(
   const wait = await standingWait(scope, input, 'quote.wait_alert', now);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };
-  // The handyman holding the draft has it first: nudged at the alert, Ben two working hours later.
-  const handyman = await handymanOf(scope, input.jobId);
-  if (handyman) {
-    const { alertMinutes } = await readQuoteWaitSettings(scope);
-    const nudgedAt = addWorkingMinutes(wait.waitingSince, alertMinutes, DEFAULT_OFFER_CLOCK);
-    const dueAt = handymanFirstDue(nudgedAt, DEFAULT_OFFER_CLOCK);
-    if (now < dueAt) {
-      await nudgeHandyman(
-        scope,
-        {
-          jobId: input.jobId,
-          contractorPartyId: handyman,
-          kind: 'quote_waiting',
-          subjectId: input.turnId,
-          key: `quote_wait:${input.turnId}`,
-        },
-        now,
-      );
-      await enqueueJob(
-        scope,
-        {
-          type: 'quote.wait_alert',
-          payload: input,
-          dedupeKey: `quote.wait_alert:${input.turnId}:handyman_first`,
-          runAt: dueAt,
-        },
-        now,
-      );
-      return { outcome: 'nudged', dueAt };
-    }
-  }
   const key = exceptionKey.quoteWait(input.jobId);
   const open = await openException(scope, key);
   const raised =

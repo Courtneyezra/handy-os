@@ -60,7 +60,6 @@ export const OpenCase = z.object({
   lines: z
     .array(z.object({ title: z.string(), detail: z.string().optional(), price: z.string() }))
     .optional(),
-  drafted_hours_ago: z.number().optional(),
   opened: z.boolean().optional(),
   reissued: z.number().optional(),
   date: z.string().optional(),
@@ -87,7 +86,7 @@ export function unbuildable(s: Scenario): string[] {
       read.data.kind === 'case'
         ? true
         : read.data.kind === 'quote'
-          ? ['sent', 'awaiting_handyman_approval', 'expired'].includes(read.data.state ?? '')
+          ? ['sent', 'expired'].includes(read.data.state ?? '')
           : ['booked', 'done'].includes(read.data.state ?? '');
     if (!known) why.push(`open_cases.${i}: a ${read.data.kind} that is ${read.data.state ?? 'unstated'}`);
   }
@@ -117,10 +116,7 @@ export function historyStart(s: Scenario): number {
   if (s.setup.consent) starts.push(Date.parse(`${Consent.parse(s.setup.consent).since}T10:00:00Z`));
   if (c?.asked) starts.push(Date.parse(c.asked));
   if (c?.kind === 'case') starts.push(at - DAY);
-  if (c?.kind === 'quote')
-    starts.push(
-      c.state === 'expired' ? at - 60 * DAY : at - Math.max(2 * DAY, ((c.drafted_hours_ago ?? 3) + 1) * HOUR),
-    );
+  if (c?.kind === 'quote') starts.push(c.state === 'expired' ? at - 60 * DAY : at - 2 * DAY);
   if (c?.kind === 'job') starts.push(c.state === 'done' ? at - 30 * DAY : at - DAY);
   // An hour's margin for the enquiry that comes before each of these.
   return Math.min(...starts) - (starts.length > 1 ? HOUR : 0);
@@ -446,9 +442,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     c.kind === 'quote'
       ? c.state === 'expired'
         ? at - 60 * DAY
-        : c.state === 'awaiting_handyman_approval'
-          ? at - (c.drafted_hours_ago ?? 3) * HOUR
-          : at - 2 * DAY
+        : at - 2 * DAY
       : c.state === 'done'
         ? at - 30 * DAY
         : at - DAY;
@@ -520,10 +514,8 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     .map((l) => `${l.title}${l.pricePence ? ` £${(l.pricePence / 100).toFixed(2)}` : ''}`)
     .join('; ');
 
-  // ---- the handyman takes the job and approves the quote: the link goes to the customer ---------
-  // Customer picks: a draft on a job nobody holds has gone out at Handy's price already, approved by
-  // nobody. Where it is still a draft, the runner's handyman takes the job (as a claim makes him its
-  // lead) and approves it himself.
+  // ---- the handyman holds the job; Handy's price has already gone to the customer ---------------
+  // The runner's handyman takes the job, as a claim makes him its lead. He approves nothing.
   const contractor = business.parties.contractor;
   const [held] = await kit.admin<{ contractor_party_id: string }>(
     `select contractor_party_id from assignments
@@ -537,21 +529,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
       assignLead(scope, { jobId, contractorPartyId: contractor, by: partyActor(contractor) }, kit.now()),
     );
   await kit.settle();
-  const [standing] = await kit.admin<{ status: string }>(
-    'select status from quote_versions where business_id=$1 and id=$2',
-    [business.businessId, version.id],
-  );
-  if (c.kind === 'quote' && c.state === 'awaiting_handyman_approval') {
-    if (standing?.status !== 'draft')
-      kit.note(`the quote went out at Handy's price before a handyman held the job: ${standing?.status}`);
-    kit.note(`the handyman took the job; quote awaiting approval: ${linesNote}`);
-    kit.moveTo(at);
-    return;
-  }
-  if (standing?.status === 'draft') {
-    await api('handymanQuoteDecision', 'handyman', { jobId }, { versionId: version.id });
-    await kit.settle();
-  }
   const [link] = await kit.admin<{ body: string }>(
     `select t.body from turns t join conversations v on v.business_id=t.business_id and v.id=t.conversation_id
       where t.business_id=$1 and v.party_id=$2 and t.direction='outbound' and t.body like '%/q/%'

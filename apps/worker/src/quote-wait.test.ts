@@ -420,7 +420,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       await approveOrEditQuote(
         t.db,
         business,
-        { versionId: job.versionId, byPartyId: business.parties.contractor },
+        { versionId: job.versionId, byPartyId: business.parties.operator },
         now(),
       );
       if (approvedBeforeWait) {
@@ -456,7 +456,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       business,
       {
         versionId: job.versionId,
-        byPartyId: business.parties.contractor,
+        byPartyId: business.parties.operator,
       },
       now(),
     );
@@ -539,7 +539,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       business,
       {
         versionId: job.versionId,
-        byPartyId: business.parties.contractor,
+        byPartyId: business.parties.operator,
       },
       now(),
     );
@@ -708,7 +708,7 @@ describe('the one update, 45 minutes after the wait message', () => {
       business,
       {
         versionId: job.versionId,
-        byPartyId: business.parties.contractor,
+        byPartyId: business.parties.operator,
       },
       now(),
     );
@@ -866,7 +866,7 @@ describe('the update outside the 24-hour WhatsApp window', () => {
         business,
         {
           versionId: job.versionId,
-          byPartyId: business.parties.contractor,
+          byPartyId: business.parties.operator,
         },
         now(),
       );
@@ -1011,7 +1011,7 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     await approveOrEditQuote(
       t.db,
       business,
-      { versionId: job.versionId, byPartyId: business.parties.contractor },
+      { versionId: job.versionId, byPartyId: business.parties.operator },
       now(),
     );
     await deliverApprovedQuote(t.db, business, {
@@ -1071,7 +1071,7 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     await approveOrEditQuote(
       t.db,
       business,
-      { versionId: job.versionId, byPartyId: business.parties.contractor },
+      { versionId: job.versionId, byPartyId: business.parties.operator },
       now(),
     );
     await deliverApprovedQuote(t.db, business, {

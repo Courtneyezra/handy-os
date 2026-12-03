@@ -504,24 +504,6 @@ it.each([
     ).rejects.toThrow(/current scope/);
     expect(file.turns.at(-1)!.body).toBe(correction);
     expect(file.job.quoteRef).toBe(first.quoteId);
-    const { notifyHandyman } = await import('@handy-os/comms');
-    const { createFakeProviders } = await import('@handy-os/comms/testing');
-    const providers = createFakeProviders(`obsolete-${jobId}-`);
-    expect(
-      await notifyHandyman(
-        t.db,
-        seeded.first,
-        {
-          jobId,
-          contractorPartyId: seeded.first.parties.contractor,
-          kind: 'quote_to_approve',
-          quoteVersionId: first.versionId,
-          idempotencyKey: `obsolete:${first.versionId}`,
-        },
-        { providers },
-      ),
-    ).toMatchObject({ outcome: 'skipped', reason: 'obsolete_quote' });
-    expect(providers.messaging.sent).toHaveLength(0);
 
     if (title) {
       const revisedLines = [
@@ -784,7 +766,7 @@ it.each([false, true])(
     if (approved)
       await approveOrEditQuote(t.db, seeded.first, {
         versionId: first.versionId,
-        byPartyId: seeded.first.parties.contractor,
+        byPartyId: seeded.first.parties.operator,
       });
     const correction = await writes('Two blinds actually, not one. I have both, the wall is brick. NG1 1AA.');
     await withBusiness(t.db, seeded.first, (scope) =>

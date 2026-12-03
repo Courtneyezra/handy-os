@@ -296,7 +296,7 @@ describe('the price factors on a quote agent draft', () => {
     );
     await approveOrEditQuote(t.db, business, {
       versionId: first.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     const before = await version(business, first.versionId);
 
@@ -334,7 +334,7 @@ describe('the price factors on a quote agent draft', () => {
     // His edit moves the time; the price is the same basis over the new time.
     const edited = await approveOrEditQuote(t.db, business, {
       versionId: drafted.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
     });
     const after = await version(business, edited.versionId);
@@ -363,7 +363,7 @@ describe('the price factors on a quote agent draft', () => {
     });
     const edited = await approveOrEditQuote(t.db, business, {
       versionId: drafted.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: 'line-2', minutes: 45 }] },
     });
     const after = await version(business, edited.versionId);
@@ -463,7 +463,7 @@ describe('the price factors on a quote agent draft', () => {
     assertReplay(await version(business, drafted.versionId));
     await approveOrEditQuote(t.db, business, {
       versionId: drafted.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     await withBusiness(t.db, business, (scope) =>
       decideQuoteLines(scope, { versionId: drafted.versionId, declined: ['line-2'], by: TEST }),
@@ -500,11 +500,11 @@ describe('the price factors on a quote agent draft', () => {
     const reissueDraft = await draftAgentQuote(t.db, business, draftInput(business, reissueJobId));
     await approveOrEditQuote(t.db, business, {
       versionId: reissueDraft.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     const edited = await approveOrEditQuote(t.db, business, {
       versionId: reissueDraft.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: 'line-1', minutes: 105 }] },
     });
     const approved = await version(business, edited.versionId);
@@ -659,12 +659,7 @@ describe('confirmed commercial pricing through the one writer', () => {
       expect(PriceFactorInputsSchema.safeParse({ ...basis.inputs, [protectedKey]: 'injected' }).success).toBe(
         false,
       );
-    await approveOrEditQuote(
-      t.db,
-      business,
-      { versionId: v.id, byPartyId: business.parties.contractor },
-      now,
-    );
+    await approveOrEditQuote(t.db, business, { versionId: v.id, byPartyId: business.parties.operator }, now);
     const approved = await version(business, v.id);
     await withBusiness(t.db, business, async (scope) => {
       // A kill switch can be changed without reassigning the experiment or rewriting an issued offer.
@@ -724,7 +719,7 @@ it('keeps the commercial basis through a pre-issue agent redraft after the live 
   await approveOrEditQuote(
     t.db,
     business,
-    { versionId: after.id, byPartyId: business.parties.contractor },
+    { versionId: after.id, byPartyId: business.parties.operator },
     new Date('2026-11-05T10:00:00Z'),
   );
   await withBusiness(t.db, business, async (scope) => {

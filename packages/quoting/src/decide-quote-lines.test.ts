@@ -26,7 +26,6 @@ import {
   QuoteEditRejectedError,
   QuoteLinesFixedError,
   reissueQuote,
-  sendQuoteBack,
   setQuoteFlexDays,
   StaleQuoteVersionError,
   type AgentDraftLine,
@@ -157,8 +156,7 @@ const decide = (versionId: string, declined: string[]) =>
 
 describe('the lines kept, priced as if they were the whole quote', () => {
   const approve = async (versionId: string) =>
-    (await approveOrEditQuote(t.db, business, { versionId, byPartyId: business.parties.contractor }))
-      .versionId;
+    (await approveOrEditQuote(t.db, business, { versionId, byPartyId: business.parties.operator })).versionId;
   const load = (versionId: string) =>
     withBusiness(t.db, business, async (scope) => (await loadQuoteVersion(scope, versionId))!);
   const sum = (lines: readonly { linePence: number }[]) => lines.reduce((total, l) => total + l.linePence, 0);
@@ -238,7 +236,7 @@ describe('the customer’s answer to each line', () => {
     const { jobId, versionId } = await drafted();
     const approved = await approveOrEditQuote(t.db, business, {
       versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     const load = () => withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, approved.versionId));
     const before = (await load())!;
@@ -277,7 +275,7 @@ describe('the customer’s answer to each line', () => {
     const { jobId, versionId } = await drafted();
     const approved = await approveOrEditQuote(t.db, business, {
       versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     await decide(approved.versionId, ['door']);
     const revised = await approveOrEditQuote(t.db, business, {
@@ -317,7 +315,7 @@ describe('the customer’s answer to each line', () => {
     await expect(decide(versionId, [])).rejects.toBeInstanceOf(StaleQuoteVersionError);
     const approved = await approveOrEditQuote(t.db, business, {
       versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
     });
     await expect(decide(approved.versionId, ['garden'])).rejects.toBeInstanceOf(QuoteLinesFixedError);
     await expect(decide(approved.versionId, ['tap', 'shelves', 'door'])).rejects.toBeInstanceOf(
@@ -354,8 +352,7 @@ describe('an either-or pair', () => {
   };
   const option = { ...replace, insteadOf: 'refit' };
   const approve = async (versionId: string) =>
-    (await approveOrEditQuote(t.db, business, { versionId, byPartyId: business.parties.contractor }))
-      .versionId;
+    (await approveOrEditQuote(t.db, business, { versionId, byPartyId: business.parties.operator })).versionId;
   const load = (versionId: string) =>
     withBusiness(t.db, business, async (scope) => (await loadQuoteVersion(scope, versionId))!);
   /** An approved quote of the tap and these lines. */
@@ -434,7 +431,7 @@ describe('an either-or pair', () => {
     const draft = await drafted({}, ['tap'], [refit, option]);
     const edited = await approveOrEditQuote(t.db, business, {
       versionId: draft.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
     });
     const after = await load(edited.versionId);
@@ -442,7 +439,7 @@ describe('an either-or pair', () => {
       (
         await approveOrEditQuote(t.db, business, {
           versionId: (await drafted({}, ['tap'], [refit])).versionId,
-          byPartyId: business.parties.contractor,
+          byPartyId: business.parties.operator,
           edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
         })
       ).versionId,
@@ -458,7 +455,7 @@ describe('an either-or pair', () => {
     const edit = { lines: [{ lineKey: 'replace', minutes: 240 }] };
     const edited = await approveOrEditQuote(t.db, business, {
       versionId: draft.versionId,
-      byPartyId: business.parties.contractor,
+      byPartyId: business.parties.operator,
       edit,
     });
     const after = await load(edited.versionId);
@@ -475,35 +472,13 @@ describe('an either-or pair', () => {
       (
         await approveOrEditQuote(t.db, business, {
           versionId: (await drafted({}, ['tap'], [{ ...replace }])).versionId,
-          byPartyId: business.parties.contractor,
+          byPartyId: business.parties.operator,
           edit,
         })
       ).versionId,
     );
     await decide(edited.versionId, ['refit']);
     expect(charged(await load(edited.versionId))).toEqual(charged(alone));
-  });
-
-  it('holds the quote for Ben when the handyman passes him the option, and takes a note on it', async () => {
-    const draft = await drafted({}, ['tap'], [refit, option]);
-    const held = await approveOrEditQuote(t.db, business, {
-      versionId: draft.versionId,
-      byPartyId: business.parties.contractor,
-      sentToOperator: ['replace'],
-    });
-    expect(held.status).toBe('held');
-    expect((await load(held.versionId)).envelopeBreaches).toEqual([
-      { kind: 'sent_to_operator', lineKey: 'replace' },
-    ]);
-    const other = await drafted({}, ['tap'], [refit, option]);
-    await sendQuoteBack(t.db, business, {
-      versionId: other.versionId,
-      byPartyId: business.parties.contractor,
-      reason: 'wrong_fix',
-      lineKey: 'replace',
-      note: 'The boards can be refitted.',
-    });
-    expect((await load(other.versionId)).clarification).toContain('Replace the damaged floorboards');
   });
 
   it('is reissued with each choice five per cent up, rounded up to the pound', async () => {

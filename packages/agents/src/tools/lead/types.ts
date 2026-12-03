@@ -109,9 +109,9 @@ export interface LeadQuoteRef {
    */
   change?: 'unchanged' | 'updated' | 'confirm';
   /**
-   * A revision of her quote, for a change she asked for, waits for her handyman to approve it (the
-   * captain, 30 Nov 2026). Her link stays open for the quote as it was, and the revised quote's link
-   * is sent to her here once he has approved it, so it may be said to be coming.
+   * A revision of her quote, for a change she asked for, waits for a person's check (one left from
+   * when handymen priced). Her link stays open for the quote as it was, and the revised quote's link
+   * is sent to her here once it passes, so it may be said to be coming.
    */
   revising?: boolean;
 }

@@ -209,13 +209,12 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
   },
   /**
-   * Tell the handyman a quote is ready for him, that a job of his has changed, that a customer
-   * has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
+   * Tell the handyman that a job of his has changed, that a customer has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
    * days. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.
    *
    * The handyman-first nudges (the founder's decision of 18 Nov 2026) go the same way: his customer is still waiting on his
-   * reply (`message_waiting`) or his quote (`quote_waiting`), a job he accepted still waits for his
+   * reply (`message_waiting`), a job he accepted still waits for his
    * review (`review_waiting`), his completion came back with what is missing (`completion_returned`),
    * a text to his number was put on the newest of two jobs (`message_filed`), his customer was
    * sent the link to choose another day (`day_move_sent`), and extra work they accepted was given a
@@ -223,6 +222,9 @@ export const QUEUE_REGISTRY = {
    *
    * His customer rang and did not reach him, because he did not take the call or was on another
    * (`customer_rang`, the founder, 24 Nov 2026): the call is his to return, and nobody else's.
+   *
+   * `quote_to_approve` and `quote_waiting` are retired: handymen price no quote. They stay in the
+   * vocabulary for work already queued, which is skipped unsent.
    */
   'handyman.notify': {
     payload: z.strictObject({

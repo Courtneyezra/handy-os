@@ -2,18 +2,19 @@ import { jobFieldKey, replayPriceFactors, type PriceFactorBasis } from '@handy-o
 /**
  * The quote agent's drafts (WP5) on the production path: the desk's quoting lane
  * (`draftScopedQuote`) with the business switched to the quote agent, the queue's redraft, the
- * price writer and the handyman's approval. Scripted model answers and fakes only; the routing
+ * price writer. Scripted model answers and fakes only; the routing
  * sidecar answers from recorded vroom-express answers (`fixtures/vroom-quote-journeys.json`).
  */
 import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -33,8 +34,6 @@ import {
   decideHeldQuote,
   loadQuoteVersion,
   loadPriceFactors,
-  recordQuoteClarification,
-  sendQuoteBack,
   setHandymanRateCard,
   setQuotingSetting,
   type FlexOptions,
@@ -46,6 +45,40 @@ import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import type { QueueWork } from './queue';
+
+/**
+ * A redraft queued while a handyman could still answer a draft: nothing queues one now, and one
+ * already waiting is still run.
+ */
+async function queueRedraft(
+  db: TestDatabase['db'],
+  business: SeededBusiness,
+  versionId: string,
+  text: string,
+) {
+  await withBusiness(db, business, async (scope) => {
+    const view = (await loadQuoteVersion(scope, versionId))!;
+    await scope.tx
+      .update(schema.quoteVersions)
+      .set({ clarification: text })
+      .where(
+        and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, versionId)),
+      );
+    await appendEvent(scope, {
+      type: 'quote.clarified',
+      actor: systemActor('test'),
+      subjectId: versionId,
+      jobId: view.jobId,
+      payload: { quoteId: view.quoteId, versionNo: view.versionNo },
+      idempotencyKey: `test:clarified:${versionId}`,
+    });
+    await enqueueJob(scope, {
+      type: 'quote.redraft',
+      payload: { jobId: view.jobId, versionId },
+      dedupeKey: `quote.redraft:${versionId}`,
+    });
+  });
+}
 
 // These journeys exercise routing and diary changes with viable synthetic contractor costs.
 const addTestHandyman: typeof createTestHandyman = async (db, business, input) => {
@@ -184,7 +217,7 @@ async function holdJob(jobId: string): Promise<void> {
 }
 
 describe('the WP5 journeys on the quote agent door', () => {
-  it('recovers an infeasible bundle discount before storing a queued redraft and approving it', async () => {
+  it('recovers an infeasible bundle discount before storing a queued redraft and sending it', async () => {
     const proofDb = await createTestDatabase();
     try {
       const proofBusiness = (await seedTestBusinesses(proofDb.db)).first;
@@ -267,12 +300,12 @@ describe('the WP5 journeys on the quote agent door', () => {
       // Two hours of 'other' at Handy's £67.
       expect((await load(sourceId))!.totalPence).toBe(13_400);
       await setBundle(true);
-      await sendQuoteBack(proofDb.db, proofBusiness, {
-        versionId: sourceId,
-        byPartyId: contractor,
-        reason: 'other',
-        note: 'Please redraft this same invented two-hour scope.',
-      });
+      await queueRedraft(
+        proofDb.db,
+        proofBusiness,
+        sourceId,
+        'Please redraft this same invented two-hour scope.',
+      );
       const queued = await proofDb.admin<{ id: string; payload: { jobId: string; versionId: string } }>(
         "select id,payload from queue.jobs where type='quote.redraft' and payload->>'versionId'=$1",
         [sourceId],
@@ -307,17 +340,8 @@ describe('the WP5 journeys on the quote agent door', () => {
       );
       expect(replayPriceFactors(basis).totalPence).toBe(redraft.totalPence);
       expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 13_400 });
-      await expect(
-        approveOrEditQuote(
-          proofDb.db,
-          proofBusiness,
-          {
-            versionId: redraft.id,
-            byPartyId: contractor,
-          },
-          NOW,
-        ),
-      ).resolves.toMatchObject({ status: 'approved' });
+      // The viable redraft goes out as it lands.
+      expect(redraft.status).toBe('approved');
     } finally {
       await proofDb.close();
     }
@@ -683,11 +707,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         },
         NOW,
       );
-      await recordQuoteClarification(t.db, business, {
-        versionId: first.versionId,
-        byPartyId: business.parties.operator,
-        text: 'Valve confirmed.',
-      });
+      await queueRedraft(t.db, business, first.versionId, 'Valve confirmed.');
       const before = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId));
       const newerInput = async () =>
         withBusiness(t.db, business, async (scope) => {
@@ -851,11 +871,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         quoteAgent: { client, now: () => NOW },
       },
     );
-    await recordQuoteClarification(t.db, business, {
-      versionId: first.versionId,
-      byPartyId: business.parties.operator,
-      text: 'Both tasks are confirmed.',
-    });
+    await queueRedraft(t.db, business, first.versionId, 'Both tasks are confirmed.');
     const handlers = queueHandlers({
       db: t.db,
       payments: createFakePaymentProvider(),
@@ -961,7 +977,7 @@ describe('the WP5 journeys on the quote agent door', () => {
           business,
           {
             versionId: draft.versionId,
-            byPartyId: handyman,
+            byPartyId: business.parties.operator,
             edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
           },
           NOW,
@@ -1143,7 +1159,7 @@ describe('the WP5 journeys on the quote agent door', () => {
       business,
       {
         versionId: draft.versionId,
-        byPartyId: handyman,
+        byPartyId: business.parties.operator,
         edit: { lines: [{ lineKey: 'tap', minutes }] },
         // The longer edit he passes to Ben; the time alone would leave it his.
         ...(minutes === 180 ? { sentToOperator: ['tap'] } : {}),
