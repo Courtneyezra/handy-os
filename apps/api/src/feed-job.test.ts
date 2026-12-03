@@ -14,7 +14,14 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { feedPostView, memoryObjectStore, readFeed, setFeedGuess } from '@handy-os/orchestration';
+import {
+  feedPostView,
+  memoryObjectStore,
+  readFeed,
+  setFeedGuess,
+  vetHandyman,
+} from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { and, eq } from 'drizzle-orm';
 import {
   FEED_JOB_FLOOR_QUESTION,
@@ -30,14 +37,20 @@ const files = { store: memoryObjectStore() };
 let t: TestDatabase;
 let business: SeededBusiness;
 let fixture: FeedJobFixture;
+/** He may take the job, so its pictures are his to see. */
+let dev: string;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   fixture = await seedFeedJobFixture(t.db, business, NOW);
+  dev = await addTestHandyman(t.db, business, { skills: ['flooring', 'door_fitting'], now: NOW });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId: dev, approved: true, insuredUntil: '2099-11-24', by: TEST }, NOW),
+  );
 }, 120_000);
 afterAll(() => t?.close());
 
-const handyman = () => ({ partyId: business.parties.contractor, plays: true });
+const handyman = () => ({ partyId: dev, plays: true });
 const seen = (reader = handyman()) =>
   withBusiness(t.db, business, async (scope) =>
     FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
@@ -143,7 +156,7 @@ describe("a job's Feed post", () => {
       for (const part of [0, 1, 2])
         await setFeedGuess(scope, {
           postId: fixture.postId,
-          partyId: business.parties.contractor,
+          partyId: dev,
           part,
           minutes: 120,
         });
