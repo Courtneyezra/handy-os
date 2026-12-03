@@ -2,8 +2,8 @@
 /**
  * The customer's side of the picks model on the quote page: the one instant price, booked on the day
  * she picks as the first available handyman, and the guide range with none to book. The page draws
- * no card for either (the captain, 3 Dec 2026: the earlier quote page style, with no "Handy AI" card
- * and no looking-for-handyman-quotes card).
+ * no card for either (the founder's ruling of 3 December 2026: the earlier quote page style, with
+ * nothing about who or what priced the job and nothing about waiting for handymen's quotes).
  */
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
@@ -97,8 +97,8 @@ function expectNoPriceCard() {
   );
 }
 
-// The captain, 3 Dec 2026: "the quote needs to be changed to and earlier version style with no
-// “Handy Ai” card or looking for handyman quote card".
+// The founder's ruling of 3 December 2026: the earlier quote page style, with no price card and no
+// card about waiting for handymen's quotes.
 describe('the instant price on the page', () => {
   it('is the earlier quote page: her price, a day strip and Book, with no card about who priced it', async () => {
     const page = show(picksView());
@@ -527,7 +527,7 @@ describe('no instant price', () => {
   });
 });
 
-// The captain, 3 Dec 2026: "the customer will have no reason to know about the ai pricing".
+// The founder's ruling of 3 December 2026: the customer has no reason to know that AI priced the job.
 describe('the screens around the page name no price of Handy’s and no AI', () => {
   it.each([
     ['a sure price', undefined],

@@ -57,8 +57,8 @@ test('her own photos sit under the job list, and a tap opens one full size', asy
   await shot(page, info, 'picks-10-your-photo-full-size');
 });
 
-// The captain, 3 Dec 2026: the earlier quote page style, with no "Handy AI" card and no
-// looking-for-handyman-quotes card, and the videos kept.
+// The founder's ruling of 3 December 2026: the earlier quote page style, with no price card and no
+// card about waiting for handymen's quotes, and the videos kept.
 test('the instant price booked on a day she picks from the strip', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await fixtureClock(page);

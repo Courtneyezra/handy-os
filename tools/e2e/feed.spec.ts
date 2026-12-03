@@ -215,7 +215,7 @@ test('a handyman times a job without pricing it, then claims paid jobs and drops
   await expect(times.locator('.fj-quote-lines li')).toHaveText([/1h/, /1h 30m/]);
   await expect(times).toContainText('Handy said');
   await expect(times).toContainText('Not booked yet.');
-  // HAO-231 books a paid job straight to one handyman, so the screen promises him no message.
+  // A paid job may be booked straight to one handyman, so the screen promises him no message.
   await expect(times).not.toContainText('message the handymen');
   await expect(times.getByRole('slider')).toHaveCount(0);
   await expect(times.getByRole('radio')).toHaveCount(0);
