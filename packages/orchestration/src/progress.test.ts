@@ -32,6 +32,7 @@ import {
   sendBookingReminder,
   SlotUnavailableError,
   type SlotType,
+  setStandingDay,
   setTypedDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -89,6 +90,16 @@ afterAll(async () => {
     vi.useRealTimers();
   }
 });
+
+/** His usual Monday, confirmed on `day`: a week sells only while its confirmation is recent. */
+const confirmMonday = (day: string, endTime = '18:00') =>
+  withBusiness(t.db, seeded.first, (scope) =>
+    setStandingDay(
+      scope,
+      { partyId: handyman(), dayOfWeek: 1, startTime: '09:00', endTime, isActive: true, by: TEST },
+      new Date(`${day}T07:00:00Z`),
+    ),
+  );
 
 const LINKS = 'https://api.handy.example.invalid/q/';
 const notices = () => ({ providers, now: () => NOW, quoteLinkUrl: (token: string) => `${LINKS}${token}` });
@@ -688,6 +699,7 @@ describe('from booked to done', () => {
 
   // The accepted plan: extra work that fits stays with today's visit, after midday too.
   it('keeps extra work found after midday with today’s visit while the afternoon is free', async () => {
+    await confirmMonday('2027-07-05');
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     const bookingId = await book(jobId, '2027-07-05', 'am', 60);
@@ -713,6 +725,7 @@ describe('from booked to done', () => {
   });
 
   it('offers a later day after midday when somebody else has the afternoon', async () => {
+    await confirmMonday('2027-07-19');
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     await book(jobId, '2027-07-19', 'am', 60);
@@ -728,6 +741,7 @@ describe('from booked to done', () => {
 
   // The page's answer and the accept must be one answer, where his hours have changed since booking.
   it('accepts what it showed when the afternoon’s opening moved after the visit was booked', async () => {
+    await confirmMonday('2027-08-02');
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     const bookingId = await book(jobId, '2027-08-02', 'pm', 120);
@@ -1190,5 +1204,13 @@ describe('running late', () => {
     const another = await newJob();
     await book(another, '2027-04-05', 'am', 90);
     await expect(late(another, 30)).rejects.toMatchObject({ code: 'not_booked' });
+  });
+
+  // A visit already sold stays with him, on his own hours, when his usual week has since lapsed.
+  it('keeps his own finishing time for today when his usual week has lapsed since booking', async () => {
+    const day = '2027-09-06';
+    await confirmMonday('2027-08-09', '19:00');
+    const { morning } = await twoVisits(day);
+    expect(await late(morning, 120)).toEqual({ told: 2, toMove: 0 });
   });
 });

@@ -7,7 +7,7 @@
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
-import { capacityOverDays, heldExtraVisits, standingWeek } from './resolver';
+import { capacityOverDays, heldExtraVisits, vouchedWeek } from './resolver';
 import { dayShare, minuteOfDay, SLOT_TIMES, slotOpens, type SlotType } from './slot-times';
 import { ukDay, ukParts, weekdayOf } from './uk-time';
 
@@ -48,9 +48,14 @@ export async function lateDay(
 ): Promise<LateVisit[]> {
   const { contractorPartyId, lateMinutes } = input;
   const day = ukDay(now);
-  const [capacity] = await capacityOverDays(scope, { contractorPartyId, from: day, days: 1 }, now);
+  // Today's visits are already sold, so his hours stand though his usual week has since lapsed.
+  const [capacity] = await capacityOverDays(
+    scope,
+    { contractorPartyId, from: day, days: 1, soldDays: [day] },
+    now,
+  );
   const window =
-    capacity?.window ?? (await standingWeek(scope, contractorPartyId)).publishableDays.get(weekdayOf(day));
+    capacity?.window ?? (await vouchedWeek(scope, contractorPartyId)).publishableDays.get(weekdayOf(day));
   const closes = minuteOfDay(window?.endTime || SLOT_TIMES.full_day.end);
 
   const rows = await scope.tx
