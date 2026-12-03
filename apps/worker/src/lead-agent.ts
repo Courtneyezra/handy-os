@@ -331,8 +331,8 @@ async function quotePageFacts(
 }
 
 /**
- * The business's handymen, and the one who accepted this job or whom Ben placed it with (ruling 276):
- * the live lead assignment, never an offer. Every contractor's name is read, and anyone ever offered
+ * The business's handymen, and the one who holds this job (ruling 276): the live lead assignment,
+ * however he came to hold it, never an offer. Every contractor's name is read, and anyone ever offered
  * this job, so the reply guard knows every name it must not give before he accepts. A party whose
  * personal data was erased has no name to give.
  */

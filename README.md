@@ -43,8 +43,9 @@ Also in V1, from the same definition and the 6 October additions:
 - Customer picks (the founder's decision of 21 Nov 2026, which retired the one-at-a-time offer chain).
   Handy's price goes to the customer with no handyman approving it, and it is the only price: no
   handyman names one of their own (December 2026). A confident scope is bookable at once as the first
-  available handyman, who claims the paid job from the Feed; a guide range with nothing to book is
-  Ben's at once. Ben is alerted on a paid job unclaimed at 30 minutes. See
+  available handyman: the payment books it to the handyman whose diary holds the day, who has an hour
+  to hand it back before it goes up on the Feed to claim. A guide range with nothing to book is Ben's
+  at once. Ben is alerted on a paid job unclaimed at 30 minutes. See
   [orchestration](packages/orchestration/README.md).
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
