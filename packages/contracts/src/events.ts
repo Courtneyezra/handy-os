@@ -857,7 +857,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ outcome: z.enum(JOB_OFFER_OUTCOMES), wonByOfferId: id.nullable() }),
   },
-  /** A paid job at Handy's price: put up to claim, claimed, dropped, or given up. */
+  /** A paid job at Handy's price: put up to claim or booked straight, claimed, dropped, or given up. */
   'job_claim.opened': {
     subject: 'job_claims',
     version: 1,
@@ -1961,7 +1961,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      /** Null for an instant booking at Handy's price: its day is held for the job's claim, not booked by this payment. */
+      /** Null for an instant booking at Handy's price: its day is held for the job's claim, and has no booking to name yet. */
       bookingId: id.nullable(),
       paymentOption: z.enum(PAYMENT_OPTIONS),
       amountPence: Pence.min(1),

@@ -84,8 +84,13 @@ export {
   type ProfilePhotoRefusal,
 } from './profile-photo';
 export {
+  DEFAULT_HAND_BACK_MINUTES,
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
+  HAND_BACK_SETTING,
+  HAND_BACK_MINUTES_RANGE,
+  readHandBackMinutes,
+  setHandBackMinutes,
   MatchingSettingError,
   OFFER_TIMEOUT_SETTING,
   OFFER_TIMEOUT_MINUTES_RANGE,

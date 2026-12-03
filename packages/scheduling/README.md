@@ -107,8 +107,8 @@ empty. Proved by `packages/orchestration/src/picks-vetting.test.ts` and
 `confirmBooking` queues the customer's confirmation (`booking.confirm_notice`) as it books, so
 every way of booking a visit tells her the handyman's first name, the first booked day and the
 arrival window of the slot she chose. The window is the one the quote page sold her
-(`arrivalWords`), even where his own hours make his half of the day start earlier. A handyman's
-claim that books her day sends that one message and no separate notice of his name. A booking
+(`arrivalWords`), even where his own hours make his half of the day start earlier. A payment or a
+handyman's claim that books her day sends that one message and no separate notice of his name. A booking
 imported at the cutover gets no confirmation, and a change of date sends no new one.
 
 `booking.reminder_run` is due at 6pm UK the day before the day it names. It queues one

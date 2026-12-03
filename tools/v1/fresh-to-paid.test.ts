@@ -97,7 +97,7 @@ it('takes a fresh enquiry through worker intake and production routes to a paid 
     },
   });
   await door.prepare(journey);
-  // Customer picks: the price link goes, she books Handy's price, and the door's handyman claims it.
+  // Customer picks: the price link goes, she books Handy's price, and the payment books the door's handyman.
   for (const stage of journey.stages)
     for (const beat of stage.beats) {
       const seen = await door.play(beat, journey);

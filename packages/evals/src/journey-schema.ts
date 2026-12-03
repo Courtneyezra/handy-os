@@ -497,7 +497,7 @@ export const JOURNEY_FIXTURES = [
   'picks-confident',
   /** Customer picks: the same cast, and a job whose scope is not confident, so its page shows a guide range. */
   'picks-unclear',
-  /** Customer picks: a paid instant booking two days out, claimed from the Feed by Dev, and the same cast. */
+  /** Customer picks: a paid instant booking two days out that Dev holds, his time to hand it back over, and the same cast. */
   'picks-claimed',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];

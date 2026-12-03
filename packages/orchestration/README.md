@@ -37,13 +37,21 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
   by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
   and the worker's `src/lead-agent.test.ts`.
-- **A paid job is claimed** by the first eligible handyman whose diary takes its day (`claimJob`); he
-  becomes the lead through `assignLead`, which passes him the customer's conversation and the job's
-  masked number and tells the customer his name. Unclaimed at 30 minutes, Ben is alerted.
-  `instant-booking-claimed`.
+- **A paid job is booked straight to the handyman holding its day** (`instantBookingPaid`): he is
+  made its lead through `assignLead`, which passes him the customer's conversation and the job's
+  masked number, the day is booked in his diary and its dated confirmation names him. His notice
+  says until when he may hand it back (`picks.hand_back_minutes`, 60 by default, fixed on the claim
+  as the payment lands). Handed back in time (`dropClaim`), it goes up on the Feed to claim with no
+  bar and every other eligible handyman alerted; after that, giving it back is a dropped claim.
+  No job is booked straight to a barred handyman: other diaries are tried first, and where only his
+  has room the job goes up to claim. `instant-booking-claimed`.
+- **A job up to claim** goes to the first eligible handyman whose diary takes its day (`claimJob`),
+  who becomes its lead the same way, and the customer is told his name. Unclaimed at 30 minutes, Ben
+  is alerted.
 - **A paid job keeps its day** (`startInstantBooking`, `instantBookingPaid`): the day is held in an
-  eligible handyman's diary while the customer pays (`slot_unavailable` when none has room) and, once
-  paid, until the day is over or someone claims the job. A payment whose day has gone raises
+  eligible handyman's diary while the customer pays (`slot_unavailable` when none has room), and a
+  paid job up to claim keeps it held until the day is over or someone claims the job. A payment whose
+  day has gone raises
   `paid_without_date` and opens no claim. Wherever a checkout closes, its claim is cancelled and the
   day let go (`closeInstantCheckout`). Ben's "Place" books the paid day as a claim does
   (`assignByOperator`). A held day moves to another diary when its own is shut (`rehomeClaimHold`).
@@ -62,8 +70,9 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
   price page offers it now, which is when the desk may mention it. A job a handyman already leads sells Priority as a day from their diary.
   Proved by the picks journeys ("Priority as a faster Handy’s price").
-- **A dropped claim** goes back up urgent; inside 48 hours he is barred from claiming for a week
-  (`dropClaim`). `dropped-claim`.
+- **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
+  goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
+  `dropped-claim`.
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
 
 ### When the customer changes the work

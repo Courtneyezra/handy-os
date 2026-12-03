@@ -93,7 +93,7 @@ export interface OpenCheckout {
   lines: readonly PricedLine[];
   /**
    * The held place in the diary this payment books. Null for an instant booking at Handy's price
-   * (customer picks): its day is held for the job's claim, and booked by whoever takes the job.
+   * (customer picks): its day is held for the job's claim, and booked only after the payment.
    */
   bookingId: string | null;
   paymentOption: PaymentOption;

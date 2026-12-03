@@ -204,8 +204,8 @@ export interface LeadCase {
    */
   answering?: string[];
   /**
-   * Who is doing the job (ruling 276): the first name of the handyman who accepted it, or whom Ben
-   * placed it with, and null while none has. An open offer is not an acceptance, so nobody offered
+   * Who is doing the job (ruling 276): the first name of the handyman who holds it, however he came
+   * to, and null while none does. An open offer is not an acceptance, so nobody offered
    * the job is named here. Absent where the host read no job; it reads as none accepted.
    */
   handyman?: { accepted: string | null };

@@ -17,6 +17,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { useApiClient } from '../api/hooks';
+import { useClock, useNow } from '../lib/clock';
 import { dayTimeLabel, dayWords } from '../lib/format';
 
 export const pounds = (pence: number) => `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
@@ -114,31 +115,47 @@ export function MaterialsBlock({ materials, paid }: { materials: PicksMaterials;
   );
 }
 
+/**
+ * Whether a job a payment booked him can still be handed back with no penalty. Kept to the second, so
+ * a screen left open past his time stops promising it.
+ */
+function useHandBack(until: string | null) {
+  const now = useNow(1000);
+  const clock = useClock();
+  const open = (at: Date) => until !== null && at <= new Date(until);
+  return { open: open(now), openNow: () => open(clock()) };
+}
+
 function DropSheet({
   postId,
   dropBars = true,
+  handBackUntil,
   onClose,
 }: {
   postId: string;
   dropBars?: boolean;
+  handBackUntil: string | null;
   onClose: () => void;
 }) {
   const { run, refused } = useDrop(postId);
+  const handBack = useHandBack(handBackUntil);
+  const give = () => {
+    // His time ran out since the sheet last drew: it redraws with the penalty before he can send.
+    if (handBack.open && !handBack.openNow()) return;
+    run.mutate(undefined, { onSuccess: onClose });
+  };
   return (
-    <Sheet label="Drop this job" onClose={onClose}>
+    <Sheet label={handBack.open ? 'Hand it back' : 'Drop this job'} onClose={onClose}>
       <div className="hp-form">
         <p className="hp-warn" role="note">
-          {dropBars
-            ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
-            : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
+          {handBack.open
+            ? `Hand it back by ${dayTimeLabel(handBackUntil!)} and there is no penalty. The job goes back up for another handyman.`
+            : dropBars
+              ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
+              : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
         </p>
-        <button
-          type="button"
-          className="hp-go danger"
-          disabled={run.isPending}
-          onClick={() => run.mutate(undefined, { onSuccess: onClose })}
-        >
-          Drop it
+        <button type="button" className="hp-go danger" disabled={run.isPending} onClick={give}>
+          {handBack.open ? 'Hand it back' : 'Drop it'}
         </button>
         <button type="button" className="hp-keep" onClick={onClose}>
           Keep the job
@@ -153,9 +170,34 @@ function DropSheet({
   );
 }
 
+type YourClaim = NonNullable<NonNullable<FeedPostView['picks']>['yourClaim']>;
+
+/** The way to give a job back: free while his hand-back time runs, a drop after it. */
+function GiveBack({ postId, claim, dropBars }: { postId: string; claim: YourClaim; dropBars?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const handBack = useHandBack(claim.handBackUntil);
+  return (
+    <>
+      {handBack.open && (
+        <p className="hp-note">No penalty if you hand it back by {dayTimeLabel(claim.handBackUntil!)}.</p>
+      )}
+      <button type="button" className="hp-drop" onClick={() => setOpen(true)}>
+        {handBack.open ? 'Hand it back' : 'Drop this job'}
+      </button>
+      {open && (
+        <DropSheet
+          postId={postId}
+          dropBars={dropBars}
+          handBackUntil={claim.handBackUntil}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
 function PicksBar({ post }: { post: FeedPostView }) {
   const picks = post.picks;
-  const [sheet, setSheet] = useState<'drop' | null>(null);
   // Not eligible, or nothing to do with picks: the post is the timing post it always was.
   if (!picks || picks.why === 'not_eligible') return null;
 
@@ -171,13 +213,12 @@ function PicksBar({ post }: { post: FeedPostView }) {
       <div className="hp-bar won" role="status" aria-label="Booked">
         <p>
           {picks.priority && <span className="hp-paid">Priority</span>}
-          <b>You claimed it.</b> Booked for {dayOf(picks.yourClaim.day)}, {SLOT_WORDS[picks.yourClaim.slot]} ·{' '}
-          {pounds(picks.handyPayPence)} for you
+          <b>{picks.yourClaim.handBackUntil ? 'Booked into your diary.' : 'You claimed it.'}</b>{' '}
+          {picks.yourClaim.handBackUntil ? '' : 'Booked for '}
+          {dayOf(picks.yourClaim.day)}, {SLOT_WORDS[picks.yourClaim.slot]} · {pounds(picks.handyPayPence)} for
+          you
         </p>
-        <button type="button" className="hp-drop" onClick={() => setSheet('drop')}>
-          Drop this job
-        </button>
-        {sheet === 'drop' && <DropSheet postId={post.id} onClose={() => setSheet(null)} />}
+        <GiveBack postId={post.id} claim={picks.yourClaim} />
       </div>
     );
 
@@ -194,19 +235,11 @@ function PicksBar({ post }: { post: FeedPostView }) {
 }
 
 /**
- * "Drop this job" for a job he claimed, with the same warning wherever it is: on the Feed card and on
- * the job's own page. `postId` is the Feed post the claim was made on.
+ * The way to give back a job he holds from the Feed, for the job's own page, with the same warning as
+ * the Feed card. `postId` is the Feed post the job was claimed or booked from.
  */
-export function DropClaim({ postId, dropBars }: { postId: string; dropBars: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="hp-drop" onClick={() => setOpen(true)}>
-        Drop this job
-      </button>
-      {open && <DropSheet postId={postId} dropBars={dropBars} onClose={() => setOpen(false)} />}
-    </>
-  );
+export function DropClaim({ postId, claim }: { postId: string; claim: YourClaim }) {
+  return <GiveBack postId={postId} claim={claim} dropBars={claim.dropBars} />;
 }
 
 /** The bar for his state, with the job's materials at cost beneath it. */

@@ -561,7 +561,7 @@ describe('the job card: a paid job', () => {
     why: 'held_by_you',
     day: '2026-12-03',
     slot: 'am',
-    yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true },
+    yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true, handBackUntil: null },
   });
   const toClaim = async (card: HTMLElement) => {
     await userEvent.click(within(card).getByRole('button', { name: 'Check and claim' }));

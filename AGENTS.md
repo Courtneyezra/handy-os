@@ -15,7 +15,7 @@ with the 8am brief, and the founder's week and settings. The handyman approves o
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. A job posts itself to the handymen's Feed, the first tab of the handyman app, as soon as it has a quote (one moved from the old app waits for its next quote version): they
 time it blind on the tape, see each other's times, and see the real time once it is finished; Ben posts tips and staged jobs and takes posts
-down from the desk's Feed page. Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), except a big or complex one, which waits until Ben has checked it; the customer books it at once and a paid job is claimed from the Feed, and one with only a guide range is Ben's. No handyman names a price of their own. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
+down from the desk's Feed page. Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), except a big or complex one, which waits until Ben has checked it; the customer books it at once, and paying for it books the day to the handyman whose diary holds it, who has an hour to hand it back before the claim reopens on the Feed; one with only a guide range is Ben's. No handyman names a price of their own. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
 ## Module map
 

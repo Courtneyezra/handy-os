@@ -4,7 +4,8 @@
  * routes and the payment webhook.
  *
  *   open        not booked yet (an unsure scope, Handy's price checked first): he times its parts
- *   claimFeed   paid at Handy's price and waiting to be claimed, dropped from the Feed card
+ *   claimFeed   paid at Handy's price, handed back by the handyman it was booked to, and waiting to
+ *               be claimed: dropped from the Feed card
  *   claimPage   the same, dropped from the job's own page
  *   priced      a job of three parts not booked yet, with everything a handyman times it from: each
  *               part's sizes, description, materials and what is still to check, and captioned
@@ -43,16 +44,23 @@ type MemoryStore = ReturnType<typeof memoryObjectStore>;
 const BY = systemActor('e2e-picks-fixtures');
 /** Sherwood, NG5: about two miles north of the middle of Nottingham, where both handymen start out. */
 const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
+/**
+ * About two thirds of a mile north of Sherwood. The rival starts nearer the jobs, so a paid job is
+ * always booked to them first: with equal distances the holder would change from run to run.
+ */
+const UP_THE_ROAD = { latitude: 52.9942, longitude: -1.1497 };
 /** Plumbing and shelving for the tap-and-shelves jobs; flooring and doors for the three-part job. */
 const SKILLS = ['plumbing', 'shelving', 'flooring', 'door_fitting'];
 const APPROVED_ON = new Date('2026-10-01T09:00:00Z');
 
 /** The login the handyman signs in with: the fixture server's stub provider reads the token as a name. */
-export const PICKS_LOGINS = { me: 'picks' } as const;
+export const PICKS_LOGINS = { me: 'picks', rival: 'picksRival' } as const;
 
 export interface PicksHandymen {
   /** The handyman the journey signs in as: eligible for every job below, with a free diary. */
   me: string;
+  /** A second eligible handyman, nearer the jobs: a paid job is booked to them first. */
+  rival: string;
 }
 
 export interface PicksJob {
@@ -80,21 +88,27 @@ export async function seedPicksHandymen(
   business: SeededBusiness,
   now: Date,
 ): Promise<PicksHandymen> {
-  const partyId = await addTestHandyman(db, business, {
-    displayName: 'Ravi Example',
-    skills: SKILLS,
-    base: SHERWOOD,
-    radiusMiles: 15,
-    rating: 4.7,
-    days: [0, 1, 2, 3, 4, 5, 6],
-    now,
-  });
-  await withBusiness(db, business, (scope) =>
-    // Approved a week before the fixture clock: the Feed reads the real, unticking clock, and a
-    // handyman approved "later" than it is not yet eligible.
-    vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-10-01', by: BY }, APPROVED_ON),
-  );
-  return { me: partyId };
+  const make = async (displayName: string, rating: number, base: typeof SHERWOOD) => {
+    const partyId = await addTestHandyman(db, business, {
+      displayName,
+      skills: SKILLS,
+      base,
+      radiusMiles: 15,
+      rating,
+      days: [0, 1, 2, 3, 4, 5, 6],
+      now,
+    });
+    await withBusiness(db, business, (scope) =>
+      // Approved a week before the fixture clock: the Feed reads the real, unticking clock, and a
+      // handyman approved "later" than it is not yet eligible.
+      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-10-01', by: BY }, APPROVED_ON),
+    );
+    return partyId;
+  };
+  return {
+    me: await make('Ravi Example', 4.7, UP_THE_ROAD),
+    rival: await make('Dev Example', 4.9, SHERWOOD),
+  };
 }
 
 export interface PicksContext {
@@ -130,6 +144,14 @@ function doors(ctx: PicksContext) {
     for (const [name, value] of Object.entries(extra)) path = path.replace(`:${name}`, value);
     return path;
   };
+  const handBack = (login: string, postId: string) =>
+    ctx.app.fetch(
+      new Request(`${ctx.origin}${API_ROUTES.feedDrop.path.replace(':postId', postId)}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${login}`, [BUSINESS_HEADER]: ctx.business.businessId, ...json },
+        body: '{}',
+      }),
+    );
   /** The customer pays: the fake provider settles and delivers its signed webhook to the real API. */
   const pay = async (started: Response) => {
     if (started.status !== 200)
@@ -164,7 +186,7 @@ function doors(ctx: PicksContext) {
     } while (before);
     throw new Error(`post ${postId} is not on ${login}'s Feed`);
   };
-  return { publicCall, quotePath, pay, feedPost };
+  return { publicCall, quotePath, handBack, pay, feedPost };
 }
 
 /**
@@ -174,7 +196,7 @@ function doors(ctx: PicksContext) {
  */
 export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
   const { db, business } = ctx;
-  const { publicCall, quotePath, pay, feedPost } = doors(ctx);
+  const { publicCall, quotePath, handBack, pay, feedPost } = doors(ctx);
   const t0 = ctx.now();
   const ago = (minutes: number) => new Date(t0.getTime() - minutes * 60_000);
   const customer = await seedFixtureCustomer(db, business, 'Picks Customer');
@@ -280,7 +302,11 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     return { jobId: fixture.jobId, postId, title: spec.title, token: fixture.token };
   }
 
-  /** The customer books Handy's price on a day and pays: the job goes up to claim. Answers what she paid. */
+  /**
+   * The customer books Handy's price on a day and pays, which books it to the rival, the nearest;
+   * the rival hands it straight back through the Feed's own route, so it is up to claim with nobody
+   * barred. Answers what she paid.
+   */
   async function bookInstant(job: PicksJob, day: string, slot: 'am' | 'pm'): Promise<number> {
     await publicCall(quotePath(job.token, 'open'), {});
     const view = QuotePicksView.parse(await (await publicCall(quotePath(job.token, 'picks'))).json());
@@ -291,6 +317,9 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
         paymentOption: 'deposit_then_balance',
       }),
     );
+    const answer = await handBack(PICKS_LOGINS.rival, job.postId);
+    if (!answer.ok)
+      throw new Error(`${job.title} was not handed back: ${answer.status} ${await answer.text()}`);
     return view.instant!.totalPence;
   }
 

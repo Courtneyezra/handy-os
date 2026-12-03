@@ -78,9 +78,12 @@ test('the instant price booked on a day she picks from the strip', async ({ page
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  const booked = page.getByRole('region', { name: /^You’re booked/ });
-  await expect(booked).toContainText('Your visit');
-  await expect(booked).toContainText('We confirm your handyman');
+  // Paying books the day to the handyman whose diary held it, Dev, the nearest on the page's cast:
+  // the booked screen names him and the day, with no handyman still to confirm.
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Dev is coming');
+  await expect(booked).toContainText(/Booked for \w{3},? \d{1,2} Oct/);
+  await expect(booked).not.toContainText('We confirm your handyman');
   await expect(booked).not.toContainText(/Handy’s (fixed )?price|within 7 days/i);
   await shot(page, info, 'picks-01b-instant-booked');
 });
@@ -146,8 +149,9 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   });
   expect(answer.status()).toBe(200);
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  const booked = page.getByRole('region', { name: /^You’re booked/ });
-  await expect(booked).toContainText(new RegExp(`\\b${shown[2]} Oct`));
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Dev is coming');
+  await expect(booked).toContainText(new RegExp(`Booked for \\w{3},? ${shown[2]} Oct`));
   await shot(page, info, 'picks-01e-tiered-booked');
 });
 
@@ -184,7 +188,7 @@ test('a job whose enquiry gave only its postcode asks for the address before it 
   await review.getByRole('button', { name: 'Save address' }).tap();
   await pay.tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('region', { name: /^You’re booked/ })).toContainText('Your visit');
+  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toContainText('Dev is coming');
   await shot(page, info, 'picks-04-booked');
 });
 
