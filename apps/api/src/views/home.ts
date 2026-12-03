@@ -55,7 +55,7 @@ import {
   unbookedQuotesSent,
 } from '@handy-os/quoting';
 import { capacityOverDays } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
@@ -377,7 +377,12 @@ async function doneForYou(
   now: Date,
   names: ReadonlyMap<string, string>,
 ): Promise<HomeDone[]> {
-  const rows = await scope.tx
+  // Chosen before the limit: otherwise the desk's many other messages fill it and the list is empty.
+  const chases = and(
+    sql`${events.payload}->>'direction' = 'outbound'`,
+    inArray(sql<string>`${events.payload}->>'sender'`, [...CHASE_SENDERS]),
+  );
+  const kept = await scope.tx
     .select({
       id: events.id,
       type: events.type,
@@ -392,6 +397,7 @@ async function doneForYou(
       and(
         eq(events.businessId, scope.businessId),
         inArray(events.type, [...DONE_TYPES]),
+        or(ne(events.type, 'turn.recorded'), chases),
         or(sql`${events.actor} like 'agent:%'`, sql`${events.actor} like 'system:%'`),
         gte(events.occurredAt, new Date(now.getTime() - DONE_DAYS * 86_400_000)),
         lt(events.occurredAt, new Date(now.getTime() + 1)),
@@ -399,15 +405,6 @@ async function doneForYou(
     )
     .orderBy(desc(events.seq))
     .limit(HOME_DONE_LIMIT * 4);
-  const kept = rows.filter((row) => {
-    if (row.type !== 'turn.recorded') return true;
-    const payload = row.payload as { direction?: unknown; sender?: unknown };
-    return (
-      payload.direction === 'outbound' &&
-      typeof payload.sender === 'string' &&
-      CHASE_SENDERS.has(payload.sender)
-    );
-  });
 
   // The job each is about: on the event, in its payload, or through the row it names.
   const field = (payload: unknown, key: string): string | null => {

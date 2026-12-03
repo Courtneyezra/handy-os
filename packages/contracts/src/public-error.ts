@@ -15,9 +15,24 @@ export function reportAndExit(error: unknown): never {
 }
 
 /**
+ * The database's own code for an error, such as 40P01 for a deadlock. The query layer wraps the
+ * database's error, so it is on a cause. A code alone names no person.
+ */
+function databaseCode(error: unknown): string | undefined {
+  for (let at = error; at instanceof Error; at = at.cause) {
+    const { code } = at as Error & { code?: unknown };
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
+  }
+  return undefined;
+}
+
+/**
  * Log a failure behind a route or a job: the ids and names in `about`, and the error as
- * `publicMessage` makes it safe. Never a body or a person's words.
+ * `publicMessage` makes it safe. Never a body or a person's words. The error is also the line's
+ * `message`: the host's log view shows a structured line by that field, and blank without it.
  */
 export function reportFailure(about: Record<string, string | number | boolean>, error: unknown): void {
-  console.error(JSON.stringify({ ...about, error: publicMessage(error) }));
+  const message = publicMessage(error);
+  const code = databaseCode(error);
+  console.error(JSON.stringify({ ...about, message, error: message, ...(code ? { code } : {}) }));
 }

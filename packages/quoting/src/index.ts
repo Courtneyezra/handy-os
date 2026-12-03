@@ -233,6 +233,7 @@ export {
   loadCurrentQuoteVersions,
   loadQuoteForJob,
   loadQuoteVersion,
+  loadQuoteVersions,
   scopeReviewLineTitles,
   onSiteMinutes,
   longestPickMinutes,
