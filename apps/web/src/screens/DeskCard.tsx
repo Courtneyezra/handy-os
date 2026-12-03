@@ -141,6 +141,7 @@ function LastMessages({ jobId, canDecide }: { jobId: string; canDecide: boolean 
       {shown.map((message) => (
         <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'}>
           {message.body}
+          {message.button && <small className="dk-quiet">{`Button: ${message.button}`}</small>}
         </Message>
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
