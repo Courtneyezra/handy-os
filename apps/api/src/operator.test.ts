@@ -335,6 +335,8 @@ describe('setting-set', () => {
       'availability.vouch_days': ['21', 21],
       'availability.nudge_weekday': ['6', 6],
       'availability.nudge_uk_time': ['17:30', '17:30'],
+      'scheduling.between_jobs_minutes': ['60', 60],
+      'scheduling.collection_minutes': ['15', 15],
     };
     // The table above is the program's whole list: a key added to one without the other fails here.
     expect(
@@ -401,6 +403,8 @@ describe('setting-set', () => {
       ['availability.vouch_days', '3', /from 7 to 92/],
       ['availability.nudge_weekday', '7', /0 \(Sunday\) to 6/],
       ['availability.nudge_uk_time', '6pm', /HH:MM/],
+      ['scheduling.between_jobs_minutes', '241', /from 0 to 240/],
+      ['scheduling.collection_minutes', '300', /from 0 to 240/],
       ['vat.flat_rate_bps', '10001', /not a valid value/],
       ['quote_wait.promise_minutes', '5', /not given a valid value/],
       ['quote_wait.alert_minutes', '20', /update must fall before the alert/],

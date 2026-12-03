@@ -127,7 +127,13 @@ import {
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
-import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
+import {
+  dayCapacity,
+  dayFits,
+  eligibleForJob,
+  SLOT_CAPACITY_MIN,
+  collectionTripMinutes,
+} from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -562,7 +568,13 @@ async function writeQuoteFlexDays(
       }
     const days = retainInherited
       ? filtered
-      : await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
+      : await fittingFlexDays(
+          scope,
+          input.days,
+          input.pricedFor,
+          input.minutes + (await collectionTripMinutes(scope, version)),
+          now,
+        );
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
     const held = flexOptionsOf(stored);
@@ -938,13 +950,15 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     alternatives.map((option) => ({ ...minutesOf(option, option.eitherOr), status: 'proposed' as const })),
   );
   const reassigned = base && pricedFor !== base.pricedFor;
+  const trip = await collectionTripMinutes(scope, v);
   const changedDuration =
     base &&
-    minutes !==
+    minutes + trip !==
       longestPickMinutes(
         base.lines.filter((line) => line.status !== 'declined'),
         base.alternatives,
-      );
+      ) +
+        (await collectionTripMinutes(scope, base));
   const inherited = flexDaysOf(base?.flexOptions);
   const flexDays =
     v.flexDays !== undefined
@@ -952,7 +966,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       : reassigned
         ? {}
         : changedDuration && inherited
-          ? await fittingFlexDays(scope, inherited, pricedFor, minutes, v.at ?? new Date())
+          ? await fittingFlexDays(scope, inherited, pricedFor, minutes + trip, v.at ?? new Date())
           : inherited;
   if (
     base?.flexOptions &&
@@ -5618,7 +5632,7 @@ export async function reissueQuote(
             scope,
             flexDaysOf(base.flexOptions) ?? {},
             base.pricedFor,
-            longestPickMinutes(work, base.alternatives),
+            longestPickMinutes(work, base.alternatives) + (await collectionTripMinutes(scope, base)),
             now,
           ),
           flexDiscountBasisOf(base.flexOptions),

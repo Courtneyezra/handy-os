@@ -60,6 +60,7 @@ import {
   rewalkBooking,
   sendJobNotice,
   ukDateWords,
+  collectionTripMinutes,
 } from '@handy-os/scheduling';
 import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
@@ -886,11 +887,14 @@ export async function acceptExtraWork(
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
     const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
-    // The booking grows by everything the offer changes: the new line and any line he re-timed.
+    // The booking grows by everything the offer changes: the new line, any line he re-timed, and a
+    // collection trip the new price takes on.
     const minutes =
       open.bookedMinutes +
-      onSiteMinutes(offered.lines.filter((line) => line.status !== 'declined')) -
-      onSiteMinutes(standing.lines.filter((line) => line.status !== 'declined'));
+      onSiteMinutes(offered.lines.filter((line) => line.status !== 'declined')) +
+      (await collectionTripMinutes(scope, offered)) -
+      onSiteMinutes(standing.lines.filter((line) => line.status !== 'declined')) -
+      (await collectionTripMinutes(scope, standing));
     const actor = partyActor(input.byPartyId);
     const moved = await rewalkBooking(
       scope,

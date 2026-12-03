@@ -893,10 +893,12 @@ export async function confirmBooking(
         return booking.slot === 'full_day'
           ? capacity.freeMinutes.am < SLOT_CAPACITY_MIN.am || capacity.freeMinutes.pm < SLOT_CAPACITY_MIN.pm
           : capacity.freeMinutes[booking.slot] < booking.minutes;
-      const room = taken.get(day) ?? { am: 0, pm: 0 };
+      const on = taken.get(day);
+      if (!on) return false;
       return booking.slot === 'full_day'
-        ? room.am > 0 || room.pm > 0
-        : room[booking.slot] + booking.minutes > SLOT_CAPACITY_MIN[booking.slot];
+        ? on.taken.am > 0 || on.taken.pm > 0
+        : on.taken[booking.slot] + on.between[booking.slot] + booking.minutes >
+            SLOT_CAPACITY_MIN[booking.slot];
     });
     if (lost) {
       await release(scope, booking, 'slot_taken', input.by, now);
@@ -988,6 +990,8 @@ async function placeAt(
       days: SEARCH_DAYS,
       ignoreBookingId: booking.id,
       soldDays: booking.days,
+      // Work that shrinks stays put whatever room is kept now; work that grows must leave it.
+      ...(minutes < booking.minutes ? { keptDays: booking.days } : {}),
     },
     now,
   );

@@ -122,6 +122,7 @@ import {
   SlotUnavailableError,
   ukDay,
   ukInstant,
+  collectionTripMinutes,
 } from '@handy-os/scheduling';
 import {
   customerWindow,
@@ -747,8 +748,10 @@ export async function makeOffer(
   // his version's time on site, which is his times and the job's setup and cleanup allowance. With
   // no times it is the job's time. Either way an either-or pair counts its longer option, so the day
   // held fits whichever she keeps. A total past a half day is held as whole days.
-  const ownTime = OWN_TIMES_SIZE_DIARY_HOLD && input.partMinutes ? priced.onSiteMinutes : null;
-  const minutes = Math.max(ownTime ?? (await jobNeeds(scope, input.jobId)).longestMinutes, 1);
+  const needs = await jobNeeds(scope, input.jobId);
+  const ownTime =
+    OWN_TIMES_SIZE_DIARY_HOLD && input.partMinutes ? priced.onSiteMinutes + needs.tripMinutes : null;
+  const minutes = Math.max(ownTime ?? needs.longestMinutes, 1);
   const expiresAt = new Date(now.getTime() + JOB_OFFER_HOLD_HOURS * HOUR);
   let held;
   try {
@@ -1164,7 +1167,12 @@ export async function instantDays(
  */
 async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const diary = await picksDiary(scope, jobId, onSiteMinutes(kept), now);
+  const diary = await picksDiary(
+    scope,
+    jobId,
+    onSiteMinutes(kept) + (await collectionTripMinutes(scope, version)),
+    now,
+  );
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe })
     .from(jobs)
@@ -1294,6 +1302,13 @@ async function holdClaimDay(
     const bar = await barredUntil(scope, contractorPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
     const soldDays = paid && contractorPartyId === own?.contractorPartyId ? own.days : undefined;
+    // The very place the paid claim already holds is not asked to leave room it was made without.
+    const stands =
+      soldDays &&
+      own!.holdExpiresAt > now &&
+      own!.firstDay === day &&
+      own!.slot === slot &&
+      own!.minutes === minutes;
     // Asked first: `holdSlot` gives up the job's old place before it looks, and keeps one it already
     // has without looking at a day since shut.
     const capacities = await capacityOverDays(
@@ -1304,6 +1319,7 @@ async function holdClaimDay(
         days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS,
         ...(own ? { ignoreBookingId: own.id } : {}),
         soldDays,
+        ...(stands ? { keptDays: soldDays } : {}),
       },
       now,
     );
