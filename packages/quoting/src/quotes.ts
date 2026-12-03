@@ -56,12 +56,6 @@ export function longestPickMinutes(
   }, onSiteMinutes(lines));
 }
 
-/** Whether a version's price includes a trip to collect materials (`priceBuckets`, structural costs). */
-export function includesCollectionTrip(pricing: unknown): boolean {
-  const buckets = (pricing as { priceBuckets?: { materialCollectionPence?: number } } | null)?.priceBuckets;
-  return (buckets?.materialCollectionPence ?? 0) > 0;
-}
-
 /**
  * The lines a handyman times for a job, in order: each line the customer has not declined, followed
  * by the open either-or option beside it, which names that line's place. A Feed post's parts are in

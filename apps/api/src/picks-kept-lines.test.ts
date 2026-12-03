@@ -495,12 +495,12 @@ it('keeps the day she is paying for when the room kept between jobs is raised be
       );
   });
   await between(0);
-  // Another job fills the morning but for exactly the three hours of hers.
+  // Another job fills the morning but for exactly hers: three hours, and 30 minutes for the tap's trip.
   const neighbour = await seedQuoteFixture(t.db, business, { handyman: sam });
   await withBusiness(t.db, business, async (scope) => {
     const held = await holdSlot(
       scope,
-      { jobId: neighbour.jobId, contractorPartyId: sam, day, slot: 'am', minutes: 60, by: BY },
+      { jobId: neighbour.jobId, contractorPartyId: sam, day, slot: 'am', minutes: 30, by: BY },
       NOW,
     );
     await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
