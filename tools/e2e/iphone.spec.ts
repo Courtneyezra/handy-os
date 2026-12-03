@@ -28,6 +28,7 @@ interface Fixture {
   erasable: { partyId: string; jobId: string };
   welcome: { token: string; jobId: string };
   addressQuote: { token: string; jobId: string };
+  productionQuote: { token: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -446,7 +447,8 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  await page.goto(`/quote/${fixture.quote.token}`);
+  // A quote no journey pays: the others in this file have booked theirs by the time this one runs.
+  await page.goto(`/quote/${fixture.productionQuote.token}`);
   const book = bookBar(page).getByRole('button', { name: /^Book/ });
   await expect(book).toBeVisible();
   const scrolled = () => page.evaluate('window.scrollY') as Promise<number>;
