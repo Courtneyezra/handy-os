@@ -84,6 +84,11 @@ export interface CapacityQuery {
   bookedOnly?: boolean;
   /** Days already sold to the booking being read: a lapsed confirmation does not shut them. */
   soldDays?: readonly string[];
+  /**
+   * Days of a place the job already holds and is not growing: no room between jobs is asked on
+   * them, so a place made before that room was kept, or under a smaller setting, stays where it is.
+   */
+  keptDays?: readonly string[];
   /** A later extra-work visit to read past, as `ignoreBookingId` reads past a booking. */
   ignoreExtraWorkId?: string;
   /** Today's cut-offs do not apply: the question is about a visit already given. */
@@ -212,6 +217,7 @@ export async function capacityOverDays(
   const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
   const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
   const sold = new Set(query.soldDays);
+  const kept = new Set(query.keptDays);
   const blocked = new Set(
     (
       await scope.tx
@@ -272,7 +278,7 @@ export async function capacityOverDays(
         typed: typed.get(day) ?? null,
         standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
         taken: taken.get(day)?.taken ?? null,
-        between: taken.get(day)?.between ?? null,
+        between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
         visitUnderWay: query.visitUnderWay,
       },
       now,

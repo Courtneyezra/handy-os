@@ -733,9 +733,11 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Who.** The handyman, from S8-A.
 - **Shown.** How late: 15, 30 or 60 minutes, or more (90 minutes to 4 hours).
 - **Actions.** One tap on how late. Each of today's customers from this visit on is told their new
-  arrival time, moved only by the delay that reaches it: a gap in his day takes lateness up. A later
-  visit that no longer fits his hours is sent the date picker with no fee.
-- **Done.** He sees how many are being told and how many are being offered another day.
+  arrival time, moved only by the delay that reaches it: time to spare beyond the room between jobs
+  takes lateness up. A later visit that no longer fits his hours is sent the date picker with no fee,
+  or, where it has none, is told Handy will be in touch.
+- **Done.** He sees how many are being told the new time, and how many that the visit no longer fits
+  the day.
 - **Error.** Nobody has been told. He can tap again.
 - **Rules.** The visit he is on is never moved. The same tap again sends nothing more. See
   [the orchestration guide](packages/orchestration/README.md#extra-work-and-a-handyman-running-late).

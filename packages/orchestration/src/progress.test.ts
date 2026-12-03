@@ -1113,11 +1113,11 @@ describe('running late', () => {
   const halfNine = (day: string) => new Date(`${day}T09:30:00Z`);
   afterAll(() => vi.setSystemTime(NOW));
 
-  /** His morning and afternoon on one Monday, neither paid through a quote page. */
+  /** Three hours of one Monday morning and the whole afternoon, neither paid through a quote page. */
   async function twoVisits(day: string) {
     vi.setSystemTime(halfNine(day));
     const morning = await newJob();
-    await book(morning, day, 'am', 240);
+    await book(morning, day, 'am', 180);
     const afternoon = await newJob();
     await book(afternoon, day, 'pm', 240);
     return { morning, afternoon };
@@ -1189,6 +1189,23 @@ describe('running late', () => {
     await sendQueued(day);
     expect(heard(moved) - before).toBe(2);
   });
+
+  // Traffic is part of a late day: the room the diary keeps between jobs is still to be driven. A
+  // four-hour morning from 9am and the 45 minutes after it end 15 minutes before the 2pm afternoon,
+  // whose four hours then end at 6pm, when his day closes.
+  it.each([
+    { day: '2027-04-19', minutes: 15 as const, told: { told: 2, toMove: 0 } },
+    { day: '2027-04-26', minutes: 60 as const, told: { told: 1, toMove: 1 } },
+  ])(
+    'counts the room between jobs before a later visit in the other half: $minutes minutes late',
+    async ({ day, minutes, told }) => {
+      vi.setSystemTime(halfNine(day));
+      const morning = await newJob();
+      await book(morning, day, 'am', 240);
+      await book(await newJob(), day, 'pm', 240);
+      expect(await late(morning, minutes)).toEqual(told);
+    },
+  );
 
   it('tells nobody he has already reached, and refuses a job with no visit today', async () => {
     const { morning } = await twoVisits('2027-03-22');

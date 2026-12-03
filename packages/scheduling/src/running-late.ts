@@ -1,12 +1,17 @@
 /**
  * What a handyman running late does to the rest of his day. The visit he is on is never moved. The
  * rest of the day is walked twice, with the lateness and without it, each visit starting when he can
- * get to it, the work before it done end to end, and no earlier than it was booked. A later visit is
- * delayed by the difference, so a gap before it absorbs lateness. A delayed visit fits when its work
- * still ends inside his working hours; one that does not takes no time from the ones after it.
+ * get to it, the work before it done, and no earlier than it was booked. A later visit is delayed by
+ * the difference, so a gap before it absorbs lateness. A delayed visit fits when its work still ends
+ * inside his working hours; one that does not takes no time from the ones after it.
+ *
+ * He gets from one visit to the next only after the room the diary keeps between jobs
+ * (`scheduling.between_jobs_minutes`), in both walks and also across the two halves of the day,
+ * where selling asks for none: the drive is still ahead of him.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { betweenJobsMinutes } from './availability-settings';
 import { capacityOverDays, heldExtraVisits, vouchedWeek } from './resolver';
 import { dayShare, minuteOfDay, SLOT_TIMES, slotOpens, type SlotType } from './slot-times';
 import { ukDay, ukParts, weekdayOf } from './uk-time';
@@ -118,7 +123,9 @@ export async function lateDay(
     fits,
     arrived: arrived.has(jobId),
   });
-  let onTime = current.start + current.minutes;
+  const gap = await betweenJobsMinutes(scope);
+  /** When he can next start, the drive made: as booked, and as the day now runs. */
+  let onTime = current.start + current.minutes + gap;
   let free = onTime + lateMinutes;
   return [
     visit(current, lateMinutes, true),
@@ -127,8 +134,8 @@ export async function lateDay(
       const begins = Math.max(next.start, free);
       const delay = Math.max(0, begins - due);
       const fits = delay === 0 || begins + next.minutes <= closes;
-      onTime = due + next.minutes;
-      if (fits) free = begins + next.minutes;
+      onTime = due + next.minutes + gap;
+      if (fits) free = begins + next.minutes + gap;
       return visit(next, delay, fits);
     }),
   ];
