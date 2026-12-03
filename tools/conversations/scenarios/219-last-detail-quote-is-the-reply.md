@@ -24,7 +24,6 @@ Checks: attached to the open case; not the generic acknowledgement; asks for a v
 > Hi Tamsin 👋
 > Your quote for the *kitchen tap* is ready.
 > It's a *fixed price* you can book now, done within 7 days. No visit needed.
-> Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.
 > 👉 See your quote: [link]
 > Handy Services
 

@@ -504,12 +504,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
-    ...(f.instant
-      ? [
-          instantPriceLine(f.when),
-          "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
-        ]
-      : []),
+    ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,
     ...(f.callLine ? [f.callLine] : []),
     'Handy Services',

@@ -1,67 +1,63 @@
 /**
- * The named offers behind the link, read while they are still arriving.
+ * Customer picks, as both pages read it: Handy's price or guide range behind the link, and booking
+ * Handy's price.
  *
- * The page asks every few seconds until three have arrived or the ten-minute window has ended, and
- * then only now and then: an offer binds for a day, so one may still lapse or come late. The hook
- * reads and decides nothing; the order, the cap of three and every figure are the API's.
+ * The page asks again now and then: the days an eligible handyman has move, and so does who holds a
+ * booked job. The hook reads and decides nothing; every figure is the API's.
  */
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { useState } from 'react';
-import { useClock } from '../../lib/clock';
+import { useQuery } from '@tanstack/react-query';
+import type { QuoteCheckoutRequest } from '@handy-os/contracts';
 import { QuoteFailure, type QuoteClient } from '../api';
-import { inShownOrder, modelOf, type PickOffer, type PicksModel } from './model';
+import { modelOf, type PicksModel } from './model';
 
 export const PICKS_QUERY_KEY = ['quote-picks'] as const;
-export const PICKS_POLL_MS = 5_000;
-export const PICKS_SLOW_POLL_MS = 30_000;
+export const PICKS_POLL_MS = 30_000;
 
-export function usePicks(client: QuoteClient): UseQueryResult<PicksModel | null> {
-  const clock = useClock();
-  return useQuery({
+/** The customer-picks page; null when the link has none; undefined until the first read has answered. */
+export function usePicks(client: QuoteClient): PicksModel | null | undefined {
+  const read = useQuery({
     queryKey: PICKS_QUERY_KEY,
-    // A page served by an API without the picks model simply has none.
     queryFn: async () => {
-      if (!client.picks) return null;
-      const view = await client.picks();
+      const view = await client.picks!();
       // A price a person approved, or a job a handyman holds, is the ordinary quote page.
       return view.held ? null : modelOf(view);
     },
+    // A page served by an API without the picks model simply has none.
+    enabled: Boolean(client.picks),
     retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
-    refetchInterval: (query) => {
-      const picks = query.state.data;
-      if (!picks) return false;
-      const open = picks.offersCloseAt ? clock().getTime() < Date.parse(picks.offersCloseAt) : false;
-      return picks.offers.length < 3 && open ? PICKS_POLL_MS : PICKS_SLOW_POLL_MS;
-    },
+    refetchInterval: (query) => (query.state.data ? PICKS_POLL_MS : false),
   });
+  if (!client.picks) return null;
+  if (read.isPending) return undefined;
+  return read.data ?? null;
 }
 
-/** Which handyman the customer has selected, and which of his days: nobody means the first available. */
-export interface PickSelection {
-  offer: PickOffer | null;
-  /** The day she picked for him: his held day until she taps another of his days. Null with nobody. */
-  day: string | null;
-  /** Select a handyman (null: the first available), on one of his days; his held day when none is named. */
-  select: (id: string | null, day?: string) => void;
-}
-
-export function usePickSelection(offers: readonly PickOffer[]): PickSelection {
-  const [selected, setSelected] = useState<{ id: string | null; day: string | null }>({
-    id: null,
-    day: null,
-  });
-  const shown = inShownOrder(offers);
-  // An offer that has lapsed or been withdrawn is no longer one he can pick.
-  const offer = shown.find((o) => o.id === selected.id) ?? null;
-  // A day no longer among his is no longer one to book him on: back to his held day.
-  const day = offer
-    ? selected.day && offer.days.some((d) => d.day === selected.day)
-      ? selected.day
-      : offer.day
-    : null;
+/**
+ * The client the Express page pays through. With Handy's price on offer (instant mode) the booking
+ * goes to the picks route for it, on the day chosen; otherwise the page's own checkout stands.
+ */
+export function payingThrough(client: QuoteClient, instantOffered: boolean): QuoteClient {
+  if (!instantOffered || !client.bookInstant) return client;
+  // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day carries a
+  // day and its part beside the tier: the booking refuses it without them. Priority on Handy's price
+  // is the tier alone (a day sent with it is refused); on a job a handyman leads it carries a day.
+  const instant = (request: QuoteCheckoutRequest) => {
+    const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
+    if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
+    return {
+      paymentOption,
+      ...(tier ? { tier } : {}),
+      ...(days ? { days } : {}),
+      ...(day && slot ? { day, slot } : {}),
+      ...(declined?.length ? { declined } : {}),
+      ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),
+    };
+  };
   return {
-    offer,
-    day,
-    select: (id, picked) => setSelected({ id, day: picked ?? null }),
+    ...client,
+    checkout: (request) => client.bookInstant!(instant(request)),
+    ...(client.bookInstantWallet
+      ? { checkoutWallet: (request: QuoteCheckoutRequest) => client.bookInstantWallet!(instant(request)) }
+      : {}),
   };
 }

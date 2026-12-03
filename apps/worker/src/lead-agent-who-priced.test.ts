@@ -5,7 +5,7 @@
  */
 import { runLeadTool, stateConfigMap, type LeadCase } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,14 +17,11 @@ import { loadCaseFile } from '@handy-os/desk';
 import { assignLead } from '@handy-os/orchestration';
 import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
-  adoptOwnPrice,
   approveForPicks,
   approveOrEditQuote,
   deliverApprovedQuote,
-  guideRangeOf,
   loadQuoteForJob,
   previewManualQuote,
-  proposeOwnPrice,
   recordImportedQuote,
   startManualQuote,
 } from '@handy-os/quoting';
@@ -35,7 +32,6 @@ import { leadAgentFor } from './lead-agent';
 
 const SYSTEM =
   "Your price was worked out by Handy AI, Handy's assistant, from the job itself: the kind of job and the time and materials it needs.";
-const OWN_PRICE = "That one is our handyman's own price for the job.";
 const PERSON = 'Handy AI worked it out from the job, and we checked and approved it.';
 
 const NOW = new Date('2026-11-30T10:00:00Z');
@@ -162,36 +158,6 @@ describe('who priced the version the link shows', () => {
     expect(approved.status).toBe('approved');
     await send({ ...quote, versionId: approved.versionId });
     expect(await asked(quote)).toBe(PERSON);
-  });
-
-  it('is the handyman for their own price once picked, and nobody’s sentence once we change it', async () => {
-    const quote = await sentBySystem();
-    const handyman = business.parties.contractor;
-    const range = (await scoped((scope) => guideRangeOf(scope, quote.jobId)))!;
-    const offer = await scoped((scope) =>
-      proposeOwnPrice(scope, {
-        jobId: quote.jobId,
-        handymanPartyId: handyman,
-        pricePence: range.handyPricePence,
-        by: partyActor(handyman),
-      }),
-    );
-    if (!offer.ok) throw new Error(`own price refused: ${offer.reason}`);
-    // Offered and not picked, the link still shows Handy's price.
-    expect(await asked(quote)).toBe(SYSTEM);
-    await scoped((scope) =>
-      adoptOwnPrice(scope, { versionId: offer.versionId, by: partyActor(business.parties.customer) }),
-    );
-    expect(await asked(quote)).toBe(OWN_PRICE);
-
-    const changed = await approveOrEditQuote(t.db, business, {
-      versionId: offer.versionId,
-      byPartyId: business.parties.operator,
-      edit: { lines: [{ lineKey: 'fixture', minutes: 210 }] },
-    });
-    expect(changed.status).toBe('approved');
-    await send({ ...quote, versionId: changed.versionId });
-    expect(await asked(quote)).toBeNull();
   });
 
   it('is nobody’s sentence for a price we wrote by hand, which the system records as its approval', async () => {

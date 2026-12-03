@@ -305,7 +305,7 @@ Where keeping a dearer option costs more, Ben's card gives that figure beside th
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
-  keeps waiting if the money line moves afterwards. No handyman can price from it or change it.
+  keeps waiting if the money line moves afterwards. No handyman can change it.
 - `releaseHeldPrice` is Ben passing the version he saw: it records
   `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
   the link is queued, as for any other.
@@ -445,23 +445,20 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - The handyman times and approves an option like any line: it is in his view, his edit reprices and
     floor-checks it, and its changed time, its missing estimate or his passing it to Ben count as a
     line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
-    line it would replace, so an own price carries a time for it, until the customer keeps one of the
-    two (`packages/orchestration/README.md`).
+    line it would replace, until the customer keeps one of the two (`packages/orchestration/README.md`).
   - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
     "Or: …". The unsent quote's card and the held price's card list each open one after the lines,
     with its price, and on the held card he may change its time or remove it. Proved by
     `apps/api/src/quote-choice.test.ts`, `apps/api/src/unsent-quotes.test.ts` and
     `apps/api/src/held-price.test.ts`.
   - A price edit keeps the pair. Extra work, and an edit once the customer has answered, leave the
-    option not kept behind. An own price moves the option by the same share as its partner's labour.
+    option not kept behind.
   - A quote with a pair takes no commercial pricing experiment (`either_or`).
-  - A date's priced days and an own price's days fit the longer pick (`longestPickMinutes`). Until
-    the job is booked, so do the days a handyman may offer and the day his offer holds
-    (`jobNeeds`' `longestMinutes` in `@handy-os/scheduling`, which also asks the skills of both
-    options). Booking that offer takes the part of the day the kept work needs, so the shorter pick
-    can book a morning of a day held whole. Handy's price's days are for the pick the page shows, and
-    the page reads them again when she picks the other. Proved by
-    `apps/api/src/picks-kept-lines.test.ts` and `apps/api/src/instant-days-parity.test.ts`.
+  - A date's priced days fit the longer pick (`longestPickMinutes`), and so does a job's time until
+    it is booked (`jobNeeds`' `longestMinutes` in `@handy-os/scheduling`, which also asks the skills
+    of both options). Handy's price's days are for the pick the page shows, and the page reads them
+    again when she picks the other. Proved by `apps/api/src/picks-kept-lines.test.ts` and
+    `apps/api/src/instant-days-parity.test.ts`.
   - A reissue takes its step on each pick's own price, so the pick kept is the lapsed price of that
     pick, stepped.
   - Proved by `src/decide-quote-lines.test.ts`.
@@ -919,10 +916,9 @@ never priced at nothing in silence: an allowance needs a cost, and a part with n
 estimate is written on its line (`unresolved`) and asked as an open question.
 
 The quote agent reads the price list by search (`searchMaterialsCatalogue`) as well as by category.
-A handyman's own price may carry his own materials for the lines he changed (`proposeOwnPrice`,
-`resolveOwnMaterials` in `job-materials.ts`); the price band is on labour only (`priceBand` in
-`@handy-os/domain` leaves the materials in Handy's price where they are, and moves with his change to
-them in whole pounds). `jobMaterialsOf` is what he is shown: materials at cost, never a customer price.
+The guide band is on labour only (`priceBand` in `@handy-os/domain` leaves the materials in Handy's
+price where they are). `jobMaterialsOf` is what a handyman is shown: materials at cost, never a
+customer price.
 
 On the day he buys the materials and is repaid at cost by receipt. A receipt within what the quote
 allowed for the line (or the job) is closed as checked by `system:materials` and is in his pay; one

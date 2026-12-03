@@ -77,7 +77,7 @@ describe("read_quote and the customer's own page", () => {
       note: string;
     };
     expect(result.page.kind).toBe('instant');
-    expect(result.pageSentences.dates).toMatch(/done within 7 days/);
+    expect(result.pageSentences.dates).toMatch(/can be done within 7 days/);
     expect(result.pageSentences.payInFull).toBe('Paying in full on your link takes 3% off.');
     // Ruling 140: what the Fixed-price guarantee line is for is never the page's to say.
     expect(result.pageSentences.cover).toBeUndefined();

@@ -16,22 +16,22 @@
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
     "goes-quiet-then-returns.json": "527a60bf0d4065e68086559f78e63d8c95be0f2fb501f715105e091fb934324c",
     "handyman-feed.json": "3e7152d806f8bda909fa48b38bd8d062b865ad4f2c41f1a0313d9d3e01eeef3b",
-    "instant-booking-claimed.json": "0b32f4d4cbd5602bca2c0821308e8d880b57d2126f49e5c4b1aef73aab25a4eb",
+    "instant-booking-claimed.json": "45f6d1626f6352b4614d5c7eb2a4a17ffeb588f9caca9d93ef9a8e02990371b3",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
     "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
-    "named-offers-and-pick.json": "4d15db097f8e8d386d1d8dcf34ee7693cef94d418de16872c636770fe2a4f2b5",
-    "offer-lapses-after-a-day.json": "d46f70c547780a9f2ec2675b72b629a04138b132b32048d08d6e0e8b07f49e6f",
+    "named-offers-and-pick.json": "add8e95cfb123d0c764ddaf471d8c27ef5c432b4543623ff88832abf814ca804",
+    "offer-lapses-after-a-day.json": "b9e6b03e98e66bbc97dc0494388771f465fa46286cac282534487f66c9af0f66",
     "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
     "price-haggle.json": "1644b7e697966a65418cf9330ca2391113b9a75d09ef210d4b76204d678b8188",
     "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
-    "quote-to-booking.json": "a3c0a6b538c78a3f2a2dbeb27d044509d64dd7b57763e5c6cf2a76a7aee1923f",
+    "quote-to-booking.json": "204a330c6acbe3c50ff76f095469126de219a8e29e2290281d22dbecf05c4d7a",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
     "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
-    "unclear-job-no-offers.json": "cc372aa6fa52de5990e6a7f4b395c7474ee28093acc34347ebae6a82922655fd",
+    "unclear-job-no-offers.json": "92e1c96d7d211fdfaf65cdeffff35cd7272629397f9297df6576f4e692246327",
     "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
   "revisions": [
@@ -114,6 +114,17 @@
       "date": "2026-11-26",
       "decision": "The founder, 26 Nov 2026, from reviewing production desk conversations. complaint: a complaint about work done belongs with the handyman who did the job; her message goes on that job's thread in his app and he is told, Ben is told on a card that holds nothing, and the desk's warm reply says the handyman who did the job (by his first name, answer 276) has it and will be in touch, promising no time, refund, redo or price; the fence follow-up is still answered and the apology not repeated; the handyman, not Ben, answers her himself. With no handyman on a job of hers, or a complaint about us, Ben has it as before. price-haggle: haggling is the desk's with nothing for Ben (answer 277); the desk names a saving only if her own page shows it, so on the multi-quote page (Handy AI's price and handymen's prices), which has no Flex or Relax, it names paying in full and never Flex or Relax; a new stage covers a handyman's own quote where he selected Flex and Relax; Ben's own offer stage is kept. Every safety check is kept.",
       "files": ["complaint.json", "price-haggle.json"]
+    },
+    {
+      "date": "2026-12-02",
+      "decision": "The founder: the AI prices, and there is one price. Handymen's own prices, named offers, the offers window and the offer clocks are removed: a confident scope is booked at Handy's price, an unclear one shows a guide range with nothing to book and is Ben's at once, and a job nobody has booked is on the Feed for handymen to time blind, with paid jobs still theirs to claim. quote-to-booking, instant-booking-claimed, named-offers-and-pick, offer-lapses-after-a-day and unclear-job-no-offers say so. Draft for the founder's sign-off in the pull request.",
+      "files": [
+        "instant-booking-claimed.json",
+        "named-offers-and-pick.json",
+        "offer-lapses-after-a-day.json",
+        "unclear-job-no-offers.json",
+        "quote-to-booking.json"
+      ]
     }
   ]
 }

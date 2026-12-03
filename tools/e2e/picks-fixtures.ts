@@ -1,18 +1,17 @@
 /**
  * Customer picks on the handymen's Feed, for the iPhone journey: invented jobs nobody holds, posted
- * to the Feed and put to the handymen the way the worker does it, and the customer's side played
- * through the price page's own routes and the payment webhook.
+ * to the Feed the way the worker does it, and the customer's side played through the price page's own
+ * routes and the payment webhook.
  *
- *   open        open for offers (an unsure scope, Handy's price checked first): he puts himself forward
+ *   open        not booked yet (an unsure scope, Handy's price checked first): he times its parts
  *   claimFeed   paid at Handy's price and waiting to be claimed, dropped from the Feed card
  *   claimPage   the same, dropped from the job's own page
- *   notPicked   he and a rival have both offered; the customer picks the rival through the real route
- *   priced      a job of three parts open for offers, with everything a handyman prices it from: each
+ *   priced      a job of three parts not booked yet, with everything a handyman times it from: each
  *               part's sizes, description, materials and what is still to check, and captioned
  *               pictures (`seedFeedJobFixture` in apps/api). No journey acts on it: it is there so
  *               the job card shows a whole job in the fixture server.
  *
- * Nobody here is real: the handymen and the customer are invented, the photos are the free-licence
+ * Nobody here is real: the handyman and the customer are invented, the photos are the free-licence
  * journey media (packages/evals/journeys/media/README.md). Only the fake payment provider is
  * involved, and no model is called. Everything that changes state goes through the services.
  */
@@ -33,7 +32,7 @@ import {
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import type { FakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { postJobToFeed, startPicksClocks, vetHandyman } from '@handy-os/orchestration';
+import { postJobToFeed, raiseIfNothingToBook, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
@@ -48,14 +47,12 @@ const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
 const SKILLS = ['plumbing', 'shelving', 'flooring', 'door_fitting'];
 const APPROVED_ON = new Date('2026-10-01T09:00:00Z');
 
-/** The login each handyman signs in with: the fixture server's stub provider reads the token as a name. */
-export const PICKS_LOGINS = { me: 'picks', rival: 'picksRival' } as const;
+/** The login the handyman signs in with: the fixture server's stub provider reads the token as a name. */
+export const PICKS_LOGINS = { me: 'picks' } as const;
 
 export interface PicksHandymen {
   /** The handyman the journey signs in as: eligible for every job below, with a free diary. */
   me: string;
-  /** A second eligible handyman, whose sooner date wins the job both have offered for. */
-  rival: string;
 }
 
 export interface PicksJob {
@@ -66,41 +63,38 @@ export interface PicksJob {
 }
 
 export interface PicksFixtures {
-  jobs: { open: PicksJob; claimFeed: PicksJob; claimPage: PicksJob; notPicked: PicksJob };
+  jobs: { open: PicksJob; claimFeed: PicksJob; claimPage: PicksJob };
   /** What each paid job cost the customer, so a journey can check it never shows on his card. */
   paidPence: { claimFeed: number; claimPage: number };
-  /** The three-part job with every field of its post filled, open for offers. */
+  /** The three-part job with every field of its post filled, not booked yet. */
   priced: { jobId: string; postId: string; title: string };
 }
 
 /**
- * Two invented handymen, approved by Ben and insured, covering plumbing and shelving within fifteen
+ * An invented handyman, approved by Ben and insured, covering plumbing and shelving within fifteen
  * miles, working every day: eligible for the jobs below, the way `eligibleHandymen` reads it. Made
- * before the fixture server links logins, so each can sign in.
+ * before the fixture server links logins, so he can sign in.
  */
 export async function seedPicksHandymen(
   db: Database,
   business: SeededBusiness,
   now: Date,
 ): Promise<PicksHandymen> {
-  const make = async (displayName: string, rating: number) => {
-    const partyId = await addTestHandyman(db, business, {
-      displayName,
-      skills: SKILLS,
-      base: SHERWOOD,
-      radiusMiles: 15,
-      rating,
-      days: [0, 1, 2, 3, 4, 5, 6],
-      now,
-    });
-    await withBusiness(db, business, (scope) =>
-      // Approved a week before the fixture clock: the Feed reads the real, unticking clock, and a
-      // handyman approved "later" than it is not yet eligible.
-      vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-10-01', by: BY }, APPROVED_ON),
-    );
-    return partyId;
-  };
-  return { me: await make('Ravi Example', 4.7), rival: await make('Dev Example', 4.9) };
+  const partyId = await addTestHandyman(db, business, {
+    displayName: 'Ravi Example',
+    skills: SKILLS,
+    base: SHERWOOD,
+    radiusMiles: 15,
+    rating: 4.7,
+    days: [0, 1, 2, 3, 4, 5, 6],
+    now,
+  });
+  await withBusiness(db, business, (scope) =>
+    // Approved a week before the fixture clock: the Feed reads the real, unticking clock, and a
+    // handyman approved "later" than it is not yet eligible.
+    vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-10-01', by: BY }, APPROVED_ON),
+  );
+  return { me: partyId };
 }
 
 export interface PicksContext {
@@ -136,17 +130,6 @@ function doors(ctx: PicksContext) {
     for (const [name, value] of Object.entries(extra)) path = path.replace(`:${name}`, value);
     return path;
   };
-  const putForward = (login: string, params: Record<string, string>, body: unknown) => {
-    let path: string = API_ROUTES.feedPutForward.path;
-    for (const [name, value] of Object.entries(params)) path = path.replace(`:${name}`, value);
-    return ctx.app.fetch(
-      new Request(`${ctx.origin}${path}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${login}`, [BUSINESS_HEADER]: ctx.business.businessId, ...json },
-        body: JSON.stringify(body),
-      }),
-    );
-  };
   /** The customer pays: the fake provider settles and delivers its signed webhook to the real API. */
   const pay = async (started: Response) => {
     if (started.status !== 200)
@@ -181,41 +164,17 @@ function doors(ctx: PicksContext) {
     } while (before);
     throw new Error(`post ${postId} is not on ${login}'s Feed`);
   };
-  return { publicCall, quotePath, putForward, pay, feedPost };
+  return { publicCall, quotePath, pay, feedPost };
 }
 
 /**
- * The customer picks one of the named offers on her price page and pays the deposit: the real
- * `bookOffer` route and payment webhook, so the real `pickOffer` closes the other offers and tells
- * each handyman why in a word. The journey's loopback door (`/__e2e/picks/pick`) calls this.
- */
-export async function customerPicks(
-  ctx: PicksContext,
-  input: { token: string; firstName: string },
-): Promise<{ picked: string; offers: string[] }> {
-  const { publicCall, quotePath, pay } = doors(ctx);
-  const view = QuotePicksView.parse(await (await publicCall(quotePath(input.token, 'picks'))).json());
-  const offer = view.offers.find((o) => o.handyman.firstName.toLowerCase() === input.firstName.toLowerCase());
-  if (!offer)
-    throw new Error(
-      `${input.firstName} has no offer on the page: ${view.offers.map((o) => o.handyman.firstName)}`,
-    );
-  await pay(
-    await publicCall(quotePath(input.token, 'bookOffer', { offerId: offer.offerId }), {
-      paymentOption: 'deposit_then_balance',
-    }),
-  );
-  return { picked: offer.handyman.firstName, offers: view.offers.map((o) => o.handyman.firstName) };
-}
-
-/**
- * Four jobs nobody holds, each posted to the Feed and put to the handymen as the worker does it. They
+ * Jobs nobody holds, each posted to the Feed as the worker does it. They
  * are posted well before every other post, so the first journey's newest post stays the newest. With
  * customer picks always on, the system approves each draft as it would for a job nobody holds.
  */
 export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
   const { db, business } = ctx;
-  const { publicCall, quotePath, putForward, pay, feedPost } = doors(ctx);
+  const { publicCall, quotePath, pay, feedPost } = doors(ctx);
   const t0 = ctx.now();
   const ago = (minutes: number) => new Date(t0.getTime() - minutes * 60_000);
   const customer = await seedFixtureCustomer(db, business, 'Picks Customer');
@@ -304,12 +263,12 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
         });
       }
     });
-    // The worker's `feed.post_job`: the job is a post, and its clocks start.
+    // The worker's `feed.post_job`: the job is a post.
     const postedAt = ago(spec.postedMinutesAgo);
     const postId = await withBusiness(db, business, async (scope) => {
       if ((await postJobToFeed(scope, fixture.jobId, postedAt)) !== 'posted')
         throw new Error(`${spec.title} was not posted to the Feed`);
-      await startPicksClocks(scope, fixture.jobId, postedAt);
+      await raiseIfNothingToBook(scope, fixture.jobId, postedAt);
       const [post] = await scope.tx
         .select({ id: schema.feedPosts.id })
         .from(schema.feedPosts)
@@ -336,7 +295,7 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
   }
 
   const open = await seedJob({
-    title: 'Tap and shelves (open to offers)',
+    title: 'Tap and shelves (not booked yet)',
     postcode: 'NG5 2AA',
     house: 11,
     confident: false,
@@ -356,43 +315,12 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     confident: true,
     postedMinutesAgo: 420,
   });
-  const notPicked = await seedJob({
-    title: 'Tap and shelves (two offers in)',
-    postcode: 'NG6 2AA',
-    house: 14,
-    confident: false,
-    postedMinutesAgo: 430,
-  });
-
   // The customers of the two paid jobs book Handy's price, each within 48 hours of the fixture clock
-  // (Wednesday 7 October, 10:00): dropping either bars him. The days differ from the one his offer
-  // form starts on (Thursday morning), so a claim never meets his held offer.
+  // (Wednesday 7 October, 10:00): dropping either bars him.
   const paidPence = {
     claimFeed: await bookInstant(claimFeed, '2026-10-09', 'am'),
     claimPage: await bookInstant(claimPage, '2026-10-08', 'pm'),
   };
-
-  // Both handymen put themselves forward on the last job, the rival for the sooner date, through the
-  // Feed's own route at Handy's price in whole pounds.
-  const handyPrice = (await feedPost(PICKS_LOGINS.me, notPicked.postId)).picks!.handyPricePence!;
-  const pricePence = Math.round(handyPrice / 100) * 100;
-  for (const [login, day] of [
-    [PICKS_LOGINS.me, '2026-10-14'],
-    [PICKS_LOGINS.rival, '2026-10-13'],
-  ] as const) {
-    const answer = await putForward(
-      login,
-      { postId: notPicked.postId },
-      {
-        pricePence,
-        day,
-        slot: 'am',
-        extra: (await feedPost(login, notPicked.postId)).picks!.extras[0]!,
-      },
-    );
-    if (!answer.ok)
-      throw new Error(`${login} could not put himself forward: ${answer.status} ${await answer.text()}`);
-  }
 
   // The three-part job, older than the rest so every journey's posts stay where they were. Its
   // pictures are the drawn tiles and the free-licence journey media, never a customer's.
@@ -422,5 +350,5 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     title: (await feedPost(PICKS_LOGINS.me, pricedJob.postId)).title,
   };
 
-  return { jobs: { open, claimFeed, claimPage, notPicked }, paidPence, priced };
+  return { jobs: { open, claimFeed, claimPage }, paidPence, priced };
 }

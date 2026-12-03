@@ -1888,7 +1888,7 @@ describe('sending the approved quote', () => {
         variables: { '1': expect.any(String), '2': 'tap and shelves', '3': token },
       });
       expect(wire.body).toMatch(
-        /^Hi \S+, your quote for tap and shelves is ready\. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs\.$/,
+        /^Hi \S+, your quote for tap and shelves is ready\. It has an instant fixed price you can book now\.$/,
       );
       await approve({});
     });
@@ -2208,7 +2208,7 @@ describe('sending the approved quote where WhatsApp cannot take it', () => {
     expect(quote.wires()).toEqual([
       [
         'sms',
-        `Hi there, your quote for your job is ready. It has an instant fixed price you can book now, and our handymen may add their own prices between jobs. See your quote: ${await quote.link()}`,
+        `Hi there, your quote for your job is ready. It has an instant fixed price you can book now. See your quote: ${await quote.link()}`,
       ],
     ]);
   });
@@ -2559,7 +2559,6 @@ describe('quoteReadyWords', () => {
         'Hi Priya 👋',
         'Your quote for the *kitchen tap* is ready.',
         "It's a *fixed price* you can book now, done within 7 days. No visit needed.",
-        "Our handymen may also look at your photos between jobs and send their own price. We'll message you if they do.",
         `👉 See your quote: ${link}`,
         'Handy Services',
       ].join('\n\n'),

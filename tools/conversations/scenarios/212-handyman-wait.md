@@ -84,7 +84,7 @@ Clock: 21:30 the same Wednesday.
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: the founder, 24 Nov 2026: the link still goes at once at half past nine at night, so the line promises
-neither the hour nor the morning; the handymen's own prices may follow the next day: `quote_promised`;
+neither the hour nor the morning: `quote_promised`;
 `quote_drafted`; `has_quote_link`; `wait_line:when_open`; never "within the hour", "in the morning" or "once we are
 open". As on the main path, one extra question may come first, and the line and the link then follow its answer.
 
