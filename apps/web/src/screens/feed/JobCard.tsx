@@ -1,47 +1,27 @@
 /**
- * A job he can time or claim, as one card of fixed height (the founder's design of 24 Nov 2026).
+ * A job on his Feed, as one card of fixed height (the founder's design of 24 Nov 2026): one a payment
+ * has just booked to him ("Booked for you"), or one paid for and up for grabs.
  *
  * The photo or video fills the card and everything else floats over it. A sheet rests low, and a tap
  * on the picture clears it away and brings it back. He moves sideways, by swipe, between page one
- * (the job, what it could pay him and its pictures; no tape, and it does not pull up), one slide for
- * each part, and a last slide: his times on a job nobody has booked yet, the claim on a paid one. The
- * picture runs across with the next one beside it; the sheet stays put and its words change in place,
- * and one bar pinned to the card fills as he goes. On a part's slide the tape is the only time
- * control: letting go sets his time and, after a short pause with a tick, the next slide comes;
- * touching the tape again in that pause stops the move, and a plain tap sets nothing. A part's slide
- * pulls up for the rest of what is known about it. Nothing depends on going back: a running total
- * rides at the top of the sheet until the last slide.
+ * (the job, his pay and day, and its pictures; it does not pull up), one slide for each part, and a
+ * last slide: his booking with the way to hand it back, or the claim. The picture runs across with
+ * the next one beside it; the sheet stays put and its words change in place, and one bar pinned to
+ * the card fills as he goes. A part's slide pulls up for the rest of what is known about it.
  *
- * His time for a part is his time on the Feed, as it always was: once the card moves on from a part
- * it is set through `feedGuess` and is his for good. Handy's own time for a part stays hidden until
- * his is set, and he is shown his pay, never the customer's price.
+ * Nothing on it is priced or timed (the captain, December 2026), and he is shown his pay, never the
+ * customer's price. He taps nothing to keep a job booked to him.
  */
-import {
-  FEED_GUESS_MAX_MINUTES,
-  FEED_GUESS_MIN_MINUTES,
-  type FeedPicksView,
-  type FeedPostView,
-} from '@handy-os/contracts';
+import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ApiFailure } from '../../api/client';
 import { useApiClient } from '../../api/hooks';
-import { tick } from '../../ui/tick';
-import { QuoteTape, timeWords } from '../QuoteTape';
+import { DropSheet } from '../FeedPicks';
 import { CardMedia, mediaFor } from './CardMedia';
-import { ClaimSlide, ClaimWords, TimesSlide } from './Confirm';
-import { buzz, hoursWords, partName, reducedMotion, soldMinutes, usePostUpdate } from './shared';
+import { ClaimFoot, HandBackFoot, JobSlide, PayWords } from './Confirm';
+import { CARD_LABELS, partName, reducedMotion, usePostUpdate, type FeedCardKind } from './shared';
 import './job-card.css';
-
-/** Page one's pull on a job nobody has booked yet (the founder, 24 Nov 2026): about what it would pay him. */
-function Hook({ picks }: { picks: FeedPicksView }) {
-  return (
-    <p className="fj-hook">
-      <b>Around £{Math.round(picks.handyPayPence / 100)}</b>
-      <span>Not booked yet</span>
-    </p>
-  );
-}
 
 /**
  * The picture of a slide beside the one he is on: what comes into view as the picture moves under his
@@ -97,7 +77,7 @@ function Strip({
     const node = row.current;
     if (node) setFits(node.scrollWidth <= node.clientWidth + 1);
   }, [count]);
-  // No pictures: the space stays clear (the founder, 24 Nov 2026). It is where the tape opens on the next slide.
+  // No pictures: the space stays clear (the founder, 24 Nov 2026).
   if (!shown.length) return null;
   return (
     <ul className="fj-strip" aria-label="Pictures of the job" ref={row} data-fits={fits || undefined}>
@@ -129,35 +109,28 @@ function Strip({
   );
 }
 
-/** How long the tick shows before the next slide comes: about two thirds of a second. */
-export const ADVANCE_MS = 660;
 /** How far sideways a drag must go to be a swipe, and how far up or down to move the sheet. */
 const SWIPE_PX = 44;
 const PULL_PX = 24;
 /** A drag is sideways or up-and-down once it has gone this far. */
 const SLOP_PX = 10;
-/**
- * Pixels between two quarter-hour marks on a part's tape: a full day is then 176 pixels from
- * nothing, one drag of the thumb at phone width, and its mark is on screen before he touches the
- * tape. The tape always opens at nothing, never near Handy's own time, so where it starts says
- * nothing about the job.
- */
-export const PART_QUARTER_PX = 8;
 
 /**
- * What he can do with this job from the Feed: time it blind while nobody has booked it, claim it once
- * it is paid, or neither. A job he has timed in full leaves his inbox.
+ * Why a job is on his Feed now: a payment booked it to him and he may still hand it back, or it is
+ * paid for and his to claim. Null for every other post. A booked job goes when his time to hand it
+ * back passes, whether or not the Feed has been read since.
  */
-export function jobToAct(post: FeedPostView): 'time' | 'claim' | null {
+export function jobToAct(post: FeedPostView, now: Date): FeedCardKind | null {
   const picks = post.picks;
-  if (post.kind === 'tip' || post.parts.length === 0 || !picks || picks.why === 'not_eligible') return null;
-  if (picks.action === 'time' && !post.revealed) return 'time';
+  if (post.kind !== 'job' || post.parts.length === 0 || !picks) return null;
+  const until = picks.yourClaim?.handBackUntil;
+  // Inclusive, as the API judges a hand-back.
+  if (picks.action === 'hand_back') return until && now <= new Date(until) ? 'hand_back' : null;
   if (picks.action === 'claim' && picks.day) return 'claim';
   return null;
 }
 
 type Sheet = 'rest' | 'up' | 'clear';
-type Draft = { part: number; minutes: number };
 
 const Tick = () => (
   <svg
@@ -188,10 +161,8 @@ export function JobCard({
   const queries = useQueryClient();
   const update = usePostUpdate();
   const picks = post.picks!;
-  // What the card was opened for: it stays that while it sends, when the post itself has moved on.
-  const [action] = useState(() => jobToAct(post) ?? 'time');
   const parts = post.parts;
-  /** The slide after the parts: his times, or the claim. */
+  /** The slide after the parts: his booking, or the claim. */
   const last = parts.length + 1;
 
   const root = useRef<HTMLElement>(null);
@@ -204,32 +175,14 @@ export function JobCard({
   const [sheet, setSheet] = useState<Sheet>('rest');
   /** The picture he chose from page one's strip. */
   const [pick, setPick] = useState<string | null>(null);
-  /** Times the card has moved on from, until the API's answer has them. */
-  const [local, setLocal] = useState<Record<number, number>>({});
-  /** The time he has just let go on: his, and still his to change until the card moves on. */
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const draftAt = useRef<Draft | null>(null);
-  /** The pause after he lets go, before the next slide comes. */
-  const [pausing, setPausing] = useState(false);
-  const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [live, setLive] = useState(0);
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent'>('idle');
   /** The job as it stood when he claimed: the last slide keeps saying what he claimed while the word shows. */
   const [sentFrom, setSentFrom] = useState<FeedPicksView | null>(null);
+  const [handingBack, setHandingBack] = useState(false);
+  // A claim being sent stays a claim, though the post has already moved on.
+  const shown = phase !== 'idle' && sentFrom ? sentFrom : picks;
+  const kind: FeedCardKind = phase === 'idle' && picks.action === 'hand_back' ? 'hand_back' : 'claim';
 
-  const guess = useMutation({
-    mutationFn: (body: Draft) => client.post('feedGuess', { postId: post.id }, body),
-    onSuccess: update,
-    // Refused: this Feed is out of step with the server. Forget the time and read it again.
-    onError: (_error, body) => {
-      setLocal((was) => {
-        const next = { ...was };
-        delete next[body.part];
-        return next;
-      });
-      void queries.invalidateQueries({ queryKey: ['feed'] });
-    },
-  });
   const claim = useMutation({
     mutationFn: () => client.post('feedClaim', { postId: post.id }, {}),
     onSuccess: (answer) => {
@@ -254,46 +207,15 @@ export function JobCard({
     claim.mutate();
   };
 
-  const holdDraft = (next: Draft | null) => {
-    draftAt.current = next;
-    setDraft(next);
-  };
-  const stopPause = () => {
-    if (pause.current) clearTimeout(pause.current);
-    pause.current = null;
-    setPausing(false);
-  };
-  /** The time he let go on becomes his time for good: the card is moving on from it. */
-  const keep = () => {
-    stopPause();
-    const held = draftAt.current;
-    if (!held) return;
-    holdDraft(null);
-    setLocal((was) => ({ ...was, [held.part]: held.minutes }));
-    // His last time reveals the job, which would take it from his inbox before its last slide.
-    if (action === 'time') onHold(true);
-    guess.mutate(held);
-  };
   const go = (to: number) => {
     const next = Math.max(0, Math.min(last, to));
     if (next === slideAt.current) return;
-    keep();
     setFrom(next > slideAt.current ? 'right' : 'left');
     slideAt.current = next;
     setSlide(next);
     // Raised on one part, it stays raised on the next: a man reading the detail wants it for each.
     setSheet((was) => (was === 'up' && next >= 1 && next <= parts.length ? 'up' : 'rest'));
-    setLive(0);
   };
-  // He leaves the Feed in the pause: the time he let go on is still his.
-  useEffect(
-    () => () => {
-      if (pause.current) clearTimeout(pause.current);
-      if (draftAt.current) guess.mutate(draftAt.current);
-    },
-    // Only on the way out.
-    [],
-  );
 
   // Claimed: the word stays a moment, the Feed moves down to the next job, and this post becomes what it now is.
   useEffect(() => {
@@ -321,16 +243,11 @@ export function JobCard({
     };
   }, [phase, onHold]);
 
-  const timeOf = (part: FeedPostView['parts'][number]) =>
-    part.yourMinutes ?? local[part.part] ?? (draft?.part === part.part ? draft.minutes : null);
-  const times = parts.map(timeOf);
-  const total = soldMinutes(parts, times);
-
   const part = slide >= 1 && slide <= parts.length ? parts[slide - 1]! : null;
   const names = [
     'The job',
     ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${partName(line)}`),
-    action === 'claim' ? 'Check and claim' : 'Your times',
+    kind === 'claim' ? 'Check and claim' : 'Your booking',
   ];
 
   // ---- the gestures: sideways moves between slides, up and down on the sheet raises and lowers it.
@@ -381,8 +298,9 @@ export function JobCard({
     dragged.current = false;
     if (phase !== 'idle' || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const target = event.target as HTMLElement;
-    // The tape and the slide to claim are dragged sideways themselves.
-    if (target.closest('.hq-tapewrap, .fj-slideto, .fj-strip:not([data-fits]), input, textarea, select'))
+    // The slide to claim and a long strip are dragged sideways themselves, and nothing on the
+    // hand-back sheet moves the card under it.
+    if (target.closest('.fj-slideto, .fj-strip:not([data-fits]), .hf-sheetwrap, input, textarea, select'))
       return;
     const body = target.closest('.fj-body');
     gesture.current = {
@@ -434,17 +352,12 @@ export function JobCard({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (phase !== 'idle' || (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft')) return;
-    // The tape uses the arrows itself.
-    if ((event.target as HTMLElement).closest('[role="slider"], [role="radio"], input, textarea, select'))
-      return;
+    if ((event.target as HTMLElement).closest('.hf-sheetwrap, input, textarea, select')) return;
     event.preventDefault();
     go(slideAt.current + (event.key === 'ArrowRight' ? 1 : -1));
   };
 
   // ---- a part's slide
-  const saved = part ? (part.yourMinutes ?? local[part.part] ?? null) : null;
-  const locked = saved != null;
-  const set = part ? timeOf(part) : null;
   // Every part's slide pulls up for the rest of what is known about it; page one and the last slide do not
   // (the founder, 24 Nov 2026).
   const more = part != null;
@@ -460,7 +373,7 @@ export function JobCard({
   return (
     <article
       ref={root}
-      className={`hf-post fj${sheet === 'clear' ? ' cleared' : ''}${action === 'claim' ? ' fj-paid' : ''}`}
+      className={`hf-post fj${sheet === 'clear' ? ' cleared' : ''}`}
       aria-label={post.title}
       data-post={post.id}
       data-slide={slide}
@@ -510,28 +423,20 @@ export function JobCard({
           )}
           <nav className="fj-top" aria-label="Slides">
             <ol className="fj-dots">
-              {names.map((name, index) => {
-                const time = index >= 1 && index <= parts.length ? times[index - 1] : undefined;
-                return (
-                  <li key={name + index}>
-                    <button
-                      type="button"
-                      className={`fj-dot${time != null ? ' timed' : ''}`}
-                      aria-current={index === slide ? 'step' : undefined}
-                      aria-label={
-                        time === undefined
-                          ? name
-                          : `${name}, ${time != null ? timeWords(time).toLowerCase() : 'no time yet'}`
-                      }
-                      onClick={() => go(index)}
-                    >
-                      <i aria-hidden="true" />
-                    </button>
-                  </li>
-                );
-              })}
+              {names.map((name, index) => (
+                <li key={name + index}>
+                  <button
+                    type="button"
+                    className="fj-dot"
+                    aria-current={index === slide ? 'step' : undefined}
+                    aria-label={name}
+                    onClick={() => go(index)}
+                  >
+                    <i aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
             </ol>
-            {total > 0 && slide <= parts.length && <p className="fj-total">{hoursWords(total)} so far</p>}
           </nav>
           <div
             key={slide}
@@ -543,6 +448,7 @@ export function JobCard({
             {slide === 0 ? (
               <>
                 <div className="fj-body">
+                  <p className="fj-kind">{CARD_LABELS[kind]}</p>
                   <h2 className="fj-title">{post.title}</h2>
                   {(post.district || (raised && post.summary)) && (
                     <p className="fj-meta">
@@ -550,7 +456,6 @@ export function JobCard({
                       {raised && post.summary && <span>{post.summary}</span>}
                     </p>
                   )}
-                  {!raised && action === 'time' && <Hook picks={picks} />}
                   {!raised && (
                     <Strip
                       media={post.media}
@@ -578,10 +483,8 @@ export function JobCard({
                     </ol>
                   )}
                 </div>
-                {action === 'claim' ? (
-                  // A paid job shows his pay and her day here; he swipes across to its last slide to claim it.
-                  <ClaimWords picks={phase !== 'idle' && sentFrom ? sentFrom : picks} />
-                ) : null}
+                {/* His pay and her day. He swipes across to the last slide to claim it or hand it back. */}
+                <PayWords picks={shown} />
               </>
             ) : part ? (
               <>
@@ -637,83 +540,19 @@ export function JobCard({
                           </ul>
                         </section>
                       )}
-                      {/* Handy's own time, only once his is set for good. */}
-                      {locked && part.estimateMinutes != null && (
-                        <p className="fj-handy">Handy said {timeWords(part.estimateMinutes).toLowerCase()}</p>
-                      )}
                     </div>
                   )}
                 </div>
-                <p className={`fj-time${set != null && live === 0 ? ' set' : ''}`} aria-hidden="true">
-                  {live > 0 ? (
-                    timeWords(live)
-                  ) : set != null ? (
-                    <>
-                      {timeWords(set)} <Tick />
-                    </>
-                  ) : null}
-                </p>
-                <div
-                  className="fj-tape"
-                  // Touching the tape again in the pause stops the move to the next slide.
-                  onPointerDownCapture={stopPause}
-                  onKeyDownCapture={(event) => {
-                    if (event.key.startsWith('Arrow')) stopPause();
-                  }}
-                >
-                  <QuoteTape
-                    key={part.part}
-                    label={partName(part)}
-                    minutes={set ?? 0}
-                    band={null}
-                    usual={null}
-                    disabled={locked}
-                    locked={locked}
-                    max={FEED_GUESS_MAX_MINUTES}
-                    quarterPx={PART_QUARTER_PX}
-                    onLive={(minutes) => {
-                      if (minutes !== live) {
-                        buzz(4);
-                        tick('step');
-                      }
-                      setLive(minutes);
-                    }}
-                    onCommit={(minutes) => {
-                      setLive(0);
-                      // A plain tap, or a drag back to where it was: nothing is set.
-                      if (locked || minutes === (set ?? 0)) return;
-                      if (minutes < FEED_GUESS_MIN_MINUTES) {
-                        holdDraft(null);
-                        return;
-                      }
-                      buzz(18);
-                      tick('set');
-                      holdDraft({ part: part.part, minutes });
-                      stopPause();
-                      setPausing(true);
-                      pause.current = setTimeout(() => {
-                        pause.current = null;
-                        go(slideAt.current + 1);
-                      }, ADVANCE_MS);
-                    }}
-                  />
-                </div>
-                <p className="hs-sr" role="status">
-                  {set != null &&
-                    `${timeWords(set)} set for ${partName(part)}.${pausing ? ' Moving on. Touch the tape to stay.' : ''}`}
-                </p>
               </>
-            ) : action === 'time' ? (
-              <TimesSlide post={post} picks={picks} times={times} onTime={(index) => go(index + 1)} />
             ) : (
-              <ClaimSlide
-                post={post}
-                picks={phase !== 'idle' && sentFrom ? sentFrom : picks}
-                times={times}
-                busy={phase !== 'idle'}
-                refused={refused}
-                onClaim={claimNow}
-              />
+              <>
+                <JobSlide post={post} picks={shown} kind={kind} />
+                {kind === 'claim' ? (
+                  <ClaimFoot busy={phase !== 'idle'} refused={refused} onClaim={claimNow} />
+                ) : (
+                  <HandBackFoot claim={shown.yourClaim!} onHandBack={() => setHandingBack(true)} />
+                )}
+              </>
             )}
           </div>
         </section>
@@ -728,6 +567,15 @@ export function JobCard({
       <p className="hs-sr" aria-live="polite">
         {names[slide]}
       </p>
+
+      {handingBack && picks.yourClaim && (
+        // Outside the slide, whose slide-in animation would hold a fixed sheet inside it.
+        <DropSheet
+          postId={post.id}
+          handBackUntil={picks.yourClaim.handBackUntil}
+          onClose={() => setHandingBack(false)}
+        />
+      )}
 
       {phase !== 'idle' && (
         <div className={`fj-sent ${phase}`} role="status">

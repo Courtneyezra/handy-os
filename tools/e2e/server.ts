@@ -412,7 +412,7 @@ await withBusiness(database.db, business, async (scope) => {
 });
 // Her own photos and video on one customer-picks job, shown on its quote page.
 await addCustomerMedia(database.db, business, photos, customerPage.jobs.unsure);
-// The handymen's Feed: invented posts with times, reactions and comments on them.
+// The handymen's Feed: invented posts, as the desk lists them.
 // HANDY_E2E_JOBS_ONLY=1 leaves them out, for looking at the job cards alone in a preview; no journey sets it.
 const feed =
   process.env.HANDY_E2E_JOBS_ONLY === '1'
@@ -477,6 +477,7 @@ const picksContext = {
   app,
   origin,
   now,
+  rival: picksHandymen.rival,
   photos,
   payments: fake,
   paymentSecret: secret,

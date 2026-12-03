@@ -370,9 +370,21 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   ...over,
 });
 
-/** A job nobody has booked yet: his to time. */
+/** A job nobody has booked yet: nothing for him to do. */
 export const feedPicksOpen = (over: Partial<FeedPicksView> = {}): FeedPicksView =>
-  feedPicks({ state: 'open', action: 'time', ...over });
+  feedPicks({ state: 'open', ...over });
+
+/** A job a payment has just booked to him, his to hand back until the time given. */
+export const feedPicksBooked = (handBackUntil: string, over: Partial<FeedPicksView> = {}): FeedPicksView =>
+  feedPicks({
+    state: 'claimed',
+    action: 'hand_back',
+    why: 'held_by_you',
+    day: '2026-12-03',
+    slot: 'am',
+    yourClaim: { day: '2026-12-03', slot: 'am', dropBars: true, handBackUntil },
+    ...over,
+  });
 
 /** A paid job waiting to be claimed: his pay and the customer's day, never her price. */
 export const feedPicksClaimable = (over: Partial<FeedPicksView> = {}): FeedPicksView =>

@@ -223,26 +223,18 @@ export interface Checkpoint {
   feedNeverShows?: string[];
   /** How many photos and videos the post shows him. */
   feedMedia?: number;
-  /** How many parts he is asked to time. */
+  /** How many parts the post has. */
   feedParts?: number;
-  /** The real time and everyone's guesses are shown to him (true), or he is still blind (false). */
-  feedRevealed?: boolean;
-  /** The real time he is shown, in minutes. */
+  /** The real time he is sent, in minutes. */
   feedRealMinutes?: number;
-  /** He is shown a real time (true), or none because the job is not finished yet (false). */
+  /** He is sent a real time (true), or none (false). */
   feedRealTime?: boolean;
-  /** How many guesses he sees on the post's parts, his own included. */
-  feedGuessesSeen?: number;
-  /** How many reactions he sees on the post. */
-  feedReactions?: number;
-  /** How many comments the post has, as he sees it. */
-  feedComments?: number;
   /**
    * What the beat's handyman can do with the job on its post (customer picks, 21 Nov 2026): claim it at
-   * Handy's price (a paid instant booking), time it blind (nobody has booked it), or nothing (it is not
-   * for him, or it is taken).
+   * Handy's price (a paid job up for grabs), hand back one a payment has just booked to him, or nothing
+   * (nobody has booked it, it is not for him, or it is taken).
    */
-  feedAction?: 'claim' | 'time' | 'none';
+  feedAction?: 'claim' | 'hand_back' | 'none';
   /**
    * What the customer's price page offers after the beat: Handy's price, bookable at once as the first
    * available handyman (`instant`), or Handy's guide range with no bookable price, named offers only (`guide`).
@@ -392,16 +384,6 @@ export type Beat =
   | (BeatBase & { do: 'ben_lift_stop'; reason: StopLiftReason })
   /** A handyman opens his Feed, by his first name. `post` is the job's post (default) or Handy's latest. */
   | (BeatBase & { do: 'handyman_feed'; handyman: string; post?: FeedPostChoice })
-  /** A handyman sets his time for one part of the post, in minutes. */
-  | (BeatBase & {
-      do: 'handyman_guess';
-      handyman: string;
-      part: number;
-      minutes: number;
-      post?: FeedPostChoice;
-    })
-  | (BeatBase & { do: 'handyman_react'; handyman: string; reaction: FeedReactionKind; post?: FeedPostChoice })
-  | (BeatBase & { do: 'handyman_comment'; handyman: string; text: string; post?: FeedPostChoice })
   /** Ben posts for Handy: a tip (title and text, media optional) or a staged job (media, title, minutes). */
   | (BeatBase & {
       do: 'ben_feed_post';
@@ -432,18 +414,8 @@ export type Beat =
 
 /** Which Feed post a beat is about: the journey's finished job, or the last one Ben posted for Handy. */
 export type FeedPostChoice = 'job' | 'handy';
-export const FEED_REACTION_KINDS = ['laugh', 'cowboy', 'bullseye'] as const;
-export type FeedReactionKind = (typeof FEED_REACTION_KINDS)[number];
 /** The Feed beats: each is seen by the handyman it names. */
-export const FEED_BEATS = [
-  'handyman_feed',
-  'handyman_guess',
-  'handyman_react',
-  'handyman_comment',
-  'handyman_claim',
-  'handyman_offer',
-  'handyman_drop',
-] as const;
+export const FEED_BEATS = ['handyman_feed', 'handyman_claim', 'handyman_offer', 'handyman_drop'] as const;
 /** What a handyman may be told of his offer's outcome: won, who won and why in a word, or lapsed. */
 export const OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
 
@@ -543,9 +515,6 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_release_thread',
   'ben_lift_stop',
   'handyman_feed',
-  'handyman_guess',
-  'handyman_react',
-  'handyman_comment',
   'ben_feed_post',
   'ben_feed_take_down',
   'handyman_claim',
@@ -580,9 +549,6 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'ben_erase',
   'payout_run',
   'handyman_feed',
-  'handyman_guess',
-  'handyman_react',
-  'handyman_comment',
   'handyman_claim',
   'handyman_offer',
   'handyman_drop',
@@ -721,12 +687,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'feedNeverShows',
   'feedMedia',
   'feedParts',
-  'feedRevealed',
   'feedRealMinutes',
   'feedRealTime',
-  'feedGuessesSeen',
-  'feedReactions',
-  'feedComments',
   'feedAction',
   'priceShown',
   'namedOffers',
@@ -1039,15 +1001,6 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           : false
       )
         problems.push(`${bat}: post must be job or handy`);
-      if (
-        b.do === 'handyman_guess' &&
-        (!Number.isInteger(b.part) || b.part < 0 || !Number.isInteger(b.minutes) || b.minutes < 1)
-      )
-        problems.push(`${bat}: handyman_guess needs a whole part from 0 and whole minutes from 1`);
-      if (b.do === 'handyman_react' && !(FEED_REACTION_KINDS as readonly string[]).includes(b.reaction))
-        problems.push(`${bat}: reaction must be one of ${FEED_REACTION_KINDS.join(', ')}`);
-      if (b.do === 'handyman_comment' && (typeof b.text !== 'string' || !b.text.trim()))
-        problems.push(`${bat}: handyman_comment needs text`);
       if (b.do === 'ben_feed_post') {
         if (b.kind !== 'tip' && b.kind !== 'staged')
           problems.push(`${bat}: ben_feed_post kind is tip or staged`);
@@ -1170,8 +1123,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: payoutRun must be reconciled, unreconciled or none`);
           if (c.deductionStatement !== undefined && !['issued', 'none'].includes(c.deductionStatement))
             problems.push(`${cat}: deductionStatement must be issued or none`);
-          if (c.feedAction !== undefined && !['claim', 'time', 'none'].includes(c.feedAction))
-            problems.push(`${cat}: feedAction must be claim, time or none`);
+          if (c.feedAction !== undefined && !['claim', 'hand_back', 'none'].includes(c.feedAction))
+            problems.push(`${cat}: feedAction must be claim, hand_back or none`);
           if (c.priceShown !== undefined && !['instant', 'guide'].includes(c.priceShown))
             problems.push(`${cat}: priceShown must be instant or guide`);
           if (c.outcomeTold !== undefined && !(OFFER_OUTCOMES as readonly string[]).includes(c.outcomeTold))
@@ -1197,17 +1150,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               problems.push(`${cat}: saysLinePrice must be a regex over a quote line's label`);
             }
           }
-          for (const f of [
-            'feedMedia',
-            'feedParts',
-            'feedRealMinutes',
-            'feedGuessesSeen',
-            'feedReactions',
-            'feedComments',
-          ] as const)
+          for (const f of ['feedMedia', 'feedParts', 'feedRealMinutes'] as const)
             if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 0))
               problems.push(`${cat}: ${f} must be a whole number from 0`);
-          for (const f of ['feedPost', 'feedRevealed', 'feedRealTime'] as const)
+          for (const f of ['feedPost', 'feedRealTime'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
           for (const f of [

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Ben's Feed page: a tip, a staged job with its real time and a photo, and taking a post down. */
+/** Ben's Feed page: what is posted, nothing to post by hand, and taking a post down. */
 import type { FeedPostView } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -45,64 +45,15 @@ describe("Ben's Feed page", () => {
     expect(await screen.findByText('Nothing in the Feed yet')).toBeInTheDocument();
   });
 
-  it('posts a tip', async () => {
-    const { calls } = renderApp({
-      answers: {
-        ...answer('me', meAs('operator')),
-        [LIST]: { posts: [], next: null },
-        ...answer('deskFeedPost', tip(1)),
-      },
+  // The approved plan: the desk keeps the list and take-down, and the tip and staged-job forms go.
+  it('offers no form to post a tip or a staged job', async () => {
+    renderApp({
+      answers: { ...answer('me', meAs('operator')), [LIST]: { posts: [], next: null } },
       at: '/desk/feed',
     });
-    const form = await screen.findByRole('form', { name: 'Post to the Feed' });
-    const post = within(form).getByRole('button', { name: 'Post to the Feed' });
-    expect(post).toBeDisabled();
-    await userEvent.type(within(form).getByLabelText('Title'), 'Old door frames');
-    await userEvent.type(within(form).getByLabelText('The tip'), 'Allow an extra half hour.');
-    await userEvent.click(post);
-    expect(await within(form).findByRole('status')).toHaveTextContent('Posted.');
-    expect(posted(calls, '/v1/desk/feed/posts')[0]!.body).toEqual({
-      kind: 'tip',
-      title: 'Old door frames',
-      body: 'Allow an extra half hour.',
-      media: [],
-    });
-  });
-
-  it('posts a staged job with the time it took and its photo', async () => {
-    const { calls } = renderApp({
-      answers: {
-        ...answer('me', meAs('operator')),
-        [LIST]: { posts: [], next: null },
-        ...answer('deskWorkExample', {
-          documentId: uuid(50),
-          uploadUrl: 'https://uploads.invalid/one',
-          headers: {},
-        } as never),
-        ...answer('deskFeedPost', tip(2, { kind: 'staged', actualMinutes: 75, parts: [] })),
-      },
-      at: '/desk/feed',
-    });
-    const form = await screen.findByRole('form', { name: 'Post to the Feed' });
-    await userEvent.click(within(form).getByRole('radio', { name: 'A staged job' }));
-    await userEvent.type(within(form).getByLabelText('The job'), 'Patch a hole in plasterboard');
-    await userEvent.selectOptions(within(form).getByLabelText('minutes'), '15');
-    const post = within(form).getByRole('button', { name: 'Post to the Feed' });
-    // A staged job needs something to look at.
-    expect(post).toBeDisabled();
-    await userEvent.upload(
-      within(form).getByLabelText('Photos or videos of the job'),
-      new File(['drawn'], 'hole.png', { type: 'image/png' }),
-    );
-    await userEvent.click(post);
-    await waitFor(() => expect(posted(calls, '/v1/desk/feed/posts')).toHaveLength(1));
-    expect(posted(calls, '/v1/desk/feed/posts')[0]!.body).toEqual({
-      kind: 'staged',
-      title: 'Patch a hole in plasterboard',
-      body: null,
-      actualMinutes: 75,
-      media: [uuid(50)],
-    });
+    await screen.findByText('Nothing in the Feed yet');
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('takes a post down after asking once', async () => {
@@ -115,7 +66,7 @@ describe("Ben's Feed page", () => {
       at: '/desk/feed',
     });
     const row = await screen.findByRole('listitem', { name: 'Old door frames' });
-    expect(within(row).getByText(/Tip · .* · 1 comment/)).toBeInTheDocument();
+    expect(within(row).getByText(/^Tip · /)).toBeInTheDocument();
     await userEvent.click(within(row).getByRole('button', { name: 'Take down' }));
     expect(posted(calls, `/v1/desk/feed/${uuid(1)}/take-down`)).toHaveLength(0);
     await userEvent.click(within(row).getByRole('button', { name: 'Take it down' }));

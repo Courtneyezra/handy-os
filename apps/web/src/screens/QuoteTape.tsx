@@ -8,7 +8,7 @@
  * resistance, because resistance would give the usual time away.
  */
 import { MAX_LINE_MINUTES } from '@handy-os/contracts';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import handyMark from '../assets/handy-mark.png';
 
 const QUARTER = 15;
@@ -46,11 +46,11 @@ export function timeWords(minutes: number): string {
   return `${whole}${half ? '½' : ''}${whole === 1 && !half ? ' day' : ' days'}`;
 }
 
-/** Where a time sits on the tape, in pixels from zero, at so many pixels a quarter hour. */
-export function tapeOffset(minutes: number, quarterPx: number = QUARTER_PX): number {
+/** Where a time sits on the tape, in pixels from zero. */
+function tapeOffset(minutes: number): number {
   const time = Math.min(Math.max(minutes, 0), MAX_LINE_MINUTES);
-  if (time <= HALF_DAY) return (time / QUARTER) * quarterPx;
-  return (HALF_DAY / QUARTER) * quarterPx + ((time - HALF_DAY) / HALF_DAY) * HALF_DAY_PX;
+  if (time <= HALF_DAY) return (time / QUARTER) * QUARTER_PX;
+  return (HALF_DAY / QUARTER) * QUARTER_PX + ((time - HALF_DAY) / HALF_DAY) * HALF_DAY_PX;
 }
 
 function markLabel(minutes: number): string {
@@ -61,13 +61,6 @@ function markLabel(minutes: number): string {
   return whole === 0 ? '½d' : `${whole}${days > whole ? '½' : ''}d`;
 }
 
-/** Something marked on the tape itself, sliding with it: the Feed's real time. */
-export interface TapeMark {
-  minutes: number;
-  /** Its class on the tape: `hq-tape-flag` and this. */
-  kind: string;
-}
-
 /** One mark on a tape: how tall its line is, and what is printed under it. */
 export interface TapeTick {
   weight: 'major' | 'half' | 'minor';
@@ -76,10 +69,9 @@ export interface TapeTick {
 
 /**
  * The tape itself, whatever it measures: a ruler of marks he drags under a fixed red pointer, or
- * steps along with the arrow keys. It stops only on its marks. A line's time is one use of it
- * (`QuoteTape`); a price in whole pounds is another (the Feed's job card).
+ * steps along with the arrow keys. It stops only on its marks. A line's time is its use (`QuoteTape`).
  */
-export function Tape({
+function Tape({
   name,
   value,
   steps,
@@ -91,8 +83,6 @@ export function Tape({
   disabled,
   onLive,
   onCommit,
-  marks,
-  locked = false,
 }: {
   /** What the tape sets, for a screen reader: "Time for Fit the tap", "Your price". */
   name: string;
@@ -114,9 +104,6 @@ export function Tape({
   onLive: (value: number) => void;
   /** He let go on a mark. */
   onCommit: (value: number) => void;
-  marks?: readonly TapeMark[] | undefined;
-  /** A value that is set for good: the tape stays where it is, at full strength. */
-  locked?: boolean;
 }) {
   const first = steps[0] ?? 0;
   const last = steps.at(-1) ?? first;
@@ -241,7 +228,7 @@ export function Tape({
   return (
     <div className="hq-tapewrap">
       <div
-        className={`hq-tape${dragging ? ' dragging' : ''}${locked ? ' locked' : ''}`}
+        className={`hq-tape${dragging ? ' dragging' : ''}`}
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={name}
@@ -285,13 +272,6 @@ export function Tape({
               </span>
             );
           })}
-          {marks?.map((mark) => (
-            <i
-              key={`${mark.kind}:${mark.minutes}`}
-              className={`hq-tape-flag ${mark.kind}`}
-              style={{ left: offsetOf(mark.minutes) }}
-            />
-          ))}
         </div>
       </div>
       <span className="hq-pointer" aria-hidden="true" />
@@ -313,10 +293,6 @@ export function QuoteTape({
   disabled,
   onLive,
   onCommit,
-  max = MAX_LINE_MINUTES,
-  marks,
-  locked = false,
-  quarterPx = QUARTER_PX,
 }: {
   /** The line's name: the tape is "Time for" it. */
   label: string;
@@ -331,25 +307,13 @@ export function QuoteTape({
   onLive: (minutes: number) => void;
   /** He let go on a mark. */
   onCommit: (minutes: number) => void;
-  /** The longest time the tape runs to: the longest line the engine prices unless the Feed says less. */
-  max?: number;
-  /** Marks printed on the tape at their times. */
-  marks?: readonly TapeMark[];
-  /** A time that is set for good: the tape stays where it is, at full strength. */
-  locked?: boolean;
-  /**
-   * Pixels between two quarter-hour marks. The Feed's job card packs them closer, so a full day is
-   * one drag of the thumb from nothing; the quarter-hour steps and the day marks are the same.
-   */
-  quarterPx?: number;
 }) {
-  const steps = useMemo(() => TAPE_STEPS.filter((step) => step <= max), [max]);
   return (
     <Tape
       name={`Time for ${label}`}
       value={minutes}
-      steps={steps}
-      offsetOf={(time) => tapeOffset(time, quarterPx)}
+      steps={TAPE_STEPS}
+      offsetOf={tapeOffset}
       tickOf={timeTick}
       wordsOf={timeTapeWords}
       band={band}
@@ -357,8 +321,6 @@ export function QuoteTape({
       disabled={disabled}
       onLive={onLive}
       onCommit={onCommit}
-      marks={marks}
-      locked={locked}
     />
   );
 }
