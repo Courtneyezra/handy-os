@@ -362,7 +362,17 @@ it('shows and counts on the Feed only the option she keeps, for every handyman w
   expect(post.yourTotalMinutes).toBe(270);
   expect(post.totals.map((total) => total.minutes)).toEqual([270, 160]);
   expect(post.latestComment!.saidMinutes).toBe(270);
-  expect(post.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
+  // Read as the desk: while she is paying, the Feed sends her photo to no handyman.
+  const desk = await withBusiness(t.db, business, (scope) =>
+    readFeed(
+      scope,
+      { partyId: business.parties.operator, plays: false },
+      { limit: 20 },
+      { store: memoryObjectStore() },
+    ),
+  );
+  const atDesk = desk.posts.find((item) => item.id === postId)!;
+  expect(atDesk.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
   // The hinges are on the kept way's own quote line.
   expect(post.parts[2]!.supply?.note).toMatch(/^You bring .*hinge/i);
   const comments = await withBusiness(t.db, business, (scope) =>
