@@ -417,9 +417,18 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   await still(page.locator('.ex-sheet-foot'));
   await still(page.locator('.ex-visit'));
   await still(page.locator('.ex-page'));
-  await page.getByRole('button', { name: 'Close and go back to your quote' }).tap();
-  await expect(page.locator('.ex-sheet')).toHaveCSS('animation-name', 'ex-fade-away');
-  await still(page.locator('.ex-sheet-body'));
+  // Closed and read in one step: the leaving sheet is gone too soon for several.
+  const leaving = await page.evaluate(`new Promise((resolve) => {
+    document.querySelector('[aria-label="Close and go back to your quote"]').click();
+    requestAnimationFrame(() =>
+      resolve(
+        ['.ex-sheet', '.ex-sheet-body'].map(
+          (part) => getComputedStyle(document.querySelector(part)).animationName,
+        ),
+      ),
+    );
+  })`);
+  expect(leaving).toEqual(['ex-fade-away', 'none']);
   await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await page.goto(`/quote/${fixture.welcome.token}?paid=1`);
   const tick = page.locator('.ex-booked-tick[data-waiting="true"]');
@@ -459,6 +468,12 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
       return Math.abs(mid - (window.innerHeight / 2 - 8)) < 40;
     })()`);
   await expect.poll(inStrip).toBe(true);
+  // iPhone Safari can scroll the held page, as a field takes the keyboard: the strip follows.
+  await page.evaluate('window.scrollTo(0, 900)');
+  await expect.poll(scrolled).toBe(900);
+  await expect.poll(inStrip).toBe(true);
+  await page.evaluate('window.scrollTo(0, 600)');
+  await expect.poll(scrolled).toBe(600);
 
   // A tap on that strip closes it.
   await page.touchscreen.tap(60, 30);

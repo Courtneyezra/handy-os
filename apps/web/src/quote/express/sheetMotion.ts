@@ -48,8 +48,11 @@ export function useStepBack(page: RefObject<HTMLElement>, phase: SheetPhase) {
     const overflow = root.style.overflow;
     root.style.overflow = 'hidden';
     window.addEventListener('resize', measure);
+    // iPhone Safari can still scroll the page then, as a field takes the keyboard.
+    window.addEventListener('scroll', measure, { passive: true });
     return () => {
       window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure);
       root.style.overflow = overflow;
     };
   }, [behind, page]);

@@ -1158,9 +1158,10 @@ a.ex-book {
   animation: ex-sheet-away 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
 }
 /* The page behind: what is on screen of it shrinks about its own middle (sheetMotion.ts measures
-   it), with the dark of the stage around it. */
+   it), with the stage around it. The stage is darker than the page's header, which is all a phone
+   shows above the sheet: in the same colour the smaller page and its corners could not be seen. */
 .ex-stage {
-  background: var(--slate-900);
+  background: color-mix(in srgb, var(--slate-900), black 50%);
 }
 .ex-page[data-behind] {
   transform-origin: 50% var(--ex-view-mid);
