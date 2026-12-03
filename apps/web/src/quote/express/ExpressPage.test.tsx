@@ -1647,13 +1647,24 @@ describe('how Review and pay comes and goes', () => {
 
     await user.click(sheet()!);
     expect(review()).toBeNull();
-    // Escape while it is still leaving is not a second close.
-    await user.keyboard('{Escape}');
     await waitFor(() =>
       expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
         expect.objectContaining({ name: 'review_left', via: 'close' }),
       ]),
     );
+  });
+
+  // The ask: tracking stays as it is. A sheet left by Change is not also recorded as closed.
+  it('records no close for Escape pressed while it is still leaving after Change', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(review()!).getByRole('button', { name: 'Change' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
+      expect.objectContaining({ name: 'review_left', via: 'change' }),
+    ]);
   });
 
   it('stays open when Book is tapped again while it is still leaving', async () => {

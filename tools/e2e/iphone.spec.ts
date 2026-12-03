@@ -447,7 +447,7 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  // A quote no journey pays: the others in this file have booked theirs by the time this one runs.
+  // A quote no journey pays, so Book is there whatever ran before this one.
   await page.goto(`/quote/${fixture.productionQuote.token}`);
   const book = bookBar(page).getByRole('button', { name: /^Book/ });
   await expect(book).toBeVisible();
