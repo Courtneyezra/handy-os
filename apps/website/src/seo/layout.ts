@@ -325,6 +325,54 @@ footer.site a{color:var(--slate);font-weight:600}
 @media (max-width:400px){.hero .lede{font-size:16px}}
 `.trim();
 
+export type HeadParts = Omit<LayoutParts, 'bodyHtml' | 'ctaHref' | 'waHref'> & { style: string };
+
+/** A page's `<head>`, with its stylesheet written into it. */
+export function renderHead(parts: HeadParts): string {
+  const {
+    title,
+    metaDescription,
+    canonicalUrl,
+    ogTags = [],
+    jsonLdBlocks = [],
+    noindex = false,
+    style,
+  } = parts;
+
+  const robots =
+    noindex || !site().indexable
+      ? '\n    <meta name="robots" content="noindex,follow">'
+      : '\n    <meta name="robots" content="index,follow">';
+
+  const ogHtml = ogTags
+    .map((t) => `    <meta property="${escapeHtml(t.property)}" content="${escapeHtml(t.content)}">`)
+    .join('\n');
+
+  const ldHtml = jsonLdBlocks
+    .map((block) => `    <script type="application/ld+json">${serializeJsonLd(block)}</script>`)
+    .join('\n');
+
+  return `<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1B2A4A">
+    <link rel="icon" type="image/svg+xml" href="/logo.svg">
+    <title>${escapeHtml(title)}</title>
+    <meta name="description" content="${escapeHtml(metaDescription)}">
+    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">${robots}
+    <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
+    <meta property="og:site_name" content="${escapeHtml(SEO_BRAND.name)}">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="${escapeHtml(title)}">
+    <meta property="og:description" content="${escapeHtml(metaDescription)}">
+    <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+${ogHtml}
+    <style>${style}</style>
+${ldHtml}
+${analyticsHead()}
+</head>`;
+}
+
 /**
  * Assemble a complete HTML document from its parts.
  * Body HTML is inserted verbatim — callers are responsible for escaping any
@@ -348,19 +396,6 @@ export function renderLayout(parts: LayoutParts): string {
     waHref || businessWhatsAppUrl('Hi, I have a question about your handyman service'),
   );
 
-  const robots =
-    noindex || !site().indexable
-      ? '\n    <meta name="robots" content="noindex,follow">'
-      : '\n    <meta name="robots" content="index,follow">';
-
-  const ogHtml = ogTags
-    .map((t) => `    <meta property="${escapeHtml(t.property)}" content="${escapeHtml(t.content)}">`)
-    .join('\n');
-
-  const ldHtml = jsonLdBlocks
-    .map((block) => `    <script type="application/ld+json">${serializeJsonLd(block)}</script>`)
-    .join('\n');
-
   const brand = escapeHtml(SEO_BRAND.name);
   const brandMark = `<svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#F5A623"/><path d="M10 8h3.6v6.2h4.8V8H22v16h-3.6v-6.6h-4.8V24H10z" fill="#1B2A4A"/></svg><span class="wordmark">${brand}</span>`;
   const year = new Date().getFullYear();
@@ -368,25 +403,7 @@ export function renderLayout(parts: LayoutParts): string {
 
   return `<!doctype html>
 <html lang="en-GB">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#1B2A4A">
-    <link rel="icon" type="image/svg+xml" href="/logo.svg">
-    <title>${escapeHtml(title)}</title>
-    <meta name="description" content="${escapeHtml(metaDescription)}">
-    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">${robots}
-    <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
-    <meta property="og:site_name" content="${brand}">
-    <meta property="og:type" content="website">
-    <meta property="og:title" content="${escapeHtml(title)}">
-    <meta property="og:description" content="${escapeHtml(metaDescription)}">
-    <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
-${ogHtml}
-    <style>${INLINE_STYLE}</style>
-${ldHtml}
-${analyticsHead()}
-</head>
+${renderHead({ title, metaDescription, canonicalUrl, ogTags, jsonLdBlocks, noindex, style: INLINE_STYLE })}
 <body>
     <header class="site">
         <div class="container">

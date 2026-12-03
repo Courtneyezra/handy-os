@@ -13,7 +13,7 @@
     "lint": "node tools/lint.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p packages/ui/tsconfig.json && node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p apps/web/tsconfig.json",
+    "typecheck": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p packages/ui/tsconfig.json && node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p apps/web/tsconfig.json && node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p apps/website/src/landing/tsconfig.json",
     "test": "vitest run --maxWorkers=2",
     "db:generate": "pnpm --filter @handy-os/db run generate",
     "db:check": "pnpm --filter @handy-os/db run check",

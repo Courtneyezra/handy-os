@@ -1,6 +1,5 @@
 /**
- * HTML for the three programmatic page tiers and the sitemap:
- *   T1  renderCityHub        /:city
+ * HTML for the two programmatic page tiers and the sitemap:
  *   T2  renderServiceCity    /:city/:service
  *   T3  renderJobSuburb      /:city/:service/:suburb
  *
@@ -539,92 +538,6 @@ function finalize(
   });
 
   return { html };
-}
-
-// ---- T1: city hub -------------------------------------------------------
-
-export function renderCityHub(citySlug: string, opts?: { indexable?: boolean }): RenderResult {
-  const city = content.getCity(citySlug);
-  if (!city) throw new Error(`no city page for ${citySlug}`);
-
-  const coreServices = content.listServices();
-  const suburbs = content.getSuburbs(citySlug);
-  const canonical = absUrl(citySlug);
-
-  const title = `Handyman & Home Services in ${city.name} | ${SEO_BRAND.name}`;
-  const metaDescription = `Trusted handyman, painting, gutter cleaning and home improvement services across ${city.name}, ${city.county}. ${SEO_BRAND.insured}. Get a free fixed quote.`;
-
-  const hero = heroSection({
-    eyebrow: `${city.name} · ${city.county}`,
-    h1: `Handyman & Home Services in ${city.name}`,
-    intro: `Reliable local tradespeople for every job around your home in ${city.name} and across ${city.county}. One call, fixed quote, work guaranteed.`,
-  });
-
-  const intro = proseSection([
-    `                <p>From a leaking gutter to a full kitchen fit, ${escapeHtml(SEO_BRAND.name)} brings vetted, insured tradespeople to homes throughout ${escapeHtml(city.name)}. We give you a clear fixed price up front, turn up when we say we will, and stand behind every job we complete. No hourly-rate surprises and no call-out charge.</p>`,
-  ]);
-
-  const serviceMesh = linkMeshSection(
-    `Our services in ${city.name}`,
-    `One trusted team for every trade around your home in ${city.name}.`,
-    coreServices.map((s) => ({
-      href: `/${citySlug}/${s.slug}`,
-      label: `${s.label} in ${city.name}`,
-    })),
-    'linkgrid',
-  );
-
-  // Suburb links point at the flagship "handyman" T3 page for each area.
-  const suburbMesh = linkMeshSection(
-    `Areas we cover around ${city.name}`,
-    null,
-    suburbs.slice(0, 12).map((sub) => ({
-      href: `/${citySlug}/handyman/${sub.slug}`,
-      label: sub.name,
-    })),
-    'chips',
-  );
-
-  const bodyHtml = [
-    hero,
-    intro,
-    howItWorksSection(),
-    serviceMesh,
-    showcaseSlot(),
-    socialProofBand(city.name),
-    suburbMesh,
-    ctaBlock(
-      `Get a fixed quote in ${city.name}`,
-      'Tell us about your job and we will send a clear, no-obligation price. Most quotes back the same day.',
-    ),
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const jsonLdBlocks = [
-    localBusinessLd(city),
-    breadcrumbLd([
-      { name: SEO_BRAND.name, url: SEO_BRAND.url },
-      { name: city.name, url: canonical },
-    ]),
-  ];
-
-  return finalize(
-    {
-      title,
-      metaDescription,
-      canonicalUrl: canonical,
-      jsonLdBlocks,
-      bodyHtml,
-      ctaHref: quoteHref(citySlug),
-      waHref: waLink(city.name, undefined, canonical),
-      // A city outside rollout.ts is written noindex.
-      forceNoindex: opts?.indexable === false,
-    },
-    // City hub has no service FAQ; treat as satisfying the FAQ minimum so
-    // the guard keys off word count + link count for hubs.
-    SEO_THIN_CONTENT.minFaqItems,
-  );
 }
 
 // ---- T2: service x city -------------------------------------------------
