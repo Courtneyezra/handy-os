@@ -148,9 +148,8 @@ weeks. The work is sized with any collection trip its new price takes on, and mu
 
 **Running late** (`running-late.ts`). The handyman says how late once. Today's customers from that
 visit on are each told: the new arrival time where the visit still fits his hours, moved only by the
-delay that reaches it (scheduling's `lateDay`, which counts the room between jobs before each
-later visit), otherwise the date picker with no fee, which stays
-usable after the booked hour. Where there is no picker (not paid online, a longer job part done, or a
+delay that reaches it (scheduling's `lateDay`, which counts 15 minutes of driving before each
+later visit), otherwise the date picker with no fee, which stays usable after the booked hour. Where there is no picker (not paid online, a longer job part done, or a
 later visit for extra work) they are told Handy will be in touch and Ben has a `late_no_day` card.
 The same tap again sends nothing more; a different one replaces what has not gone; a customer he has
 reached is not told. Setting off for a visit he had been too late for withdraws the ask. Proved by

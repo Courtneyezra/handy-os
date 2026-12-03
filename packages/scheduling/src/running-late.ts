@@ -5,13 +5,12 @@
  * the difference, so a gap before it absorbs lateness. A delayed visit fits when its work still ends
  * inside his working hours; one that does not takes no time from the ones after it.
  *
- * He gets from one visit to the next only after the room the diary keeps between jobs
- * (`scheduling.between_jobs_minutes`), in both walks and also across the two halves of the day,
- * where selling asks for none: the drive is still ahead of him.
+ * He gets from one visit to the next only after the drive, in both walks and across the two halves of
+ * the day too. The drive is the approved plan's 15 minutes of the 45 the diary keeps between jobs: the
+ * other 30 are spare, there to take up lateness, so `scheduling.between_jobs_minutes` is not read here.
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
-import { betweenJobsMinutes } from './availability-settings';
 import { capacityOverDays, heldExtraVisits, vouchedWeek } from './resolver';
 import { dayShare, minuteOfDay, SLOT_TIMES, slotOpens, type SlotType } from './slot-times';
 import { ukDay, ukParts, weekdayOf } from './uk-time';
@@ -39,6 +38,8 @@ interface Today {
   start: number;
   minutes: number;
 }
+
+const DRIVE_MINUTES = 15;
 
 const ENDED: ReadonlySet<string> = new Set(['verifying', 'done', 'closed', 'cancelled']);
 
@@ -123,9 +124,8 @@ export async function lateDay(
     fits,
     arrived: arrived.has(jobId),
   });
-  const gap = await betweenJobsMinutes(scope);
   /** When he can next start, the drive made: as booked, and as the day now runs. */
-  let onTime = current.start + current.minutes + gap;
+  let onTime = current.start + current.minutes + DRIVE_MINUTES;
   let free = onTime + lateMinutes;
   return [
     visit(current, lateMinutes, true),
@@ -134,8 +134,8 @@ export async function lateDay(
       const begins = Math.max(next.start, free);
       const delay = Math.max(0, begins - due);
       const fits = delay === 0 || begins + next.minutes <= closes;
-      onTime = due + next.minutes + gap;
-      if (fits) free = begins + next.minutes + gap;
+      onTime = due + next.minutes + DRIVE_MINUTES;
+      if (fits) free = begins + next.minutes + DRIVE_MINUTES;
       return visit(next, delay, fits);
     }),
   ];

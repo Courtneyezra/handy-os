@@ -36,11 +36,13 @@ change. The price writer marks such a line (`quote_lines.requires_material_colle
 last day for longer work (`withCollectionTrip`). `diaryMinutes` adds it wherever a booking is sized
 from a quote's lines, and `jobNeeds` includes it. Neither setting moves a booking already made: a place whose job gets shorter keeps its days and a
 payment keeps the day held for it, while a new place, or one whose job grows, must leave the room.
-A later visit for extra work is a job in its half like any other. A late day counts the room between
-one visit and the next, across the two halves too (`src/running-late.ts`).
 Proved by `src/capacity.test.ts`, `src/bookings.test.ts`, `apps/api/src/quote-page.test.ts` and
 `apps/api/src/picks-kept-lines.test.ts`; the mark by `packages/quoting/src/agent-quote.test.ts` and
 `packages/quoting/src/price-writer.test.ts`.
+
+A later visit for extra work is a job in its half like any other. A late day counts only the drive,
+15 minutes, between one visit and the next, across the two halves too; the rest of the room is spare
+to take up lateness (`src/running-late.ts`, proved by `packages/orchestration/src/progress.test.ts`).
 
 The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
 denominator on fully booked days. The room kept between jobs is in neither as booked time, so it
