@@ -34,8 +34,6 @@ export interface JobNeeds {
    * either-or pair, so a day held for it before then is sized for the longer.
    */
   longestMinutes: number;
-  /** `longestMinutes` before any materials trip, to size work timed another way. */
-  longestWorkMinutes: number;
   /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
   location: LatLng | null;
   /** True when `location` is the centre of the postcode district, not the postcode's own point. */
@@ -129,14 +127,12 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   const taskMinutes = work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0);
-  const longestWorkMinutes = work.length ? taskMinutes : longestQuoteMinutes;
   return {
     customerTimeframe: job.customerTimeframe,
     skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),
-    longestMinutes: withCollectionTrip(longestWorkMinutes, longestTripMinutes),
-    longestWorkMinutes,
+    longestMinutes: withCollectionTrip(work.length ? taskMinutes : longestQuoteMinutes, longestTripMinutes),
     location:
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }
