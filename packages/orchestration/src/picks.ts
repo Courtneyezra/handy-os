@@ -321,6 +321,30 @@ export async function nobodyEligible(scope: BusinessScope, jobId: string, now: D
   return (await eligibleHandymen(scope, jobId, now)).length === 0;
 }
 
+/**
+ * Whether he holds this job or may take it now: who, of the handymen, the Feed sends its customer's
+ * photos and videos to (docs/compliance/dpia.md, section 2).
+ */
+export async function holdsOrMayTake(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  now: Date,
+): Promise<boolean> {
+  const lead = await leadOf(scope, jobId);
+  if (lead) return lead === partyId;
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job || job.closedAt || (await jobAwaitsReview(scope, jobId))) return false;
+  const claim = await liveClaimOf(scope, jobId);
+  if (claim) {
+    if (claim.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
+  } else if (!isOpenStage(job.stage)) return false;
+  return (await eligibleHandymen(scope, jobId, now)).some((handyman) => handyman.partyId === partyId);
+}
+
 /** When his claiming bar ends, or null when he is free to claim. */
 export async function barredUntil(scope: BusinessScope, partyId: string, now: Date): Promise<Date | null> {
   const [row] = await scope.tx

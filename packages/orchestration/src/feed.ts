@@ -13,6 +13,9 @@
  * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
  * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
  *
+ * A customer's photos and videos are sent only to the desk and to a handyman who holds the job or may
+ * take it now; anyone else's post comes without them.
+ *
  * An either-or option is a part of its own, left out of every total; once the customer keeps one of
  * the pair the post shows that one alone (./feed-kept).
  *
@@ -51,7 +54,7 @@ import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
-import { feedPicksOf } from './picks';
+import { feedPicksOf, holdsOrMayTake } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
@@ -836,6 +839,15 @@ async function mediaOf(
   return [...out.filter((item) => item.media === 'video'), ...out.filter((item) => item.media !== 'video')];
 }
 
+/**
+ * Whether this reader is sent the post's pictures. Handy's own are everyone's. A customer's go to the
+ * desk, and to a handyman who holds the job or may take it: a past job is nobody's to take.
+ */
+async function seesPictures(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
+  if (!reader.plays || post.kind === 'tip' || post.kind === 'staged') return true;
+  return !!post.jobId && (await holdsOrMayTake(scope, post.jobId, reader.partyId, new Date()));
+}
+
 /** One post as this reader sees it. */
 export async function feedPostView(
   scope: BusinessScope,
@@ -917,7 +929,9 @@ async function viewOf(
     district: post.district,
     ...(told ? { summary: told.summary } : {}),
     postedAt: post.postedAt.toISOString(),
-    media: await mediaOf(scope, post, files, told, shown.parts),
+    media: (await seesPictures(scope, post, reader))
+      ? await mediaOf(scope, post, files, told, shown.parts)
+      : [],
     parts: shown.parts.map((part, index) => ({
       part: part.part,
       title: part.title,
