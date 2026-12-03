@@ -106,7 +106,7 @@ describe('Me', () => {
     const panel = await screen.findByRole('region', { name: 'My diary' });
     expect(within(panel).getByRole('button', { name: 'Friday 9: off' })).toHaveClass('off');
     expect(panel).toHaveTextContent(
-      'Customers cannot book your usual days until you confirm them. Reply YES to the weekly WhatsApp message, or tap the days you can work.',
+      'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.',
     );
   });
 

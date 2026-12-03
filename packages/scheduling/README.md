@@ -6,8 +6,9 @@ the test that proves it.
 
 ## Working days and capacity
 
-The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
-days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
+The [working-days panel](../../apps/web/README.md#working-days-panel), Ben's and the handyman's own,
+keeps typed days and confirms a lapsed standing week through the shared availability route in
+`apps/api/src/availability.ts`. `diaries.manage`
 permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
 change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
 claimed (paid, or still being paid for), or close its held half with a typed day's hours:
@@ -69,7 +70,9 @@ So a lapse stops new sales and neither reports a sold day shut nor moves it or i
 On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
 asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
 within seven days of the question confirms every usual day that is on, in his name at the moment he
-sent it, and he is told so. Any other words go on to be read as any message from him is. The
+sent it, and he is told so. Any other words go on to be read as any message from him is. A lapsed
+week can also be confirmed at any time with **Confirm these days** on the
+[working-days panel](../../apps/web/README.md#working-days-panel), by the handyman or by Ben. The
 [deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not) owns the template the
 question needs once his WhatsApp window has shut. Ben's brief names the handymen with lapsed days.
 Proved by `apps/worker/src/week-nudge.test.ts`.

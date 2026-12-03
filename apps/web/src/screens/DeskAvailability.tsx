@@ -2,7 +2,7 @@
  * One handyman's working days, as Ben keeps them or as he keeps his own: the standing week, the days
  * off and one-off days, and the fortnight ahead as customers are offered it. Saving vouches for what
  * is saved in the name of whoever saves it; a day nobody has vouched for is never offered, and a
- * usual weekday confirmed too long ago is shown closed. Ben's
+ * usual weekday confirmed too long ago is shown closed until the usual days are confirmed again. Ben's
  * screen and the handyman's (`HandymanDays`) are the one panel on the one route.
  */
 import type {
@@ -42,6 +42,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 const dayWords = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+const LONG_WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
 const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
 
 /** Who the panel is for: Ben, keeping a handyman's diary, or the handyman keeping his own. */
@@ -419,6 +420,60 @@ function DiaryCalendar({
   );
 }
 
+/** "Monday, Tuesday 08:00 to 17:00; Saturday 09:00 to 12:00": the usual days, Monday first, by hours. */
+function usualWords(rows: HandymanAvailabilityView['week']): string {
+  const byHours = new Map<string, string[]>();
+  for (const row of [...rows].sort((a, b) => ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7))) {
+    const hours = `${row.startTime} to ${row.endTime}`;
+    // 4 January 1970 was a Sunday, weekday 0.
+    const name = LONG_WEEKDAY.format(new Date(Date.UTC(1970, 0, 4 + row.dayOfWeek, 12)));
+    byHours.set(hours, [...(byHours.get(hours) ?? []), name]);
+  }
+  return [...byHours].map(([hours, names]) => `${names.join(', ')} ${hours}`).join('; ');
+}
+
+/**
+ * Reopens a lapsed usual week without waiting for the weekly question: it writes the days that are on
+ * back as they stand, which vouches for them in the name of whoever pressed. The days are named
+ * because the calendar draws a lapsed one as off.
+ */
+function ConfirmWeek({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const save = useDiaryChange(view.partyId, keeper, setSaid);
+  const on = view.week.filter((row) => row.isActive);
+  const lapsed = on.some((row) => row.lapsed);
+  const confirm = () => {
+    setSaid(null);
+    save.send(
+      {
+        week: on.map(({ dayOfWeek, isActive, startTime, endTime }) => ({
+          dayOfWeek,
+          isActive,
+          startTime,
+          endTime,
+        })),
+      },
+      () => setSaid('Confirmed.'),
+    );
+  };
+  return (
+    <>
+      {lapsed && (
+        <div className="hs-stack">
+          {keeper === 'self' && <p className="hs-diary-warn">{WEEK_LAPSED}</p>}
+          <p>{`Usual days: ${usualWords(on)}.`}</p>
+          <div className="hs-row">
+            <Button variant={PRIMARY[keeper]} disabled={save.busy} onClick={confirm}>
+              Confirm these days
+            </Button>
+          </div>
+        </div>
+      )}
+      {said && <p role="status">{said}</p>}
+    </>
+  );
+}
+
 /** The panel itself, for whichever keeper. */
 function AvailabilityPanel({
   partyId,
@@ -481,9 +536,7 @@ function AvailabilityPanel({
           )}
         </div>
       )}
-      {keeper === 'self' && view.week.some((row) => row.lapsed) && (
-        <p className="hs-diary-warn">{WEEK_LAPSED}</p>
-      )}
+      <ConfirmWeek view={view} keeper={keeper} />
       <DiaryCalendar
         diary={view}
         today={ukToday(now)}

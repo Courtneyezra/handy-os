@@ -56,6 +56,52 @@ const imported: HandymanAvailabilityView = {
   bookings: [],
 };
 
+/** A confirmed week gone stale, with a Saturday of other hours and a Sunday switched off. */
+const stale: HandymanAvailabilityView = {
+  ...imported,
+  state: 'lapsed',
+  week: [
+    ...imported.week.map((row) => ({
+      ...row,
+      vouchedBy: 'Test Person',
+      vouchedAt: '2026-09-01T10:00:00.000Z',
+      lapsed: true,
+    })),
+    {
+      dayOfWeek: 6,
+      isActive: true,
+      startTime: '09:00',
+      endTime: '12:00',
+      vouchedBy: 'Test Person',
+      vouchedAt: '2026-09-01T10:00:00.000Z',
+      lapsed: true,
+    },
+    {
+      dayOfWeek: 0,
+      isActive: false,
+      startTime: '09:00',
+      endTime: '12:00',
+      vouchedBy: 'Test Person',
+      vouchedAt: '2026-09-01T10:00:00.000Z',
+      lapsed: false,
+    },
+  ],
+};
+/** What pressing Confirm these days writes for it: the days that are on, as they stand. */
+const staleConfirmed = {
+  week: [
+    ...[1, 2, 3, 4, 5].map((dayOfWeek) => ({
+      dayOfWeek,
+      isActive: true,
+      startTime: '08:00',
+      endTime: '17:00',
+    })),
+    { dayOfWeek: 6, isActive: true, startTime: '09:00', endTime: '12:00' },
+  ],
+};
+const STALE_DAYS =
+  'Usual days: Monday, Tuesday, Wednesday, Thursday, Friday 08:00 to 17:00; Saturday 09:00 to 12:00.';
+
 /** What the route answers once the week is confirmed. */
 const confirmed: HandymanAvailabilityView = {
   ...imported,
@@ -205,6 +251,28 @@ describe('a handyman’s working days', () => {
     },
   );
 
+  // The captain's choice at review: a Confirm these days button reopens a lapsed week for Ben too.
+  it('lets Ben confirm a lapsed usual week, naming the days he vouches for', async () => {
+    const live = { ...answers(), ...answer('handymanAvailability', stale, { partyId: CRAIG }) };
+    const { calls } = renderApp({ answers: live, at: AT });
+    const button = await screen.findByRole('button', { name: 'Confirm these days' });
+    expect(screen.getByText(STALE_DAYS)).toBeVisible();
+    Object.assign(live, answer('handymanAvailability', confirmed, { partyId: CRAIG }));
+    await userEvent.click(button);
+    expect(await screen.findByRole('status')).toHaveTextContent('Confirmed.');
+    expect(posts(calls)).toEqual([staleConfirmed]);
+    expect(screen.queryByRole('button', { name: 'Confirm these days' })).not.toBeInTheDocument();
+  });
+
+  it('offers no confirm button for a week that has not lapsed', async () => {
+    renderApp({
+      answers: { ...answers(), ...answer('handymanAvailability', confirmed, { partyId: CRAIG }) },
+      at: AT,
+    });
+    await screen.findByRole('list', { name: 'Calendar' });
+    expect(screen.queryByRole('button', { name: 'Confirm these days' })).not.toBeInTheDocument();
+  });
+
   it('is reached from the handyman’s card', async () => {
     const { path } = renderApp({
       answers: {
@@ -297,6 +365,21 @@ describe('his own working days', () => {
     expect(
       calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body),
     ).toEqual([{ days: [{ day: '2026-10-12', isAvailable: true, startTime: '08:00', endTime: '17:00' }] }]);
+  });
+
+  // The captain's choice at review: a Confirm these days button for the handyman.
+  it('lets him confirm his lapsed usual week without waiting for the weekly message', async () => {
+    const answered = { ...mine(), ...answer('handymanAvailability', own(stale), { partyId: ME }) };
+    const { calls } = renderApp({ at: '/days', answers: answered });
+    const button = await screen.findByRole('button', { name: 'Confirm these days' });
+    expect(screen.getByText(STALE_DAYS)).toBeVisible();
+    Object.assign(answered, answer('handymanAvailability', own(confirmed), { partyId: ME }));
+    await userEvent.click(button);
+    expect(await screen.findByRole('status')).toHaveTextContent('Confirmed.');
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body),
+    ).toEqual([staleConfirmed]);
+    expect(screen.queryByRole('button', { name: 'Confirm these days' })).not.toBeInTheDocument();
   });
 
   it('shows one calendar of weekdays: a tap moves a day on, and the taps are saved together', async () => {

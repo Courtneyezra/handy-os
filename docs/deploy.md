@@ -165,8 +165,8 @@ days stay open. Outside his WhatsApp window the question needs the proposed `wee
 template (`WEEK_CONFIRM_TEMPLATE`), with its one **Yes** button, approved by Meta and configured as
 `{ "week_confirm_v1": { "id": "<approved HX ContentSid>", "approved": true } }` in
 `comms.approved_templates`. Until then it reaches only a handyman whose window is open, and the
-others are not asked, so they sell only the days typed into their diary until the week is confirmed
-again through the availability route.
+others are not asked, so they sell only the days typed into their diary until they or Ben press
+**Confirm these days** on the working-days panel.
 
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).

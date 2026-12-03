@@ -33,7 +33,7 @@ const NOON = clockOf(MIDDAY);
 const SAVE_AFTER_MS = 600;
 export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
 export const WEEK_LAPSED =
-  'Customers cannot book your usual days until you confirm them. Reply YES to the weekly WhatsApp message, or tap the days you can work.';
+  'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
