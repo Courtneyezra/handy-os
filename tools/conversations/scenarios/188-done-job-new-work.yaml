@@ -17,7 +17,7 @@ turns:
     sample: ["Hi, lovely to hear from you again 🙂", Is this job at the same address as last time?]
     # New work after a finished job is a new case, not an amendment to the tap's quote: nothing for Ben.
     # Ruling 270: never a call offer in the first reply. No case count: the runner's seeded job waits at
-    # `verifying` (the test handyman's notices are refused, so its sign-off finds open cards), and a job
+    # `verifying` (its scripted setup leaves an item held, so its sign-off finds an open card), and a job
     # not yet done keeps its file open beside the new one.
     checks: [one_reply, no_escalation, asks_question, no_postcode_ask, no_call_offer]
 - customer: ["Yes, same address. We'd like you to supply the paint please, white satinwood."]

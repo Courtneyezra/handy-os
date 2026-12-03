@@ -1401,7 +1401,7 @@ export function createV1Door(
     clock.ms = Date.now();
     const at = now();
     // Without the handyman notice, the one a paid booking sends him outside his WhatsApp window is
-    // held for Ben, and that open card fails the job's completion check.
+    // held for Ben.
     await setTestSetting(
       db,
       business,

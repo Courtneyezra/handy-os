@@ -14,6 +14,7 @@ import {
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
+  HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
@@ -135,7 +136,7 @@ export interface TurnObservation {
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
   reason === 'quote_wait' ||
-  (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
+  (reason === 'message_unsent' && !!refusal && refusal.startsWith(HANDYMAN_NOTICE_REFUSAL));
 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
   customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));

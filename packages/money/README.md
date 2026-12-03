@@ -265,9 +265,9 @@ outstanding: presented, not issued again. The rules below describe job-completio
 invoice collection and its stricter opt-out rules are owned by
 [docs/cutover.md](../../docs/cutover.md#opening-invoice-payment-links).
 
-- Customer invoice collection requires both sign-offs, no open blocking job exceptions (the informational
-  reasons are owned by
-  `INFORMATIONAL_EXCEPTION_REASONS` in `@handy-os/contracts`), and verified before/after
+- Customer invoice collection requires both sign-offs, no open blocking job exceptions (which cards
+  block is owned by `holdingExceptions` in `@handy-os/desk`; a notice that could not be sent to the
+  handyman does not), and verified before/after
   photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
   also holds an unhappy customer verdict for Ben. A failed check presents no invoice. When every
   failure is the handyman's to put right (his photos, the leftover report, his sign-off), it goes back

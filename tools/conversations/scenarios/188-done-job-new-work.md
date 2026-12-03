@@ -3,7 +3,7 @@
 A customer whose tap Handy fixed weeks ago asks for the hallway woodwork glossed. That is new work and a new case, not an amendment to the tap's quote for Ben to review; the address on file is confirmed without being said back.
 
 Drafted 28 Oct 2026 from scoreboard 3's failure type 5 (the sweep's s016, held as `scope_changed: possible amendment` to the finished tap job's quote). Clock: Friday 23 Oct 2026, 10:15.
-Already on record: job done (replace a leaking kitchen mixer tap). The runner's seeded job waits at `verifying` (the test handyman's notices are refused, so the sign-off finds open cards), so its file stays open beside the new case and no case count is checked.
+Already on record: job done (replace a leaking kitchen mixer tap). The runner's seeded job waits at `verifying` (its scripted setup leaves an item held, so the sign-off finds an open card), so its file stays open beside the new case and no case count is checked.
 
 Each line of a Ben block is one WhatsApp bubble.
 

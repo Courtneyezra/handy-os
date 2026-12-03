@@ -55,6 +55,9 @@ export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 /** Business notices visible at the desk that do not hold completion or invoicing. */
 export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'] as const;
 
+/** How the refusal on a `message_unsent` card begins when the message was a notice to the handyman. */
+export const HANDYMAN_NOTICE_REFUSAL = 'handyman_notice_';
+
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
