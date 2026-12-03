@@ -182,6 +182,7 @@ const journey = await seedHandymanJourney(database.db, business, now());
 const picksHandymen = await seedPicksHandymen(database.db, business, now());
 const people = {
   [PICKS_LOGINS.me]: picksHandymen.me,
+  [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
   handyman: business.parties.contractor,
   operator: business.parties.operator,

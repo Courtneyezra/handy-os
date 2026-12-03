@@ -1,6 +1,6 @@
 /**
- * What the screens' tests stand on: the app mounted over a fixed session, a fixed clock, an
- * in-memory address bar, and an API that is a table of answers. No provider, no keys, no network.
+ * What the screens' tests stand on: the app mounted over a fixed session, a clock fixed unless the
+ * test moves it, an in-memory address bar, and an API that is a table of answers. No provider, no keys, no network.
  */
 import '@testing-library/jest-dom/vitest';
 import { API_ROUTES, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
@@ -94,11 +94,12 @@ export function renderApp({
   session = fakeSignedIn(),
   answers = {},
   at = '/',
-}: { session?: Session; answers?: Answers; at?: string } = {}) {
+  clock = () => NOW,
+}: { session?: Session; answers?: Answers; at?: string; clock?: () => Date } = {}) {
   const location = memoryLocation({ path: at === DESK_CARD ? atFor(answers) : at, record: true });
   const api = fakeApi(answers);
   const view = render(
-    <ClockProvider value={() => NOW}>
+    <ClockProvider value={clock}>
       <FakeSession session={session}>
         <Router hook={location.hook}>
           <App api={{ fetch: api.fetch }} />

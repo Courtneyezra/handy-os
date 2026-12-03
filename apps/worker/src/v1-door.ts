@@ -1803,7 +1803,7 @@ export function createV1Door(
   /**
    * The customer books Handy's price on their price page as the first available handyman and pays the
    * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment
-   * with its day held, and once paid the job goes up on the Feed to claim.
+   * with its day held, and once paid that day is booked to the handyman holding it.
    */
   const bookInstant = async (daysAhead: number): Promise<void> => {
     const jobId = play.jobId;
@@ -1886,7 +1886,6 @@ export function createV1Door(
       });
       if (!settled || settled.outcome === 'unallocated' || settled.bookingId !== null)
         throw new Error('the instant booking was not paid as one');
-      await instantBookingPaid(scope, { jobId, checkoutId: settled.checkoutId }, now());
       const [row] = await scope.tx
         .select({ stage: schema.jobs.stage })
         .from(schema.jobs)
@@ -1899,6 +1898,7 @@ export function createV1Door(
           evidence: `payment.received:${settled.paymentId}`,
           at: now(),
         });
+      await instantBookingPaid(scope, { jobId, checkoutId: settled.checkoutId }, now());
     });
     const ran = await worker.runDue();
     if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);

@@ -1,0 +1,1 @@
+ALTER TABLE "job_claims" ADD COLUMN "hand_back_until" timestamp with time zone;

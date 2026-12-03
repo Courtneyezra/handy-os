@@ -764,12 +764,12 @@ export const CLAIM_DROP_BAR_DAYS = 7;
 export const INSURANCE_WARNING_DAYS = 30;
 
 /**
- * A paid job at Handy's price on the Feed, to claim (customer picks):
+ * Who has a paid job at Handy's price (customer picks):
  *
  *   awaiting_payment  the customer pressed book on Handy's price and is paying
- *   open              paid: the first eligible handyman to claim it gets it
- *   claimed           a handyman holds it
- *   dropped           he gave it back; a new `open` claim, urgent, follows
+ *   open              paid and up on the Feed: the first eligible handyman to claim it gets it
+ *   claimed           a handyman holds it, booked to him as it was paid or claimed since
+ *   dropped           he gave it back; a new `open` claim follows, urgent unless handed back in time
  *   cancelled         the payment never came, or Ben placed it himself
  */
 export const JOB_CLAIM_STATUSES = ['awaiting_payment', 'open', 'claimed', 'dropped', 'cancelled'] as const;
@@ -778,7 +778,7 @@ export type JobClaimStatus = (typeof JOB_CLAIM_STATUSES)[number];
 /**
  * A WhatsApp alert to a handyman about a job on the Feed (customer picks):
  *
- *   claimable  a paid job is up to claim, first posted or reposted urgent after a drop. Always sent
+ *   claimable  a paid job is up to claim, posted or reposted after being given back. Always sent
  *              to every eligible handyman, never capped.
  *   offers     retired: it asked for a handyman's own price. Kept for the alerts on record.
  */
@@ -789,8 +789,8 @@ export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
  * What customer picks tells the customer (@handy-os/comms `picks-notice.ts`), through the one gate,
  * once:
  *
- *   booked_instant  they booked Handy's price and paid: booked, a handyman's name to follow unless
- *                   one already holds the job
+ *   booked_instant  they booked Handy's price and paid and the job went up to claim: booked, a
+ *                   handyman's name to follow unless one holds it by the time this goes
  *
  * `prices_coming`, `offer_arrived` and `offers_roundup` spoke of handymen's own prices. Nothing
  * sends them; they are kept so that one queued before they were retired is read and dropped.

@@ -148,7 +148,7 @@ a fresh attempt. Proved by `src/handyman-thread.test.ts`.
 
 When a handyman takes a job, by accepting it or by Ben placing it with him, the customer is told his
 first name once for that assignment (ruling 276): "Good news, Dave's taking your job and will be in
-touch shortly." A claim that books the customer's day sends no such notice: the booking's
+touch shortly." A claim or a payment that books the customer's day sends no such notice: the booking's
 [confirmation](../scheduling/README.md#the-customers-dated-messages-srcnoticests-srcremindersts)
 names him. Otherwise `assign` queues `customer.handyman_assigned`, and the worker sends it through
 the gate as `system.notification` on WhatsApp only, while his texts and calls reach her from the

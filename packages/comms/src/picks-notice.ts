@@ -2,11 +2,12 @@
  * What the customer is told by customer picks (@handy-os/orchestration `picks.ts`), in the
  * business's "we" voice, through the one outbound gate as `system.notification` on WhatsApp:
  *
- *   booked_instant  they booked Handy's price as the first available handyman and paid: booked, and
- *                   we tell them who is coming once one of our handymen takes it. No name, no figure.
- *                   Read when it goes: with a handyman holding the job by then, it says booked and
- *                   paid and promises nothing more. A payment for a job a handyman already holds
- *                   queues none: the booking's dated confirmation tells them.
+ *   booked_instant  they booked Handy's price as the first available handyman, paid, and the job
+ *                   went up to claim: booked, and we tell them who is coming once one of our
+ *                   handymen takes it. No name, no figure. Read when it goes: with a handyman
+ *                   holding the job by then, it says booked and paid and promises nothing more. A
+ *                   payment that books a handyman queues none: the booking's dated confirmation
+ *                   tells them.
  *
  * A notice about handymen's own prices (`prices_coming`, `offer_arrived`, `offers_roundup`), queued
  * before those were retired, sends nothing. Once their window has shut the gate holds the notice for

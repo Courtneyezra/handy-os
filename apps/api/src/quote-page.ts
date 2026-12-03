@@ -2140,7 +2140,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   /**
    * Book Handy's price as the first available handyman: the claim waits for the payment with its day
-   * held. Once paid it goes up on the Feed to claim.
+   * held. Paying books it to the handyman whose diary holds the day.
    */
   async function bookInstant(token: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
@@ -2334,10 +2334,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (!settled) return null;
       // Money for a checkout that no longer stood books nothing: it waits for the desk's refund decision.
       if (settled.outcome === 'unallocated') return settled.recorded ? 'unallocated' : 'already_settled';
-      // An instant booking at Handy's price (customer picks): paid with no handyman on the job. Its day
-      // stays held and it goes up on the Feed to claim; whoever claims it is booked on that day. With
-      // the day gone, it is Ben's as paid with no date.
+      // An instant booking at Handy's price (customer picks): paid with no handyman on the job. The day
+      // is booked to the handyman whose diary holds it. With the day gone, it is Ben's as paid with no
+      // date.
       if (settled.bookingId === null) {
+        // Accepted before the booking takes the job on to scheduled, so a revision still waiting for a
+        // handyman is withdrawn.
+        await advanceJob(
+          scope,
+          settled.jobId,
+          'accepted',
+          PROVIDER_ACTOR,
+          event.occurredAt,
+          `payment.received:${settled.paymentId}`,
+        );
         const place = settled.recorded
           ? await instantBookingPaid(scope, { jobId: settled.jobId, checkoutId: settled.checkoutId }, now)
           : null;
@@ -2347,14 +2357,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by: PROVIDER_ACTOR,
           at: event.occurredAt,
         });
-        await advanceJob(
-          scope,
-          settled.jobId,
-          'accepted',
-          PROVIDER_ACTOR,
-          event.occurredAt,
-          `payment.received:${settled.paymentId}`,
-        );
         if (!settled.recorded) return 'already_settled';
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }

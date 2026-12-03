@@ -11,7 +11,7 @@
   "stages": [
     {
       "id": "manual-to-booked",
-      "title": "Ben's price to a claimed booking",
+      "title": "Ben's price to a booking",
       "beats": [
         {
           "do": "ben_manual_quote",
@@ -61,16 +61,10 @@
               "quote": "accepted",
               "booked": true,
               "quoteLines": ["shelves", "tap"]
-            }
-          ]
-        },
-        {
-          "do": "handyman_claim",
-          "handyman": "Sam",
-          "checkpoints": [
+            },
             {
-              "id": "claimed",
-              "title": "Sam claims the paid job and holds it",
+              "id": "booked-straight-in",
+              "title": "The payment books the paid job to Sam, who holds it, paid his share of Handy's price",
               "heldBy": "Sam",
               "payShareOf": "handy_price"
             }
@@ -79,5 +73,5 @@
       ]
     }
   ],
-  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Ben prices a job only when it is his: an unclear job with no offers at 30 minutes. What he sends is Handy's price, booked and claimed like any other; the handyman's review is gone with his approval. Sam is the fixture's invented handyman, approved by Ben and insured."
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Ben prices a job only when it is his: an unclear job with no offers at 30 minutes. What he sends is Handy's price, booked and claimed like any other; the handyman's review is gone with his approval. Sam is the fixture's invented handyman, approved by Ben and insured. Revised 3 December 2026 for booking straight in (the captain's approval): the payment books the paid day to the handyman whose diary holds it, so no claim is played."
 }

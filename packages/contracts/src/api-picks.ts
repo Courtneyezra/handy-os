@@ -2,9 +2,10 @@
  * Customer picks: Handy's price, booked on the price page and claimed on the Feed, and what the desk
  * sees.
  *
- * Handy's price is the only price (December 2026): a booking at it goes on the Feed as a paid job,
- * and the first eligible handyman to claim it gets it. On the Feed a job not yet booked is there for
- * him to time, blind.
+ * Handy's price is the only price (December 2026). Paying for a booking at it books it to the
+ * handyman whose diary holds the day, who has a set time to hand it back; a paid job up to claim on
+ * the Feed goes to the first eligible handyman to claim it. On the Feed a job not yet booked is there
+ * for him to time, blind.
  *
  * Nothing here shows a handyman the customer's name, street or words; nothing shows the customer a
  * handyman's surname or contact.
@@ -27,7 +28,7 @@ const pence = z.number().int().nonnegative();
  *
  *   open         not booked yet: he may time it
  *   claimable    paid at Handy's price: the first eligible handyman to claim it gets it
- *   claimed      he holds it, from a claim
+ *   claimed      he holds it, from a claim or booked straight to him
  *   taken        someone else holds it, or it is Ben's now
  *   unavailable  he may not claim it (`why`)
  */
@@ -122,8 +123,10 @@ export const FeedPicksView = z.object({
     .object({
       day,
       slot,
-      /** Dropping now bars him from claiming for a week (inside 48 hours of the job). */
+      /** Dropping now, or once his time to hand back has passed, bars him from claiming for a week. */
       dropBars: z.boolean(),
+      /** A payment booked him the job: until then he hands it back with no bar. Null for a claim of his. */
+      handBackUntil: at.nullable(),
     })
     .nullable(),
   /** He is barred from claiming until then. Null when he is free to. */

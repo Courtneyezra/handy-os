@@ -52,16 +52,10 @@
               "title": "The customer pays the deposit and books against the service property",
               "booked": true,
               "invoiceIssued": true
-            }
-          ]
-        },
-        {
-          "do": "handyman_claim",
-          "handyman": "Dev",
-          "checkpoints": [
+            },
             {
-              "id": "claimed",
-              "title": "Dev claims the paid job and holds it",
+              "id": "booked-straight-in",
+              "title": "The payment books the paid job to Dev, who holds it",
               "heldBy": "Dev"
             }
           ]
@@ -69,5 +63,5 @@
       ]
     }
   ],
-  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1."
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Dev is an invented handyman, approved by Ben, insured, doing plumbing and living near NG1. Revised 3 December 2026 for booking straight in (the captain's approval): the payment books the paid day to the handyman whose diary holds it, so no claim is played."
 }
