@@ -11,6 +11,9 @@
  * transcript that lands afterwards is read as any other, and the gate's one key per call stops a
  * second message.
  *
+ * A call about quoted work that asks for a change to it is settled first, and gets no follow-up
+ * (./call-change.ts).
+ *
  * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
  *
  * Ben's fit card (the founder's instruction of 23 Nov 2026: a card only when the system has no next
@@ -65,6 +68,7 @@ import {
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
 import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
+import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
 import type { ClaimGuard } from './claim';
 import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
@@ -309,6 +313,7 @@ export async function handleCallTurn(
       : [];
     return {
       held: saved,
+      turn,
       seen: turnId,
       contactRevision: control?.id ?? 'contact.initial',
       bridge,
@@ -338,13 +343,34 @@ export async function handleCallTurn(
     true,
   );
   try {
+    // Before the input guard: a message sent since the call does not settle what the call asked for.
+    const change =
+      held.jobId && prepared.transcript.trim()
+        ? await settleCallChange(
+            db,
+            context,
+            {
+              turn: prepared.turn,
+              caseFileId: held.file.id,
+              partyId: held.partyId,
+              jobId: held.jobId,
+              runId,
+              holder,
+            },
+            deps,
+          )
+        : null;
+    if (change?.settled) return { outcome: 'skipped', reason: 'call' };
     await withBusiness(db, context, assertCurrent);
     const cached = factFor(held.file, keyFor(bridge.id));
     let facts: BenCallFacts | null =
       prepared.manual ?? (cached ? (JSON.parse(cached.value) as BenCallFacts) : null);
-    let calls: ModelCallRecord[] = [];
-    if (!facts && !prepared.wordless)
-      ({ facts, calls } = await readCompletedCall(deps.client, prepared.transcript));
+    const calls: ModelCallRecord[] = change?.calls ?? [];
+    if (!facts && !prepared.wordless) {
+      const read = await readCompletedCall(deps.client, prepared.transcript);
+      facts = read.facts;
+      calls.push(...read.calls);
+    }
     const clear =
       facts?.fit === 'clear' &&
       !!fullPostcodeIn(facts.postcode) &&

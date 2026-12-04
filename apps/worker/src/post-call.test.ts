@@ -3,6 +3,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CALL_CHANGE_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -35,6 +36,7 @@ import {
   listOpenExceptions,
   loadCaseFile,
   openCaseFileOf,
+  resolveException,
   saveCaseFile,
   setStage,
   stateConfigFor,
@@ -43,7 +45,7 @@ import {
 import { recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
+import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
 import { draftTestQuote, priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
 import { deskFor, workDeskQueue } from './desk-worker';
@@ -1164,23 +1166,26 @@ describe('an answered call whose words never arrive, and the reminders after the
   // The bug (4 Dec 2026): a customer tapped Book, rang and said nothing, and their quote page then
   // said the quote was being updated, with nobody updating it.
   describe('a call after the quote has gone', () => {
-    async function approvedQuote() {
+    async function approvedQuote(approver: 'Ben' | 'Handy' = 'Ben') {
       const { phone, jobId } = await quotedCaller();
       const { versionId } = await withBusiness(t.db, seeded.first, (scope) =>
         draftTestQuote(scope, jobId, [
           { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
         ]),
       );
-      await approveOrEditQuote(
-        t.db,
-        seeded.first,
-        { versionId, byPartyId: seeded.first.parties.operator },
-        at,
-      );
+      if (approver === 'Handy')
+        await withBusiness(t.db, seeded.first, (scope) => approveForPicks(scope, versionId, at));
+      else
+        await approveOrEditQuote(
+          t.db,
+          seeded.first,
+          { versionId, byPartyId: seeded.first.parties.operator },
+          at,
+        );
       const link = async (time: Date) =>
         (await withBusiness(t.db, seeded.first, (scope) => quoteLinkStandingOf(scope, jobId, time))).standing;
       expect(await link(at)).toBe('open');
-      return { phone, link };
+      return { phone, jobId, link };
     }
 
     it('leaves the quote open when the call had no length', async () => {
@@ -1200,25 +1205,67 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
     });
 
-    it('closes the quote for a call that asks for a change, until it is answered', async () => {
+    // Intent (4 Dec 2026): a customer asked for the bathroom tap on a call, and the quote reopened at
+    // the old price with the tap not in it.
+    const changing = () =>
+      new FakeModelClient({
+        router: () => routerReading({ turnKind: 'answer' }),
+        specialist: (call) =>
+          call.system === CALL_CHANGE_SYSTEM
+            ? { changesWork: call.user.includes('bathroom tap') }
+            : scopingReading({ facts: [], answeredSubjects: [] }),
+        composer: () => composerWrites('You are welcome.'),
+      });
+    const asksForMore =
+      '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.';
+
+    // Neither can be asked about: Ben's price is his to change, and Handy's has no WhatsApp window open.
+    it.each(['Ben', 'Handy'] as const)(
+      'closes a quote %s priced for a call that asks for more work, until Ben rules on it',
+      async (approver) => {
+        const { phone, jobId, link } = await approvedQuote(approver);
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksForMore);
+        await workAt(at, changing());
+        expect(await link(at)).toBe('frozen');
+        expect(sent(call)).toHaveLength(before);
+
+        const [card] = (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+          (row) => row.jobId === jobId && row.reason === 'quote_frozen',
+        );
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, {
+            key: card!.key,
+            resolution: 'cleared',
+            by: partyActor(seeded.first.parties.operator),
+            note: 'The bathroom tap is for another time',
+          }),
+        );
+        expect(await link(at)).toBe('open');
+      },
+    );
+
+    it('keeps the quote closed when the customer writes again before the call is read', async () => {
       const { phone, link } = await approvedQuote();
       const call = await inbound(phone);
-      await finish(
-        call,
-        '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.',
+      await finish(call, asksForMore);
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
       );
-      // Ben holds the chat, so the desk sends nothing after the call.
-      const { conversationId } = (await file(call))!;
-      await withBusiness(t.db, seeded.first, (scope) =>
-        takeThread(scope, {
-          conversationId,
-          by: partyActor(seeded.first.parties.operator),
-          idempotencyKey: randomUUID(),
-          at,
-        }),
-      );
-      await workAt(at, client());
-      expect(await link(at)).toBe('frozen');
+      await workAt(at, changing());
+      await workAt(after(60_000), changing());
+      await workAt(after(120_000), changing());
+      expect(await link(after(120_000))).toBe('frozen');
     });
   });
 
