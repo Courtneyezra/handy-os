@@ -1,4 +1,4 @@
-import type { DiarySlot } from '@handy-os/contracts';
+import type { DiarySlot, QuotePageView } from '@handy-os/contracts';
 
 /** An amount as a customer reads it: £204, or £197.88 when it is not a whole pound. */
 export function pounds(amountPence: number): string {
@@ -69,4 +69,13 @@ export function ukDayOf(now: Date): string {
     month: '2-digit',
     day: '2-digit',
   }).format(now);
+}
+
+/**
+ * What the business's cover is: its insured line as it set it, else the first limit of its current
+ * policy as it wrote it ("£2M public liability"). Null when the business has set neither. The
+ * insured line is also printed on invoices, so the page cannot count on it being set.
+ */
+export function coverLabel(trust: QuotePageView['trust']): string | null {
+  return trust?.insured ?? trust?.insurance?.limits[0] ?? null;
 }

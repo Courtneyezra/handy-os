@@ -32,18 +32,18 @@ import { tradeWords } from '../screens/handymanWords';
 import { AxaMark, isAxa } from './AxaMark';
 import { isReel } from './Reels';
 import { WistiaVideo } from './WistiaVideo';
-import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
+import { bookingLabel, coverLabel, durationLabel, pounds, whatsappLink } from './format';
 
 /** The guarantee, in the one set of words every section uses. */
 export const GUARANTEE_WORDS = '12-month workmanship guarantee';
 
 /**
- * The business's cover in the one set of words every section uses: its insured line as it set it,
+ * The business's cover in the one set of words every section uses: what it covers (`coverLabel`),
  * and the insurer when it has entered current proof ("£2M public liability, underwritten by AXA").
  * Null when the business has set neither.
  */
 export function coverWords(trust: QuotePageView['trust']): string | null {
-  const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
+  const label = coverLabel(trust);
   if (!label) return null;
   return trust?.insurance ? `${label}, underwritten by ${trust.insurance.insurer}` : label;
 }
@@ -527,6 +527,8 @@ export function Guarantee({
 }) {
   const cover = coverWords(trust);
   const policy = trust?.insurance;
+  // A limit the heading above already says is not listed again beneath it.
+  const limits = policy?.limits.filter((limit) => limit !== coverLabel(trust)) ?? [];
   // Centred, the icon sits above: beside a title that wraps it would be left at the card's edge.
   const title = `flex items-center gap-2 font-bold text-white ${express ? 'flex-col text-balance' : ''}`;
   return (
@@ -607,13 +609,15 @@ export function Guarantee({
                   <p className="mt-1.5 text-slate-300 text-[14px]">
                     Policy period: {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)}
                   </p>
-                  <ul className="mt-1 space-y-0.5">
-                    {policy.limits.map((limit) => (
-                      <li key={limit} className="text-slate-300 text-[14px]">
-                        {limit}
-                      </li>
-                    ))}
-                  </ul>
+                  {limits.length > 0 && (
+                    <ul className="mt-1 space-y-0.5">
+                      {limits.map((limit) => (
+                        <li key={limit} className="text-slate-300 text-[14px]">
+                          {limit}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </>
               )}
             </section>
