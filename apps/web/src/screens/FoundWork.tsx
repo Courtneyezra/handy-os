@@ -46,6 +46,7 @@ function Describe({
   const ready = words.trim().length > 0 && uploading === 0 && !busy;
 
   const add = async (files: readonly File[]) => {
+    let added = true;
     setPhotoFailed(false);
     const room = FOUND_WORK_MAX_PHOTOS - photoIds.length - uploading;
     for (const file of files.slice(0, room)) {
@@ -54,11 +55,13 @@ function Describe({
         const stored = await upload(file, 'extra_work_photo');
         setPhotoIds((held) => [...held, stored.documentId]);
       } catch {
+        added = false;
         setPhotoFailed(true);
       } finally {
         setUploading((count) => count - 1);
       }
     }
+    return added;
   };
 
   const submit = (event: FormEvent) => {
@@ -91,9 +94,12 @@ function Describe({
           className="hs-field"
           disabled={photoIds.length + uploading >= FOUND_WORK_MAX_PHOTOS}
           onChange={(event) => {
-            const files = [...(event.target.files ?? [])];
-            event.target.value = '';
-            void add(files);
+            const input = event.target;
+            // The choice stays named beside the count. Only a failed one is cleared, because picking
+            // the same file again would otherwise raise no change.
+            void add([...(input.files ?? [])]).then((added) => {
+              if (!added) input.value = '';
+            });
           }}
         />
       </label>
