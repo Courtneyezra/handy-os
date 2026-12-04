@@ -147,6 +147,20 @@ and every one is a gate at zero: no baseline of known failures, no counted error
 A pushed `inf/` branch has checks of its own. Wait for them to pass, and never record the branch as
 having no checks: changes recorded that way can merge before their checks finish.
 
+### One full check at a time
+
+Run lint, the type check and tests through `pnpm lint`, `pnpm typecheck` and `pnpm test`, never `tsc`,
+`eslint` or `vitest` directly. Several working copies can share one computer, so on Linux
+`tools/check-turn.mjs` makes a full run wait until no other full check is running and 4 GB of memory
+is available. It gives up after 30 minutes of waiting, running nothing. It stops a lint or type check
+after 20 minutes, and a test run after 75, with everything it started, and the system ends it first
+if memory runs out. `pnpm lint <files>` and `pnpm test <test files>` that name only files are quick
+checks and take no turn. On GitHub's checks and on a Mac the commands run as they are.
+
+Waiting counts against your shell's time limit, so give a full run a long one or run it in the
+background. Do not simply rerun a check that was stopped, ended or gave up: find out why, or push and
+let GitHub's checks prove the change.
+
 ## Running the evals
 
 ```
