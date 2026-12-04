@@ -5,39 +5,33 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
-  and where he lands. It is his inbox (the founder, 24 Nov 2026): `HandymanFeed.tsx` shows only the
-  jobs he can time or claim, one to a screen, scroll-snapped, and a job leaves once he has. With
-  none it shows "You are up to date" over the Handy mark. A pull at the top, or a tap on the Feed
-  tab, reads the Feed again, and an alert's link (`/feed?post=<id>`) opens it at that job. The posts
-  of finished jobs timed for the guessing, their reactions and comments, and Handy's tips are parked
-  behind `INBOX_ONLY`: the code that draws them (`Post`) and its tests stay, skipped.
-- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can time or claim. One
-  card of fixed height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a
-  drawn plan, never a blank) and the rest floats over it. A sheet rests low at one height, and a tap
-  on the picture clears it away and brings it back. He swipes sideways, with no navigation buttons:
-  the picture runs across with the next one beside it, the sheet stays put and its words change in
-  place, and one bar pinned to the top of the card fills as he goes. Page one has the title, the
-  district, on a job nobody has booked about what it would pay him, marked "Not booked yet", and a
-  strip of every picture (one of a part goes to that part); it leans now and again to show the next
-  picture's edge, and does not pull up. Each part has a slide: its name, sizes, supply note and the
-  tape, and pulled up, the description, what is and is not included and what to check on arrival.
-  The tape is the only time control: letting go sets his time and, about two thirds of a second
-  later with a tick, the next slide comes; touching the tape again in that pause stops the move, and
-  a plain tap sets nothing. His time goes to `feedGuess` when the card moves on from the part, and
-  is then locked. The times are blind and set no price: no handyman names one. An either-or option
-  is a part of its own, named "Or: …", timed like the rest and added to no total until the customer
-  keeps one of the pair (the post then carries only that one). The last slide (`Confirm.tsx`) of a
-  job nobody has booked is **Your times**: each part's time beside Handy's, the materials at cost
-  and the total. A paid job has his pay and the customer's day on page one and ends on the claim,
-  made by sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from
-  the eye, and the arrow keys move between them, for a keyboard and a screen reader. A job he has
-  claimed, or was booked straight into, is given back from its own page (`FeedPicks.tsx`, which also
-  keeps the materials at cost): while his time to hand a booked job back runs, the control says Hand
-  it back, names the time and carries no penalty; after it, or on a claimed job, it is Drop this job
-  with its warning. A sheet left open past the time sends nothing until he has seen the warning.
-- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
-  with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
-  gallery), and takes any post down after asking once.
+  and where he lands. `HandymanFeed.tsx` shows only the job a payment has just booked to him
+  ("Booked for you", while he may still hand it back) and the paid jobs up for grabs, one to a
+  screen, scroll-snapped, with nothing to price or time (the captain's approved plan, December 2026).
+  A booked job comes first, and leaves when his time to hand it back ends, with the Feed left open;
+  he taps nothing to keep it, and it stays in Work. With neither it shows "You are up to date" over
+  the Handy mark. A pull at the top, or a tap on the Feed tab, reads the Feed again, and an alert's
+  link (`/feed?post=<id>`) opens it at that job.
+- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for such a job. One card of fixed
+  height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a drawn plan,
+  never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the
+  picture clears it away and brings it back. He swipes sideways, with no navigation buttons: the
+  picture runs across with the next one beside it, the sheet stays put and its words change in place,
+  and one bar pinned to the top of the card fills as he goes. Page one has the title, the district,
+  his pay, the customer's day and a strip of every picture (one of a part goes to that part); it
+  leans now and again to show the next picture's edge, and does not pull up. Each part has a slide:
+  its name, sizes and supply note, and pulled up, the description, what is and is not included and
+  what to check on arrival. The last slide (`Confirm.tsx`) shows his pay, the day and the materials
+  at cost, and ends on **Hand it back** for a booked job, with the time and no penalty, or on the
+  claim, made by sliding (`feedClaim`). The slides are also named buttons, kept from the eye, and the
+  arrow keys move between them, for a keyboard and a screen reader. A job he has claimed, or was
+  booked straight into, is also given back from its own page (`FeedPicks.tsx`, which also keeps the
+  hand-back sheet and the materials at cost): while his time to hand a booked job back runs, the
+  control says Hand it back, names the time and carries no penalty; after it, or on a claimed job, it
+  is Drop this job with its warning. A sheet left open past the time sends nothing until he has seen
+  the warning.
+- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
+  after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
   check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
   and finished work. Approved current quotes appear **With the customer** only after a recorded outbound

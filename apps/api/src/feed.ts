@@ -1,6 +1,6 @@
 /**
  * The handyman Feed's routes (`FEED_ROUTES` in @handy-os/contracts): the Feed a page at a time, a
- * guess, a reaction, comments, and Ben's posting and taking down. The rules are @handy-os/orchestration
+ * handyman's claim and drop, and Ben's posting and taking down. The rules are @handy-os/orchestration
  * `feed.ts`; each route is served as the ops console's are (`./ops/serve`): `can` for the route's
  * capability, the asker's business and no other, and the answer held to its schema.
  *
@@ -15,14 +15,10 @@ import {
   jobOfPost,
   PicksRefusal,
   vetHandyman,
-  addFeedComment,
   feedPostView,
   FeedError,
-  listFeedComments,
   postForHandy,
   readFeed,
-  setFeedGuess,
-  setFeedReaction,
   takeDownFeedPost,
   type FeedFiles,
   type FeedReader,
@@ -78,22 +74,6 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
         files(requestUrl),
       ),
     ),
-  );
-
-  opsWrite(ctx, 'feedGuess', ({ principal, scope, params, body, requestUrl }) =>
-    refused(async () => {
-      const { part, minutes } = body as { part: number; minutes: number };
-      await setFeedGuess(scope, { postId: params.postId!, partyId: principal.partyId, part, minutes });
-      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
-    }),
-  );
-
-  opsWrite(ctx, 'feedReact', ({ principal, scope, params, body, now, requestUrl }) =>
-    refused(async () => {
-      const { kind } = body as { kind: 'laugh' | 'cowboy' | 'bullseye' | null };
-      await setFeedReaction(scope, { postId: params.postId!, reader: readerOf(principal), kind, now });
-      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
-    }),
   );
 
   // Customer picks (./api-picks in @handy-os/contracts): he claims, or drops.
@@ -156,25 +136,6 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
 
   opsRead(ctx, 'feedMine', ({ principal, scope, now }) =>
     refused(() => feedMine(scope, principal.partyId, now)),
-  );
-
-  opsRead(ctx, 'feedComments', ({ principal, scope, params, requestUrl }) =>
-    refused(async () => ({
-      comments: await listFeedComments(scope, params.postId!, readerOf(principal), files(requestUrl)),
-    })),
-  );
-
-  opsWrite(ctx, 'feedComment', ({ principal, scope, params, body, now, requestUrl }) =>
-    refused(async () => {
-      const reader = readerOf(principal);
-      await addFeedComment(scope, {
-        postId: params.postId!,
-        reader,
-        body: (body as { body: string }).body,
-        now,
-      });
-      return { comments: await listFeedComments(scope, params.postId!, reader, files(requestUrl)) };
-    }),
   );
 
   opsWrite(ctx, 'deskFeedTakeDown', ({ principal, scope, params, now, requestUrl }) =>

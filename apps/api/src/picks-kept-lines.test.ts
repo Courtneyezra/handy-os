@@ -26,7 +26,6 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import {
   addFeedComment,
   feedPicksOf,
-  listFeedComments,
   memoryObjectStore,
   postJobToFeed,
   readFeed,
@@ -208,8 +207,8 @@ it('prices Handy’s price on the either-or option she picks, and books that one
   ]);
 }, 120_000);
 
-// The captain's choice on review: the handyman times the either-or option like any line.
-it('has him time the either-or option on the Feed, adding it to no total', async () => {
+// The captain's choice on review: the either-or option is a part like any line, left out of totals.
+it('shows the either-or option as a part of its own on the Feed, adding its time to no total', async () => {
   const sam = await vettedSam();
   const { fixture } = await onSale(sam, {
     threeLines: true,
@@ -375,11 +374,7 @@ it('shows and counts on the Feed only the option she keeps, for every handyman w
   expect(atDesk.media.map((item) => [item.documentId, item.part])).toEqual([[photo, 3]]);
   // The hinges are on the kept way's own quote line.
   expect(post.parts[2]!.supply?.note).toMatch(/^You bring .*hinge/i);
-  const comments = await withBusiness(t.db, business, (scope) =>
-    listFeedComments(scope, postId, { partyId: sam, plays: true }, { store: memoryObjectStore() }),
-  );
-  expect(comments.map((comment) => comment.saidMinutes)).toEqual([270]);
-  // He is not asked for a time on the way she passed over.
+  // Jo has no time on the way she passed over, and still counts as having timed the post.
   const jos = await seenBy(jo);
   expect([jos.guessed, jos.revealed, jos.timedBy, jos.yourTotalMinutes]).toEqual([true, true, 2, 160]);
 }, 120_000);

@@ -243,7 +243,7 @@ function ScreenRoutes({
         )}
       </Route>
       <Route path="/feed">
-        <Gate me={me} route="feedGuess">
+        <Gate me={me} route="feedClaim">
           <HandymanFeed />
         </Gate>
       </Route>

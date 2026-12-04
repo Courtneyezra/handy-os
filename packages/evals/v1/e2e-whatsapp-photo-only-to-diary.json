@@ -79,9 +79,9 @@
           "checkpoints": [
             {
               "id": "photo-only-his-on-the-feed",
-              "title": "Dev sees the paid job on his Feed as booked, paid his share of Handy's price, with nothing to claim",
+              "title": "Dev sees the paid job on his Feed as booked, paid his share of Handy's price, his to hand back",
               "feedPost": true,
-              "feedAction": "none",
+              "feedAction": "hand_back",
               "payShareOf": "handy_price"
             }
           ]

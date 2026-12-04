@@ -3,14 +3,13 @@
  * to the Feed the way the worker does it, and the customer's side played through the price page's own
  * routes and the payment webhook.
  *
- *   open        not booked yet (an unsure scope, Handy's price checked first): he times its parts
- *   claimFeed   paid at Handy's price, handed back by the handyman it was booked to, and waiting to
- *               be claimed: dropped from the Feed card
- *   claimPage   the same, dropped from the job's own page
- *   priced      a job of three parts not booked yet, with everything a handyman times it from: each
- *               part's sizes, description, materials and what is still to check, and captioned
- *               pictures (`seedFeedJobFixture` in apps/api). No journey acts on it: it is there so
- *               the job card shows a whole job in the fixture server.
+ *   open        not booked yet (an unsure scope, Handy's price checked first): on no handyman's screen
+ *   booked      paid at Handy's price on the day the other handyman is off, so booked straight to the
+ *               one who signs in, his to hand back from the Feed card. It is posted before every job
+ *               above, so only being booked for him puts it first
+ *   claimFeed   paid at Handy's price, handed back by the handyman it was booked to, and up for
+ *               grabs: claimed on the Feed, dropped from its page
+ *   claimPage   the same, on another day
  *
  * Nobody here is real: the handyman and the customer are invented, the photos are the free-licence
  * journey media (packages/evals/journeys/media/README.md). Only the fake payment provider is
@@ -19,16 +18,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PAYMENT_SIGNATURE_HEADER, type createApp } from '@handy-os/api';
-import { seedFeedJobFixture, seedFixtureCustomer, seedQuoteFixture } from '@handy-os/api/testing';
+import { seedFixtureCustomer, seedQuoteFixture } from '@handy-os/api/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
-  FeedView,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   QuotePicksView,
   systemActor,
-  type FeedPostView,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
@@ -36,6 +33,7 @@ import type { FakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { postJobToFeed, raiseIfNothingToBook, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { judgeInstantPrice } from '@handy-os/quoting';
+import { setTypedDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { syntheticTiles } from './portrait';
 
@@ -71,11 +69,9 @@ export interface PicksJob {
 }
 
 export interface PicksFixtures {
-  jobs: { open: PicksJob; claimFeed: PicksJob; claimPage: PicksJob };
+  jobs: { open: PicksJob; booked: PicksJob; claimFeed: PicksJob; claimPage: PicksJob };
   /** What each paid job cost the customer, so a journey can check it never shows on his card. */
-  paidPence: { claimFeed: number; claimPage: number };
-  /** The three-part job with every field of its post filled, not booked yet. */
-  priced: { jobId: string; postId: string; title: string };
+  paidPence: { booked: number; claimFeed: number; claimPage: number };
 }
 
 /**
@@ -118,6 +114,8 @@ export interface PicksContext {
   app: Pick<ReturnType<typeof createApp>, 'fetch'>;
   origin: string;
   now: () => Date;
+  /** The second handyman's party (`seedPicksHandymen`). */
+  rival: string;
   photos: MemoryStore;
   payments: FakePaymentProvider;
   paymentSecret: string;
@@ -125,7 +123,7 @@ export interface PicksContext {
 
 const json = { 'content-type': 'application/json' };
 
-/** The price page's own routes and the Feed's, called as the customer's phone and the handymen's call them. */
+/** The price page's own routes and the Feed's hand-back, called as the customer's phone and a handyman's call them. */
 function doors(ctx: PicksContext) {
   const publicCall = (path: string, body?: unknown) =>
     ctx.app.fetch(
@@ -169,24 +167,7 @@ function doors(ctx: PicksContext) {
     );
     if (!answer.ok) throw new Error(`the payment webhook was refused: ${answer.status}`);
   };
-  /** The job's post as this handyman's Feed shows it, over every page. */
-  const feedPost = async (login: string, postId: string): Promise<FeedPostView> => {
-    let before: string | null = null;
-    do {
-      const response = await ctx.app.fetch(
-        new Request(
-          `${ctx.origin}${API_ROUTES.feed.path}?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`,
-          { headers: { authorization: `Bearer ${login}`, [BUSINESS_HEADER]: ctx.business.businessId } },
-        ),
-      );
-      const page = FeedView.parse(await response.json());
-      const found = page.posts.find((post) => post.id === postId);
-      if (found) return found;
-      before = page.next;
-    } while (before);
-    throw new Error(`post ${postId} is not on ${login}'s Feed`);
-  };
-  return { publicCall, quotePath, handBack, pay, feedPost };
+  return { publicCall, quotePath, handBack, pay };
 }
 
 /**
@@ -196,7 +177,7 @@ function doors(ctx: PicksContext) {
  */
 export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
   const { db, business } = ctx;
-  const { publicCall, quotePath, handBack, pay, feedPost } = doors(ctx);
+  const { publicCall, quotePath, handBack, pay } = doors(ctx);
   const t0 = ctx.now();
   const ago = (minutes: number) => new Date(t0.getTime() - minutes * 60_000);
   const customer = await seedFixtureCustomer(db, business, 'Picks Customer');
@@ -302,12 +283,8 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     return { jobId: fixture.jobId, postId, title: spec.title, token: fixture.token };
   }
 
-  /**
-   * The customer books Handy's price on a day and pays, which books it to the rival, the nearest;
-   * the rival hands it straight back through the Feed's own route, so it is up to claim with nobody
-   * barred. Answers what she paid.
-   */
-  async function bookInstant(job: PicksJob, day: string, slot: 'am' | 'pm'): Promise<number> {
+  /** The customer books Handy's price on a day and pays. Answers what she paid. */
+  async function book(job: PicksJob, day: string, slot: 'am' | 'pm'): Promise<number> {
     await publicCall(quotePath(job.token, 'open'), {});
     const view = QuotePicksView.parse(await (await publicCall(quotePath(job.token, 'picks'))).json());
     await pay(
@@ -317,10 +294,19 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
         paymentOption: 'deposit_then_balance',
       }),
     );
+    return view.instant!.totalPence;
+  }
+
+  /**
+   * A paid job up for grabs: booked to the rival, the nearer, who hands it straight back through the
+   * Feed's own route, so nobody is barred.
+   */
+  async function upForGrabs(job: PicksJob, day: string, slot: 'am' | 'pm'): Promise<number> {
+    const paid = await book(job, day, slot);
     const answer = await handBack(PICKS_LOGINS.rival, job.postId);
     if (!answer.ok)
       throw new Error(`${job.title} was not handed back: ${answer.status} ${await answer.text()}`);
-    return view.instant!.totalPence;
+    return paid;
   }
 
   const open = await seedJob({
@@ -344,40 +330,24 @@ export async function seedPicksJobs(ctx: PicksContext): Promise<PicksFixtures> {
     confident: true,
     postedMinutesAgo: 420,
   });
-  // The customers of the two paid jobs book Handy's price, each within 48 hours of the fixture clock
-  // (Wednesday 7 October, 10:00): dropping either bars him.
+  const booked = await seedJob({
+    title: 'Tap and shelves (booked for him)',
+    postcode: 'NG5 4AA',
+    house: 14,
+    confident: true,
+    postedMinutesAgo: 430,
+  });
+  // With the rival off that Saturday, the day's only free diary is the signed-in handyman's.
+  await withBusiness(db, business, (scope) =>
+    setTypedDay(scope, { partyId: ctx.rival, day: '2026-10-10', isAvailable: false, by: BY }, t0),
+  );
+  // The two jobs up for grabs start within 48 hours of the fixture clock (Wednesday 7 October,
+  // 10:00): dropping either bars him.
   const paidPence = {
-    claimFeed: await bookInstant(claimFeed, '2026-10-09', 'am'),
-    claimPage: await bookInstant(claimPage, '2026-10-08', 'pm'),
+    claimFeed: await upForGrabs(claimFeed, '2026-10-09', 'am'),
+    claimPage: await upForGrabs(claimPage, '2026-10-08', 'pm'),
+    booked: await book(booked, '2026-10-10', 'am'),
   };
 
-  // The three-part job, older than the rest so every journey's posts stay where they were. Its
-  // pictures are the drawn tiles and the free-licence journey media, never a customer's.
-  // In a preview of the job cards alone it is the newest, so the fullest job is the first one seen.
-  const pricedJob = await seedFeedJobFixture(
-    db,
-    business,
-    ago(process.env.HANDY_E2E_JOBS_ONLY === '1' ? 1 : 440),
-  );
-  const hole = await readFile(
-    new URL('../../packages/evals/journeys/media/hole-in-wall.png', import.meta.url),
-  );
-  const pictures = {
-    patio: { bytes: syntheticTiles([214, 196, 170], [120, 84, 52]), contentType: 'image/png' },
-    door: { bytes: new Uint8Array(hole), contentType: 'image/png' },
-    hallway: { bytes: tiles, contentType: 'image/png' },
-  };
-  for (const [name, file] of Object.entries(pictures))
-    await ctx.photos.put(
-      `fixtures/${business.businessId}/${pricedJob.jobId}/${name}.jpg`,
-      file.bytes,
-      file.contentType,
-    );
-  const priced = {
-    jobId: pricedJob.jobId,
-    postId: pricedJob.postId,
-    title: (await feedPost(PICKS_LOGINS.me, pricedJob.postId)).title,
-  };
-
-  return { jobs: { open, claimFeed, claimPage }, paidPence, priced };
+  return { jobs: { open, booked, claimFeed, claimPage }, paidPence };
 }

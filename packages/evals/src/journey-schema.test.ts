@@ -86,7 +86,7 @@ describe('journey files', () => {
       'first-contact',
       'explains-with-photos',
       'adds-more-work',
-      'handymen-time-it',
+      'posted-before-booking',
       'quote-question',
       'books-handy-price',
       'booked-questions',

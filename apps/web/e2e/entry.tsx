@@ -28,8 +28,11 @@ const enquiry = enquiryBusinessIdOf(location.pathname);
 const PrivacyApp = isPrivacyPath(location.pathname)
   ? (await import('../src/privacy/PrivacyApp')).PrivacyApp
   : null;
+// The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
+// open, by writing the time it wants here.
+const clock = () => new Date(localStorage.getItem('iphone-now') ?? '2026-10-07T10:00:00Z');
 createRoot(document.getElementById('root')!).render(
-  <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
+  <ClockProvider value={clock}>
     {token && QuoteApp ? (
       <QuoteApp token={token} search={location.search} />
     ) : enquiry ? (

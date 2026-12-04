@@ -1,7 +1,7 @@
 /**
- * Invented posts for the handymen's Feed, so the preview and the iPhone journeys have something to
- * play: finished jobs of one part and of several, one with few times yet, one the signed-in handyman
- * did himself, a tip from Handy and a job Handy staged.
+ * Invented posts for the Feed, so the desk's list has something on it: finished jobs of one part and
+ * of several, one with few times yet, one the signed-in handyman did himself, a tip from Handy and a
+ * job Handy staged. None is booked for a handyman or up for grabs, so none is on his screen.
  *
  * Nobody here is real. The photos are the free-licence journey media
  * (packages/evals/journeys/media/README.md), drawn tiles (./portrait) and the drawn test-pattern

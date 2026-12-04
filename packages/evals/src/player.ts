@@ -140,13 +140,9 @@ export interface ObservedFeedPost {
   shown: string;
   media: number;
   parts: number;
-  revealed: boolean;
   realMinutes: number | null;
-  guessesSeen: number;
-  reactions: number;
-  comments: number;
   /** What he can do with the job on it: claim it, offer for it, or nothing. Absent when the door does not say. */
-  action?: 'claim' | 'time' | 'none';
+  action?: 'claim' | 'hand_back' | 'none';
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -593,12 +589,8 @@ function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] 
     'feedNeverShows',
     'feedMedia',
     'feedParts',
-    'feedRevealed',
     'feedRealMinutes',
     'feedRealTime',
-    'feedGuessesSeen',
-    'feedReactions',
-    'feedComments',
     'feedAction',
   ] as const;
   if (!asks.some((f) => checkpoint[f] !== undefined)) return failures;
@@ -621,16 +613,11 @@ function scoreFeed(checkpoint: Checkpoint, observed: BeatObservation): string[] 
   }
   const counts = [
     ['feedMedia', post.media, 'photos and videos'],
-    ['feedParts', post.parts, 'parts to time'],
-    ['feedGuessesSeen', post.guessesSeen, 'guesses seen'],
-    ['feedReactions', post.reactions, 'reactions'],
-    ['feedComments', post.comments, 'comments'],
+    ['feedParts', post.parts, 'parts'],
   ] as const;
   for (const [field, got, what] of counts)
     if (checkpoint[field] !== undefined && got !== checkpoint[field])
       failures.push(`${got} ${what}, wanted ${checkpoint[field]}`);
-  if (checkpoint.feedRevealed !== undefined && post.revealed !== checkpoint.feedRevealed)
-    failures.push(post.revealed ? 'the post is revealed to him' : 'the post is not revealed to him');
   if (checkpoint.feedRealMinutes !== undefined && post.realMinutes !== checkpoint.feedRealMinutes)
     failures.push(
       `the real time shown is ${post.realMinutes ?? 'nothing'}, wanted ${checkpoint.feedRealMinutes}`,
