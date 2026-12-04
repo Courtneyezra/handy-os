@@ -926,6 +926,8 @@ export const turns = pgTable(
     /** An email's subject line. */
     subject: text('subject'),
     body: text('body').notNull(),
+    /** A call turn's one or two sentence summary of `body`. Cleared with it. */
+    callSummary: text('call_summary'),
     recoveryDiagnostic: text('recovery_diagnostic'),
     /**
      * The questions the case router read in an inbound burst, in the customer's words, kept on the

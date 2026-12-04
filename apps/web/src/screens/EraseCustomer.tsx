@@ -18,7 +18,7 @@ const VERIFIED_BY_WORDS: Record<ErasureVerification, string> = {
 /** What erasure removes: every row holding their words or contact details, and every file of theirs. */
 export const FORGOTTEN = [
   'Their name, phone numbers and email addresses',
-  'Their messages, and the transcripts of their calls',
+  'Their messages, and the transcripts and summaries of their calls',
   'The photos, videos and call recordings they sent',
   'The property address, unless someone else is linked to that property',
   'Notes about them on the desk',

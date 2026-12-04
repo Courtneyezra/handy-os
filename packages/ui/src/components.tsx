@@ -610,11 +610,12 @@ export interface MessageProps {
   meta?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
+  className?: string;
 }
 
-export function Message({ from = 'them', meta, footer, children }: MessageProps): ReactElement {
+export function Message({ from = 'them', meta, footer, children, className }: MessageProps): ReactElement {
   return (
-    <div className={cx('hs-msg', `hs-msg-${from}`)}>
+    <div className={cx('hs-msg', `hs-msg-${from}`, className)}>
       {children}
       {meta ? <small>{meta}</small> : null}
       {footer}

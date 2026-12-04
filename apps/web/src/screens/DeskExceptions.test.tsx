@@ -1372,6 +1372,7 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
                 id: 'turn-1',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'There is a gas smell in the kitchen.',
               },
             ],
@@ -1544,6 +1545,7 @@ it.each(['payment_failed', 'anomaly', 'held'] as const)(
                 id: 'turn-thread-test',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'Please explain the payment for my invented shelf job.',
               },
             ],
@@ -1586,7 +1588,18 @@ it.each(['SMS', 'email'])(
         ...answer('deskExceptions', { items: [item] }),
         ...answer(
           'deskThread',
-          { ...thread, messages: [{ id: 'enquiry-turn', at: minutesAgo(3), direction: 'inbound', body }] },
+          {
+            ...thread,
+            messages: [
+              {
+                id: 'enquiry-turn',
+                at: minutesAgo(3),
+                direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
+                body,
+              },
+            ],
+          },
           { conversationId },
         ),
         ...answer(
