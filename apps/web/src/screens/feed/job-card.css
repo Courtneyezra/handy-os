@@ -611,10 +611,23 @@
   height: 94%;
 }
 
+/* An ask about an earlier time stands under the job's own choice, or takes its place. The ticket
+   gives up room so his pay stays whole on a small phone: its rows close up beside the choice, and go
+   while he picks a time to ask about (they are on the job's own slides). */
+.fj-sheet[data-state='tall']:has(.fj-swap, .fj-asked) {
+  height: 96%;
+}
+.fj-sheet:has(.fj-swap, .fj-asked) :is(.fj-quote-lines li, .fj-quote-mat summary) {
+  padding-block: 3px;
+}
+.fj-sheet:has(.fj-offer) :is(.fj-quote-lines, .fj-quote-mat) {
+  display: none;
+}
+
 /* Turns the foot between the job's own choice and the earlier times that can be asked about. */
 .fj-swap {
   align-self: center;
-  min-height: 40px;
+  min-height: 32px;
   border: none;
   background: none;
   color: var(--amber-400);

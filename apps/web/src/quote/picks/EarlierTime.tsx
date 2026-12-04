@@ -18,6 +18,8 @@ const UK_CLOCK = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h12',
 });
+/** "1pm" or "1:30pm", by the UK clock, as the message that asked wrote it. */
+const ukClock = (instant: string) => UK_CLOCK.format(new Date(instant)).replace(/\s/g, '').replace(':00', '');
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
 
 export function EarlierTime({ client }: { client: QuoteClient }) {
@@ -56,8 +58,7 @@ export function EarlierTime({ client }: { client: QuoteClient }) {
         {earlier.handymanFirstName} can do your job on <b>{bookingLabel([earlier.day], earlier.slot)}</b>.
       </p>
       <p className="eq-earlier-terms">
-        Say yes by {UK_CLOCK.format(new Date(earlier.answerBy)).replace(/\s/g, '')}. If you do not, nothing
-        changes. Your price stays the same.
+        Say yes by {ukClock(earlier.answerBy)}. If you do not, nothing changes. Your price stays the same.
       </p>
       <button type="button" className="eq-earlier-yes" disabled={answer.isPending} onClick={() => give(true)}>
         Yes, take {weekday}

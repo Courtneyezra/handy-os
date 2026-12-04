@@ -29,8 +29,9 @@ const UK_CLOCK = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h12',
 });
-/** "1:30pm", by the UK clock. */
-export const ukClock = (instant: string) => UK_CLOCK.format(new Date(instant)).replace(/\s/g, '');
+/** "1pm" or "1:30pm", by the UK clock. */
+export const ukClock = (instant: string) =>
+  UK_CLOCK.format(new Date(instant)).replace(/\s/g, '').replace(':00', '');
 /** "Tuesday". */
 export const weekdayName = (day: string) => LONG.format(at(day));
 /** "Tue 8". */

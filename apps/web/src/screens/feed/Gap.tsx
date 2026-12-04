@@ -22,7 +22,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 export function GapAsked({ asked }: { asked: NonNullable<GapView['asked']> }) {
   return (
-    <p className="hp-note" role="status">
+    <p className="hp-note fj-asked" role="status">
       Asked about {weekdayName(asked.day)}, {SLOT_WORDS[asked.slot]}. The customer has until{' '}
       {ukClock(asked.answerBy)} to say yes. Nothing changes without it.
     </p>
@@ -45,7 +45,7 @@ export function GapFoot({ postId, times }: { postId: string; times: GapView['tim
   const refused = ask.error instanceof ApiFailure ? ask.error.code : null;
   return (
     <>
-      <p className="hp-note">You are free sooner. The customer has 2 hours to say yes.</p>
+      <p className="hp-note">The customer has 2 hours to say yes.</p>
       <div className="fj-days" role="radiogroup" aria-label="Times you can offer">
         {ordered.map((time) => (
           <button

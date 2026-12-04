@@ -573,7 +573,7 @@ export function JobCard({
               <>
                 <JobSlide post={post} picks={shown} kind={kind} chosen={chosen} />
                 {offeringGap ? (
-                  <div className="fj-foot">
+                  <div className="fj-foot fj-offer">
                     <GapFoot postId={post.id} times={gap!.times} />
                     {kind !== 'gap' && (
                       <button type="button" className="fj-swap" onClick={() => setOffering(false)}>
