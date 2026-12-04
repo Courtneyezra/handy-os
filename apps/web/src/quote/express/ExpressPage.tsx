@@ -80,6 +80,7 @@ import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
+import { useSheetPhase, useStepBack } from './sheetMotion';
 import { YourPhotos } from './YourPhotos';
 import type { PicksModel } from '../picks/model';
 import { trackFailure, useTrackedFailure, type Track } from './track';
@@ -572,283 +573,300 @@ export function ExpressPage({
       : COULD_NOT_PRICE
     : null;
   const shownProblem = problem ?? priceProblem;
+  // The sheet also stays while a wallet payment is under way.
+  const sheet = useSheetPhase(review || Boolean(activeWallet.current));
+  const page = useRef<HTMLDivElement>(null);
+  useStepBack(page, sheet);
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="cq-tw ex-ground">
-        <div className="ex ex-arrive min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          <StickyHeader business={view.business} skin={shown.skin ?? null} express />
-          <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
-          <div className="relative z-30 -mt-20 mb-4 px-4">
-            <div className="w-full max-w-lg mx-auto">
-              <QuoteTimer
-                lockedUntil={rangeOnly ? null : view.priceLockedUntil}
-                totalPence={quote.totalPence}
-                calm={!firstVisit}
-                corner="var(--ex-corner)"
-              >
-                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
-                  <div className="p-6 text-center" role="region" aria-label="Your price">
-                    <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
-                    {!rangeOnly && (
-                      <div className="text-slate-400 text-sm mb-1">
-                        {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
-                      </div>
-                    )}
-                    {rangeOnly ? (
-                      // No price to book on this job (Ben keeps it to the guide): the range only.
-                      <>
-                        <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
+      <div className={sheet ? 'cq-tw ex-ground ex-stage' : 'cq-tw ex-ground'}>
+        <div className="ex ex-arrive font-sans text-slate-900">
+          <div
+            ref={page}
+            className="ex-page min-h-screen bg-slate-50 relative"
+            data-behind={sheet ?? undefined}
+          >
+            <StickyHeader business={view.business} skin={shown.skin ?? null} express />
+            <ValueHero view={shown}>
+              {quote.explanation && <Explanation text={quote.explanation} />}
+            </ValueHero>
+            <div className="relative z-30 -mt-20 mb-4 px-4">
+              <div className="w-full max-w-lg mx-auto">
+                <QuoteTimer
+                  lockedUntil={rangeOnly ? null : view.priceLockedUntil}
+                  totalPence={quote.totalPence}
+                  calm={!firstVisit}
+                  corner="var(--ex-corner)"
+                >
+                  <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
+                    <div className="p-6 text-center" role="region" aria-label="Your price">
+                      <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
+                      {!rangeOnly && (
+                        <div className="text-slate-400 text-sm mb-1">
+                          {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
+                        </div>
+                      )}
+                      {rangeOnly ? (
+                        // No price to book on this job (Ben keeps it to the guide): the range only.
+                        <>
+                          <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
+                          <div
+                            className="text-4xl font-black tabular-nums text-white"
+                            data-testid="quote-guide"
+                          >
+                            {guide
+                              ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
+                              : 'Price to be confirmed'}
+                          </div>
+                          <p className="text-xs mt-1 text-slate-300">
+                            A guide only: there is no price to book online yet. Message us to take it further.
+                          </p>
+                        </>
+                      ) : (
                         <div
-                          className="text-4xl font-black tabular-nums text-white"
-                          data-testid="quote-guide"
+                          className="text-5xl font-black tabular-nums text-white"
+                          data-testid="quote-total"
                         >
-                          {guide
-                            ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
-                            : 'Price to be confirmed'}
+                          {due ? pounds(due.totalPence) : '…'}
                         </div>
-                        <p className="text-xs mt-1 text-slate-300">
-                          A guide only: there is no price to book online yet. Message us to take it further.
-                        </p>
-                      </>
-                    ) : (
-                      <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
-                        {due ? pounds(due.totalPence) : '…'}
-                      </div>
-                    )}
-                    {/* The insurer's cover, straight under the price. */}
-                    <CoverBadge trust={view.trust} />
-                    <Lines
-                      afterTotal={
-                        // The ways to pay, as acceptance marks only, under the total: never a button.
-                        <div className="ex-marks">
-                          <CardBrandStrip flat />
-                        </div>
-                      }
-                      // A job is crossed while the quote can still change: never once checkout has begun.
-                      quote={view.checkout ? { ...quote, answerable: false } : quote}
-                      declined={declined}
-                      keptPrices={state.linePrices}
-                      onCross={(key) => {
-                        setDeclined(
-                          declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
-                        );
-                        setProblem(null);
-                      }}
-                      onKeep={(line) => {
-                        setDeclined(keepOption(quote.lines, declined, line));
-                        setProblem(null);
-                      }}
-                      gift={
-                        giftOption && offer
-                          ? {
-                              option: giftOption,
-                              paused: state.giftPaused,
-                              minQuotePence: offer.minQuotePence,
-                            }
-                          : null
-                      }
-                      onRemoveGift={undefined}
-                      giftStillYours={null}
-                      options={
-                        // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
-                        // the total so the list adds up to it.
-                        state.rows.some(isFeeRow) ? (
-                          <ul className="ex-fee-rows" aria-label="Also in your price">
-                            {state.rows.filter(isFeeRow).map((row) => (
-                              <li key={row.label}>
-                                <span>{row.label}</span>
-                                <span>{pounds(row.pence)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null
-                      }
-                      totalPence={due ? due.totalPence : null}
-                    />
-                    {!rangeOnly && (
-                      <div className="text-xs mt-3 leading-snug">
-                        <span className="font-bold text-white">
-                          {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
-                        </span>{' '}
-                        {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
-                          // Kept to one line on a phone: the photo check takes the room "Just" had.
-                          <span style={{ color: 'var(--quote-green)' }}>
-                            · {pounds(due.todayPence)} to reserve today
-                          </span>
-                        ) : (
-                          due && (
-                            <span style={{ color: 'var(--quote-green)' }}>
-                              {state.paymentOption === 'pay_in_full'
-                                ? `Pay ${pounds(due.todayPence)} in full today.`
-                                : `Just ${pounds(due.todayPence)} to reserve today.`}
-                            </span>
-                          )
-                        )}
-                      </div>
-                    )}
-                    {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                    {!rangeOnly && due && cheapest < due.totalPence && (
-                      <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
-                    )}
-
-                    {offer && (
-                      <GiftCard
-                        offer={offer}
-                        picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
-                        paused={state.giftPaused}
-                        handymanName={who}
-                        heldUntil={heldUntil}
-                        onPick={(id) => {
+                      )}
+                      {/* The insurer's cover, straight under the price. */}
+                      <CoverBadge trust={view.trust} />
+                      <Lines
+                        afterTotal={
+                          // The ways to pay, as acceptance marks only, under the total: never a button.
+                          <div className="ex-marks">
+                            <CardBrandStrip flat />
+                          </div>
+                        }
+                        // A job is crossed while the quote can still change: never once checkout has begun.
+                        quote={view.checkout ? { ...quote, answerable: false } : quote}
+                        declined={declined}
+                        keptPrices={state.linePrices}
+                        onCross={(key) => {
+                          setDeclined(
+                            declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
+                          );
                           setProblem(null);
-                          onGiftChange(id);
-                          track({ name: 'gift_changed', id });
                         }}
-                        onDecline={() => {
-                          onGiftChange(null);
-                          track({ name: 'gift_removed' });
+                        onKeep={(line) => {
+                          setDeclined(keepOption(quote.lines, declined, line));
+                          setProblem(null);
                         }}
-                        onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+                        gift={
+                          giftOption && offer
+                            ? {
+                                option: giftOption,
+                                paused: state.giftPaused,
+                                minQuotePence: offer.minQuotePence,
+                              }
+                            : null
+                        }
+                        onRemoveGift={undefined}
+                        giftStillYours={null}
+                        options={
+                          // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
+                          // the total so the list adds up to it.
+                          state.rows.some(isFeeRow) ? (
+                            <ul className="ex-fee-rows" aria-label="Also in your price">
+                              {state.rows.filter(isFeeRow).map((row) => (
+                                <li key={row.label}>
+                                  <span>{row.label}</span>
+                                  <span>{pounds(row.pence)}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null
+                        }
+                        totalPence={due ? due.totalPence : null}
                       />
-                    )}
+                      {!rangeOnly && (
+                        <div className="text-xs mt-3 leading-snug">
+                          <span className="font-bold text-white">
+                            {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
+                          </span>{' '}
+                          {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
+                            // Kept to one line on a phone: the photo check takes the room "Just" had.
+                            <span style={{ color: 'var(--quote-green)' }}>
+                              · {pounds(due.todayPence)} to reserve today
+                            </span>
+                          ) : (
+                            due && (
+                              <span style={{ color: 'var(--quote-green)' }}>
+                                {state.paymentOption === 'pay_in_full'
+                                  ? `Pay ${pounds(due.todayPence)} in full today.`
+                                  : `Just ${pounds(due.todayPence)} to reserve today.`}
+                              </span>
+                            )
+                          )}
+                        </div>
+                      )}
+                      {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
+                      {!rangeOnly && due && cheapest < due.totalPence && (
+                        <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
+                      )}
 
-                    {noDays && (
-                      <p className="ex-nodays" role="status">
-                        {NO_DAY_WORDS}
-                        {noDaysLink && (
-                          <>
-                            {' '}
-                            <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
-                              Message us on WhatsApp
-                            </a>
-                          </>
-                        )}
-                      </p>
-                    )}
-                    {!view.checkout && !rangeOnly && strip.length > 0 && (
-                      <div className="ex-strip">
-                        <p>
-                          <strong>Earliest: {longDay(strip[0]!.day)}</strong>
-                          {flex?.days.length
-                            ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
-                            : ''}
-                        </p>
-                        <ul aria-label="Pick a day">
-                          {strip.map((cell) => {
-                            const on = selectedDay(cell.day);
-                            return (
-                              <li key={cell.day}>
-                                <button
-                                  type="button"
-                                  className="ex-strip-day"
-                                  data-nearby={cell.nearby}
-                                  aria-pressed={on}
-                                  aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
-                                    cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
-                                  }${on ? ', your day' : ''}`}
-                                  onClick={() =>
-                                    chooseFrom(
-                                      'strip',
-                                      cell.nearby
-                                        ? { kind: 'nearby', days: [cell.day] }
-                                        : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
-                                    )
-                                  }
-                                >
-                                  <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
-                                  <span className="ex-strip-num">{dateOf(cell.day)}</span>
-                                  <span className="ex-strip-price">
-                                    {cell.pricePence === null ? '' : pounds(cell.pricePence)}
-                                  </span>
-                                  <span className="ex-strip-tag">
-                                    {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    )}
+                      {offer && (
+                        <GiftCard
+                          offer={offer}
+                          picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
+                          paused={state.giftPaused}
+                          handymanName={who}
+                          heldUntil={heldUntil}
+                          onPick={(id) => {
+                            setProblem(null);
+                            onGiftChange(id);
+                            track({ name: 'gift_changed', id });
+                          }}
+                          onDecline={() => {
+                            onGiftChange(null);
+                            track({ name: 'gift_removed' });
+                          }}
+                          onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+                        />
+                      )}
 
-                    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
-                      {CHIPS.map((item) => (
-                        <span
-                          key={item.label}
-                          className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
-                        >
-                          {item.icon}
-                          {item.label}
-                        </span>
-                      ))}
-                    </div>
-                    {state.paymentOption === 'deposit_then_balance' &&
-                      onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
-                        <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
-                          Your deposit covers your materials in full, plus a share of the labour.
+                      {noDays && (
+                        <p className="ex-nodays" role="status">
+                          {NO_DAY_WORDS}
+                          {noDaysLink && (
+                            <>
+                              {' '}
+                              <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
+                                Message us on WhatsApp
+                              </a>
+                            </>
+                          )}
                         </p>
                       )}
-                    <TeamStrip team={view.team} />
-                    <YourPhotos media={view.customerMedia} />
-                    <p className="ex-fixed">
-                      <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-                      <span>
-                        <strong className="text-white">Fixed price.</strong> If extra work is needed, you
-                        accept a revised quote before it starts.
-                      </span>
-                    </p>
-                    <PresentationAnswers view={view} quote={quote} facts={facts} />
-                    {view.checkout && (
-                      <div className="mt-4 text-left">
-                        <Waiting
-                          checkout={view.checkout}
-                          client={client}
-                          onChanged={onChanged}
-                          track={track}
-                          left={leftPaying}
-                        />
-                      </div>
-                    )}
-                    <div className="mt-4 text-left">
-                      <Protection businessName={view.business.name} trust={view.trust} />
-                    </div>
-                    {view.business.whatsapp && (
-                      <a
-                        className="ex-ask"
-                        href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
-                        Ask a question on WhatsApp
-                      </a>
-                    )}
-                  </div>
-                </div>
-              </QuoteTimer>
-            </div>
-          </div>
-          <WhyNotCheaper view={view} />
-          <MeetHandyman
-            view={shown}
-            minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
-          />
-          <Reels view={view} />
-          <WorkGallery view={view} />
-          <BuyCheap />
-          <Guarantee
-            businessName={view.business.name}
-            trust={view.trust}
-            imageUrl={view.skin?.scenes?.guarantee}
-            express
-          />
-          <SocialProof view={view} />
-          <Compare />
-          <Footer business={view.business} />
-          {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
-              link to the privacy notice can be scrolled clear of them. */}
-          <div className="h-48 bg-slate-50" aria-hidden="true" />
+                      {!view.checkout && !rangeOnly && strip.length > 0 && (
+                        <div className="ex-strip">
+                          <p>
+                            <strong>Earliest: {longDay(strip[0]!.day)}</strong>
+                            {flex?.days.length
+                              ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
+                              : ''}
+                          </p>
+                          <ul aria-label="Pick a day">
+                            {strip.map((cell) => {
+                              const on = selectedDay(cell.day);
+                              return (
+                                <li key={cell.day}>
+                                  <button
+                                    type="button"
+                                    className="ex-strip-day"
+                                    data-nearby={cell.nearby}
+                                    aria-pressed={on}
+                                    aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
+                                      cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
+                                    }${on ? ', your day' : ''}`}
+                                    onClick={() =>
+                                      chooseFrom(
+                                        'strip',
+                                        cell.nearby
+                                          ? { kind: 'nearby', days: [cell.day] }
+                                          : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                                      )
+                                    }
+                                  >
+                                    <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
+                                    <span className="ex-strip-num">{dateOf(cell.day)}</span>
+                                    <span className="ex-strip-price">
+                                      {cell.pricePence === null ? '' : pounds(cell.pricePence)}
+                                    </span>
+                                    <span className="ex-strip-tag">
+                                      {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      )}
 
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
+                        {CHIPS.map((item) => (
+                          <span
+                            key={item.label}
+                            className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
+                          >
+                            {item.icon}
+                            {item.label}
+                          </span>
+                        ))}
+                      </div>
+                      {state.paymentOption === 'deposit_then_balance' &&
+                        onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
+                          <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+                            Your deposit covers your materials in full, plus a share of the labour.
+                          </p>
+                        )}
+                      <TeamStrip team={view.team} />
+                      <YourPhotos media={view.customerMedia} />
+                      <p className="ex-fixed">
+                        <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+                        <span>
+                          <strong className="text-white">Fixed price.</strong> If extra work is needed, you
+                          accept a revised quote before it starts.
+                        </span>
+                      </p>
+                      <PresentationAnswers view={view} quote={quote} facts={facts} />
+                      {view.checkout && (
+                        <div className="mt-4 text-left">
+                          <Waiting
+                            checkout={view.checkout}
+                            client={client}
+                            onChanged={onChanged}
+                            track={track}
+                            left={leftPaying}
+                          />
+                        </div>
+                      )}
+                      <div className="mt-4 text-left">
+                        <Protection businessName={view.business.name} trust={view.trust} />
+                      </div>
+                      {view.business.whatsapp && (
+                        <a
+                          className="ex-ask"
+                          href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
+                          Ask a question on WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </QuoteTimer>
+              </div>
+            </div>
+            <WhyNotCheaper view={view} />
+            <MeetHandyman
+              view={shown}
+              minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
+            />
+            <Reels view={view} />
+            <WorkGallery view={view} />
+            <BuyCheap />
+            <Guarantee
+              businessName={view.business.name}
+              trust={view.trust}
+              imageUrl={view.skin?.scenes?.guarantee}
+              express
+            />
+            <SocialProof view={view} />
+            <Compare />
+            <Footer business={view.business} />
+            {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
+                link to the privacy notice can be scrolled clear of them. */}
+            <div className="h-48 bg-slate-50" aria-hidden="true" />
+          </div>
+
+          {/* Outside the page, which shrinks behind Review and pay: a shrunken page would carry
+              these with it. Inside the element above, so they fade in with the quote. */}
           {!rangeOnly && !activeWallet.current && !view.checkout && !review && (
             <ExpressBar
               theme={variation.barTheme}
@@ -880,8 +898,9 @@ export function ExpressPage({
               noDays={noDays ? { href: noDaysLink } : null}
             />
           )}
-          {(review || activeWallet.current) && (
+          {sheet && (
             <ReviewSheet
+              leaving={sheet === 'leaving'}
               view={view}
               quote={quote}
               state={state}
