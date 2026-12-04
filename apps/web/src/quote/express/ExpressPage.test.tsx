@@ -149,6 +149,43 @@ describe('loading', () => {
   });
 });
 
+// Intent: the quote page preview the founder approved, with the settings they sent on 3 December 2026.
+describe('the approved loading and quote screens', () => {
+  const headerMark = () => document.querySelector('header img')?.getAttribute('src') ?? null;
+
+  it('loads with the Handy mark over the quote’s outline, with words only for a screen reader', () => {
+    show();
+    const loading = document.querySelector('.ex-skeleton')!;
+    expect(loading.textContent).toBe('Opening your quote');
+    expect(screen.getByRole('status')).toHaveClass('ex-sr');
+    expect(loading.querySelector('header')).toBeNull();
+    expect(loading.querySelector('img')!.getAttribute('src')).toContain('handy-mark-large');
+    expect(loading.querySelectorAll('.ex-bone')).toHaveLength(5);
+  });
+
+  it('wears the Handy mark in the header while no handyman holds the job', async () => {
+    show(expressView({ skin: null }));
+    await ready();
+    expect(headerMark()).toContain('handy-mark-large');
+  });
+
+  it('keeps the handyman’s own face in the header once one holds the job', async () => {
+    show();
+    await ready();
+    expect(document.querySelector('header')).toHaveTextContent('Alex');
+    expect(headerMark()).toBeNull();
+  });
+
+  it('says the guarantee in the founder’s one sentence', async () => {
+    show();
+    await ready();
+    const band = document.querySelector('section[aria-labelledby="guarantee-heading"]')!;
+    expect(within(band as HTMLElement).getByText(/12 months/, { selector: 'p' }).textContent).toBe(
+      'Tell us within 12 months and we put it right at no charge.',
+    );
+  });
+});
+
 describe('the defaults (section 2): every free choice made, nothing that costs extra', () => {
   it('chooses the nearest nearby day, the deposit and the first gift, at the API’s price', async () => {
     show();

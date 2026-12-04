@@ -1,33 +1,32 @@
 /**
- * The quote's skeleton while it loads (the handoff's section 3.1): a greeting, the "opening your
- * quote" pill and placeholders shaped like the price card and what follows it.
+ * The quote's loading screen: the Handy mark waving in a turning ring over the outline of the quote,
+ * which builds line by line.
  *
- * It leaves the moment the quote arrives and never waits on a timer. The customer's name and
- * request are part of the answer it is waiting for, and nothing of them is kept in the browser, so
- * the greeting is plain until the quote itself says more.
+ * It leaves the moment the quote arrives and never waits on a timer. It says nothing on screen; a
+ * screen reader is told the quote is opening.
  */
-import { HeaderPlaceholder } from '../Sections';
+import handyMark from '../../assets/handy-mark-large.webp';
 import './express.css';
+
+const OUTLINE = ['title', 'price', 'row', 'row', 'row'];
 
 export function ExpressSkeleton() {
   return (
     <div className="cq-tw">
       <div className="ex ex-skeleton" aria-busy="true">
-        <HeaderPlaceholder />
-        <div className="ex-skeleton-head">
-          <h1>Hello,</h1>
-          <span className="ex-skeleton-pill" role="status">
-            <span className="ex-skeleton-dot" aria-hidden="true" />
-            Opening your quote
-          </span>
+        <span className="ex-sr" role="status">
+          Opening your quote
+        </span>
+        <div className="ex-load-mark" aria-hidden="true">
+          <svg viewBox="0 0 104 104">
+            <circle cx="52" cy="52" r="49" />
+          </svg>
+          <img src={handyMark} alt="" width={84} height={84} />
         </div>
         <div className="ex-skeleton-card" aria-hidden="true">
-          <span className="ex-bone" style={{ height: 12, width: '40%', margin: '0 auto' }} />
-          <span className="ex-bone" style={{ height: 44, width: '50%', margin: '0 auto' }} />
-          <span className="ex-bone" style={{ height: 10, width: '66%', margin: '0 auto 6px' }} />
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
-          <span className="ex-bone" style={{ height: 60, borderRadius: 16 }} />
+          {OUTLINE.map((part, index) => (
+            <span key={index} className="ex-bone" data-part={part} />
+          ))}
         </div>
       </div>
     </div>

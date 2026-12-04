@@ -13,7 +13,7 @@ captured: the screens show the page up to the Book tap and after it.
 
 | Screen                                      | State                                                                          |
 | ------------------------------------------- | ------------------------------------------------------------------------------ |
-| [01](shots/01-skeleton-loading.jpg)         | The skeleton while the quote loads                                             |
+| [01](shots/01-skeleton-loading.jpg)         | The loading screen: the Handy mark over the outline of the quote               |
 | [02](shots/02-quote-with-sticky-bar.jpg)    | The quote with the sticky bar: paid today, the day, Change, Book               |
 | [02b](shots/02b-quote-day-strip.jpg)        | The day strip on a quote with date tiers: the nearest nearby day is "Your day" |
 | [03](shots/03-gift-promo-card.jpg)          | The welcome gift promo card                                                    |
@@ -35,7 +35,7 @@ The numbers follow the handover's own screens; 08 to 10 and 12 there are the wal
 | The grown bar scrolls to "How would you like to pay?" at 390×844                                                                                                                                                                                | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits between the top of the bar and the Book button                                                                 |
 | A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no address, so no visit day is offered in it                    | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                 |
 | No paid item is ever pre-selected                                                                                                                                                                                                               | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) and `ExpressPage.test.tsx`, "pre-selects no paid item"                                                   |
-| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `ExpressPage.test.tsx`, "reduced motion": every animation and transition `express.css` declares is switched off in its reduced-motion block                                                                                   |
+| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `tools/e2e/iphone.spec.ts`, "Express respects reduced motion across loading, choices and waiting for booking"                                                                                                                 |
 | Every variation preset completes loading → Book → paid with no errors                                                                                                                                                                           | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                       |
 
 The handover's section 4 rule, that presentation never changes a price, is the parity test in
@@ -143,6 +143,16 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   the old page used). Not yet to each brand's rules: the Apple Pay and card drawings are Simple
   Icons paths, not the brands' official artwork, and there is no Google Pay mark. Both need the
   official artwork from Apple's and Google's brand pages before wallets are switched on.
+- **The loading screen (founder, 3 Dec 2026).** Section 3.1's header, greeting, request line and
+  pill are gone: the screen shows the Handy mark waving in a turning ring over the outline of the
+  quote, which builds line by line, and says nothing. The quote fades in when it arrives. Reduced
+  motion stops all of it, which stands in for the shimmer section 9 names.
+- **The Handy mark in the header (founder, 3 Dec 2026).** With no handyman holding the job, the
+  header shows the Handy mark where the business's initial was. Screens 02 onward were taken before
+  it.
+- **A shorter guarantee (founder, 3 Dec 2026).** The Express page's guarantee band says "Tell us
+  within 12 months and we put it right at no charge.", centred. The statement that legal rights
+  still apply stays under **Read more** beside the price.
 
 ## Before wallets are switched on
 
