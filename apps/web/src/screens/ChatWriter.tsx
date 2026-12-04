@@ -4,7 +4,7 @@
  */
 import type { DeskReadyPurpose, DeskReadyWords, DeskSendResult } from '@handy-os/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useApiClient, usePost, useRoute } from '../api/hooks';
 
 /** A press that asked for the box: `n` tells one press from the next. */
@@ -48,6 +48,15 @@ export function ChatWriter({
   const requestId = useRef<string>(crypto.randomUUID());
   const box = useRef<HTMLTextAreaElement>(null);
   const lastReady = useRef('');
+  // The box grows to show ready words and their link whole: three rows would cut the link off.
+  // Measured here because not every phone browser sizes a box to its words from CSS.
+  useLayoutEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    field.style.height = '';
+    const hidden = field.scrollHeight - field.clientHeight;
+    if (hidden > 0) field.style.height = `${field.offsetHeight + hidden}px`;
+  }, [words]);
   const change = (next: string) => {
     requestId.current = crypto.randomUUID();
     setWords(next);

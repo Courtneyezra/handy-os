@@ -840,7 +840,8 @@
 .hs-bens-desk .hb-thread-body {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  /* Reversed, a scrolling chat stays on its newest message as one arrives or the box under it grows. */
+  flex-direction: column-reverse;
   gap: 10px;
   min-height: 0;
   overflow-y: auto;
@@ -848,6 +849,8 @@
 }
 .hs-bens-desk .hb-thread-body > * {
   flex: none;
+  /* A chat too short to scroll still starts at the top. */
+  margin-bottom: auto;
 }
 
 .hs-bens-desk .hb-writer {
@@ -861,6 +864,7 @@
 .hs-bens-desk .hb-writer textarea {
   width: 100%;
   min-height: 64px;
+  max-height: 35dvh;
   resize: vertical;
 }
 .hs-bens-desk .hb-writer p {
