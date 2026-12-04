@@ -16,7 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { deliverApprovedQuote, approveOrEditQuote } from '@handy-os/quoting';
+import { deliverApprovedQuote } from '@handy-os/quoting';
 import { seedFixtureHandyman, seedQuoteFixture } from '../quote-fixtures';
 import { founderView } from './founder';
 
@@ -73,14 +73,12 @@ describe('quotes sent with no photos or video', () => {
     const shown = await seedQuoteFixture(t.db, seeded.first, {
       handyman,
       title: 'Hang the mirror',
-      approve: false,
     });
     await photo(shown.jobId);
-    await approveOrEditQuote(t.db, seeded.first, { versionId: shown.versionId, byPartyId: handyman });
     expect(await deliver(shown)).toBe(true);
     await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Approved but not sent' });
-    // Still a draft: not sent, so not counted.
-    await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Paint the fence', approve: false });
+    // Not sent either, so not counted.
+    await seedQuoteFixture(t.db, seeded.first, { handyman, title: 'Paint the fence' });
 
     const view = await withBusiness(t.db, seeded.first, (scope) =>
       founderView(scope, new Date(Date.now() + WEEK)),

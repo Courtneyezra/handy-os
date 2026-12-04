@@ -47,9 +47,10 @@ import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   approveForPicks,
-  approveOrEditQuote,
   deliverQuoteNow,
   draftAgentQuote,
+  DEFAULT_REVIEW_LINE_PENCE,
+  setQuotingSetting,
   loadQuoteForJob,
   quoteQuietness,
   recordQuotePageInteraction,
@@ -267,19 +268,14 @@ const operator = () => ({
   roles: ['operator' as const],
 });
 
-/** A quote the handyman who holds the job approved, with the thread handed back to the desk. */
-async function handymanApprovedQuote(customerPartyId: string) {
+/** Handy's price on a job a handyman holds, with the thread handed back to the desk. */
+async function heldJobQuote(customerPartyId: string) {
   const jobId = await newJob(customerPartyId);
   await withBusiness(t.db, business, (scope) =>
     assignByOperator(scope, { jobId, contractorPartyId: business.parties.contractor, by: operator() }, now()),
   );
   const drafted = await draftAgentQuote(t.db, business, tapDraft(jobId, 60, 'first'), now());
-  const { versionId } = await approveOrEditQuote(
-    t.db,
-    business,
-    { versionId: drafted.versionId, byPartyId: business.parties.contractor },
-    now(),
-  );
+  const { versionId } = drafted;
   await withBusiness(t.db, business, async (scope) =>
     setConversationControl(scope, {
       conversationId: (await conversationOf(scope, customerPartyId))!.conversationId,
@@ -861,24 +857,31 @@ describe('a message intake could not record', () => {
 });
 
 // The founder's follow-up cadence (30 Nov 2026) goes only while the quote sent is the one they await.
-describe('a quote with a change waiting for the handyman', () => {
+describe('a quote with a change waiting for Ben', () => {
   it('is not followed up from the desk’s answer, nor reminded', async () => {
-    const customer = await quotedCustomer({ approve: handymanApprovedQuote });
+    const customer = await quotedCustomer({ approve: heldJobQuote });
     await configureReminder(true);
     await runUntil(at(customer.day, '11:00'));
     const asked = 'Can you look at the other tap too? Are you insured?';
     const arrived = await writesIn(customer.phone, asked);
     clock += 2 * MINUTE;
+    // The changed price is over the line Ben checks first, so it waits for them.
+    const reviewLine = (pence: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(scope, 'quoting.review_line_pence', pence, systemActor('test')),
+      );
+    await reviewLine(10_000);
     await draftAgentQuote(
       t.db,
       business,
       {
-        ...tapDraft(customer.jobId, 90, 'change'),
+        ...tapDraft(customer.jobId, 240, 'change'),
         sourceVersionId: customer.versionId,
         keepIfUnchanged: true,
       },
       now(),
     );
+    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
     // With their message covered by the reply, the quote on the link stands open beside the change.
     const { file } = openConversation(

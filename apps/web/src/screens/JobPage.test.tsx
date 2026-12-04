@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The one job page: the quote to check, then the sheet, all at /jobs/:jobId. */
+/** The one job page: the job sheet, at /jobs/:jobId. */
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { assigned, handymanQuote, job, meAs, sheet } from '../test/fixtures';
@@ -10,24 +10,25 @@ const JOB = job(1, { title: 'Hang three internal doors' }).jobId;
 const at = `/jobs/${JOB}`;
 
 const work = (over: Record<string, unknown> = {}) =>
-  answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [], ...over });
+  answer('handymanWork', { offers: [], quoted: [], booked: [], ...over });
 
 describe('the job page, once the job is his', () => {
-  it('opens a job with a draft quote on the quote check', async () => {
-    const quoted = assigned(1, { title: 'Hang three internal doors' });
+  // The captain, 3 Dec 2026: only Handy's AI or Ben prices.
+  it('opens a job still to be priced on its sheet, with nothing for them to price', async () => {
+    const waiting = assigned(1, { title: 'Hang three internal doors', quoteAttention: 'pricing' });
     renderApp({
       at,
       answers: {
         ...ME,
-        ...work({ offers: [], toApprove: [quoted] }),
+        ...work({ withDesk: [waiting] }),
         ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
-    expect(await screen.findByRole('slider', { name: 'Time for Replace the tap cartridge' })).toHaveAttribute(
-      'aria-valuetext',
-      'Not set',
-    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Re-grout the bathroom tiles' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
   });
 
   it('leaves a booked job on the sheet, with its address', async () => {
@@ -35,7 +36,7 @@ describe('the job page, once the job is his', () => {
       at,
       answers: {
         ...ME,
-        ...work({ offers: [] }),
+        ...work(),
         ...answer('handymanQuote', handymanQuote(JOB, { editable: false, status: 'approved' }), {
           jobId: JOB,
         }),
@@ -60,14 +61,14 @@ describe('the job page, once the job is his', () => {
     expect(calls.map((call) => call.path)).not.toContain('/v1/handyman/work');
   });
 
-  it('still opens the quote at its old address', async () => {
-    renderApp({
+  it('sends the old quote address to the job page', async () => {
+    const { path } = renderApp({
       at: `${at}/quote`,
-      answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
+      answers: { ...ME, ...work(), ...answer('jobSheet', sheet(), { jobId: JOB }) },
     });
-    expect(await screen.findByRole('slider', { name: 'Time for Replace the tap cartridge' })).toHaveAttribute(
-      'aria-valuetext',
-      'Not set',
-    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Re-grout the bathroom tiles' }),
+    ).toBeInTheDocument();
+    expect(path()).toBe(at);
   });
 });

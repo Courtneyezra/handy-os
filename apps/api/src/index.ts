@@ -51,7 +51,6 @@ export {
   type QuotePreview,
 } from './quote-preview';
 export { CORE_EXCEPTION_SOURCES, type ExceptionSource } from './views/desk';
-export { NO_DRAFT_QUOTES, type DraftQuoteSource } from './views/handyman';
 export {
   createChannelRoutes,
   handleClerkWebhook,

@@ -48,7 +48,7 @@ import {
   quoteReachOf,
   RECENT_MESSAGE_FROM_US_MS,
   RECENT_PAGE_STEP_MS,
-  revisableVersion,
+  waitingRevision,
   secondFollowUpDue,
 } from '@handy-os/quoting';
 import { ukDay, ukInstant, ukParts } from '@handy-os/scheduling';
@@ -231,8 +231,8 @@ async function followUpDue(
   // The day-3 words promise no price, so a lapsed hold does not stop them: the link offers a refresh.
   const stands = quote.standing === 'open' || (step === 'day_three' && quote.standing === 'expired');
   if (!stands || quote.versionId !== versionId) return null;
-  // The quote on the link can still be booked, but a change they asked for waits for the handyman.
-  if ((await revisableVersion(scope, jobId))?.revisionId) return null;
+  // The quote on the link can still be booked, but a change they asked for waits for a person.
+  if (await waitingRevision(scope, jobId)) return null;
   const page = await quotePageStepsOf(scope, versionId);
   if (page.names.has('paid')) return null;
 

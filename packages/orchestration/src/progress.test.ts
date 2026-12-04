@@ -21,8 +21,10 @@ import { formatPence } from '@handy-os/domain';
 import { assignRole, PermissionDeniedError } from '@handy-os/identity';
 import {
   approveOrEditQuote,
+  DEFAULT_REVIEW_LINE_PENCE,
   draftQuoteFromIntake,
   loadQuoteForJob,
+  setQuotingSetting,
   type IntakeLine,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -163,8 +165,14 @@ async function newJob(business: SeededBusiness = seeded.first): Promise<string> 
   });
 }
 
-async function quotedJob(business: SeededBusiness = seeded.first) {
+/** Handy's price, approved as the draft lands unless it is over the line a person checks first. */
+async function quotedJob(business: SeededBusiness = seeded.first, options: { heldForBen?: boolean } = {}) {
   const jobId = await newJob(business);
+  const reviewLine = (pence: number) =>
+    withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
+    );
+  if (options.heldForBen) await reviewLine(10_000);
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
@@ -186,6 +194,7 @@ async function quotedJob(business: SeededBusiness = seeded.first) {
       retryDelayMs: 0,
     },
   );
+  if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   return { jobId, versionId: drafted.versionId };
 }
 
@@ -334,8 +343,7 @@ const signature = async (jobId: string) => ({
 
 describe('from booked to done', () => {
   it('tells the customer on the way, on arrival and when the work is finished', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2026-10-12', 'am', 90);
     const tasks = await jobTasks(jobId);
     expect(tasks.map((task) => task.title)).toEqual(['Fix the dripping kitchen tap', 'Put up three shelves']);
@@ -435,8 +443,7 @@ describe('from booked to done', () => {
 
   it('answers a retry of a confirmed file with the stored document, so completion can be pressed again', async () => {
     const durable = memoryObjectStore({ durability: 'stored' });
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-01-25', 'am', 90);
     await arrive(jobId);
     const signed = await upload(jobId, 'signature', null, durable);
@@ -476,8 +483,7 @@ describe('from booked to done', () => {
   });
 
   it('refuses an upload larger than its kind allows before reading it back', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2026-12-07', 'am', 90);
     const [task] = await jobTasks(jobId);
     if (!task) throw new Error('missing task');
@@ -526,7 +532,7 @@ describe('from booked to done', () => {
     const bare = await newJob();
     await expect(progress(bare, 'on_my_way')).rejects.toMatchObject({ code: 'not_booked' });
 
-    const { jobId, versionId } = await quotedJob();
+    const { jobId, versionId } = await quotedJob(seeded.first, { heldForBen: true });
     await book(jobId, '2026-12-07', 'am', 90);
     const other = await withBusiness(t.db, seeded.first, async (scope) => {
       const partyId = randomUUID();
@@ -581,7 +587,6 @@ describe('from booked to done', () => {
   // shown any later day before accepting.
   it('keeps the booked visit and gives only the extra work a later day when the visit cannot hold it', async () => {
     const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     // 200 minutes still fits a morning. The extra pushes it past a half day, and the afternoon of
     // that Monday is filled so it cannot stay.
     const bookingId = await book(jobId, '2026-10-26', 'am', 200);
@@ -666,8 +671,7 @@ describe('from booked to done', () => {
   // The accepted plan keeps only extra work that fits with today's visit. The materials trip rule
   // stops a job at its half day, which must not make more work count as no time at all.
   it('holds extra work to the day even where the trip rule adds no time to the job', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     // 150 minutes on site, the trip and an hour given beyond the quote. A short job has the afternoon.
     const bookingId = await book(jobId, '2027-10-04', 'am', 240);
     await book(await newJob(), '2027-10-04', 'pm', 15);
@@ -687,8 +691,7 @@ describe('from booked to done', () => {
   });
 
   it('refuses a later visit that was taken before the customer answered, and shows the next one', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-02-01', 'am', 200);
     await book(await newJob(), '2027-02-01', 'pm', 240);
     await arrive(jobId);
@@ -723,8 +726,7 @@ describe('from booked to done', () => {
   // The accepted plan: extra work that fits stays with today's visit, after midday too.
   it('keeps extra work found after midday with today’s visit while the afternoon is free', async () => {
     await confirmMonday('2027-07-05');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2027-07-05', 'am', 60);
     await arrive(jobId);
     await extra(jobId, { title: 'Hang the side gate', category: 'general_fixing', minutes: 90 });
@@ -749,8 +751,7 @@ describe('from booked to done', () => {
 
   it('offers a later day after midday when somebody else has the afternoon', async () => {
     await confirmMonday('2027-07-19');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-07-19', 'am', 60);
     await book(await newJob(), '2027-07-19', 'pm', 60);
     await arrive(jobId);
@@ -765,8 +766,7 @@ describe('from booked to done', () => {
   // The page's answer and the accept must be one answer, where his hours have changed since booking.
   it('accepts what it showed when the afternoon’s opening moved after the visit was booked', async () => {
     await confirmMonday('2027-08-02');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2027-08-02', 'pm', 120);
     // Booked to start at 2pm; the day's new hours would open his afternoon at 1pm.
     await withBusiness(t.db, seeded.first, (scope) =>
@@ -801,8 +801,7 @@ describe('from booked to done', () => {
   });
 
   it('grows the booking by the time of lines he re-timed as well as the new one', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2026-11-23', 'am', 90);
     await arrive(jobId);
     const proposed = await extra(jobId, {
@@ -821,8 +820,7 @@ describe('from booked to done', () => {
   });
 
   it('offers extra work at any time he sets, with nothing for Ben', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-01-11', 'am', 90);
     await arrive(jobId);
     // An hour's line cut to a minute is far from its estimate, and still his to offer.
@@ -840,7 +838,6 @@ describe('from booked to done', () => {
 
   it('holds extra work he sends to Ben and does not text the customer', async () => {
     const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     await book(jobId, '2026-11-09', 'am', 90);
     await arrive(jobId);
     const before = providers.messaging.sent.length;
@@ -908,8 +905,7 @@ describe('from booked to done', () => {
   });
 
   it('closes held extra work the operator declines, and he can propose again', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2026-11-30', 'am', 90);
     await arrive(jobId);
     const held = await extra(jobId, {
@@ -935,7 +931,6 @@ describe('from booked to done', () => {
 
   it('withdraws an offer that a later version replaced, so it is not left to accept', async () => {
     const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     await book(jobId, '2026-12-14', 'am', 90);
     await arrive(jobId);
     const proposed = await extra(jobId, { title: 'Fill the crack', category: 'general_fixing', minutes: 20 });
@@ -955,8 +950,7 @@ describe('from booked to done', () => {
   });
 
   it('requires the photo bytes as well as document rows before completion', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2026-12-21', 'am', 90);
     await arrive(jobId);
     await photographAll(jobId);
@@ -968,7 +962,6 @@ describe('from booked to done', () => {
 
   it('withdraws unanswered extra work on completion even when proposal timestamps tie, and the booking does not move', async () => {
     const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     const bookingId = await book(jobId, '2026-12-21', 'am', 90);
     await arrive(jobId);
     const first = await proposeExtraWork(
@@ -1030,8 +1023,7 @@ describe('from booked to done', () => {
   });
 
   it('clears Ben’s card for held extra work the job was finished without', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-01-04', 'am', 90);
     await arrive(jobId);
     const held = await extra(jobId, {
@@ -1058,8 +1050,7 @@ describe('from booked to done', () => {
   });
 
   it('counts extra work accepted before completion: its task needs its own photos', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-01-11', 'am', 90);
     await arrive(jobId);
     await photographAll(jobId);
@@ -1075,8 +1066,7 @@ describe('from booked to done', () => {
   });
 
   it('lets the customer decline extra work and leaves the booking where it is', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2026-11-16', 'am', 90);
     await arrive(jobId);
     const title = 'Ease the cupboard door';
@@ -1102,8 +1092,7 @@ describe('from booked to done', () => {
 });
 
 it('requires a full service address before the handyman sets off', async () => {
-  const { jobId, versionId } = await quotedJob();
-  await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+  const { jobId } = await quotedJob();
   await book(jobId, '2027-01-18', 'am', 90);
   await withBusiness(t.db, seeded.first, async (scope) => {
     await scope.tx

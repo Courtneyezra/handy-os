@@ -1,7 +1,7 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedLadderPromotion } from './ops-fixtures';
 import { mock } from 'node:test';
-import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
+import { seedOfferQuote } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
@@ -113,12 +113,6 @@ const welcome = await seedQuoteFixture(database.db, business, {
 // The customer's price page under customer picks, seeded through the real code
 // (customer-picks-fixtures.ts). The Feed's picks fixtures are picks-fixtures.ts.
 const customerPage = await seedCustomerPicksFixtures(database.db, business, now);
-const draft = await seedQuoteFixture(database.db, business, {
-  handyman: business.parties.contractor,
-  approve: false,
-  assumptions: ['The isolation valve works.', 'The tap takes a standard ceramic cartridge.'],
-  notIncluded: ['Making good the tiles.'],
-});
 // PRD 11 and 12: enquiries held at the scoping gate, for Ben to take over and to mark scoped.
 const scoping = {
   takeover: await seedScopingCase(database.db, business, {
@@ -403,10 +397,6 @@ await withBusiness(database.db, business, async (scope) => {
     by,
   );
 });
-await seedQuoteReviewFixtures(database.db, business, {
-  draftJobId: draft.jobId,
-  photos,
-});
 // The handyman journey's job has a customer video: a drawn test pattern with a tone, never a person.
 await withBusiness(database.db, business, async (scope) => {
   const id = randomUUID();
@@ -524,7 +514,6 @@ const server = serve({
         availabilityQuote,
         quote,
         productionQuote,
-        draft,
         dashboard,
         choice,
         scoping,

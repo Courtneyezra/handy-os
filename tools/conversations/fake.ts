@@ -252,11 +252,7 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A turn that expects the quote re-priced for a change to its work is read as that change.
   const reading = (kind: string, confidence = 0.99) => ({
     communication: { kind, confidence },
-    scopeAmendment:
-      kinds.has('quote_stands') ||
-      kinds.has('quote_updated') ||
-      kinds.has('requote_asked') ||
-      kinds.has('quote_revising'),
+    scopeAmendment: kinds.has('quote_stands') || kinds.has('quote_updated') || kinds.has('requote_asked'),
   });
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =

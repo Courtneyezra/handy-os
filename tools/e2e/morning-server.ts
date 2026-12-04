@@ -31,7 +31,7 @@ for (const [title, handyman, approve] of [
   ['Assemble a double wardrobe', business.parties.contractor, true],
   ['Reseal the kitchen sink', dashboard.otherHandyman, true],
 ] as const)
-  await seedQuoteFixture(database.db, business, { handyman, title, approve });
+  await seedQuoteFixture(database.db, business, { handyman, title, heldForBen: !approve });
 
 const people = {
   handyman: business.parties.contractor,

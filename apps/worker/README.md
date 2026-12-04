@@ -173,8 +173,8 @@ is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
   price card (the `rate_card` tool), the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
   routing sidecar (`HANDY_VROOM_URL`). The model is called outside every transaction, and
   `draftAgentQuote` writes the result.
-- **What a redraft is.** When the handyman answers a draft (`recordQuoteClarification`), the queue's
-  `quote.redraft` job redrafts it as a new version that carries a diff against the old one.
+- **What a redraft is.** The queue's `quote.redraft` job redrafts a draft a handyman once sent back,
+  as a new version that carries a diff against the old one.
 - **Questions back to the gate.** The lane returns the stored version's open questions and whether
   it awaits answers to the [lead turn](../../packages/agents/README.md#the-quote-agent-wp5).
   Both this lane and `draftScopedQuote` read these from the returned version, including on replay
@@ -323,7 +323,8 @@ Masked participant SMS stays on the case and runs only through its relay; desk i
 `src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
 Handy's own price stands to re-price from, the Feed post's revision when the price changed, and the turn's one receipt on the decision log
 (`quote.reprice_unchanged`, `quote.reprice_updated` or `quote.reprice_repricing`), so a retried turn
-re-prices nothing twice. The intake no longer holds a change the desk will re-price
+re-prices nothing twice. A quote a handyman approved while handymen priced is re-priced the same
+way while he holds the job. The intake no longer holds a change the desk will re-price
 (`reviewHandoff`'s `deskReprices`): it holds one only when the customer's own words ask outright for
 a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
 `tools/conversations/play.test.ts` (golden conversations 217 and 218, and the failed re-price that

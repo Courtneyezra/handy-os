@@ -52,8 +52,8 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
       <div className="hs-stack">
         <DeskTabs />
         <PageTitle
-          title="Quote sent for handyman review"
-          about="The handyman can accept the work and review the quote. Their approved quote then goes to the customer to choose a date and pay the deposit."
+          title="Quote priced"
+          about="The customer gets a link to choose a date and pay the deposit. If it needs your check first, or no handyman fits the job, it waits on your queue."
         />
         <Link href="/desk/jobs">Back to all jobs</Link>
       </div>
@@ -395,10 +395,7 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
             Customer total: <strong>{formatPence(review.totalPence)}</strong>
           </p>
           <p>Deposit: {formatPence(review.depositPence)}</p>
-          <p>
-            The handyman reviews this first. Their approved quote goes to the customer for booking and
-            deposit.
-          </p>
+          <p>The customer gets this price with a link to choose a date and pay the deposit.</p>
           <div className="hs-row">
             <Button
               disabled={locked}
@@ -406,7 +403,7 @@ export function DeskManualQuote({ jobId }: { jobId: string }) {
                 send.mutate({ lines, previewKey: review.previewKey, ...(emergency ? { emergency } : {}) })
               }
             >
-              {send.isPending ? 'Sending…' : 'Send for handyman review'}
+              {send.isPending ? 'Sending…' : 'Send to customer'}
             </Button>
             <Button variant="ghost" disabled={locked} onClick={() => setReview(null)}>
               Back to editing

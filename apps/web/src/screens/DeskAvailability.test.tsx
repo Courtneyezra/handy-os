@@ -295,7 +295,7 @@ describe('his own working days', () => {
   const own = (view: HandymanAvailabilityView) => ({ ...view, partyId: ME, name: 'Test Person' });
   const mine = () => ({
     ...answer('me', meAs('contractor')),
-    ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+    ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
     ...answer('handymanAvailability', own(confirmed), { partyId: ME }),
     ...answer(
       'setHandymanAvailability',
@@ -389,7 +389,6 @@ describe('his own working days', () => {
         ...mine(),
         ...answer('handymanWork', {
           offers: [],
-          toApprove: [],
           quoted: [],
           booked: [
             assigned(4, {

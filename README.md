@@ -24,6 +24,10 @@ current target of those views.
 
 ## 1. Product summary and V1 scope
 
+Only Handy's AI or Ben prices a quote (December 2026). No handyman approves, edits, sends back or
+previews one. Passages below that describe his price check (screen S4 and milestone 1) are the
+earlier design.
+
 The captain's words for V1, 5 October 2026:
 
 > The v1 we had in mind is incoming leads, comms scoping, handyman notified, all visible in dash,
@@ -344,7 +348,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
-- **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
+- **Waiting.** The holding line, until the price goes. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
   owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:

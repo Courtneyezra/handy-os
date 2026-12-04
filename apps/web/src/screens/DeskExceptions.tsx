@@ -813,7 +813,7 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
   const sendable = SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state);
   const stopped = {
     ready: quote.handymanName
-      ? `${quote.handymanName} holds this job and has not approved it. Sending approves it in your name.`
+      ? `${quote.handymanName} holds this job. The customer has not been sent this price. Sending approves it in your name.`
       : 'The customer has not been sent a price. Sending gives them their quote page to book from.',
     not_gone: 'It is approved, and its link has not reached the customer.',
     undeliverable: 'The message could not be delivered and will not be tried again, so it cannot be sent.',

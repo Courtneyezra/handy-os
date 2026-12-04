@@ -68,7 +68,7 @@ it('requires preview and explicit review before sending human inputs', async () 
     },
   });
   await screen.findByRole('heading', { name: 'Build a quote' });
-  expect(screen.queryByRole('button', { name: 'Send for handyman review' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send to customer' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Work description'), { target: { value: 'Fit shelves' } });
   fireEvent.change(screen.getByLabelText('Time on site (minutes)'), { target: { value: '120' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add custom work' }));
@@ -77,12 +77,12 @@ it('requires preview and explicit review before sending human inputs', async () 
   expect(view.calls.filter((c) => c.path.endsWith('/send'))).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
   fireEvent.click(screen.getByRole('button', { name: 'Remove work' }));
-  expect(screen.queryByRole('button', { name: 'Send for handyman review' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send to customer' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Work description'), { target: { value: 'Fit shelves' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add custom work' }));
   fireEvent.click(screen.getByRole('button', { name: 'Preview engine price' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Send for handyman review' }));
-  await screen.findByRole('heading', { name: 'Quote sent for handyman review' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Send to customer' }));
+  await screen.findByRole('heading', { name: 'Quote priced' });
   const call = view.calls.find((c) => c.path.endsWith('/send'));
   expect(call?.body).toMatchObject({
     previewKey: 'a'.repeat(64),
@@ -126,8 +126,8 @@ it('prices an emergency at the published attendance rate, shown where Ben prices
   fireEvent.click(screen.getByRole('button', { name: 'Preview engine price' }));
   await screen.findByText(/Emergency: labour at £90\.00 an hour/);
   expect(view.calls.find((c) => c.path.endsWith('/preview'))?.body).toMatchObject({ emergency: true });
-  fireEvent.click(screen.getByRole('button', { name: 'Send for handyman review' }));
-  await screen.findByRole('heading', { name: 'Quote sent for handyman review' });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to customer' }));
+  await screen.findByRole('heading', { name: 'Quote priced' });
   expect(view.calls.find((c) => c.path.endsWith('/send'))?.body).toMatchObject({
     emergency: true,
     previewKey: 'b'.repeat(64),

@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { sendBalanceNotices } from '@handy-os/money';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { notifyHandyman, retireSenderIdentity, sendMessage, setConversationControl } from '@handy-os/comms';
+import { retireSenderIdentity, sendMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders, signTwilio } from '@handy-os/comms/testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -43,12 +43,7 @@ const NOW = new Date('2026-10-06T12:00:00Z');
 const BASE = 'https://api.example.invalid';
 const TOKEN = 'synthetic-fallback-token';
 
-async function fixture(
-  kind: 'quote' | 'agent' | 'approval' | 'invoice',
-  legacy = false,
-  unknown = false,
-  race = false,
-) {
+async function fixture(kind: 'quote' | 'agent' | 'invoice', legacy = false, unknown = false, race = false) {
   const business = seeded.first;
   const providers = createFakeProviders();
   let raced = false;
@@ -183,20 +178,7 @@ async function fixture(
           versionId: business.quoteVersionId,
           publicSiteOrigin: 'https://quotes.example.invalid',
         });
-    } else if (kind === 'approval')
-      return notifyHandyman(
-        t.db,
-        business,
-        {
-          kind: 'quote_to_approve',
-          jobId: business.jobId,
-          quoteVersionId: business.quoteVersionId,
-          contractorPartyId: business.parties.contractor,
-          idempotencyKey: sendKey,
-        },
-        { providers, now: () => NOW },
-      );
-    else if (kind === 'invoice')
+    } else if (kind === 'invoice')
       return sendBalanceNotices(
         t.db,
         business,
@@ -251,43 +233,38 @@ async function fixture(
   return { business, providers, outgoing, inbound, report, replay };
 }
 
-it.each(['quote', 'agent', 'approval'] as const)(
-  'signed delayed fallback respects currentness for %s',
-  async (kind) => {
-    const { business, providers, outgoing, inbound, report } = await fixture(kind);
-    expect((await inbound('There are two blinds, not one. The wall is tiled, not plaster.')).status).toBe(
-      200,
-    );
-    await withBusiness(t.db, business, (scope) =>
-      reviewQuoteScope(scope, {
-        jobId: business.jobId,
-        turnId: randomUUID(),
-        by: systemActor('test'),
-      }),
-    );
-    expect((await report()).status).toBe(204);
-    expect((await report()).status).toBe(204);
-    expect(providers.messaging.sent).toEqual([outgoing]);
-    const rows = await t.admin('select status, channel, delivery_receipts from turns where delivery_id=$1', [
-      outgoing.id,
-    ]);
-    expect(rows).toMatchObject([
-      {
-        status: 'failed',
-        channel: 'whatsapp',
-        delivery_receipts: [{ deliveryId: outgoing.id, status: 'failed' }],
-      },
-    ]);
-    expect(
-      await t.admin('select id from exceptions where business_id=$1 and job_id=$2 and resolved_at is null', [
-        business.businessId,
-        business.jobId,
-      ]),
-    ).not.toHaveLength(0);
-  },
-);
+it.each(['quote', 'agent'] as const)('signed delayed fallback respects currentness for %s', async (kind) => {
+  const { business, providers, outgoing, inbound, report } = await fixture(kind);
+  expect((await inbound('There are two blinds, not one. The wall is tiled, not plaster.')).status).toBe(200);
+  await withBusiness(t.db, business, (scope) =>
+    reviewQuoteScope(scope, {
+      jobId: business.jobId,
+      turnId: randomUUID(),
+      by: systemActor('test'),
+    }),
+  );
+  expect((await report()).status).toBe(204);
+  expect((await report()).status).toBe(204);
+  expect(providers.messaging.sent).toEqual([outgoing]);
+  const rows = await t.admin('select status, channel, delivery_receipts from turns where delivery_id=$1', [
+    outgoing.id,
+  ]);
+  expect(rows).toMatchObject([
+    {
+      status: 'failed',
+      channel: 'whatsapp',
+      delivery_receipts: [{ deliveryId: outgoing.id, status: 'failed' }],
+    },
+  ]);
+  expect(
+    await t.admin('select id from exceptions where business_id=$1 and job_id=$2 and resolved_at is null', [
+      business.businessId,
+      business.jobId,
+    ]),
+  ).not.toHaveLength(0);
+});
 
-it.each(['quote', 'agent', 'approval'] as const)('new input alone bars delayed %s fallback', async (kind) => {
+it.each(['quote', 'agent'] as const)('new input alone bars delayed %s fallback', async (kind) => {
   const { providers, outgoing, inbound, report } = await fixture(kind);
   await inbound('Actually the work has changed.');
   expect((await report()).status).toBe(204);
@@ -300,7 +277,7 @@ it.each(['quote', 'agent', 'approval'] as const)('new input alone bars delayed %
  * text may carry the desk's own words to a number that never texted (ruling 34), or a handyman's
  * approval notice.
  */
-it.each(['quote', 'agent', 'approval'] as const)(
+it.each(['quote', 'agent'] as const)(
   'unchanged %s that no text or email may carry preserves failed words for Ben',
   async (kind) => {
     const { business, providers, outgoing, report, replay } = await fixture(kind);
@@ -383,7 +360,7 @@ it('approved invoice producer falls back once after signed WhatsApp failure', as
 });
 
 it.each(
-  (['quote', 'agent', 'approval'] as const).flatMap((kind) =>
+  (['quote', 'agent'] as const).flatMap((kind) =>
     (['stop', 'human', 'returned'] as const).map((mode) => ({ kind, mode })),
   ),
 )('owner and consent changes bar $kind fallback: $mode', async ({ kind, mode }) => {
@@ -413,16 +390,6 @@ it('missing quote provenance keeps the signed failure visible without fallback',
   expect(providers.messaging.sent).toEqual([outgoing]);
 });
 
-it('approval status changes without a scope advance bar the old notice fallback', async () => {
-  const { business, providers, outgoing, report } = await fixture('approval');
-  await approveOrEditQuote(t.db, business, {
-    versionId: business.quoteVersionId,
-    byPartyId: business.parties.operator,
-  });
-  expect((await report()).status).toBe(204);
-  expect(providers.messaging.sent).toEqual([outgoing]);
-});
-
 it('a correction between fallback authorization and transport is fenced', async () => {
   const { providers, outgoing, report } = await fixture('quote', false, false, true);
   expect((await report()).status).toBe(204);
@@ -435,31 +402,6 @@ it('a signed failure of an unknown outcome never launches another attempt', asyn
     status: 'unknown',
   });
   expect((await report()).status).toBe(204);
-  expect((await report()).status).toBe(204);
-  expect(providers.messaging.sent).toEqual([outgoing]);
-});
-
-it('released lead ownership bars the old approval notice fallback', async () => {
-  const { business, providers, outgoing, report } = await fixture('approval');
-  await withBusiness(t.db, business, async (scope) => {
-    await scope.tx
-      .update(schema.assignments)
-      .set({ releasedAt: NOW, releasedReason: 'synthetic reassignment' })
-      .where(
-        and(
-          eq(schema.assignments.businessId, scope.businessId),
-          eq(schema.assignments.id, business.assignmentId),
-        ),
-      );
-    await appendEvent(scope, {
-      type: 'assignment.released',
-      actor: systemActor('test'),
-      subjectId: business.assignmentId,
-      payload: {},
-      jobId: business.jobId,
-      idempotencyKey: `test:release:${business.assignmentId}`,
-    });
-  });
   expect((await report()).status).toBe(204);
   expect(providers.messaging.sent).toEqual([outgoing]);
 });

@@ -1,7 +1,7 @@
 # @handy-os/web
 
 The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
-the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
+the handyman answers offers and works his day, and the customer has the quote page, the
 tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
@@ -32,104 +32,30 @@ tracker and the web form:
   the warning.
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
   after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
-- **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
-  and finished work. Approved current quotes appear **With the customer** only after a recorded outbound
-  send, even while the job remains in scoping. Held changes and approved quotes whose link has not
-  been sent appear **With Handy**, open quote review, and do not count as needing the handyman.
-  The glance line combines the open-offer and quote-check count with a job booked today, when present,
-  even when nothing needs his response. Today uses actual booked days in UK time, including later days
-  of a multi-day booking without treating gaps as booked days, and the later visit extra work was
-  given. Booked cards are ordered by the visit they show (today's, else the next one ahead) and show
-  its date badge, arrival slot and area; missing booking times say they are to be confirmed.
-  Other cards show a customer-photo thumbnail when readable.
-  A quote to check is a yellow-edged card, **Your quote to {customer} is drafted**, with the job, how
-  many jobs it has, the area and what he would earn; it opens the quote check, and a confirmed send
-  returns him here (`HandymanWork.test.tsx`).
+- **The handyman's work** (`/work`), for a phone. Two tabs: **Booked** (booked jobs, done work
+  being checked before payment, and finished work), where he lands, and **Waiting** (jobs with the
+  customer, and quotes with Handy). He neither prices nor approves a quote. Approved current quotes
+  appear **With the customer** only after a recorded outbound send, even while the job remains in
+  scoping. A quote still being priced, a held change and an approved quote whose link has not been
+  sent appear **With Handy**, and open the job page (`HandymanWork.test.tsx`).
+  The glance line names a job booked today, when there is one. Today uses actual booked days in UK
+  time, including later days of a multi-day booking without treating gaps as booked days, and the
+  later visit extra work was given. Booked cards are ordered by the visit they show (today's, else
+  the next one ahead) and show its date badge, arrival slot and area; missing booking times say they
+  are to be confirmed. Other cards show a customer-photo thumbnail when readable.
   Offer cards show his pay and the priced quote's on-site time (including allowances, falling back
   to the job estimate when no priced time is available), the customer's timeframe when known,
   and the time left in words (or when the paused clock resumes). Assigned cards identify returned
   material costs separately; customer-waiting and booked cards show approved pay when available,
   and booked, verifying and finished cards show owed and paid amounts. No customer price or drive-time
-  estimate is shown on Work cards. Other cards open the **job page**
-  (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
-  quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
-  available. Acceptance succeeds before the success animation and transition to quote check.
-  The offer leads with a glance card: guide pay, the same on-site time used on the Work card,
-  pay per hour on site rounded to the nearest pound, the clock, area and distance, the best suggested
-  day with its route reason, and the customer’s timeframe when known. An offer beyond his usual
-  radius says how far past it the job is. Customer media and task titles follow; task rows show no
-  separate time estimates. Ben’s call summary, draft time and materials, and suggested days with route
-  reasons follow when available; these days do not book the job. Accept stays docked at the bottom.
-  Decline opens an optional reason choice (Too far, Busy that day, Not my trade, Pay too low),
-  with actions to decline without a reason or keep the offer. For how reasons are recorded and used,
-  see [the offer-chain rules](../../packages/orchestration/README.md#the-rules-and-what-proves-each).
-  A refused answer explains whether the job was taken, the offer expired or it closed. Accept plays the
-  2.6-second confirmation before the existing quote check on the same job route.
-  On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
-  unit cost and line total when the quantity is known; materials without a cost have no money figure.
-  The quote check is one screen: the job's photos on top (whole-photo framing over blurred fill,
-  full screen on request; job media, with no line association), the job title and who and where,
-  the lines as a plain list, and a tape measure under them. Back is top left; Conversation, Call
-  and a quiet **More** (send back with a note, or need to see it first) are top right. There is no
-  photo control: with no customer photo or video he can open, the media area says he is quoting
-  from the description, and he asks by message or call. He sets each line's time by dragging the
-  tape (quarter hours to four hours, then half days; arrow keys step it). Every line he can time
-  starts blind, with no time and no range; once he lets go, the usual range shows on the tape and
-  on the line's small rail, the tape resists dragging away from the usual time, and the next unset
-  line comes up. A time outside the range and at least an hour (or half the usual time) from it asks
-  **What's different?** from six icons; the answer is sent as a closed-list reason on the decision
-  and recorded on the time-change event, and **Usual** puts the line back. Each row's basket opens
-  the line's sheet: materials first, then assumptions, what we'll do, not included, and passing the
-  line to Ben. A line with no estimate has no tape and goes to Ben. When every line has a time,
-  **You earn** (his pay from the server preview, the only money on the screen) and **Send quote**
-  appear; that opens **Before it goes** (the ticks below, the customer's version and the welcome
-  gift state, not included) whose button, **Send to {her first name}** or **Send to Ben** when any
-  line is Ben's or the preview says so, is the only thing that sends. Times are kept on the device
-  per identity and version until it goes. With no photos he ticks every assumption, or the line
-  itself where it states none, before that button is active; the ticks are not saved. Animations
-  are short and stop when the device asks for reduced motion. The edit limits and read-only rates
-  are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
-  by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
-  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a one-line
-  note says the pay shown leaves it out, and its sheets and the line pickers name it the same way.
-  On quote check, returned receipt costs appear wherever materials
-  are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
-  material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
-  the job is booked) and the price it shows; the line reads "price photo · receipt owed", and Ben's
-  receipt card says the receipt is still owed. The receipt bought on the day still goes on the job sheet. Changes outside his steps go to Ben first. If an edited
-  draft's pay preview fails, current
-  pay is shown as unavailable and not final. Unfinished edits, verdicts and
-  review position persist in local storage on this device, scoped to business, authenticated contractor,
-  job and quote version. They restore only while the quote is editable; confirmed decisions clear
-  the saved review, and becoming noneditable clears rendered edits even without a version change.
-  These local checks make no commercial changes until the existing decision command succeeds.
-  **Other fix** and an assumption he says is wrong open **What's wrong?**: the reason (wrong fix, missing work, an assumption, something else), the
-  line or the whole quote, and his note. **Send back for a redraft** keeps the note on the draft and
-  queues the quote agent's redraft (PRD requirement 14); until the redraft stands the draft is locked
-  and says so, and the screen reads the quote again every few seconds. The redraft says which version
-  it came from and marks the lines it added or changed. Lines and their wording change only this way.
-  The draft's open questions, with how much each could move the quote, are one tap from a banner and
-  listed on the review page; a line the draft was unsure or only fairly sure of says so on its card.
-  On a short phone the line scrolls rather than clip the card, so every assumption can be read.
-  From **What's wrong?**, **I need to see it first** asks why (how big the job is, how to get at it,
-  measuring, possibly structural or unsafe, something else) and the line or the whole job, and
-  **Tell Ben** puts a `visit_needed` card on Ben's queue. The draft shows a waiting banner and locks
-  the handyman's review controls, refreshing until the hold clears. Ben's card shows the reason and
-  affected line (or the whole job), suggests arranging a visit or asking for a quote or photos, and
-  asks him to mark it done with his decision. The
-  [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns the visit hold rules.
-  Send locks controls while pending and animates only after a successful decision. Held, sent,
-  approved-but-unsent and unconfirmed outcomes have distinct messages; an unconfirmed outcome can
-  reload actual quote status. Confirmed send returns to Work. Reduced motion skips the animation.
-  The immersive review hides bottom tabs; its conversation modal returns to the same draft.
-  The job sheet shows returned intake assumptions and exclusions under
-  **Check before sending**, grouped by scope line. Lines without either are omitted; when no
-  notes are returned, the section is hidden. These are notes to verify, with no recorded acknowledgement.
-  The quote-check header shows the customer from the job visit or thread and the area when known,
-  with call and conversation controls. Call uses the existing assigned-handyman route.
-  Offer photos swipe full width and open into a larger viewer. Customer videos on the job
-  sheet open from thumbnails into a larger viewer.
+  estimate is shown on Work cards. Cards open the **job page**
+  (`/jobs/:jobId`), the job sheet. Offer photos swipe full width and open into a larger viewer.
+  Customer videos on the job sheet open from thumbnails into a larger viewer. On the job sheet,
+  returned material costs appear as a unit cost and line total when the quantity is known; materials
+  without a cost have no money figure. The sheet shows returned intake assumptions and exclusions
+  under **Check before sending**, grouped by scope line. Lines without either are omitted; when no
+  notes are returned, the section is hidden. These are notes to verify, with no recorded
+  acknowledgement.
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through his masked number (see the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)) and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
@@ -144,10 +70,9 @@ tracker and the web form:
   assignment, and the job is still open. Pending sends and opening the conversation do not clear
   that hint. Everything else
   follows by newest message. There are no per-handyman read receipts, so no unread badge.
-  The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
+  The Messages tab counts conversations needing a reply; the Work tab counts open offers.
   Missing or failed data and zero counts have no badges. Team conversations and held-message previews
-  stay hidden until their backend exists. A customer whose draft quote is waiting for him carries
-  **Open quote** under her row, which opens the same quote check (`HandymanMessages.test.tsx`).
+  stay hidden until their backend exists.
 - **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread under the [comms contact rules](../../packages/comms/README.md#masked-numbers-wp6),
   with quick messages and visible labels for unsupported customer attachments. Messages and
   job event rows appear together in time order. Existing event records show customer photos and
@@ -338,7 +263,7 @@ tracker and the web form:
   The parity checklist, the screenshot pairs and every unavoidable difference are in
   [the port record](../../docs/quote-page-port/README.md).
   - The page does not ask the customer for photos. A quote priced before any photo or video arrived
-    reads as any other; the handyman checks its assumptions before he sends it.
+    reads as any other.
   - In this arm a first visit opens with the loading animation, then an eligible welcome gift offer
     before the quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.
@@ -600,8 +525,8 @@ them.
 
 - **Matching**: the offer screen answers through `offerRespond`. The exceptions queue's `unassigned`
   items already read the offer chain.
-- **Pricing**: draft quotes feed the quotes-to-check group and the job page's quote check. The
-  pricing and approval rules belong to [the quoting package](../../packages/quoting/README.md).
+- **Pricing**: only Handy's AI or Ben prices a quote. The pricing and approval rules belong to
+  [the quoting package](../../packages/quoting/README.md).
 - **Exceptions**: a lane puts a card on Ben's queue by raising it (`raiseException` in
   `@handy-os/desk`); the screen reads the open rows and needs no change for a new one.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
@@ -690,4 +615,4 @@ reasons no longer retained are labelled explicitly. Raw model prompts and tool i
 of this view; synthetic execution evidence belongs in the [journey inspector](../../tools/bench/README.md).
 `ConversationWhy.test.tsx` and the API's `ops/threads.test.ts` cover the projection and access boundary.
 
-Work acts as Home for quote check; the new Handy OS shell is later work.
+Work acts as the handyman's home; the new Handy OS shell is later work.

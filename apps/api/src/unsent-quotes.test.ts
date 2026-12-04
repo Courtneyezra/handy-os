@@ -36,7 +36,7 @@ import {
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
-import { seedFixtureCustomer, seedQuoteFixture } from './quote-fixtures';
+import { seedFixtureCustomer } from './quote-fixtures';
 import { exceptionsQueue } from './views/desk';
 
 const BY = systemActor('test');
@@ -490,20 +490,38 @@ describe('a quote left in draft', () => {
     expect(await cardsFor(job.jobId)).toEqual([]);
   });
 
+  // The captain, 3 Dec 2026: only Handy's AI or Ben prices. A draft left from when a handyman was
+  // asked to approve it is Ben's.
   it('is approved in Ben’s name when a handyman holds the job', async () => {
-    const customer = await seedFixtureCustomer(t.db, business, 'Ana Sample');
-    await givePhone(customer, '+447700900818');
-    const job = await seedQuoteFixture(t.db, business, {
-      handyman: business.parties.contractor,
-      customer,
-      approve: false,
+    const job = await stuckDraft('Ana Sample', '+447700900818');
+    await at(async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId: job.jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: BY,
+        subjectId: id,
+        payload: { jobId: job.jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+        jobId: job.jobId,
+        idempotencyKey: `unsent:assignment:${id}`,
+      });
     });
-    // The fixture drafts at the real time, so the watch runs two days after it.
-    await watch(new Date(Date.now() + (QUOTE_UNSENT_AFTER_HOURS + 1) * HOUR));
+    await watch();
     const [card] = await cardsFor(job.jobId);
     await decide(card!.id, 'sent');
 
-    expect(await versionRow(job.versionId)).toMatchObject({
+    // The approval writes a successor that pays whoever holds the job.
+    const [standing] = await t.admin<{ id: string }>(
+      'select id from quote_versions where business_id = $1 and quote_id = $2 order by version_no desc limit 1',
+      [business.businessId, job.quoteId],
+    );
+    expect(await versionRow(standing!.id)).toMatchObject({
       status: 'approved',
       approved_by: `party:${business.parties.operator}`,
     });

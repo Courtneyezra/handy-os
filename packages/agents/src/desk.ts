@@ -412,9 +412,7 @@ export interface DeskDeps extends CaseFileDeps {
    * - `settle` is told what the price writer did: it kept the standing version (`unchanged`), or
    *   wrote a new one. For a new one the host lapses the offers that stood on the old work and
    *   revises the job's Feed post, and says whether the new version is approved and going
-   *   (`updated`) or still waits to be approved (`repricing`). A revision of a quote the
-   *   handyman who holds the job approved is `revising`: it waits for him to approve it, and the
-   *   quote she has stays hers to book until he does, so nothing on the job changes meanwhile.
+   *   (`updated`) or still waits to be approved (`repricing`).
    *
    * A re-price that fails or cannot decide falls back to the hold, where Ben's `quote_frozen` card
    * says a customer is waiting to book (`raiseConversationHolds` in @handy-os/desk). Absent, every
@@ -436,13 +434,6 @@ export interface DeskDeps extends CaseFileDeps {
      * Absent, every change the desk can re-price is asked about.
      */
     repricesItself?(file: CaseFile): Promise<boolean>;
-    /**
-     * Whether a change to this conversation's quote would be drafted as a revision for the handyman
-     * who holds the job and approved its price (the captain, 30 Nov 2026). It is drafted on the turn
-     * that makes the change, with nothing asked first: her quote stays bookable as it was, and the
-     * revision reaches her only once he has approved it. Absent, such a change is held for a person.
-     */
-    revises?(file: CaseFile): Promise<boolean>;
   };
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
@@ -586,7 +577,7 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 ]);
 
 /** What a re-price of a customer's scope change came to (`DeskDeps.reprice`). */
-export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing' | 'revising';
+export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 
 interface RunContext {
   /**
@@ -1794,9 +1785,6 @@ export class Desk implements DeskLike {
     // re-priced (the founder, 26 Nov 2026): the reply answers her and asks once whether to update her
     // quote, and nothing is held, frozen or re-issued meanwhile. Her yes re-prices it before the
     // reply, and the updated quote is that reply; nothing reaches Ben unless the re-price cannot be done.
-    // A change to a quote her handyman approved is drafted at once as a revision for him (the
-    // captain, 30 Nov 2026): it replaces nothing she has until he approves it, so there is nothing
-    // for her to confirm first.
     const reprice = this.deps.reprice;
     const repriceable =
       !!amendedQuote &&
@@ -1809,16 +1797,11 @@ export class Desk implements DeskLike {
       // A desk that cannot re-price holds the change for a person, as before.
       !!reprice &&
       !!this.deps.quoting;
-    const revising =
-      repriceable && !confirmed && !!reprice?.revises && (await reprice.revises(file).catch(() => false));
     if (
       repriceable &&
-      (confirmed ||
-        revising ||
-        !reprice?.repricesItself ||
-        (await reprice.repricesItself(file).catch(() => false)))
+      (confirmed || !reprice?.repricesItself || (await reprice.repricesItself(file).catch(() => false)))
     ) {
-      if (confirmed || revising)
+      if (confirmed)
         ctx.repriced =
           (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls)) ?? undefined;
       else {
