@@ -1,6 +1,7 @@
 /**
  * The frame of Ben's Today screen (ruling 288): its own colours, dark unless he asks for light, and
- * one top bar holding every other desk page. The other desk pages keep `DeskTabs`.
+ * one top bar holding its two views, Cards and Pipeline, and every other desk page. The other desk
+ * pages keep `DeskTabs`.
  */
 import type { MeView } from '@handy-os/contracts';
 import { Body, OutlineIcon, Screen } from '@handy-os/ui';
@@ -92,6 +93,24 @@ function MorePages({ me, theme, onTheme }: { me: MeView; theme: Theme; onTheme: 
   );
 }
 
+const VIEWS = [
+  { href: '/desk', label: 'Cards' },
+  { href: '/desk/pipeline', label: 'Pipeline' },
+];
+
+function DeskViews() {
+  const [location] = useLocation();
+  return (
+    <nav aria-label="Desk views" className="hb-tabs">
+      {VIEWS.map((view) => (
+        <Link key={view.href} href={view.href} aria-current={location === view.href ? 'page' : undefined}>
+          {view.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function DeskShell({
   me,
   onSignOut,
@@ -110,6 +129,7 @@ export function DeskShell({
             <img src={handyMark} alt="" />
             <b>Handy</b>
           </span>
+          <DeskViews />
           <MorePages me={me} theme={theme} onTheme={swap} />
           <span className="hb-who">{me.displayName}</span>
           <button type="button" className="hb-out" onClick={onSignOut}>

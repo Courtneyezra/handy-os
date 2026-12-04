@@ -271,6 +271,7 @@ export function emptyDeskHome(over: Partial<DeskHomeView> = {}): DeskHomeView {
       stuck: 0,
       jobs: [],
     })),
+    pipeline: [],
     numbers: { needsYou: 0, enquiriesToday: 0, weekBookedPercent: null, bookedThisWeekPence: 0 },
     proposals: [],
     judgement: [],

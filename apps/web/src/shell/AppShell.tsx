@@ -162,7 +162,7 @@ export function AppShell({
     );
   }
 
-  if (location === '/desk')
+  if (location === '/desk' || location === '/desk/pipeline')
     return (
       <DeskShell me={me} onSignOut={onSignOut}>
         {children}

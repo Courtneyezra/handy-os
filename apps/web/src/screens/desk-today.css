@@ -83,6 +83,25 @@
 .hs-bens-desk .hb-brand b {
   font-weight: 500;
 }
+.hs-bens-desk .hb-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.hs-bens-desk .hb-tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--desk-radius-md);
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+.hs-bens-desk .hb-tabs a[aria-current='page'] {
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
+}
 .hs-bens-desk .hb-who {
   overflow: hidden;
   font-size: 12.5px;
@@ -1649,6 +1668,15 @@
 
 /* The screen holds still on a desk: the rails and the card scroll inside it. */
 @media (min-width: 900px) {
+  /* Centred on the bar itself, however long the name beside the other controls. */
+  .hs-bens-desk .hb-top {
+    position: relative;
+  }
+  .hs-bens-desk .hb-tabs {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+  }
   .hs-bens-desk,
   .hs-bens-desk .hb-screen {
     height: 100dvh;
@@ -1685,6 +1713,28 @@
 }
 
 @media (max-width: 899.98px) {
+  /* The tabs need the room: the mark stands for the name, which is still read out. */
+  .hs-bens-desk .hb-brand b {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .hs-bens-desk .hb-top {
+    gap: 6px;
+  }
+  .hs-bens-desk .hb-tabs {
+    gap: 0;
+  }
+  .hs-bens-desk .hb-tabs a {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .hs-bens-desk .hb-who {
+    min-width: 0;
+  }
   .hs-bens-desk .hb {
     display: flex;
     flex-direction: column;

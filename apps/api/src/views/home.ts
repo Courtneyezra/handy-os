@@ -8,6 +8,8 @@
  * Monday to Friday, the customer price booked this week, and his live customers, with the jobs nobody
  * holds apart) and what the system did on its own, which sit one tap away.
  *
+ * The Pipeline tab's cards (`./pipeline.ts`) are in the same answer.
+ *
  * It decides nothing and sends nothing. Every proposal is a fixed rule over the rows, never a model:
  *
  *   offer_again   an `unassigned` card on the queue: offer it round again, or give it to the
@@ -33,6 +35,7 @@ import {
   type HomeFlowJob,
   type HomeFlowSegment,
   type HomeTurn,
+  type DiarySlot,
   type ExceptionItem,
   type HomeCustomer,
   type HomeDay,
@@ -59,6 +62,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizz
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
+import { BOOKED_STAGES, pipelineOf, reasonOf } from './pipeline';
 
 const {
   assignments,
@@ -110,9 +114,6 @@ const districtOf = (postcode: string | null): string | null => {
   return district && DISTRICT.test(district) ? district : null;
 };
 
-const reasonOf = (item: ExceptionItem): string | null =>
-  'reason' in item && typeof item.reason === 'string' ? item.reason : null;
-
 /** The UK day, its midnight, and Monday to Friday of its week. */
 function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
   const today = londonDate(now);
@@ -137,6 +138,8 @@ interface LiveJob {
   createdAt: Date;
   lead: { partyId: string; assignedAt: Date } | null;
   bookedDay: string | null;
+  /** The half of that day, when it is the confirmed booking's first. */
+  bookedSlot: DiarySlot | null;
   /** Every day its confirmed booking and its later visits for extra work take. */
   bookedDays: string[];
 }
@@ -199,7 +202,7 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
     );
   const leadOf = new Map(leads.map((row) => [row.jobId, row]));
   const places = await scope.tx
-    .select({ jobId: bookings.jobId, firstDay: bookings.firstDay, days: bookings.days })
+    .select({ jobId: bookings.jobId, firstDay: bookings.firstDay, days: bookings.days, slot: bookings.slot })
     .from(bookings)
     .where(
       and(
@@ -213,6 +216,12 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
   const later = await heldExtraVisits(scope);
   return rows.map((row) => {
     const lead = leadOf.get(row.jobId);
+    const place = placeOf.get(row.jobId);
+    const on = bookedOn(
+      place,
+      later.filter((visit) => visit.jobId === row.jobId),
+      today,
+    );
     return {
       jobId: row.jobId,
       title: row.title,
@@ -221,11 +230,8 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
       progress: row.progress,
       createdAt: row.createdAt,
       lead: lead ? { partyId: lead.partyId, assignedAt: lead.assignedAt } : null,
-      ...bookedOn(
-        placeOf.get(row.jobId),
-        later.filter((visit) => visit.jobId === row.jobId),
-        today,
-      ),
+      ...on,
+      bookedSlot: place && on.bookedDay === place.firstDay ? (place.slot as DiarySlot) : null,
     };
   });
 }
@@ -528,9 +534,6 @@ const byFlagThenDay = (a: HomeCustomer, b: HomeCustomer) =>
   a.title.localeCompare(b.title) ||
   a.jobId.localeCompare(b.jobId);
 
-/** The stages a job is out on its booked visit in, or waiting for it. */
-const BOOKED_STAGES: ReadonlySet<JobStage> = new Set(['scheduled', 'in_progress', 'verifying']);
-
 /** How far each live job's quote has got: none yet, drafted and not sent, or sent to the customer. */
 async function quoteStates(
   scope: BusinessScope,
@@ -830,6 +833,13 @@ export async function deskHome(
     day,
     week,
     flow,
+    pipeline: await pipelineOf(scope, now, {
+      live,
+      quotes: quotesOf,
+      cards: decided,
+      names,
+      weekEnd: week.at(-1)!,
+    }),
     numbers: {
       needsYou,
       enquiriesToday,
