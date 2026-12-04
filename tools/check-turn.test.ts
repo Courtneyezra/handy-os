@@ -36,7 +36,8 @@ beforeEach(() => {
 
 afterEach(() => {
   writeFileSync(at('release'), '');
-  for (const child of started) child.kill('SIGTERM');
+  // Killed outright, so a wrapper that would not stop cannot outlive its test.
+  for (const child of started) child.kill('SIGKILL');
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -51,18 +52,11 @@ const held = (name: string) => [
 const quick = (name: string) => ['/bin/sh', '-c', `echo ${name} >> "$1/log"`, name, dir];
 
 function check(command: string[], settings: { turn?: boolean; limitMs?: number } = {}, overrides = {}) {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  delete env.GITHUB_ACTIONS;
-  delete env.HANDY_CHECK_TURN;
+  const { env: extra = {}, ...rest } = overrides as { env?: NodeJS.ProcessEnv };
+  // The environment is inherited, never written into the arguments: it can hold credentials.
+  const env: NodeJS.ProcessEnv = { ...process.env, GITHUB_ACTIONS: '', HANDY_CHECK_TURN: '', ...extra };
   const request = { command, turn: settings.turn ?? true, limitMs: settings.limitMs ?? 60_000 };
-  const options = {
-    lockPath: at('lock'),
-    meminfoPath: at('meminfo'),
-    pollMs: 50,
-    graceMs: 500,
-    env,
-    ...overrides,
-  };
+  const options = { lockPath: at('lock'), meminfoPath: at('meminfo'), pollMs: 50, graceMs: 500, ...rest };
   const child = spawn(
     process.execPath,
     [
@@ -71,7 +65,7 @@ function check(command: string[], settings: { turn?: boolean; limitMs?: number }
       `const { runCheck } = await import(${JSON.stringify(WRAPPER)});
        process.exitCode = await runCheck(${JSON.stringify(request)}, ${JSON.stringify(options)});`,
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
+    { stdio: ['ignore', 'pipe', 'pipe'], env },
   );
   started.push(child);
   let said = '';
@@ -176,7 +170,7 @@ describe.runIf(process.platform === 'linux')('one full check at a time on a comp
   });
 
   it.each([
-    ['GitHub’s checks', { env: { GITHUB_ACTIONS: 'true', PATH: process.env.PATH } }],
+    ['GitHub’s checks', { env: { GITHUB_ACTIONS: 'true' } }],
     ['a Mac', { platform: 'darwin' }],
   ])('on %s the command runs at once and as it is', async (_where, overrides) => {
     check(held('full'));
