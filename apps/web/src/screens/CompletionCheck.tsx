@@ -353,7 +353,7 @@ export function CompletionCheckActions({
         )}
         {face === 'unchecked' && (
           <>
-            {card?.handyman?.mobile && (!slim || phone) && (
+            {card?.handyman?.mobile && phone && (
               <a href={`tel:${card.handyman.mobile}`} className="hs-btn hs-btn-ghost">
                 Call {handyman}
               </a>

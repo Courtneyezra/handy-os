@@ -339,6 +339,10 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             value: spanLabel(new Date(item.since), now),
           },
         ],
+        way:
+          item.reason === 'nobody_to_offer'
+            ? { kind: 'write', label: `Tell ${first} we can’t`, purpose: 'cannot_do' }
+            : undefined,
         panels: (
           <>
             {free}

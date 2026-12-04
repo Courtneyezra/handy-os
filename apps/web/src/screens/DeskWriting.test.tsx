@@ -8,7 +8,7 @@ import { API_ROUTES, type ExceptionItem, type ConversationThreadView } from '@ha
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, unassigned, uuid } from '../test/fixtures';
 import { answer, asPhone, refusal, renderApp, type Answers } from '../test/harness';
 
 const JOB = uuid(7);
@@ -50,6 +50,24 @@ const thread: ConversationThreadView = {
       body: 'Any news on my Friday?',
     },
   ],
+};
+
+const CONFIRM =
+  'Hi Priya, are you happy with the work now? You can confirm on your job page: https://handy.invalid/q/abc';
+
+const unhappy: ExceptionItem = {
+  ...noDay,
+  id: `held:${JOB}`,
+  kind: 'held',
+  reason: 'completion_validation_failed',
+  completionFailures: ['customer_not_happy'],
+  completionReason: 'The new panel is loose.',
+  completion: {
+    invoiceDuePence: 37_100,
+    refundablePence: 4900,
+    doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+    handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+  },
 };
 
 function open(items: ExceptionItem[], more: Answers = {}, at = '/desk') {
@@ -141,29 +159,28 @@ describe('Ben writes to a customer from a card', () => {
   });
 
   it('asks a customer to confirm from the unhappy finish card, with the words and their page ready', async () => {
-    const confirm =
-      'Hi Priya, are you happy with the work now? You can confirm on your job page: https://handy.invalid/q/abc';
-    const unhappy: ExceptionItem = {
-      ...noDay,
-      id: `held:${JOB}`,
-      kind: 'held',
-      reason: 'completion_validation_failed',
-      completionFailures: ['customer_not_happy'],
-      completionReason: 'The new panel is loose.',
-      completion: {
-        invoiceDuePence: 37_100,
-        refundablePence: 4900,
-        doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
-        handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
-      },
-    };
     const { calls } = open([unhappy], {
-      ...answer('deskReadyWords', { words: confirm, why: null }, { jobId: JOB }),
+      ...answer('deskReadyWords', { words: CONFIRM, why: null }, { jobId: JOB }),
     });
     await userEvent.click(await within(await needs()).findByRole('button', { name: 'Ask Priya to confirm' }));
     const words = await box(await chat());
-    await expect.poll(() => words.value).toBe(confirm);
+    await expect.poll(() => words.value).toBe(CONFIRM);
     expect(calls).toContainEqual(expect.objectContaining({ body: { purpose: 'confirm_work' } }));
+    expect(sends(calls)).toEqual([]);
+  });
+
+  it('offers to tell a customer nobody fits, with the words ready', async () => {
+    const cannot = 'Hi Priya, sorry, none of our handymen can take this job on.';
+    const nobody: ExceptionItem = {
+      ...unassigned(7, 120, [], 'nobody_to_offer'),
+      customerName: 'Priya Example',
+    };
+    const { calls } = open([nobody], answer('deskReadyWords', { words: cannot, why: null }, { jobId: JOB }));
+    const card = await needs();
+    await userEvent.click(await within(card).findByRole('button', { name: 'Tell Priya we can’t' }));
+    const words = await box(await chat());
+    await expect.poll(() => words.value).toBe(cannot);
+    expect(calls).toContainEqual(expect.objectContaining({ body: { purpose: 'cannot_do' } }));
     expect(sends(calls)).toEqual([]);
   });
 
@@ -179,10 +196,17 @@ describe('Ben writes to a customer from a card', () => {
   });
 
   it('keeps the box under the chat on a card’s own page, where its button fills it', async () => {
-    open([noDay], {}, `/desk/item/${encodeURIComponent(noDay.id)}`);
+    const { calls } = open(
+      [unhappy],
+      answer('deskReadyWords', { words: CONFIRM, why: null }, { jobId: JOB }),
+      `/desk/item/${encodeURIComponent(unhappy.id)}`,
+    );
     const words = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Write to Priya' });
     expect(words.value).toBe('');
     expect(await screen.findByRole('region', { name: 'Conversation' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Priya to confirm' }));
+    await expect.poll(() => words.value).toBe(CONFIRM);
+    expect(sends(calls)).toEqual([]);
   });
 
   it('opens an opened job’s chat to write from its main button', async () => {

@@ -488,7 +488,7 @@ behind a header above the card. The top bar switches between three views, **Card
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
   with no button gets **Got it**.
 - **Writing to her** (`screens/ChatWriter.tsx`): the box stays under the chat, beside a card, on an
-  opened job, on a card's full page, on the job page's own thread there and on her history. A button
+  opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
   opens the chat with words ready; nothing goes until Ben presses **Send**. Where nothing can go, the
   box says why and Send is shut. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
