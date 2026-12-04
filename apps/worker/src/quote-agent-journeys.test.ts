@@ -1132,29 +1132,24 @@ describe('the WP5 journeys on the quote agent door', () => {
       no_catalogue_match: [],
       explanation: 'The tap, a floorboard and the TV.',
     };
-    const changed = await draftScopedQuote(
-      t.db,
-      business,
-      {
-        jobId,
-        lines: [
-          {
-            lineId: 'line_1',
-            title: 'Replace the tap too',
-            category: 'plumbing_minor',
-            assumptions: [],
-            notIncluded: [],
-          },
-        ],
-        reprice: { sourceVersionId: sent.versionId },
-      },
-      {
-        llm: createFakeModel(),
-        runner: createFakeRunner(async () => {}),
-        quoteAgent: { client: new FakeModelClient({ specialist: () => redraft }), now: () => NOW },
-      },
-    );
-    const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, changed.versionId));
+    const reprice = async (sourceVersionId: string, title: string, answer: QuoteAgentOutput) => {
+      const drafted = await draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          lines: [{ lineId: 'line_1', title, category: 'plumbing_minor', assumptions: [], notIncluded: [] }],
+          reprice: { sourceVersionId },
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client: new FakeModelClient({ specialist: () => answer }), now: () => NOW },
+        },
+      );
+      return withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    };
+    const version = await reprice(sent.versionId, 'Replace the tap too', redraft);
     expect(version!.lines).toMatchObject([
       { lineKey: 'tap', minutes: 120 },
       ...added.slice(1).map(([lineKey, , , minutes], i) => ({
@@ -1164,6 +1159,22 @@ describe('the WP5 journeys on the quote agent door', () => {
         linePence: typed[i + 1],
       })),
     ]);
+    // A second TV: the mount's count moves, its cable work is still as Ben quoted it.
+    const twoTvs = await reprice(version!.id, 'Mount two TVs', {
+      ...redraft,
+      lines: redraft.lines.map((line) => ({
+        ...line,
+        ...(line.line_key === 'tv' ? { description: 'Mount two TVs', hours: 2, unchanged: false } : {}),
+        ...(line.line_key === 'tap' ? { unchanged: true } : {}),
+      })),
+    });
+    expect(twoTvs!.lines).toMatchObject([
+      { lineKey: 'tap' },
+      { lineKey: 'floor', linePence: typed[1] },
+      { lineKey: 'tv', minutes: 120 },
+      { lineKey: 'cables', minutes: 30, linePence: typed[3] },
+    ]);
+    expect(twoTvs!.lines[2]!.linePence).not.toBe(typed[2]);
   });
 
   const refreshFixture = async (days: number[], inherited: FlexOptions['tiers'][number]['days']) => {

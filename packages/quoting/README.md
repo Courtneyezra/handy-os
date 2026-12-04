@@ -612,8 +612,8 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
   quote goes out as Handy's, so a change re-prices it too. Where the drafter says a line kept from
   the quote is `unchanged` and Ben typed its price, the writer carries the job over as he quoted it,
   its time, category, parts, words and price, and Handy prices the rest. A line whose count moved,
-  or that the drafter does not call unchanged, is priced by Handy. Two TV lines both unchanged are
-  not folded into one. Proved by
+  or that the drafter does not call unchanged, is priced by Handy. TV cable or bracket work
+  kept unchanged is not folded into its mount. Proved by
   `apps/worker/src/quote-agent-journeys.test.ts` and `apps/api/src/manual-quote.test.ts`.
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is
