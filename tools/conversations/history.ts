@@ -424,7 +424,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
                 input: { reason: 'question_for_ben', note: 'A question for Ben to answer' },
               },
             ]
-          : [...brief(false), leadSend(c.last_desk_message ?? 'Yes, we can help with that.')],
+          : [...brief(false), leadSend(c.last_desk_message ?? 'We can help with that.')],
       ),
     );
     await kit.customerSays(enquiry);
@@ -451,7 +451,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   kit.moveTo(sentAt - 10 * 60_000);
   // The brief completes on the turn that makes it ready: since code moves a scoped case to ready
   // itself (gap 1), a complete brief here would draft before the quote at the scenario's prices.
-  kit.setStep(step([...brief(false), leadSend('Thanks. We can get that priced up for you.')]));
+  kit.setStep(step([...brief(false), leadSend('We can get that priced up for you.')]));
   await kit.customerSays(enquiry);
   const partyId = kit.partyId()!;
   const [jobRow] = await kit.admin<{ id: string }>(

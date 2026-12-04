@@ -16,6 +16,7 @@ import {
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
@@ -248,6 +249,33 @@ const GUARANTEE_WORDS = [
 ].map(squeezed);
 
 /**
+ * The sentences `read_quote` writes from a quote page and `send_message` lets a reply say again. A page
+ * with every option stands for any; the saving is read at the default percentage.
+ */
+const PAGE_WORDS = [
+  ...pageSentenceList(
+    quotePageSentences({
+      kind: 'instant',
+      firstDay: null,
+      dateOptions: [],
+      checkFirst: false,
+      payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
+  ),
+  ...pageSentenceList(
+    quotePageSentences({
+      kind: 'instant',
+      firstDay: '2026-01-05',
+      dateOptions: ['priority', 'relax'],
+      checkFirst: false,
+      payInFullPercent: null,
+      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+    }),
+  ),
+];
+
+/**
  * The replies the desk worded, each whole: a WhatsApp reply's bubbles are sends of one turn. The quote
  * link, a template and a send the desk did not word are no choice of phrasing of ours.
  */
@@ -272,6 +300,7 @@ function repeatOnTurn(o: TurnObservation): string | null {
       UNSURE_STOP_QUESTION,
       ...(o.approvedWords ?? []),
       ...GUARANTEE_WORDS,
+      ...PAGE_WORDS,
       ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
     ]);
     if (why) return why;

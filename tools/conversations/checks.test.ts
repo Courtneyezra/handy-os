@@ -944,6 +944,14 @@ describe('a reply read against the whole conversation', () => {
     expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(false);
   });
 
+  // Golden 260, full scripted play of 4 Dec 2026: the guard lets a page's sentence be said again.
+  it('never counts a sentence the desk quotes from their quote page', () => {
+    const saving = 'Paying in full on your link takes 3% off.';
+    const replies = [send('d', saving)];
+    const earlier = [send('a', `The price covers fitting your new mixer.\n\n${saving}`)];
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(true);
+  });
+
   it('is checked on a turn the desk answered, and not on one it sent nothing', () => {
     const turn = loadScenarios(SCENARIOS_DIR, ['103-single'])[0]!;
     if ('invalid' in turn) throw new Error(turn.invalid);
