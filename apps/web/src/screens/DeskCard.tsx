@@ -277,9 +277,10 @@ function Bar({
             Call
           </button>
         )}
+        {/* A sent quote leaves its job at scoping, so the words come from whether the job holds one. */}
         {jobId && quote.data?.available && (
           <Link href={quotePath(jobId)} className="hb-btn">
-            {stage === 'quoted' ? 'Change quote' : 'Make a quote'}
+            {quote.data.quote === 'none' ? 'Make a quote' : 'Change quote'}
           </Link>
         )}
         <button type="button" className="hb-btn" aria-expanded={more} onClick={onMore}>

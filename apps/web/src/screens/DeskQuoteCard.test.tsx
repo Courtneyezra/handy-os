@@ -490,11 +490,12 @@ describe('checking a quote', () => {
 });
 
 describe('a job’s card', () => {
+  // A sent quote leaves its job at scoping, so the words come from whether the job holds a quote.
   it.each([
-    ['scoping', 'Make a quote'],
-    ['quoted', 'Change quote'],
-    ['accepted', null],
-  ] as const)('offers a job at %s: %s', async (stage, words) => {
+    ['scoping', { quote: 'none', versionId: null, jobs: [] }, 'Make a quote'],
+    ['scoping', { quote: 'sent' }, 'Change quote'],
+    ['accepted', { quote: 'sent', available: false }, null],
+  ] as const)('offers a job at %s holding %o: %s', async (stage, held, words) => {
     const home = emptyDeskHome();
     home.flow = home.flow.map((segment) =>
       segment.stage === 'chatting'
@@ -519,6 +520,7 @@ describe('a job’s card', () => {
       answers: desk({
         ...answer('deskHome', home),
         ...answer('jobSheet', sheet({ job: { ...work, stage } }), params),
+        ...startOf({ ...held, jobs: 'jobs' in held ? [] : [shelves] }),
       }),
     });
     await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
