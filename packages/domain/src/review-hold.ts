@@ -43,11 +43,18 @@ const AREA_WORDS = /\b(?:flooring|floorboards)\b/i;
 // One named tile or board is a repair: its price does not turn on the size of a floor or wall.
 const ONE_PIECE = /\b(?:a|one|single|1)\s+(?:[a-z-]+\s+){0,2}(?:tile|floorboard)\b/i;
 
-const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
+const DIGITS = String.raw`\d+(?:[.,]\d+)?`;
+// A video's words are written out as spoken, so a size may come with no digit in it.
+const NUMBER_WORD = String.raw`(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)`;
+const SPOKEN = String.raw`${NUMBER_WORD}(?:(?:\s+and\s+|[\s-]+)${NUMBER_WORD})*(?:\s+point(?:\s+(?:oh|nought|zero|${NUMBER_WORD}))+)?`;
+const NUMBER = String.raw`(?:(?:${DIGITS}|${SPOKEN})(?:\s+and\s+a\s+(?:half|quarter))?)`;
+// "A square metre" is a size; "a by two metres" is not, so these count only before an area unit.
+const AMOUNT = String.raw`(?:${NUMBER}|(?:half\s+)?an?|a\s+couple(?:\s+of)?)`;
 const LENGTH_UNIT = String.raw`(?:m|metres?|meters?|ft|feet|foot)`;
 const MEASUREMENTS: readonly RegExp[] = [
   new RegExp(String.raw`\b${NUMBER}\s*(?:m2|m²|sqm|sq\.?\s?(?:m|ft)|sqft)(?![a-z0-9])`, 'i'),
-  new RegExp(String.raw`\b${NUMBER}\s*square\s+(?:metres?|meters?|feet|foot)\b`, 'i'),
+  new RegExp(String.raw`\b${AMOUNT}\s*square\s+(?:metres?|meters?|feet|foot)\b`, 'i'),
+  new RegExp(String.raw`\b${AMOUNT}\s*(?:metres?|meters?|feet|foot)\s+squared\b`, 'i'),
   // Two sides, the second in metres or feet. Millimetres are left out: they size a tile, not a floor.
   new RegExp(
     String.raw`\b${NUMBER}\s*(?:${LENGTH_UNIT})?\s*(?:x|×|by)\s*${NUMBER}\s*${LENGTH_UNIT}(?![a-z0-9])`,

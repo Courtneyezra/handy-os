@@ -8,10 +8,13 @@
  * come off; he reads the changes, the time and his pay, and sends them to the customer, who is asked
  * as for any extra work (./job-progress). The operator prices it instead when Handy has no price in
  * time, when a check every quote gets holds it or it does not cover its costs, when nothing of the
- * job would be left, or when the handyman says twice that the reading is wrong. A job has one such
+ * job would be left, or when the handyman says twice that the reading is wrong. Handy never prices
+ * gas work: the operator has it as soon as it is read, and the handyman is told it needs a Gas Safe
+ * registered engineer. A job has one such
  * find open at a time. Whichever price is sent first stands.
  */
 import { randomUUID } from 'node:crypto';
+import { emergencyIn } from '@handy-os/agents';
 import {
   exceptionKey,
   FOUND_WORK_MAX_QUESTIONS,
@@ -33,7 +36,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseException, resolveException } from '@handy-os/desk';
+import { namesGasWork, raiseException, resolveException } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   decideHeldQuote,
@@ -82,6 +85,25 @@ const standingOf = (status: string): FoundWorkStanding =>
 
 const repliesOf = (row: Pick<ExtraRow, 'questions'>) =>
   row.questions.flatMap(({ question, answer }) => (answer === null ? [] : [{ question, answer }]));
+
+type Told = Pick<ExtraRow, 'description' | 'videoWords' | 'questions'>;
+
+/**
+ * What he typed, said on the video and answered. What the video only shows is left out: a boiler in
+ * the background of a kitchen is not work on it.
+ */
+const toldBy = (row: Told): string =>
+  [row.description, row.videoWords?.split(/\bShown:/)[0], ...repliesOf(row).map((reply) => reply.answer)]
+    .filter(Boolean)
+    .join('\n');
+
+/** The safety step for what he told of, when it is a gas smell or carbon monoxide. */
+function gasSafety(row: Told): string | undefined {
+  const emergency = emergencyIn(toldBy(row));
+  return emergency?.safety === 'gas' || emergency?.safety === 'carbon_monoxide'
+    ? emergency.advice
+    : undefined;
+}
 
 /**
  * Which asking of Handy this is. It changes with each correction and with the handyman's answers,
@@ -142,8 +164,33 @@ async function requireMedia(
   if (found.length !== new Set(ids).size) throw new JobCommandError('invalid');
 }
 
-/** Ask Handy for a price, and put the operator's clock on it. */
-async function askForPrice(scope: BusinessScope, extraWorkId: string, round: number, now: Date, key: string) {
+/** Gas work is the operator's, with no price of Handy's. Answers their card. */
+async function holdForGas(
+  scope: BusinessScope,
+  row: { id: string; jobId: string },
+  now: Date,
+  by: Actor = FOUND_WORK,
+) {
+  await setRow(scope, row.id, { status: 'held', benReason: 'gas' });
+  return askOperator(scope, row, 'gas', by, now);
+}
+
+/**
+ * Ask Handy for a price, and put the operator's clock on it. Where what he has told of names gas work,
+ * the operator is asked at once instead.
+ */
+async function askForPrice(
+  scope: BusinessScope,
+  row: Told & { id: string; jobId: string },
+  round: number,
+  now: Date,
+  key: string,
+): Promise<'pricing' | 'held'> {
+  if (namesGasWork(toldBy(row))) {
+    await holdForGas(scope, row, now);
+    return 'held';
+  }
+  const extraWorkId = row.id;
   await enqueueJob(
     scope,
     { type: 'extra.price', payload: { extraWorkId, round }, dedupeKey: `extra.price:${key}` },
@@ -159,6 +206,7 @@ async function askForPrice(scope: BusinessScope, extraWorkId: string, round: num
     },
     now,
   );
+  return 'pricing';
 }
 
 /** Put the find on the operator's queue, and message them at once. A card already up stays as it is. */
@@ -231,12 +279,13 @@ export async function reportFoundWork(
     await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
     await requireMedia(scope, input.jobId, 'extra_work_photo', photoIds);
     const extraWorkId = randomUUID();
+    const description = input.description?.trim() ?? '';
     await scope.tx.insert(extraWork).values({
       id: extraWorkId,
       businessId: scope.businessId,
       jobId: input.jobId,
       status: 'pricing',
-      description: input.description?.trim() ?? '',
+      description,
       videoId: input.videoId,
       photoIds,
       foundBy: input.byPartyId,
@@ -250,8 +299,8 @@ export async function reportFoundWork(
       idempotencyKey: `extra.work_found:${extraWorkId}`,
       jobId: input.jobId,
     });
-    await askForPrice(scope, extraWorkId, 0, now, `${extraWorkId}:0`);
-    return { extraWorkId, status: 'pricing' };
+    const told = { id: extraWorkId, jobId: input.jobId, description, videoWords: null, questions: [] };
+    return { extraWorkId, status: await askForPrice(scope, told, 0, now, `${extraWorkId}:0`) };
   });
 }
 
@@ -326,15 +375,19 @@ export async function foundWorkToPrice(
   };
 }
 
-/** Keep what Handy heard and saw on the video with the find: the record of what it priced from. */
+/**
+ * Keep what Handy heard and saw on the video with the find: the record of what it priced from. Where
+ * what he said is gas work, the operator is asked at once, and their card is answered.
+ */
 export async function recordVideoWords(
   db: Database,
   context: BusinessContext,
   input: { extraWorkId: string; round: number; words: string },
-): Promise<void> {
-  await withBusiness(db, context, async (scope) => {
+  now: Date = new Date(),
+): Promise<string | null> {
+  return withBusiness(db, context, async (scope) => {
     const row = await lockedFind(scope, input.extraWorkId);
-    if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.videoWords !== null) return;
+    if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.videoWords !== null) return null;
     await setRow(scope, row.id, { videoWords: input.words });
     await appendEvent(scope, {
       type: 'extra.video_read',
@@ -344,6 +397,24 @@ export async function recordVideoWords(
       idempotencyKey: `extra.video_read:${row.id}:${input.round}`,
       jobId: row.jobId,
     });
+    return namesGasWork(toldBy({ ...row, videoWords: input.words })) ? holdForGas(scope, row, now) : null;
+  });
+}
+
+/**
+ * Handy read gas work in a find whose words did not name it. The operator has it; null when this
+ * round no longer waits for a price.
+ */
+export async function recordFoundGas(
+  db: Database,
+  context: BusinessContext,
+  input: { extraWorkId: string; round: number },
+  now: Date = new Date(),
+): Promise<string | null> {
+  return withBusiness(db, context, async (scope) => {
+    const row = await lockedFind(scope, input.extraWorkId);
+    if (row?.status !== 'pricing' || roundOf(row) !== input.round) return null;
+    return holdForGas(scope, row, now);
   });
 }
 
@@ -373,6 +444,11 @@ export async function recordFoundPrice(
     if (row?.status !== 'pricing' || roundOf(row) !== input.round) return null;
     const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
     if (standing?.status !== 'approved') return null;
+    // Whatever words he used, a drafted line that names gas work is never priced.
+    if (input.lines.some((line) => namesGasWork(line.description))) {
+      await holdForGas(scope, row, now);
+      return 'held';
+    }
     const questions = (input.questions ?? []).slice(0, FOUND_WORK_MAX_QUESTIONS);
     if (questions.length && !row.questions.length) {
       await setRow(scope, row.id, {
@@ -456,13 +532,14 @@ export async function answerFoundQuestions(
   context: BusinessContext,
   input: { jobId: string; byPartyId: string; extraWorkId: string; answers: readonly string[] },
   now: Date = new Date(),
-): Promise<{ extraWorkId: string; status: 'pricing' }> {
+): Promise<{ extraWorkId: string; status: 'pricing' | 'held' }> {
   return withBusiness(db, context, async (scope) => {
     await onSite(scope, input.byPartyId, input.jobId);
     const row = await openExtra(scope, input.jobId);
     if (row?.id !== input.extraWorkId) throw new JobCommandError('out_of_order');
-    // The same answers sent twice find it being priced already.
+    // The same answers sent twice find it being priced already, or held for the gas they named.
     if (row.status === 'pricing' && repliesOf(row).length) return { extraWorkId: row.id, status: 'pricing' };
+    if (row.benReason === 'gas' && repliesOf(row).length) return { extraWorkId: row.id, status: 'held' };
     if (row.status !== 'asking') throw new JobCommandError('out_of_order');
     const answers = input.answers.map((answer) => answer.trim());
     if (answers.length !== row.questions.length || answers.some((answer) => !answer))
@@ -478,8 +555,8 @@ export async function answerFoundQuestions(
       jobId: input.jobId,
     });
     const round = roundOf({ ...row, questions });
-    await askForPrice(scope, row.id, round, now, `${row.id}:${round}`);
-    return { extraWorkId: row.id, status: 'pricing' };
+    const status = await askForPrice(scope, { ...row, questions }, round, now, `${row.id}:${round}`);
+    return { extraWorkId: row.id, status };
   });
 }
 
@@ -533,8 +610,8 @@ export async function sendFoundWork(
     if (offered === 'reassigned') {
       await setRow(scope, row.id, { ...UNPRICED, status: 'pricing' });
       await withdrawOfferWithin(scope, { versionId: row.quoteVersionId, byPartyId: input.byPartyId });
-      await askForPrice(scope, row.id, roundOf(row), now, `${row.id}:after:${row.quoteVersionId}`);
-      return { status: 'pricing' as const, extra: null };
+      const key = `${row.id}:after:${row.quoteVersionId}`;
+      return { status: await askForPrice(scope, row, roundOf(row), now, key), extra: null };
     }
     const proposed = (await openExtra(scope, input.jobId))!;
     return {
@@ -578,6 +655,13 @@ export async function correctFoundWork(
     await requireMedia(scope, input.jobId, 'extra_work_photo', again.photoIds);
     const actor = partyActor(input.byPartyId);
     if (row.corrections > 0) {
+      if (namesGasWork(toldBy({ ...row, ...again }))) {
+        // Handy's price comes off too: it is not to be sent for what is now gas work.
+        await setRow(scope, row.id, { ...UNPRICED, ...again, status: 'held' });
+        await withdrawOfferWithin(scope, { versionId: row.quoteVersionId, byPartyId: input.byPartyId });
+        await holdForGas(scope, row, now, actor);
+        return { extraWorkId: row.id, status: 'held' };
+      }
       await setRow(scope, row.id, { status: 'held', benReason: 'corrected', ...again });
       await askOperator(scope, row, 'corrected', actor, now);
       return { extraWorkId: row.id, status: 'held' };
@@ -595,8 +679,8 @@ export async function correctFoundWork(
       jobId: input.jobId,
     });
     const round = roundOf({ ...row, corrections });
-    await askForPrice(scope, row.id, round, now, `${row.id}:${round}`);
-    return { extraWorkId: row.id, status: 'pricing' };
+    const status = await askForPrice(scope, { ...row, ...again }, round, now, `${row.id}:${round}`);
+    return { extraWorkId: row.id, status };
   });
 }
 
@@ -779,6 +863,7 @@ const partsOf = (lines: readonly QuoteLineView[]) =>
       name: material.name,
       quantity: material.quantity,
       ...(material.skuCode ? { skuCode: material.skuCode } : {}),
+      ...(material.customerSupplies ? { customerSupplies: true as const } : {}),
     })),
   );
 
@@ -812,7 +897,11 @@ export async function extraWorkForHandyman(
         minutes: c.line.minutes,
       })),
       minutesChange: onSite(version.lines) - onSite(standing.lines),
-      parts: partsOf(done).map(({ name, quantity }) => ({ name, quantity })),
+      parts: partsOf(done).map(({ name, quantity, customerSupplies }) => ({
+        name,
+        quantity,
+        ...(customerSupplies ? { customerSupplies } : {}),
+      })),
       payChangePence: payOf(version, share) - payOf(standing, share),
     };
   }
@@ -825,6 +914,7 @@ export async function extraWorkForHandyman(
     photoCount: row.photoIds.length,
     ...(asked.length ? { questions: asked } : {}),
     withBen: row.benReason !== null,
+    ...(row.benReason === 'gas' ? { gas: { safety: gasSafety(row) } } : {}),
     canCorrect: status === 'checking' && row.corrections === 0,
     ...(priced ? { priced } : {}),
   };

@@ -206,6 +206,41 @@ describe('extra work on the day', () => {
     await waitFor(() => expect(bodyOf(calls, '/not-right')).toEqual({ extraWorkId: EXTRA_ID }));
   });
 
+  // The goal: "a part the handyman says he will supply is charged for and his check screen shows
+  // which parts the customer supplies".
+  it('marks the parts the customer supplies', async () => {
+    const priced = extraWork({}).priced!;
+    const parts = [
+      { name: 'Thermostatic radiator valve head, M30 x 1.5', quantity: 1, customerSupplies: true as const },
+      { name: 'PTFE tape, 12m roll', quantity: 1 },
+    ];
+    renderApp({ at, answers: answersWith(extraWork({ priced: { ...priced, parts } })) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    const [theirs, ours] = within(within(day).getByRole('list', { name: 'Parts' })).getAllByRole('listitem');
+    expect(theirs).toHaveTextContent('1 × Thermostatic radiator valve head, M30 x 1.5 · customer supplies');
+    expect(ours).not.toHaveTextContent('customer supplies');
+  });
+
+  // The goal: "the handyman is told it needs a Gas Safe registered engineer".
+  it('tells him gas work needs a Gas Safe registered engineer, with the safety step for a smell', async () => {
+    const safety = 'If you can smell gas, leave the house and ring 0800 111 999.';
+    const held = extraWork({
+      status: 'held',
+      withBen: true,
+      canCorrect: false,
+      priced: undefined,
+      gas: { safety },
+    });
+    renderApp({ at, answers: answersWith(held) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent('This needs a Gas Safe registered engineer');
+    expect(within(day).getByRole('alert')).toHaveTextContent(safety);
+    expect(day).toHaveTextContent('Handy does not price gas work. Ben has been told.');
+    expect(day).toHaveTextContent('Leave the gas work alone.');
+    expect(day).not.toHaveTextContent('Ben is checking it');
+    expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
+  });
+
   it.each([
     [{ status: 'pricing', withBen: false }, 'Handy is pricing it'],
     [{ status: 'pricing', withBen: true }, 'Ben is pricing it'],

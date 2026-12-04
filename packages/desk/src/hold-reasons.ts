@@ -92,6 +92,11 @@ export function regulatedLineFor(body: string): Extract<FixedLineKind, 'gas' | '
   return gas ? 'gas' : null;
 }
 
+/** True when the words name gas work, whatever else they name beside it. */
+export function namesGasWork(words: string): boolean {
+  return regulatedMatch(words.replace(new RegExp(RE_REGULATED_NOT_GAS.source, 'gi'), ' ')) !== null;
+}
+
 export function regulatedWithoutLine(reason: HoldException | null, body: string): string | null {
   if (reason !== 'regulated') return null;
   const line = regulatedLineFor(body);

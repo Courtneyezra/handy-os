@@ -1,0 +1,2 @@
+ALTER TABLE "extra_work" DROP CONSTRAINT "extra_work_ben_reason_check";--> statement-breakpoint
+ALTER TABLE "extra_work" ADD CONSTRAINT "extra_work_ben_reason_check" CHECK ("extra_work"."ben_reason" in ('no_price', 'checks', 'margin', 'corrected', 'gas'));
