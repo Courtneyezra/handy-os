@@ -605,6 +605,11 @@
 .fj-take:disabled {
   opacity: 0.6;
 }
+/* The days, their notes and the button stand taller than a claim's slide: the sheet takes more of the
+   picture there, so his pay stays whole above them on a small phone. */
+.fj-sheet[data-state='tall']:has(.fj-days) {
+  height: 94%;
+}
 
 /* Handing back is there to find, not to be pushed: outlined, where the claim's slide would be. */
 .fj-handback {
