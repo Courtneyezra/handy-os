@@ -45,19 +45,21 @@ const vet = (partyId: string, approved: boolean) =>
 it('tells the desk of Priority and Let us pick only while the customer’s page offers them', async () => {
   await vet(business.parties.contractor, false);
   const handyman = await addTestHandyman(t.db, business, {
-    skills: ['plumbing'],
+    skills: ['plumbing', 'carpentry'],
     days: [0, 1, 2, 3, 4, 5, 6],
     now: NOW,
   });
   await vet(handyman, true);
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
-    skills: ['plumbing'],
+    skills: ['plumbing', 'carpentry'],
     location: TEST_CENTRE,
   });
   const draft = await draftAgentQuote(t.db, business, {
     jobId,
     pricedForPartyId: handyman,
+    // The shared quote fixture's three jobs: a much smaller price cannot take 15% off labour and
+    // still clear the minimum profit, so its page would rightly hide Let us pick.
     lines: [
       {
         lineKey: 'tap',
@@ -68,9 +70,27 @@ it('tells the desk of Priority and Let us pick only while the customer’s page 
         confidence: 0.95,
         assumptions: [],
       },
+      {
+        lineKey: 'shelves',
+        description: 'Put up three shelves',
+        category: 'shelving',
+        minutes: 90,
+        materials: [],
+        confidence: 0.95,
+        assumptions: [],
+      },
+      {
+        lineKey: 'door',
+        description: 'Ease the sticking door',
+        category: 'door_fitting',
+        minutes: 45,
+        materials: [],
+        confidence: 0.95,
+        assumptions: [],
+      },
     ],
     openQuestions: [],
-    explanation: 'One small job.',
+    explanation: 'Three small jobs in one visit.',
     flexDays: {},
     attemptKey: `test:${jobId}`,
   });
@@ -82,7 +102,7 @@ it('tells the desk of Priority and Let us pick only while the customer’s page 
       scopeVersion: 1,
       modelConfident: true,
       note: null,
-      lineConfidences: [0.95],
+      lineConfidences: [0.95, 0.95, 0.95],
       openQuestionImpacts: [],
       by: BY,
       attemptKey: `test:${jobId}`,
