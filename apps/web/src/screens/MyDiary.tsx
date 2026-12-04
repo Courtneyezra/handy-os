@@ -36,6 +36,8 @@ const SAVE_AFTER_MS = 600;
 export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
 export const SHUTS_HELD = 'Handy is holding that time for a paid job.';
 export const HELD_MOVES = 'If you shut it, Handy moves the job to another day or handyman.';
+export const HELD_MOVES_EITHER =
+  'Either way, Handy moves the paid job waiting for a claim to another day or handyman. Your booked work stays if you keep it. Otherwise its customer is asked to pick another day.';
 export const MOVE_HELD = 'Shut it and move the job';
 export const WEEK_LAPSED =
   'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.';

@@ -1273,7 +1273,7 @@ export type StandingWeekState = (typeof STANDING_WEEK_STATES)[number];
 
 /**
  * Held for a paid flexible job nobody has picked: the handyman whose diary holds it may shut the time
- * too, with `clashes: 'move'`, and Handy moves the hold.
+ * too, and Handy moves the hold whichever he chooses for any other work there (`clashes`).
  * Absent on any other work.
  */
 const movableHold = z.literal(true).optional();
@@ -1386,7 +1386,8 @@ export const AvailabilityChangeRequest = z
      * it is not written: the answer names the work, for a person to choose. Whatever this says, a
      * handyman's own change is not written when it would shut a day held for a job nobody has claimed
      * (`to_claim`, `awaiting_payment`), or close its held half with a typed day's hours: only
-     * `diaries.manage` decides that. A `movable` hold is the exception: `move` saves it.
+     * `diaries.manage` decides that. A `movable` hold is the exception: `move` saves it, and so does
+     * `keep` where the change also shuts other work, which is kept while the hold still moves.
      */
     clashes: z.enum(['keep', 'move']).optional(),
   })
@@ -1414,8 +1415,8 @@ export type AvailabilityClash = z.infer<typeof AvailabilityClash>;
 /**
  * The answer to a diary change. `saved` false: nothing was written, because the change would shut a
  * day with Handy work on it (`clashes`) and did not say whether to keep or move it, or because that
- * work is a job nobody has claimed and the handyman asking may not shut its day, or may only with
- * `clashes: 'move'` (`movable`). `saved` true:
+ * work is a job nobody has claimed and the handyman asking may not shut its day, or may only by
+ * saying what to do (`movable`). `saved` true:
  * the change is written; `clashes` names the work it shut a day under, and was kept or sent to Ben.
  */
 export const AvailabilityChangeView = z.object({

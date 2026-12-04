@@ -203,10 +203,11 @@ tracker and the web form:
   handyman's own change that would close a day, or the half held, for a job nobody has claimed
   (paid, or still being paid for) is not saved: the panel lists that job as not theirs yet, says to
   ask Ben and offers only **Change nothing**. A paid flexible job nobody has picked is the exception
-  (`movable`): the panel says Handy moves the job to another day or handyman and offers **Shut it
-  and move the job** or **Change nothing**. Ben's panel keeps every choice and says what happens to
-  such a job instead: its day, or a flexible job's held place, moves where it can, or Ben has it as
-  paid with no date.
+  (`movable`): the panel says Handy moves the job to another day or handyman and offers **Shut it and
+  move the job** or **Change nothing**. Where that change also shuts booked work, it offers **Keep my
+  booked work** or **Ask the customer to pick a day** for that work, and says the held job moves
+  either way. Ben's panel keeps every choice and says what happens to such a job instead: its day, or
+  a flexible job's held place, moves where it can, or Ben has it as paid with no date.
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
   them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
   the days that are on, as they stand, in the name of whoever presses it. A day typed in by date

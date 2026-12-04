@@ -491,7 +491,8 @@ async function clashesOf(
  * says to keep the work or move it, nothing is written and the answer names the work. Moved, its
  * customer is sent the date picker (`booking.day_move`). A handyman can neither shut the day of a job
  * nobody has claimed nor close its held half with a typed day's hours: that is Ben's to decide. A
- * flexible job's held place is the exception: he may, saying to move it.
+ * flexible job's held place is the exception: he may shut it, and it moves under either choice, which
+ * is about his other work there. With no other work, `keep` has nothing to keep and nothing is written.
  */
 export async function changeHandymanAvailability(
   scope: BusinessScope,
@@ -538,11 +539,12 @@ export async function changeHandymanAvailability(
       );
   const work = [...shut, ...halved];
   const clashes = await titled(scope, work, unclaimed);
+  const others = work.some((item) => !unclaimed.has(item.bookingId));
   const notHis =
     !decides &&
     work.some((item) => {
       const hold = unclaimed.get(item.bookingId);
-      return hold && !(hold.movable && change.clashes === 'move');
+      return hold && !(hold.movable && (change.clashes === 'move' || (change.clashes === 'keep' && others)));
     });
   if (notHis || (clashes.length && !change.clashes))
     return { saved: false, clashes, diary: await viewOf(scope, owner, now) };
@@ -557,8 +559,11 @@ export async function changeHandymanAvailability(
   // Moving it is the customer's choice of day: she is sent the date picker by itself, and the
   // handyman is told (ruling 252, the founder's decision of 18 Nov 2026). Ben has it only when no link can go.
   // A later extra-work visit has no picker of its own, so a shut one is Ben's to move.
-  if (change.clashes === 'move')
-    for (const item of work)
+  if (change.clashes)
+    // A handyman's `keep` got this far only with every unclaimed hold here one that moves.
+    for (const item of work.filter(
+      (item) => change.clashes === 'move' || (!decides && unclaimed.has(item.bookingId)),
+    ))
       if (item.extraWorkId)
         await raiseDateClash(scope, { jobId: item.jobId, bookingId: item.extraWorkId, by, at: now });
       else

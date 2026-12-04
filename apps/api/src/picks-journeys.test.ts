@@ -2343,6 +2343,38 @@ describe('a paid instant job keeps its day', () => {
       expect(job.toHer()).toHaveLength(told);
     }, 300_000);
 
+    // Review finding on this change: booked work shut along with the held job keeps its two usual
+    // choices, and the held job moves under either.
+    it('keeps the holder’s booked job and moves only the held one when they shut a day with both', async () => {
+      const KEPT = '2026-12-02';
+      const SPARE = '2026-12-03';
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      const notDays = everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT && day !== SPARE);
+      await job.pay(await job.book({ ...FLEXIBLE, notDays }));
+      await job.runQueue();
+      const other = await anotherJob(job.app);
+      await job.pay(await other.book({ ...HER_CHOICE, day: KEPT, slot: 'pm' }));
+      await job.runQueue();
+      const booked = [expect.objectContaining({ who: 'Dev', status: 'confirmed', day: KEPT, slot: 'pm' })];
+      expect(await placesOf(other.jobId)).toEqual(booked);
+
+      const off = { day: KEPT, isAvailable: false };
+      expect(await job.changeOwnDiary('Dev', { days: [off], clashes: 'keep' })).toMatchObject({
+        saved: true,
+      });
+      await job.runQueue();
+      expect((await placesOf(job.jobId)).filter((place) => place.status === 'held')).toEqual([
+        expect.objectContaining({ who: 'Dev', day: SPARE }),
+      ]);
+      expect(await placesOf(other.jobId)).toEqual(booked);
+      expect(
+        await t.admin(
+          `select payload->>'jobId' as job from queue.jobs where business_id = $1 and type = 'booking.day_move'`,
+          [business.businessId],
+        ),
+      ).toEqual([{ job: job.jobId }]);
+    }, 300_000);
+
     it('says no handyman is free when she crosses out every day he could be held on', async () => {
       const job = await herJob({ drafted: true });
       const response = await job.book({ ...FLEXIBLE, notDays: everyDay('2026-11-25', DONE_BY) });

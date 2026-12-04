@@ -391,6 +391,50 @@ describe('his own working days', () => {
     });
   });
 
+  // Review finding on this change: booked work shut along with a held flexible job keeps its two
+  // usual choices.
+  it.each([
+    ['Keep my booked work', 'keep'],
+    ['Ask the customer to pick a day', 'move'],
+  ] as const)('on a day with booked work and a held flexible job, offers %s', async (button, clashes) => {
+    const clash = { title: 'Fit a curtain pole', day: '2026-10-12', slot: 'am' as const };
+    const asks = {
+      saved: false,
+      clashes: [
+        { ...clash, jobId: '00000000-0000-4000-8000-000000000921', status: 'confirmed' as const },
+        {
+          ...clash,
+          jobId: '00000000-0000-4000-8000-000000000922',
+          slot: 'pm' as const,
+          status: 'to_claim' as const,
+          movable: true as const,
+        },
+      ],
+      diary: own(confirmed),
+    };
+    const live = { ...mine(), ...answer('setHandymanAvailability', asks, { partyId: ME }) };
+    const { calls } = renderApp({ at: '/days', answers: live });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, morning' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Mon 12 Oct, afternoon' }));
+
+    const sheet = await screen.findByRole('group', { name: 'Handy work on those days' });
+    expect(sheet).toHaveTextContent(
+      'Either way, Handy moves the paid job waiting for a claim to another day or handyman. Your booked work stays if you keep it. Otherwise its customer is asked to pick another day.',
+    );
+    expect(
+      within(sheet)
+        .getAllByRole('button')
+        .map((choice) => choice.textContent),
+    ).toEqual(['Keep my booked work', 'Ask the customer to pick a day', 'Change nothing']);
+    await userEvent.click(within(sheet).getByRole('button', { name: button }));
+    expect(calls.filter((call) => call.method === 'POST' && call.path === OWN).at(-1)?.body).toEqual({
+      days: [{ day: '2026-10-12', isAvailable: false }],
+      clashes,
+    });
+  });
+
   it('shows lapsed usual days as off, says how to open them, and a tap opens his usual hours', async () => {
     const lapsed = own({
       ...confirmed,

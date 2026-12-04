@@ -22,7 +22,7 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { HELD_MOVES, MOVE_HELD, SHUTS_HELD, SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
+import { HELD_MOVES, HELD_MOVES_EITHER, MOVE_HELD, SHUTS_HELD, SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 import { visitsOf } from './WeekStrip';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
@@ -97,7 +97,8 @@ interface Pending {
  * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
  * silent). `choice` is that question, while it is open. A handyman shutting a day held for a job
  * nobody has claimed has no choice to make: the job is named as not theirs and they ask Ben. A
- * flexible job's held place (`movable`) he may shut, only by moving it.
+ * flexible job's held place (`movable`) he may shut: it moves, and any booked work shut with it keeps
+ * the two usual choices.
  */
 function useDiaryChange(
   partyId: string,
@@ -121,7 +122,8 @@ function useDiaryChange(
   const clashes = pending?.clashes ?? [];
   const unclaimed = clashes.filter((clash) => UNCLAIMED[clash.status]);
   const askBen = keeper === 'self' && unclaimed.some((clash) => !clash.movable);
-  const mustMove = keeper === 'self' && unclaimed.length > 0 && !askBen;
+  const movesHeld = keeper === 'self' && unclaimed.length > 0 && !askBen;
+  const mustMove = movesHeld && unclaimed.length === clashes.length;
   const onlyHeld = unclaimed.length === clashes.length && unclaimed.every((clash) => clash.movable);
   const standingOf = ({ status }: AvailabilityClash) => {
     const job = UNCLAIMED[status];
@@ -129,15 +131,14 @@ function useDiaryChange(
     return keeper === 'self' ? `${job.mark}, not yours yet` : job.mark;
   };
   const moveWords = () => {
-    if (!unclaimed.length)
-      return keeper === 'self' ? 'Ask the customer to pick a day' : 'Move it to another day';
+    if (keeper === 'self') return mustMove ? MOVE_HELD : 'Ask the customer to pick a day';
+    if (!unclaimed.length) return 'Move it to another day';
     if (unclaimed.length < clashes.length) return 'Move the work';
-    if (keeper === 'self') return MOVE_HELD;
     return onlyHeld ? 'Move the held job' : 'Pass it to another handyman';
   };
   const heading = () => {
     if (askBen) return SHUTS_WORK;
-    return keeper === 'self' && onlyHeld ? SHUTS_HELD : 'That shuts a day with Handy work on it.';
+    return mustMove ? SHUTS_HELD : 'That shuts a day with Handy work on it.';
   };
   const shutWords = [
     ...new Set(unclaimed.map((clash) => (clash.movable ? MOVES_FLEXIBLE : UNCLAIMED[clash.status]!.shut))),
@@ -161,7 +162,7 @@ function useDiaryChange(
         ))}
       </ul>
       {keeper === 'desk' && shutWords.map((words) => <p key={words}>{words}</p>)}
-      {mustMove && <p>{HELD_MOVES}</p>}
+      {movesHeld && <p>{mustMove ? HELD_MOVES : HELD_MOVES_EITHER}</p>}
       <div className="hs-row">
         {!askBen && (
           <>
@@ -171,7 +172,7 @@ function useDiaryChange(
                 disabled={save.isPending}
                 onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
               >
-                Keep the Handy job
+                {movesHeld ? 'Keep my booked work' : 'Keep the Handy job'}
               </Button>
             )}
             <Button
