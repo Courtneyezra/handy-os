@@ -139,7 +139,6 @@ describe('extra work on the day', () => {
   it('shows the changes, the time and his pay, and sends it to the customer on one tap', async () => {
     const { calls } = renderApp({ at, answers: answersWith(extraWork({})) });
     const day = await screen.findByRole('region', { name: 'On the day' });
-    expect(within(day).getByRole('heading', { name: 'Refix two curtain rails' })).toBeVisible();
     const changes = within(day).getByRole('list', { name: 'What changes' });
     expect(changes).toHaveTextContent('Add · Refix two curtain rails · 2h');
     expect(changes).toHaveTextContent('Take off · Put up three shelves');

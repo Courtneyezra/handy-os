@@ -647,7 +647,7 @@ describe('the customer’s quote', () => {
     ]);
     const extra = await screen.findByRole('region', { name: 'Extra work' });
     expect(within(extra).getByRole('heading', { name: 'Sam suggests a change to the work' })).toBeVisible();
-    expect(extra).toHaveTextContent('£25 less');
+    expect(extra).toHaveTextContent('less £25');
     const changes = within(extra).getByRole('list', { name: 'What changes' });
     expect(changes).toHaveTextContent(
       'Changed · Replace the kitchen tap, instead of Fix the dripping tap+£86',

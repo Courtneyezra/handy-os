@@ -236,7 +236,6 @@ function Priced({ priced }: { priced: NonNullable<JobSheetExtraWork['priced']> }
   const more = priced.payChangePence >= 0;
   return (
     <>
-      <h3>{priced.title}</h3>
       <ul aria-label="What changes" className="hs-stack">
         {priced.changes.map((change, index) => (
           <li key={index}>

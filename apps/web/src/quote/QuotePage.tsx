@@ -901,7 +901,7 @@ function Changes({ changes }: { changes: readonly ShownChange[] }) {
             <b>{CHANGE_WORDS[change.change]}</b> · {change.title}
             {change.was && change.was !== change.title ? `, instead of ${change.was}` : ''}
           </span>
-          <span>
+          <span className="hs-amount">
             {change.pricePence < 0 ? '−' : '+'}
             {pounds(Math.abs(change.pricePence))}
           </span>
@@ -980,8 +980,9 @@ function ExtraWork({
           {name} {altered ? 'suggests a change to the work' : 'has found something extra'}
         </h2>
         <p>
-          {altered ? 'Change to the work' : 'Extra work'}: {extra.title}, {priceChange(extra.pricePence)}. He
-          is at yours now. Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
+          {/* A change is named line by line under the video, so only added work is summed up here. */}
+          {altered ? '' : `Extra work: ${extra.title}, ${priceChange(extra.pricePence)}. `}He is at yours now.
+          Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
           {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
         </p>
         {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}

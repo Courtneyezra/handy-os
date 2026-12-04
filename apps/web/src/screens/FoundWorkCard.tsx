@@ -70,7 +70,7 @@ export function FoundWorkFacts({ item }: { item: FoundWork }) {
             </li>
           ))}
           {item.removeLineKeys.map((key) => (
-            <li key={key}>Take off {agreedTitle(item, key)}</li>
+            <li key={key}>Take off: {agreedTitle(item, key)}</li>
           ))}
         </ul>
       )}
@@ -165,17 +165,17 @@ export function FoundWorkPrice({ item }: { item: FoundWork }) {
               <legend>Work{nth}</legend>
               {item.agreed.length > 0 && (
                 <label className="hs-stack">
-                  New work, or a change{nth}
+                  What it replaces{nth}
                   <select
                     value={line.replaces}
                     disabled={line.removed}
                     onChange={(event) => change(index, { replaces: event.target.value })}
                     className="hs-field"
                   >
-                    <option value="">New work</option>
+                    <option value="">Nothing: it is new work</option>
                     {item.agreed.map((agreed) => (
                       <option key={agreed.lineKey} value={agreed.lineKey}>
-                        Instead of {agreed.title}
+                        {agreed.title}
                       </option>
                     ))}
                   </select>

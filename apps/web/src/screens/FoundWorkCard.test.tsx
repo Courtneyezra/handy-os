@@ -141,10 +141,10 @@ describe('extra work for Ben', () => {
   it('sends a line that redoes agreed work, and the agreed work to take off', async () => {
     const { calls } = await open({ ...found, removeLineKeys: ['line_2'] });
     expect(screen.getByRole('list', { name: 'Handy’s estimate' })).toHaveTextContent(
-      'Take off Put up three shelves',
+      'Take off: Put up three shelves',
     );
     expect(screen.getByRole('checkbox', { name: 'Put up three shelves, £111.00' })).toBeChecked();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'New work, or a change' }), 'line_1');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What it replaces' }), 'line_1');
     expect(screen.getByRole('checkbox', { name: 'Fix the dripping kitchen tap, £93.00' })).toBeDisabled();
     await userEvent.click(send());
     await waitFor(() => expect(sent(calls)).toBeDefined());
