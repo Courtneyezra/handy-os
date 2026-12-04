@@ -2210,4 +2210,13 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* Beside the card's two buttons a customer's name and town wrap word by word. */
+  .hs-bens-desk .hq-card .hb-card-meta {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .hs-bens-desk .hq-card .hb-card-meta > .hb-mono {
+    flex-basis: 100%;
+    order: 1;
+  }
 }
