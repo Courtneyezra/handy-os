@@ -8,6 +8,7 @@
  */
 import type { ApiResponse, JobStage, ManualQuoteJob } from '@handy-os/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIVE_REFRESH_MS } from '../api/hooks';
@@ -515,6 +516,7 @@ describe('a job’s card', () => {
           }
         : segment,
     );
+    const mounted = vi.spyOn(QueryClient.prototype, 'mount');
     renderApp({
       at: '/desk',
       answers: desk({
@@ -523,12 +525,18 @@ describe('a job’s card', () => {
         ...startOf({ ...held, jobs: 'jobs' in held ? [] : [shelves] }),
       }),
     });
+    const queries = mounted.mock.contexts.at(-1) as QueryClient;
+    mounted.mockRestore();
     await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
     await userEvent.click(screen.getByRole('button', { name: /Hang two shelves/ }));
     const note = await screen.findByRole('region', { name: 'Job' });
-    // The card has its job once its stage is read.
     await within(note).findByText('The job');
     if (!words) {
+      // No link is also what the card shows before the quote's own reading arrives, and its arrival
+      // changes nothing on screen, so the app's query cache is where it shows.
+      await waitFor(() =>
+        expect(queries.getQueryState(['deskManualQuote', { jobId: work.jobId }])?.status).toBe('success'),
+      );
       expect(within(note).queryByRole('link', { name: /quote/i })).not.toBeInTheDocument();
       return;
     }
