@@ -649,7 +649,9 @@ export const WHICH_JOB_ANSWER_WAIT_MS = 24 * 60 * 60 * 1000;
 /**
  * The holds still Ben's: one the desk has asked the customer about (the which-job question went
  * after it) waits for their answer, which files it, for a day before it reaches his desk (ruling
- * 277). A message acknowledged for an escalation was never asked about and is his at once.
+ * 277). A message acknowledged for an escalation was never asked about and is his at once. So is one
+ * that needs a scope review: it closes quotes and only a person can end it, so no answer of the
+ * customer's, nor Ben's own placing of it, may leave it off his desk.
  */
 async function waitingOnTheCustomer<H extends { turnId: string; since: string }>(
   scope: BusinessScope,
@@ -658,7 +660,10 @@ async function waitingOnTheCustomer<H extends { turnId: string; since: string }>
 ): Promise<H[]> {
   const kept: H[] = [];
   for (const hold of holds) {
-    if (now.getTime() - Date.parse(hold.since) >= WHICH_JOB_ANSWER_WAIT_MS) {
+    if (
+      now.getTime() - Date.parse(hold.since) >= WHICH_JOB_ANSWER_WAIT_MS ||
+      (await readHeldTurn(scope, hold.turnId))?.materialReviewRequired
+    ) {
       kept.push(hold);
       continue;
     }
