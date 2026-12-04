@@ -47,9 +47,22 @@ export function ChatWriter({
   // Kept while the same words are retried, so a send whose answer was lost does not go twice.
   const requestId = useRef<string>(crypto.randomUUID());
   const box = useRef<HTMLTextAreaElement>(null);
+  const lastReady = useRef('');
   const change = (next: string) => {
     requestId.current = crypto.randomUUID();
     setWords(next);
+  };
+
+  // His own words stay. Ready words he has not touched give way to the new ones, so a second press
+  // does not say the same thing twice.
+  const addReady = (made: string) => {
+    const previous = lastReady.current;
+    lastReady.current = made;
+    requestId.current = crypto.randomUUID();
+    setWords((current) => {
+      const own = (previous ? current.replace(previous, '') : current).trim();
+      return own ? `${own}\n\n${made}` : made;
+    });
   };
 
   useEffect(() => {
@@ -61,7 +74,7 @@ export function ChatWriter({
       .mutateAsync({ purpose: asked.purpose })
       .then((answer) => {
         const made = answer as DeskReadyWords;
-        if (made.words) change(made.words);
+        if (made.words) addReady(made.words);
         else setLine({ text: made.why ?? 'No words could be made ready.', failed: true });
       })
       .catch(() => setLine({ text: 'The words could not be made ready. Type your own.', failed: true }));

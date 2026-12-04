@@ -66,6 +66,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  The day is booked as an ordinary one: a Let us pick or Priority claim keeps its terms as sold, for the
+  founder's counts, and the picked day gets a claim without them.
   Proved by the picks journeys and the quote page's tests.
 - **Priority is a faster Handy's price** (the founder's ruling): the customer picks no day. Every
   open place in its reach is tried, soonest first (`priorityPlaces`, @handy-os/quoting), and the

@@ -7,11 +7,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { receiveMessage } from '@handy-os/comms';
+import { receiveMessage, sendMessage } from '@handy-os/comms';
+import { createCaseFile, loadCaseFile } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  partyActor,
   ConversationThreadView,
   DeskReadyWords,
   DeskSendResult,
@@ -30,7 +33,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin, recordOptOut } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
@@ -170,13 +173,13 @@ const readyWords = async (jobId: string, purpose: DeskReadyPurpose) => {
   return DeskReadyWords.parse(await response.json());
 };
 
-/** She writes on WhatsApp, which opens her 24-hour window; the conversation it is on. */
-async function customerWrites(customer: string): Promise<string> {
+/** She writes, on WhatsApp unless said, which opens her 24-hour window; the conversation it is on. */
+async function customerWrites(customer: string, channel: 'whatsapp' | 'sms' = 'whatsapp'): Promise<string> {
   const arrived = await receiveMessage(
     t.db,
     seeded.first,
     {
-      channel: 'whatsapp',
+      channel,
       from: HER_PHONE,
       to: seeded.first.businessPhone,
       body: 'Morning, just checking you still have me down.',
@@ -204,6 +207,29 @@ const send = async (conversationId: string, body: unknown) => {
   return DeskSendResult.parse(await response.json());
 };
 const toHer = () => providers.messaging.sent.filter((wire) => wire.to === HER_PHONE).map((wire) => wire.body);
+
+/** The desk's record of the job's conversation, whose last message from her it holds is days old. */
+async function olderCase(job: { jobId: string; customer: string }, conversationId: string) {
+  const { file } = openConversation(
+    {
+      personId: job.customer,
+      address: HER_PHONE,
+      text: 'Can you fit a shelf?',
+      at: minutesOn(-3 * 24 * 60).toISOString(),
+    },
+    { newId: () => randomUUID() },
+  );
+  await withBusiness(t.db, seeded.first, (scope) =>
+    createCaseFile(scope, { file, conversationId, partyId: job.customer, jobId: job.jobId, by: TEST }),
+  );
+  return file.id;
+}
+const caseOf = async (id: string) =>
+  (await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, id)))!.file;
+const alsoReachedBy = (partyId: string, address: { kind: 'email' | 'phone_e164'; value: string }) =>
+  withBusiness(t.db, seeded.first, (scope) =>
+    addIdentifier(scope, { partyId, address, source: 'test', by: TEST }),
+  );
 
 describe('Ben’s own words', () => {
   it('go once by WhatsApp inside her window, as typed and unchecked', async () => {
@@ -238,6 +264,128 @@ describe('Ben’s own words', () => {
       explanation: why,
     });
     expect(toHer()).not.toContain('Are you still about?');
+  });
+
+  // Review finding on this change: the desk's record of one job holds only its own messages.
+  it('go by WhatsApp when she wrote today, though the job’s desk record is days old, and are kept on it', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const caseId = await olderCase(job, conversationId);
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'whatsapp', blocked: null });
+
+    const press = { words: 'See you Friday.', requestId: randomUUID(), jobId: job.jobId };
+    expect(await send(conversationId, press)).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    const kept = async () => (await caseOf(caseId)).turns.filter((turn) => turn.body === press.words);
+    expect(await kept()).toEqual([expect.objectContaining({ direction: 'outbound' })]);
+    expect(await send(conversationId, press)).toMatchObject({ outcome: 'sent' });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  // Review finding on this change: a send that went and was lost before the record was written.
+  it('reach the desk record when a send that went without being recorded is pressed again', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const caseId = await olderCase(job, conversationId);
+    const press = { words: 'I have your key.', requestId: randomUUID(), jobId: job.jobId };
+    const operator = partyActor(seeded.first.parties.operator);
+    const gone = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        sender: 'desk.human_reply',
+        approver: operator,
+        toPartyId: job.customer,
+        channel: 'whatsapp',
+        body: press.words,
+        idempotencyKey: `desk.human_reply:desk:${conversationId}:${press.requestId}`,
+        jobId: job.jobId,
+      },
+      { providers, now: () => clock },
+    );
+    expect(gone.outcome).toBe('sent');
+
+    expect(await send(conversationId, press)).toMatchObject({ outcome: 'sent' });
+    expect((await caseOf(caseId)).turns.filter((turn) => turn.body === press.words)).toHaveLength(1);
+    expect(toHer().filter((body) => body === press.words)).toHaveLength(1);
+  });
+
+  it('go by email once her WhatsApp window has shut, where there is an address', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await olderCase(job, conversationId);
+    await alsoReachedBy(job.customer, { kind: 'email', value: 'cara@example.invalid' });
+    clock = minutesOn(25 * 60);
+
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'email', blocked: null });
+    expect(
+      await send(conversationId, {
+        words: 'Still on for Friday?',
+        requestId: randomUUID(),
+        jobId: job.jobId,
+      }),
+    ).toMatchObject({ outcome: 'sent', channel: 'email' });
+  });
+
+  it('never go as a text to someone who has only texted', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer, 'sms');
+    const why = 'A text cannot carry your own words. Cara has not written on WhatsApp.';
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: null, blocked: why });
+    expect(await send(conversationId, { words: 'Hello', requestId: randomUUID() })).toEqual({
+      outcome: 'blocked',
+      explanation: why,
+    });
+    expect(toHer()).not.toContain('Hello');
+  });
+
+  // Review finding on this change: the lines have to read where no name is on record.
+  it('say why in words that read without a name', async () => {
+    const arrived = await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'sms',
+        from: '+447700900643',
+        to: seeded.first.businessPhone,
+        body: 'Do you fit shelves?',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => clock },
+    );
+    expect(arrived.outcome).toBe('recorded');
+    const [row] = await t.admin<{ id: string }>(
+      `select c.id from conversations c join party_identifiers i on i.party_id = c.party_id
+        where i.value = '+447700900643'`,
+    );
+    const unnamed = await desk(API_ROUTES.deskWriting.path.replace(':conversationId', row!.id));
+    expect(DeskWritingView.parse(await unnamed.json()).blocked).toBe(
+      'A text cannot carry your own words. The customer has not written on WhatsApp.',
+    );
+  });
+
+  it('are not sent to someone who asked for no contact at all', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const identifierId = await alsoReachedBy(job.customer, { kind: 'email', value: 'cara@example.invalid' });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, { identifierId, partyId: job.customer, scope: 'all', by: TEST }),
+    );
+    expect((await writing(conversationId, job.jobId)).blocked).toBe(
+      'Cara asked not to be contacted, so nothing can be sent.',
+    );
+  });
+
+  // Review finding on this change: the refusal has to say what is wrong with his words.
+  it('say that the words carry someone else’s number when that is why they are held', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await alsoReachedBy(job.handyman, { kind: 'phone_e164', value: '+447700900642' });
+    expect(
+      await send(conversationId, { words: 'Ring Sam on 07700 900642.', requestId: randomUUID() }),
+    ).toEqual({
+      outcome: 'blocked',
+      explanation: 'Your words carry someone else’s phone number or email address, so nothing was sent.',
+    });
   });
 
   it('are refused to someone who may not reply from the desk', async () => {

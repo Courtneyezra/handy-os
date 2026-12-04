@@ -770,7 +770,8 @@ function CustomerCard({
   const [writing, setWriting] = useState<Asked>();
   const writeJob = target.jobId ?? customer?.jobs[0]?.jobId;
   const thread = useRoute('deskJobThread', { jobId: writeJob ?? '' }, { enabled: !!writeJob });
-  const conversationId = writeJob ? thread.data?.conversationId : target.conversationId;
+  // The first job only finds their conversation: his words are filed on a job only where one is named.
+  const conversationId = (target.jobId ? undefined : target.conversationId) ?? thread.data?.conversationId;
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
@@ -801,7 +802,7 @@ function CustomerCard({
         !conversationId ? undefined : writing ? (
           <ChatWriter
             conversationId={conversationId}
-            jobId={writeJob}
+            jobId={target.jobId}
             name={name.split(' ')[0]!}
             asked={writing}
             onBack={() => setWriting(undefined)}
@@ -815,12 +816,12 @@ function CustomerCard({
       focus={focus}
       onClose={onClose}
     >
-      {writing && writeJob && (
+      {writing && target.jobId && (
         <Part title="Conversation">
-          <LastMessages jobId={writeJob} />
+          <LastMessages jobId={target.jobId} />
         </Part>
       )}
-      {writing && !writeJob && conversationId && <ConversationThread conversationId={conversationId} />}
+      {writing && !target.jobId && conversationId && <ConversationThread conversationId={conversationId} />}
       {!customer ? (
         <p className="dk-quiet">
           {found.isError ? 'This customer could not be loaded.' : 'Loading the customer'}

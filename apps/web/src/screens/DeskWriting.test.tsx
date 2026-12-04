@@ -4,7 +4,12 @@
  * the chat, a button that asks the customer something puts the words ready, nothing goes until he
  * presses Send, and a card rings only from a phone.
  */
-import { API_ROUTES, type ExceptionItem, type ConversationThreadView } from '@handy-os/contracts';
+import {
+  API_ROUTES,
+  type ConversationThreadView,
+  type ExceptionItem,
+  type PipelineCard,
+} from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -156,6 +161,70 @@ describe('Ben writes to a customer from a card', () => {
     const ids = sends(calls).map((body) => (body as { requestId: string }).requestId);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  // Review finding on this change: ready words took the place of what he had typed.
+  it('keeps his typed words when a card button puts words ready, and says them once however often pressed', async () => {
+    const { calls } = open([noDay]);
+    const card = await needs();
+    await userEvent.click(within(card).getByRole('button', { name: 'Chat' }));
+    const words = await box(await chat());
+    await userEvent.type(words, 'Sorry for the wait.');
+    const ready = `Sorry for the wait.\n\n${PICK}`;
+    for (const press of [1, 2]) {
+      await userEvent.click(within(card).getByRole('button', { name: 'Ask Priya to pick' }));
+      await expect.poll(() => calls.filter((call) => call.path.endsWith('/ready-words')).length).toBe(press);
+      await expect.poll(() => words.value).toBe(ready);
+    }
+  });
+
+  // Review finding on this change: words typed on a customer's history were filed on their first job.
+  it('files words written from a customer’s history on no job, since the page names none', async () => {
+    const caller = uuid(600);
+    const tile: PipelineCard = {
+      key: 'call:one',
+      place: 'calls',
+      jobId: null,
+      callerPartyId: caller,
+      exceptionId: null,
+      title: 'New caller',
+      district: null,
+      holder: null,
+      standing: 'missed_call',
+      since: minutesAgo(12),
+      bookedDay: null,
+      slot: null,
+      hold: null,
+    };
+    const { calls } = open(
+      [],
+      {
+        ...answer('deskHome', emptyDeskHome({ pipeline: [tile] })),
+        ...answer(
+          'deskCustomer',
+          {
+            partyId: caller,
+            name: 'Priya Example',
+            contact: [],
+            jobs: [
+              { jobId: JOB, title: 'Repair the garden fence', stage: 'accepted', createdAt: minutesAgo(900) },
+            ],
+            timeline: [],
+          },
+          { partyId: caller },
+        ),
+        [WRITING.split('?')[0]!]: { channel: 'whatsapp', blocked: null },
+      },
+      '/desk/pipeline',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /New caller/ }));
+    const card = await screen.findByRole('region', { name: 'Customer' });
+    await userEvent.click(await within(card).findByRole('button', { name: 'Write to Priya' }));
+    await userEvent.type(await box(card), 'Sorry we missed you.');
+    await userEvent.click(within(card).getByRole('button', { name: 'Send' }));
+    await expect
+      .poll(() => sends(calls))
+      .toEqual([{ words: 'Sorry we missed you.', requestId: expect.any(String) }]);
   });
 
   it('asks a customer to confirm from the unhappy finish card, with the words and their page ready', async () => {

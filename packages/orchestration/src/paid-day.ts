@@ -6,8 +6,9 @@
  * customer picks, so it offers every eligible handyman's days and books through its claim, as a
  * payment would have (`./picks`).
  */
-import { exceptionKey, type Actor, type DiarySlot } from '@handy-os/contracts';
-import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { randomUUID } from 'node:crypto';
+import { exceptionKey, isUuid, type Actor, type DiarySlot } from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { openException, resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   confirmBooking,
@@ -31,7 +32,7 @@ import {
   setClaim,
 } from './picks';
 
-const { bookings, jobClaims } = schema;
+const { bookings, jobClaims, jobs } = schema;
 
 export class PaidDayUnavailableError extends Error {
   constructor(readonly jobId: string) {
@@ -69,8 +70,54 @@ async function soldTerms(scope: BusinessScope, jobId: string) {
   };
 }
 
+/**
+ * The claim the day she picked is booked through. A sale made with no day lets its day move while it
+ * waits for a handyman; a day she picked is hers, so it goes on a claim without those terms. The
+ * sale's own claim keeps them, and is still counted as it was sold.
+ */
+async function claimForPickedDay(
+  scope: BusinessScope,
+  sold: typeof jobClaims.$inferSelect,
+  { day, slot }: { day: string; slot: DiarySlot },
+  by: Actor,
+  now: Date,
+) {
+  if (!sold.flexThrough && !sold.priorityThrough)
+    return setClaim(scope, sold, { day, slot, closedAt: null }, by, now);
+  const id = randomUUID();
+  const [claim] = await scope.tx
+    .insert(jobClaims)
+    .values({
+      id,
+      businessId: scope.businessId,
+      jobId: sold.jobId,
+      status: 'cancelled',
+      day,
+      slot,
+      minutes: sold.minutes,
+      checkoutId: sold.checkoutId,
+      earlyStartRequest: sold.earlyStartRequest,
+      createdAt: now,
+    })
+    .returning();
+  await appendEvent(scope, {
+    type: 'job_claim.opened',
+    actor: by,
+    subjectId: id,
+    payload: { jobId: sold.jobId, urgent: false, status: 'cancelled' },
+    idempotencyKey: `job_claim.opened:${id}`,
+    occurredAt: now,
+    jobId: sold.jobId,
+  });
+  return claim!;
+}
+
 async function waiting(scope: BusinessScope, jobId: string, now: Date) {
-  const job = await lockJob(scope, jobId);
+  if (!isUuid(jobId)) return null;
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job || job.closedAt || job.stage !== 'accepted') return null;
   if (!(await openException(scope, exceptionKey.paidWithoutDate(jobId)))) return null;
   if (await liveClaimOf(scope, jobId)) return null;
@@ -113,6 +160,8 @@ export async function pickPaidDay(
   now: Date,
 ): Promise<{ outcome: 'booked' | 'already'; bookingId: string }> {
   const { jobId, day, slot, by } = input;
+  // Only the booking holds the job's row: a page read must not queue behind bookings.
+  await lockJob(scope, jobId);
   const open = await waiting(scope, jobId, now);
   if (!open) {
     const standing = await loadJobBooking(scope, jobId);
@@ -125,7 +174,7 @@ export async function pickPaidDay(
 
   const { claim, lead, minutes, earlyStartRequest } = open;
   if (claim) {
-    const picked = await setClaim(scope, claim, { day, slot, closedAt: null }, by, now);
+    const picked = await claimForPickedDay(scope, claim, { day, slot }, by, now);
     if (lead) {
       const bookingId = await bookForLead(scope, picked, lead, now);
       if (!bookingId) throw new SlotUnavailableError(day, slot);

@@ -31,7 +31,8 @@ customer reply since its source turn prevents sending and leaves the card open. 
 `readDeskWriting` and `sendDeskMessage` (`src/desk-writing.ts`) are Ben's box under a customer's
 chat. His words go through `sendMessage` as `desk.human_reply` and are held to
 `checkPersonMessage` (`packages/desk`): no content checks, the channel's own rules (rulings 43, 145
-and 185). A text cannot carry them, so they go inside the WhatsApp window or by email; otherwise, or
+and 185). A text cannot carry them, so they go inside the WhatsApp window, read from every message
+recorded from the customer, or by email, which also stands in for a shut window; otherwise, or
 where the customer asked not to be contacted, nothing goes and the reason is said. One press is one
 `requestId`: sending it again after a lost answer sends once. The words land on the conversation and
 the job's case file under Ben's name. Proved by

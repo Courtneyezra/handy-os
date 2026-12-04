@@ -424,7 +424,7 @@ function Accepted({
             <h2>We have your payment</h2>
             <p>
               {view.pickDay
-                ? 'The day you chose has gone, sorry. Your price and what you have paid stay the same, and there is no fee.'
+                ? 'Your job has no day yet, sorry. Your price and what you have paid stay the same, and there is no fee.'
                 : 'The date you chose was taken while your payment went through. We will be in touch to arrange one that suits you.'}
             </p>
             {booking && (

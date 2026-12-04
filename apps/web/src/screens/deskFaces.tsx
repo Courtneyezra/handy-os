@@ -3,8 +3,9 @@
  * decides, up to three facts, the panel holding the thing itself, and the words on its buttons.
  *
  * It decides nothing and adds no action. A card's buttons are the ones `ExceptionCard` already
- * offers; a face may name one in plainer words, or put a call or a page beside it. A stored word is
- * never printed: each is turned into a sentence here, and one nobody has named reads as a plain card.
+ * offers; a face may name one in plainer words, or put a call, a message to the customer or a page
+ * beside it. A stored word is never printed: each is turned into a sentence here, and one nobody has
+ * named reads as a plain card.
  */
 import {
   HANDYMAN_NOTICE_REFUSAL,

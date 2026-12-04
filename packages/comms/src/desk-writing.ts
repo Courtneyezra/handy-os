@@ -92,33 +92,34 @@ async function decide(
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, target.jobId)));
     if (job?.customerPartyId !== customer.partyId) return null;
   }
-  const name = greetingFirstName(customer.name) ?? 'They';
+  const first = greetingFirstName(customer.name);
+  const Who = first ?? 'The customer';
+  const who = first ?? 'the customer';
   const blocked = (why: string): Decided => ({ ok: false, blocked: why });
   if ((await allContactStops(scope, customer.partyId)).length)
-    return blocked(`${name} asked not to be contacted, so nothing can be sent.`);
+    return blocked(`${Who} asked not to be contacted, so nothing can be sent.`);
 
   const reach = await reachOf(scope, customer.partyId, now);
-  if (!reach.channel || !reach.address) return blocked(`There is no number or email for ${name}.`);
+  if (!reach.channel || !reach.address) return blocked(`There is no number or email for ${who}.`);
   const email = (await addressesOfParty(scope, customer.partyId)).find((a) => a.kind === 'email')?.value;
   const stored = await caseOf(scope, target);
-  const file = stored
-    ? structuredClone(stored.file)
-    : fileFor({
-        customerPartyId: customer.partyId,
-        customerName: customer.name,
-        jobStage: 'enquiry',
-        openFile: null,
-        channel: reach.channel,
-        address: reach.address,
-        lastWhatsappAt: reach.lastWhatsappAt,
-        now,
-      });
+  // The window is read from every message recorded from them: a stored case holds only its own.
+  const file = fileFor({
+    customerPartyId: customer.partyId,
+    customerName: customer.name,
+    jobStage: 'enquiry',
+    openFile: stored?.file ?? null,
+    channel: reach.channel,
+    address: reach.address,
+    lastWhatsappAt: reach.lastWhatsappAt,
+    now,
+  });
   const party = file && partyOf(file, customer.partyId);
-  if (!file || !party) return blocked(`Nothing can be sent to ${name} from here.`);
+  if (!file || !party) return blocked(`Nothing can be sent to ${who} from here.`);
   if (email && !party.channels.some((c) => c.kind === 'email'))
     party.channels.push({ kind: 'email', address: email, lastInboundAt: null });
 
-  const check = (channel?: 'email') =>
+  const check = (channel?: 'whatsapp' | 'email') =>
     checkPersonMessage({
       file,
       partyId: customer.partyId,
@@ -128,9 +129,15 @@ async function decide(
       ...(channel ? { channel } : {}),
       now,
     });
+  const shut = (checked: PersonMessageCheck) =>
+    !checked.ok && checked.failures.some((failure) => failure.includes('window is shut'));
+  const cannotCarry = (checked: PersonMessageCheck) =>
+    shut(checked) || (checked.ok && checked.channel === 'sms');
   let result = check();
-  // A case that has only ever had their number would have the words go by text.
-  if (result.ok && result.channel === 'sms' && email) result = check('email');
+  // The case answers where they last wrote on it, which may be a text or a window since shut.
+  if (cannotCarry(result) && reach.channel === 'whatsapp' && reach.state === 'open')
+    result = check('whatsapp');
+  if (cannotCarry(result) && email) result = check('email');
   if (result.ok) {
     if (result.channel === 'whatsapp' || result.channel === 'email')
       return {
@@ -143,12 +150,12 @@ async function decide(
           bubbles: result.bubbles,
         },
       };
-    return blocked(`A text cannot carry your own words. ${name} has not written on WhatsApp.`);
+    return blocked(`A text cannot carry your own words. ${Who} has not written on WhatsApp.`);
   }
-  if (result.failures.some((f) => f.includes('window is shut')))
-    return blocked(`WhatsApp is closed until ${name} writes again. Your words cannot go by text instead.`);
+  if (shut(result))
+    return blocked(`WhatsApp is closed until ${who} writes again. Your words cannot go by text instead.`);
   if (result.failures.some((f) => f.includes('too long'))) return blocked('That is too long to send.');
-  return blocked(`Nothing can be sent to ${name} from here.`);
+  return blocked(`Nothing can be sent to ${who} from here.`);
 }
 
 export async function readDeskWriting(
@@ -177,7 +184,7 @@ function fromGate(result: Exclude<SendResult, { outcome: 'sent' }>): DeskSendRes
     window_shut: 'WhatsApp is closed until they write again. Nothing was sent.',
     opted_out: 'They asked not to be contacted. Nothing was sent.',
     no_address: 'There is no number or email for them. Nothing was sent.',
-    personal_contact: 'That is a personal contact, so nothing was sent.',
+    personal_contact: 'Your words carry someone else’s phone number or email address, so nothing was sent.',
   };
   return { outcome: 'blocked', explanation: why[result.reason] ?? 'That cannot be sent from here.' };
 }
@@ -222,7 +229,8 @@ export async function sendDeskMessage(
     { providers: deps.providers, now: () => now },
   );
   if (sent.outcome !== 'sent') return fromGate(sent);
-  if (writing.stored && !sent.duplicate) {
+  // A repeated send lands again: the first may have been lost before this, and the case refuses a second.
+  if (writing.stored) {
     const land = (scope: BusinessScope) =>
       loadCaseFile(scope, writing.stored!.file.id).then(async (held) => {
         if (!held) return;

@@ -2797,6 +2797,31 @@ describe('a paid instant job keeps its day', () => {
       expect(await openCards(job.jobId)).toContain('paid_without_date');
     }, 300_000);
 
+    // Review finding on this change: the day she picks is hers, though the sale named none.
+    it('keeps the day she picks after paying with no day left, though only a barred handyman can hold it', async () => {
+      const PICKED = '2026-12-02';
+      const job = await herJob({ only: 'Dev', drafted: true });
+      await barFor(job, 'Dev');
+      const reference = await job.settle(await job.book(FLEXIBLE));
+      await takesOff(job, 'Dev', everyDay('2026-11-24', DONE_BY));
+      await job.deliver(reference);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).toContain('paid_without_date');
+      wait(1);
+      const back = { day: PICKED, isAvailable: true, startTime: '09:00', endTime: '17:00' };
+      expect(await job.changeOwnDiary('Dev', { days: [back] })).toMatchObject({ saved: true });
+
+      const picked = await job.publicPost(job.quotePath('pickDay'), { day: PICKED, slot: 'am' });
+      expect(picked.status).toBe(200);
+      await job.runQueue();
+
+      expect((await picksPage(job)).booked).toMatchObject({ day: PICKED, slot: 'am', doneBy: null });
+      expect(await openCards(job.jobId)).not.toContain('paid_without_date');
+      vi.setSystemTime(new Date('2026-12-01T09:00:00Z'));
+      const { week } = await scoped((scope) => founderView(scope, new Date()));
+      expect(week.flexible.booked).toMatchObject({ count: 1, jobs: [{ jobId: job.jobId }] });
+    }, 300_000);
+
     it('counts the booking and the day picked in the founder’s week', async () => {
       const job = await paidFlexibly();
       const day = (await offeredTo(job, 'Dev')).flexible!.days[0]!.day;
@@ -2884,6 +2909,22 @@ describe('a paid instant job keeps its day', () => {
       expect(await refusalOf(job.book(PRIORITY))).toEqual([409, { error: 'slot_unavailable' }]);
       expect(await claimsOf(job.jobId)).toEqual([]);
       expect(await placesOf(job.jobId)).toEqual([]);
+    }, 300_000);
+
+    // Review finding on this change: the day she picks is hers, so no promise of a sooner one may move it.
+    it('books a day she picks past the promise as an ordinary one, after a Priority payment found none', async () => {
+      const LATER = '2026-11-27';
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      const reference = await job.settle(await job.book(PRIORITY));
+      await takesOff(job, 'Dev', WITHIN);
+      await job.deliver(reference);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).toContain('paid_without_date');
+
+      const picked = await job.publicPost(job.quotePath('pickDay'), { day: LATER, slot: 'am' });
+      expect(picked.status).toBe(200);
+
+      expect((await picksPage(job)).booked).toMatchObject({ day: LATER, priority: false });
     }, 300_000);
 
     it('books the first open day inside 48 hours, only with the express request and with no day sent', async () => {
