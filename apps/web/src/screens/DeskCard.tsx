@@ -10,6 +10,7 @@ import type {
   DeskHomeView,
   ExceptionItem,
   HandymanProfileGap,
+  HeldException,
   HomeHandyman,
   JobStage,
 } from '@handy-os/contracts';
@@ -20,6 +21,7 @@ import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { OFFER_RESPONSE_LABELS, plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
+import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { DiaryRow } from './DeskAvailability';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
@@ -224,6 +226,7 @@ function More({
   jobId,
   conversationId,
   exceptionId,
+  unhappy,
   canDecide,
   now,
   onOpen,
@@ -231,6 +234,8 @@ function More({
   jobId: string | undefined;
   conversationId: string | undefined;
   exceptionId?: string | undefined;
+  /** The card above is an unhappy completion check: its own refund sits here, and no second one. */
+  unhappy?: HeldException | undefined;
   canDecide: boolean;
   now: Date;
   onOpen: (target: DeskCardTarget) => void;
@@ -245,10 +250,16 @@ function More({
           <MoveJob jobId={jobId} booking={booking} handymanName={sheet.data?.lead?.name ?? null} now={now} />
         </details>
       )}
+      {unhappy && (
+        <details className="dk-fold">
+          <summary>Refund money already paid</summary>
+          <CompletionRefund item={unhappy} />
+        </details>
+      )}
       {canDecide && jobId && (
         <details className="dk-fold">
-          <summary>Refund or open a complaint</summary>
-          <ForBen jobId={jobId} />
+          <summary>{unhappy ? 'Open a complaint' : 'Refund or open a complaint'}</summary>
+          <ForBen jobId={jobId} refunds={!unhappy} />
         </details>
       )}
       {canDecide && jobId && sheet.data && (
@@ -532,6 +543,7 @@ export function NeedCard({
             jobId={jobId}
             conversationId={conversationId}
             exceptionId={first.id}
+            unhappy={unhappyCheckOf(first)}
             canDecide={canDecide}
             now={now}
             onOpen={onOpen}

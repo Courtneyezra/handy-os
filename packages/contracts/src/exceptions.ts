@@ -554,6 +554,8 @@ export const exceptionKey = {
   foundWork: (extraWorkId: string) => `found_work:${extraWorkId}`,
   unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,
   paidWithoutDate: (jobId: string) => `paid_without_date:${jobId}`,
+  /** A signed-off job whose completion check failed: one card per job. */
+  completionValidation: (jobId: string) => `completion_validation:${jobId}`,
   complaint: (subjectId: string) => `complaint:${subjectId}`,
   refund: (subjectId: string) => `refund:${subjectId}`,
   receiptToCheck: (documentId: string) => `receipt_to_check:${documentId}`,

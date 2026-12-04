@@ -77,7 +77,14 @@ export function OfferChain({ offers, now }: { offers: OfferTrail[]; now: Date })
 }
 
 /** Ben opens a complaint or asks for a refund. The handyman does not see this. */
-export function ForBen({ jobId }: { jobId: string }) {
+export function ForBen({
+  jobId,
+  refunds = true,
+}: {
+  jobId: string;
+  /** Left out where the card beside it already gives the refund. */
+  refunds?: boolean;
+}) {
   const complaint = usePost('raiseJobComplaint', { jobId }, ['deskExceptions']);
   const refund = usePost('raiseJobRefund', { jobId }, ['deskExceptions']);
   const [pounds, setPounds] = useState('');
@@ -103,39 +110,43 @@ export function ForBen({ jobId }: { jobId: string }) {
           Open a complaint
         </Button>
       </div>
-      <label className="hs-stack">
-        Refund, in pounds
-        <input
-          value={pounds}
-          inputMode="decimal"
-          onChange={(event) => setPounds(event.target.value)}
-          className="hs-field"
-        />
-      </label>
-      <RefundReasonPicker value={reason} onChange={setReason} />
-      <div>
-        <Button
-          variant="dark"
-          block={false}
-          disabled={busy || amount === null || !reason}
-          onClick={() => {
-            if (amount === null || !reason) return;
-            setSaid(null);
-            void refund
-              .mutateAsync({ amountPence: amount, reason })
-              .then((answer) =>
-                setSaid(
-                  answer.assignee === 'founder'
-                    ? 'Above £250, so it is with the founder.'
-                    : 'The refund is on your queue.',
-                ),
-              )
-              .catch(() => setSaid('That did not go through. Try again.'));
-          }}
-        >
-          Ask for a refund
-        </Button>
-      </div>
+      {refunds && (
+        <>
+          <label className="hs-stack">
+            Refund, in pounds
+            <input
+              value={pounds}
+              inputMode="decimal"
+              onChange={(event) => setPounds(event.target.value)}
+              className="hs-field"
+            />
+          </label>
+          <RefundReasonPicker value={reason} onChange={setReason} />
+          <div>
+            <Button
+              variant="dark"
+              block={false}
+              disabled={busy || amount === null || !reason}
+              onClick={() => {
+                if (amount === null || !reason) return;
+                setSaid(null);
+                void refund
+                  .mutateAsync({ amountPence: amount, reason })
+                  .then((answer) =>
+                    setSaid(
+                      answer.assignee === 'founder'
+                        ? 'Above £250, so it is with the founder.'
+                        : 'The refund is on your queue.',
+                    ),
+                  )
+                  .catch(() => setSaid('That did not go through. Try again.'));
+              }}
+            >
+              Ask for a refund
+            </Button>
+          </div>
+        </>
+      )}
       {said && <Muted>{said}</Muted>}
     </Card>
   );
@@ -223,7 +234,8 @@ export function JobSheet({
       </div>
     );
 
-  const { job, viewer, scope, tasks, materials, photos, visit, lead, booking, offers, timeline } = sheet.data;
+  const { job, viewer, scope, tasks, materials, photos, visit, lead, putRight, booking, offers, timeline } =
+    sheet.data;
   return (
     <div className="hs-stack">
       {back}
@@ -240,6 +252,20 @@ export function JobSheet({
         )}
         {viewer === 'assigned' && <JobPay jobId={jobId} />}
       </header>
+
+      {putRight && (
+        <Section title="To put right">
+          <Card className="hs-stack">
+            <p>The customer is not happy with the work. Putting it right is free to them.</p>
+            <blockquote>{putRight.words}</blockquote>
+            {viewer === 'assigned' && (
+              <Link href={`/jobs/${jobId}/messages`} className="hs-btn hs-btn-ghost">
+                Message the customer
+              </Link>
+            )}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Scope">
         <Card>

@@ -21,6 +21,7 @@ import {
   extraWorkForHandyman,
   jobBookingState,
   signDocumentRead,
+  wordsToPutRight,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import { refundedOnJob } from '@handy-os/desk';
@@ -208,6 +209,7 @@ export async function jobSheet(
       ),
     );
   const extraVisits = viewer !== 'offered' && booked ? await extraVisitsOfJob(scope, jobId) : [];
+  const toPutRight = viewer === 'offered' ? null : await wordsToPutRight(scope, jobId);
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
   // The customer's own number is the desk's alone, and only for staff who may see it.
@@ -253,6 +255,7 @@ export async function jobSheet(
         }
       : null,
     lead: lead && viewer !== 'offered' ? { ...lead, assignedAt: lead.assignedAt.toISOString() } : null,
+    ...(toPutRight ? { putRight: { words: toPutRight } } : {}),
     offers: [],
     timeline: [],
   };
