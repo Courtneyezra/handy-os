@@ -255,4 +255,4 @@ export {
   moveToEarlierTime,
 } from './date-change';
 
-export { quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
+export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';

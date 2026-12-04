@@ -21,6 +21,8 @@ import {
 } from '@handy-os/comms';
 import {
   BOOKING_CONFIRMATION_TEMPLATE,
+  LANDLORD_VISIT_WORDS,
+  TENANT_BOOKED_WORDS,
   greetingFirstName,
   PROPOSED_TEMPLATES,
   systemActor,
@@ -29,7 +31,14 @@ import {
   type BOOKING_REMINDER_TEMPLATE,
   type SendRefusal,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  jobContactPartyId,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { extraVisitsOfJob } from './extra-visits';
 import { SLOT_TIMES, type SlotType } from './slot-times';
@@ -151,6 +160,11 @@ export interface Visit {
   slot: SlotType;
   /** The day is a later visit for extra work, not one of the booking's own. */
   extraWork?: true;
+  /**
+   * A tenant's repair: the visit's messages go to the tenant, so none may carry a price or the quote
+   * link. Its landlord, the job's customer, hears the booking too.
+   */
+  tenantsRepair?: { landlordPartyId: string };
 }
 
 /**
@@ -181,9 +195,15 @@ export async function bookedVisit(
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, booking.contractorPartyId)));
   const [customer] = await scope.tx
-    .select({ partyId: parties.id, name: parties.displayName, erasedAt: parties.erasedAt })
+    .select({
+      partyId: parties.id,
+      name: parties.displayName,
+      erasedAt: parties.erasedAt,
+      tenantPartyId: jobs.tenantPartyId,
+      jobCustomerPartyId: jobs.customerPartyId,
+    })
     .from(jobs)
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, booking.jobId)));
   if (!handyman || !customer) return null;
   const extra =
@@ -200,6 +220,7 @@ export async function bookedVisit(
     day: day ?? booking.firstDay,
     slot: extra?.slot ?? booking.slot,
     ...(extra ? { extraWork: true as const } : {}),
+    ...(customer.tenantPartyId ? { tenantsRepair: { landlordPartyId: customer.jobCustomerPartyId } } : {}),
   };
 }
 
@@ -228,7 +249,21 @@ export async function sendVisitNotice(
     },
     idempotencyKey,
     deps,
+    // The tenant did not book it, so they hear that their landlord approved it. Once their window has
+    // shut, the approved template says the booking alone.
+    visit.tenantsRepair && template === BOOKING_CONFIRMATION_TEMPLATE ? tenantBookedWords(visit) : undefined,
   );
+}
+
+/** What a tenant reads once their landlord has paid. */
+export function tenantBookedWords(visit: Visit): string {
+  const slots = [
+    visit.customerFirstName || 'there',
+    visit.handymanName,
+    ukDateWords(visit.day),
+    arrivalWords(visit.slot),
+  ];
+  return TENANT_BOOKED_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
 
 /** Tell the customer of a visit today how late he is running and when to expect him now. */
@@ -284,11 +319,14 @@ async function sendTemplated(
   variables: Record<string, string>,
   idempotencyKey: string,
   deps: GateDeps,
+  words?: string,
 ): Promise<SendResult> {
-  const body = PROPOSED_TEMPLATES[template]!.body.replace(
-    /\{\{(\d+)\}\}/g,
-    (_, slot: string) => variables[slot] || 'there',
-  );
+  const body =
+    words ??
+    PROPOSED_TEMPLATES[template]!.body.replace(
+      /\{\{(\d+)\}\}/g,
+      (_, slot: string) => variables[slot] || 'there',
+    );
   return whatsappElseText(
     db,
     context,
@@ -372,7 +410,7 @@ async function confirmBooked(
 ): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
   const visit = await withBusiness(db, context, (scope) => bookedVisit(scope, bookingId));
   if (!visit) return 'not_sendable';
-  return sendInSlots(slots, async (slot) => {
+  const theirs = await sendInSlots(slots, async (slot) => {
     const result = await sendVisitNotice(
       db,
       context,
@@ -384,4 +422,34 @@ async function confirmBooked(
     seen?.(result);
     return result;
   });
+  if (!visit.tenantsRepair || theirs !== 'sent') return theirs;
+  const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, slots, deps);
+  return landlords === 'retry' || landlords === 'exhausted' ? landlords : theirs;
+}
+
+/** Once a job: a rebooked day is the tenant's to hear of, who is the one at home for it. */
+async function tellLandlordOfVisit(
+  db: Database,
+  context: BusinessContext,
+  visit: Visit,
+  { landlordPartyId }: NonNullable<Visit['tenantsRepair']>,
+  slots: number,
+  deps: GateDeps,
+) {
+  const preparedThrough = await withBusiness(db, context, (scope) =>
+    customerInputSequence(scope, landlordPartyId),
+  );
+  const words = [ukDateWords(visit.day), arrivalWords(visit.slot)];
+  const body = LANDLORD_VISIT_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => words[Number(slot) - 1]!);
+  const message = aboutJob({ preparedThrough, toPartyId: landlordPartyId, jobId: visit.jobId, body });
+  return sendInSlots(slots, (slot) =>
+    whatsappElseText(
+      db,
+      context,
+      message,
+      undefined,
+      slotKey(`booking.confirmed.landlord:${visit.jobId}`, slot),
+      deps,
+    ),
+  );
 }

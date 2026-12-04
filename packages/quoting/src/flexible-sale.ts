@@ -5,7 +5,7 @@
  * refused is stored as none, and an emergency price takes none. The price page and the desk both ask
  * here, so the desk never names a price the page hides.
  */
-import type { BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { CommercialEnvelopeError } from '@handy-os/domain';
 import { chargeQuoteChoice, TierUnavailableError } from './choice-charge';
 import { CommercialScopeError } from './commercial-policy';
@@ -17,6 +17,8 @@ export async function flexibleSaleAllowed(
   version: QuoteVersionView,
   accepted: readonly string[],
 ): Promise<boolean> {
+  // A tenant's repair is booked on a day the tenant gave: there is no day for Handy to choose.
+  if (await isTenantsRepair(scope, version.jobId)) return false;
   try {
     const { lines, discountPence } = await chargeQuoteChoice(scope, version, { accepted, tier: 'relax' });
     if (!discountPence) return false;

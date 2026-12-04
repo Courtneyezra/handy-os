@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
   PICKS_ALERT_KINDS,
@@ -325,6 +326,23 @@ export const QUEUE_REGISTRY = {
       movedTo: z.iso.datetime().optional(),
     }),
   },
+  /**
+   * Remind a landlord who has not answered the price of a repair their tenant reported
+   * (apps/worker `landlord-reminder.ts`). Every check is made as it runs.
+   */
+  'landlord.price_reminder': {
+    payload: z.strictObject({
+      jobId: id,
+      versionId: id,
+      sentAt: z.iso.datetime(),
+      step: z.enum(LANDLORD_REMINDER_STEPS),
+    }),
+  },
+  /**
+   * Tell a landlord their tenant has reported an emergency (apps/worker `landlord-reminder.ts`).
+   * `turnId` is the message that reported it.
+   */
+  'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does

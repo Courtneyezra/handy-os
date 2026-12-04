@@ -2120,6 +2120,8 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /** Services that come with this quote at no charge: a landlord's, for a repair their tenant reported. */
+      included: z.array(z.enum(SERVICE_OPTIONS)).min(1).optional(),
       /**
        * The first offered line of each either-or pair the customer has answered with the other one.
        * It is gone from `lines`, and a later choice still names it among its `declined`. A second

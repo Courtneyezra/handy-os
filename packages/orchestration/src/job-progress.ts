@@ -34,6 +34,7 @@ import {
   type ProgressStep,
 } from '@handy-os/contracts';
 import {
+  jobContactPartyId,
   appendEvent,
   DuplicateEventError,
   enqueueJob,
@@ -126,7 +127,9 @@ export interface ExtraWorkResult {
 }
 
 interface Assigned {
+  /** Who the visit is arranged with: the tenant on a tenant's repair. */
   customerPartyId: string;
+  tenantsRepair: boolean;
   handymanName: string;
   stage: JobStage;
   progressStep: ProgressStep | null;
@@ -140,10 +143,12 @@ const blankToNull = (value: string | null | undefined): string | null => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
-const progressWords = (name: string, step: ProgressResult['step']): string => {
-  if (step === 'on_my_way') return `${name} is on the way.`;
-  if (step === 'arrived') return `${name} has arrived.`;
-  return `${name} has finished the work.`;
+const progressWords = (job: Assigned, step: ProgressResult['step']): string => {
+  if (step === 'on_my_way') return `${job.handymanName} is on the way.`;
+  if (step === 'arrived') return `${job.handymanName} has arrived.`;
+  // A tenant signs nothing off, so they are asked how it went instead.
+  if (job.tenantsRepair) return `${job.handymanName} has finished. Is everything working properly now?`;
+  return `${job.handymanName} has finished the work.`;
 };
 
 export async function assignedJob(
@@ -169,7 +174,8 @@ export async function assignedJob(
   if (!lead) throw new JobCommandError('not_found');
   const [job] = await scope.tx
     .select({
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
+      tenantPartyId: jobs.tenantPartyId,
       stage: jobs.stage,
       progressStep: jobs.progressStep,
     })
@@ -184,6 +190,7 @@ export async function assignedJob(
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
   return {
     customerPartyId: job.customerPartyId,
+    tenantsRepair: !!job.tenantPartyId,
     handymanName: handyman?.name ?? 'Your handyman',
     stage: job.stage,
     progressStep: job.progressStep,
@@ -274,7 +281,7 @@ export async function reportProgress(
     requireBooked(job);
     if (!(await serviceAddressOf(scope, input.jobId)))
       throw new JobCommandError('not_ready', ['A full service address is needed before the visit.']);
-    const words = progressWords(job.handymanName, input.step);
+    const words = progressWords(job, input.step);
     if (job.progressStep === input.step)
       return {
         words,
@@ -337,7 +344,7 @@ export async function completeJob(
   const plan = await withBusiness(db, context, async (scope) => {
     await lockJob(scope, input.jobId);
     const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
-    const words = progressWords(job.handymanName, 'complete');
+    const words = progressWords(job, 'complete');
     if (job.progressStep === 'complete' || job.stage === 'done')
       return {
         words,

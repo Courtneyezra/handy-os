@@ -12,6 +12,9 @@
  *                   we tell them the day before it. Read when it goes: once the job has its day, the
  *                   booking's own confirmation names it and this says booked and paid.
  *
+ * On a tenant's repair the customer is the landlord, who is told the visit is arranged with the
+ * tenant, and the tenant is told the landlord approved it, with no price and no link.
+ *
  * A notice about handymen's own prices (`prices_coming`, `offer_arrived`, `offers_roundup`), queued
  * before those were retired, sends nothing. Once their window has shut the gate holds the notice for
  * Ben (`message_unsent`), who tells them themselves. Run twice, it sends once.
@@ -42,6 +45,11 @@ export const bookedFlexibleWords = (through: string): string =>
 
 /** Either, once a handyman holds the job: who is coming, and when, is no longer ours to promise. */
 export const BOOKED_WITH_A_HANDYMAN_WORDS = "You're booked and paid.";
+
+/** `booked_instant` on a tenant's repair, while no handyman holds the job: the landlord, then the tenant. */
+export const LANDLORD_BOOKED_WORDS = "You're booked and paid. We'll arrange the visit with your tenant.";
+export const TENANT_APPROVED_WORDS =
+  "Your landlord has approved the repair. We'll tell you who's coming as soon as one of our handymen takes the job.";
 
 /** How the customer's messages around the quote are signed. */
 export const CUSTOMER_SIGN_OFF = 'Handy Services';
@@ -112,46 +120,64 @@ export async function sendPicksCustomerNotice(
   const key = picksNoticeKey(input);
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId, stage: schema.jobs.stage })
+      .select({
+        customerPartyId: schema.jobs.customerPartyId,
+        tenantPartyId: schema.jobs.tenantPartyId,
+        stage: schema.jobs.stage,
+      })
       .from(schema.jobs)
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
     if (!job || ENDED.includes(job.stage)) return null;
     return {
-      customerPartyId: job.customerPartyId,
+      partyId: job.customerPartyId,
       body: await noticeWords(scope, input),
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      tenant: job.tenantPartyId && {
+        partyId: job.tenantPartyId,
+        preparedThrough: await customerInputSequence(scope, job.tenantPartyId),
+      },
     };
   });
   if (!prepared) return { outcome: 'skipped', reason: 'not_current' };
-  const hold = (refusal: string) =>
+  const hold = (sendKey: string, refusal: string) =>
     withBusiness(db, context, (scope) =>
       raiseMessageUnsent(scope, {
         jobId: input.jobId,
-        key,
+        key: sendKey,
         refusal: `picks_${input.kind}_${refusal}`,
         by: NOTIFIER,
         ...(deps.now ? { at: deps.now() } : {}),
       }),
     );
   if (!deps.providers) {
-    await hold('providers_unconfigured');
+    await hold(key, 'providers_unconfigured');
     return { outcome: 'skipped', reason: 'providers_unconfigured' };
   }
-  const result = await sendMessage(
-    db,
-    context,
-    {
-      sender: 'system.notification',
-      preparedThrough: prepared.preparedThrough,
-      approver: NOTIFIER,
-      toPartyId: prepared.customerPartyId,
-      channel: 'whatsapp',
-      body: prepared.body,
-      jobId: input.jobId,
-      idempotencyKey: key,
-    },
-    { ...deps, providers: deps.providers },
-  );
-  if (result.outcome === 'refused' && !QUIET_REFUSALS.has(result.reason)) await hold(result.reason);
-  return result;
+  const providers = deps.providers;
+  const tell = async (to: { partyId: string; preparedThrough: number }, body: string, sendKey: string) => {
+    const result = await sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.notification',
+        preparedThrough: to.preparedThrough,
+        approver: NOTIFIER,
+        toPartyId: to.partyId,
+        channel: 'whatsapp',
+        body,
+        jobId: input.jobId,
+        idempotencyKey: sendKey,
+      },
+      { ...deps, providers },
+    );
+    if (result.outcome === 'refused' && !QUIET_REFUSALS.has(result.reason))
+      await hold(sendKey, result.reason);
+    return result;
+  };
+  // With a handyman holding the job, the booking's own confirmation is the tenant's news.
+  if (prepared.tenant && prepared.body === PICKS_CUSTOMER_WORDS.booked_instant) {
+    await tell(prepared.tenant, TENANT_APPROVED_WORDS, `${key}:tenant`);
+    return tell(prepared, LANDLORD_BOOKED_WORDS, key);
+  }
+  return tell(prepared, prepared.body, key);
 }

@@ -23,7 +23,7 @@ import {
   type FlexTier,
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
-import type { BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import {
   chargeQuoteChoice,
@@ -141,8 +141,12 @@ export const recordedQuoteChoices: QuoteChoices = {
       throw error;
     }
   },
-  tiersOf: async (_scope, version) =>
-    (flexOptionsOf(version.flexOptions)?.tiers ?? []).map((option) => ({
+  // A tenant's repair has no date tiers: it is booked on a day the tenant gave, at the price.
+  tiersOf: async (scope, version) =>
+    ((await isTenantsRepair(scope, version.jobId))
+      ? []
+      : (flexOptionsOf(version.flexOptions)?.tiers ?? [])
+    ).map((option) => ({
       tier: option.tier,
       label: option.label,
       summary: option.summary,

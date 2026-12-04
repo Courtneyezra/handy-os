@@ -1,6 +1,9 @@
-/** Who Ben rings next among his landlords: after joining, after the first finished repair, then quarterly. */
+/**
+ * Who Ben rings next among his landlords: one who has not answered a tenant's repair, then after
+ * joining, after the first finished repair, and quarterly.
+ */
 
-export const LANDLORD_CALL_REASONS = ['joined', 'first_repair', 'quarterly'] as const;
+export const LANDLORD_CALL_REASONS = ['unanswered_price', 'joined', 'first_repair', 'quarterly'] as const;
 export type LandlordCallReason = (typeof LANDLORD_CALL_REASONS)[number];
 
 export interface LandlordContact {
@@ -9,6 +12,8 @@ export interface LandlordContact {
   firstRepairDoneAt: Date | null;
   /** When Ben last spoke to them; null while he never has. */
   lastSpokeAt: Date | null;
+  /** When the longest unanswered price of a tenant's repair became Ben's to ring about; null with none. */
+  unansweredSince?: Date | null;
 }
 
 export interface LandlordCall {
@@ -27,7 +32,9 @@ function monthsAfter(date: Date, months: number): Date {
 }
 
 export function nextLandlordCall(contact: LandlordContact): LandlordCall {
-  const { joinedAt, firstRepairDoneAt, lastSpokeAt } = contact;
+  const { joinedAt, firstRepairDoneAt, lastSpokeAt, unansweredSince } = contact;
+  if (unansweredSince && (!lastSpokeAt || unansweredSince > lastSpokeAt))
+    return { dueAt: unansweredSince, why: 'unanswered_price' };
   if (!lastSpokeAt) return { dueAt: joinedAt, why: 'joined' };
   if (firstRepairDoneAt && firstRepairDoneAt > lastSpokeAt)
     return { dueAt: firstRepairDoneAt, why: 'first_repair' };
@@ -36,5 +43,7 @@ export function nextLandlordCall(contact: LandlordContact): LandlordCall {
 
 /** Those to ring now come first, the longest waiting at the top; then the rest by when theirs falls due. */
 export function byNextCall(a: LandlordCall, b: LandlordCall): number {
-  return a.dueAt.getTime() - b.dueAt.getTime();
+  // A repair is waiting on this one, so it leads whatever has been waiting longer.
+  const waiting = (call: LandlordCall) => Number(call.why === 'unanswered_price');
+  return waiting(b) - waiting(a) || a.dueAt.getTime() - b.dueAt.getTime();
 }

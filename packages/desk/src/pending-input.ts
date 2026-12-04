@@ -1,6 +1,6 @@
 import { and, asc, eq, exists, gt, min, inArray, isNull, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { contactOfJob, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, SCOPE_CHANGED_HOLD, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
 import { recordAgentDecision } from './decision-log';
@@ -19,10 +19,7 @@ async function approvedScopeJobs(scope: BusinessScope, turnIds: readonly string[
       conversations,
       and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
     )
-    .innerJoin(
-      jobs,
-      and(eq(jobs.businessId, conversations.businessId), eq(jobs.customerPartyId, conversations.partyId)),
-    )
+    .innerJoin(jobs, and(eq(jobs.businessId, conversations.businessId), jobInvolves(conversations.partyId)))
     .where(
       and(
         eq(turns.businessId, scope.businessId),
@@ -217,7 +214,7 @@ export async function hasPendingQuoteInput(
 ): Promise<boolean> {
   const { jobs, parties } = schema;
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId })
+    .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('no key update');
@@ -225,7 +222,8 @@ export async function hasPendingQuoteInput(
   await scope.tx
     .select({ id: parties.id })
     .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, job.customerPartyId)))
+    .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, peopleOf(job))))
+    .orderBy(parties.id)
     .for('update');
   return (await pendingQuoteInputs(scope, [{ jobId, versionId }], options)).has(versionId);
 }
@@ -247,7 +245,7 @@ export async function pendingQuoteInputs(
   const customers = new Map(
     (
       await scope.tx
-        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
+        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
         .from(jobs)
         .where(
           and(
@@ -258,7 +256,7 @@ export async function pendingQuoteInputs(
             ),
           ),
         )
-    ).map((job) => [job.id, job.customerPartyId]),
+    ).map((job) => [job.id, peopleOf(job)]),
   );
   const boundaries = new Map(
     (
@@ -279,10 +277,10 @@ export async function pendingQuoteInputs(
   );
   let open: Asked[] = [];
   for (const { jobId, versionId } of asked) {
-    const customerPartyId = customers.get(jobId);
+    const people = customers.get(jobId);
     const boundarySeq = boundaries.get(versionId);
-    if (customerPartyId === undefined || boundarySeq == null) pending.add(versionId);
-    else open.push({ jobId, versionId, customerPartyId, boundarySeq });
+    if (people === undefined || boundarySeq == null) pending.add(versionId);
+    else open.push({ jobId, versionId, people, boundarySeq });
   }
   if (!open.length) return pending;
   const openJobIds = () => open.map((one) => one.jobId);
@@ -319,7 +317,7 @@ export async function pendingQuoteInputs(
     return !stopped;
   });
   if (!open.length) return pending;
-  const partyIds = [...new Set(open.map((one) => one.customerPartyId))];
+  const partyIds = [...new Set(open.flatMap((one) => one.people))];
   const earliest = Math.min(...open.map((one) => one.boundarySeq));
   const requiresReaders = sql<boolean>`coalesce(${events.payload}->>'scopeReadersRequired' = 'true', false)`;
   const received = await scope.tx
@@ -418,8 +416,7 @@ export async function pendingQuoteInputs(
   /** What each version's customer sent since it was made, and what any version still waits to be read. */
   const sinceVersion = (one: Asked) =>
     received.filter(
-      (input) =>
-        input.partyId === one.customerPartyId && (input.seq > one.boundarySeq || input.requiresReaders),
+      (input) => one.people.includes(input.partyId) && (input.seq > one.boundarySeq || input.requiresReaders),
     );
   const evidenceIds = [
     ...new Set([
@@ -495,7 +492,7 @@ export async function pendingQuoteInputs(
   const states = open.map((one) => {
     const since = sinceVersion(one);
     const inbound = since.filter((input) => !answering.has(input.id) && !input.silent);
-    const mine = holds.filter((hold) => hold.partyId === one.customerPartyId);
+    const mine = holds.filter((hold) => one.people.includes(hold.partyId));
     const materialScopeIds = new Set(
       mine
         .filter(
@@ -606,10 +603,15 @@ export async function pendingQuoteInputs(
 interface Asked {
   jobId: string;
   versionId: string;
-  customerPartyId: string;
+  /** Whose messages stand in the way of its price: the customer's, and on a tenant's repair the tenant's. */
+  people: string[];
   /** The version's first event: what the customer sent after it has not been weighed against it. */
   boundarySeq: number;
 }
+
+const peopleOf = (job: { customerPartyId: string; tenantPartyId: string | null }): string[] => [
+  ...new Set([job.customerPartyId, contactOfJob(job)]),
+];
 
 export async function unresolvedAttributionPreflight(scope: BusinessScope): Promise<
   {

@@ -1,7 +1,7 @@
 /** The existing desk's recovery card, enriched from erasable conversation records. */
 import { PREFERENCE_CONFIRMATIONS, type Actor, type HeldException } from '@handy-os/contracts';
 import { recordOffer } from './call-offer';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import {
   holdItem,
@@ -571,7 +571,7 @@ export async function resolveCommunicationRecovery(
     input.row.context.recovery?.sourceId === `which-job:${input.row.context.recovery?.turnId}`;
   if (attributedHold) {
     const [job] = await scope.tx
-      .select({ customerPartyId: schema.jobs.customerPartyId })
+      .select({ customerPartyId: jobContactPartyId })
       .from(schema.jobs)
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.row.jobId!)))
       .for('no key update');

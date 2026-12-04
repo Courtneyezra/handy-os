@@ -20,7 +20,7 @@ import {
   type DiarySlot,
   type JobStage,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { resolveException, transitionJobStage } from '@handy-os/desk';
 import {
   closeMaskedSession,
@@ -197,7 +197,7 @@ export async function assignLead(
       now,
     );
   const [customer] = await scope.tx
-    .select({ partyId: jobs.customerPartyId })
+    .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   const conversation = await ensureConversation(scope, customer!.partyId, input.by);
@@ -278,7 +278,7 @@ export async function releaseLead(
   // His masked number for the job stops relaying now.
   if (released.length) await closeMaskedSession(scope, { jobId, reason: 'released', by }, now);
   const [customer] = await scope.tx
-    .select({ partyId: jobs.customerPartyId })
+    .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const conversation = await ensureConversation(scope, customer!.partyId, by);

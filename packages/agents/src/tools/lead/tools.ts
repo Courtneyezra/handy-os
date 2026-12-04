@@ -24,6 +24,8 @@ import {
   type HouseRules,
   type LadderAction,
   type LeadTool,
+  parseTenantDaysNote,
+  TENANT_DAYS_NOTE,
 } from '@handy-os/contracts';
 import {
   BUBBLE_CEILING,
@@ -1179,8 +1181,13 @@ const updateBrief: LeadToolDef<{
         if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
           return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
         if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
+        if (f.key === TENANT_DAYS_NOTE && !parseTenantDaysNote(String(f.value)))
+          return refuse(
+            `${f.key}: ISO dates separated by semicolons, each with am or pm only where they said it`,
+          );
         if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
-        if (RE_CONTACT_DETAIL.test(String(f.value)))
+        // A run of dates reads as a phone number: the note's own format has been checked.
+        if (f.key !== TENANT_DAYS_NOTE && RE_CONTACT_DETAIL.test(String(f.value)))
           return refuse(`${f.key}: a brief never holds a phone number or an email address`);
         const source =
           f.evidence_message === -1 && kind === 'notes' && f.key === 'detail'

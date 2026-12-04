@@ -1238,6 +1238,11 @@ export function Lines({
         </p>
       </section>
       {options}
+      {quote.included && (
+        <p className="mt-2 text-[12px] font-medium text-slate-300">
+          Arranging access and a photo report are included.
+        </p>
+      )}
       <div className="mt-2 pt-2 border-t flex justify-between items-center font-bold border-white/10">
         <span className="text-white">{saved > 0 ? 'This visit' : 'Total'}</span>
         <span className="text-[#7DB00E] text-lg tabular-nums">

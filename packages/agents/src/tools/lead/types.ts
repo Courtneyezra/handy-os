@@ -135,6 +135,8 @@ export interface LeadCase {
   whosePlaceSaid?: boolean;
   /** Set for a tenant who has written from their own number: the home or homes they rent. */
   homes?: TenantHome[];
+  /** Set once this job is a repair the tenant's landlord pays for. */
+  tenantRepair?: { priceSentToLandlord: boolean };
 
   releasedQuestion?: {
     itemId: string;

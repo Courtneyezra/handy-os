@@ -119,6 +119,7 @@ import {
   withBusiness,
   type BusinessScope,
   type Database,
+  isTenantsRepair,
 } from '@handy-os/db';
 import {
   clearPaymentFailed,
@@ -234,6 +235,7 @@ import {
   recordDateRouteChoice,
   routeBanded,
   serviceOptionsOffered,
+  TENANT_REPAIR_INCLUDED,
   welcomeGiftOffer,
   WelcomeGiftUnavailableError,
   type QuoteMessaging,
@@ -253,6 +255,7 @@ import {
   BookingNotConfirmedError,
   BookingNotFoundError,
   addDays,
+  keptToTenantDays,
   quoteDiary,
   confirmBooking,
   holdSlot,
@@ -1308,7 +1311,11 @@ async function pageBody(
   const diary = !payable
     ? NO_DIARY
     : standing.handyman
-      ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id)
+      ? await keptToTenantDays(
+          scope,
+          standing.jobId,
+          await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id),
+        )
       : await picksDiary(scope, standing.jobId, minutes, now);
   // The dates stay inside the customer's window; the page says which, and offers the next one out.
   const windowed = await windowOf(scope, standing.jobId, now);
@@ -1348,10 +1355,11 @@ async function pageBody(
   const laterDates = !!windowed && diary.dates.some((date) => date.day > windowed.through);
   if (payable && standing.handyman)
     await keepBen(scope, standing.jobId, version.id, offersDay || laterDates, now);
+  const tenantsRepair = await isTenantsRepair(scope, standing.jobId);
   return {
     ...base,
     state: 'open',
-    quote,
+    quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
     ...(windowed && payable && standing.handyman ? { window: windowOnPage(windowed, diary) } : {}),
@@ -1374,10 +1382,10 @@ async function windowOf(
   now: Date,
 ): Promise<(CustomerWindow & { byDate: string | null }) | null> {
   const [job] = await scope.tx
-    .select({ customerTimeframe: schema.jobs.customerTimeframe })
+    .select({ customerTimeframe: schema.jobs.customerTimeframe, tenantPartyId: schema.jobs.tenantPartyId })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-  const timeframe = job?.customerTimeframe ?? null;
+  const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
   const window = customerWindow(timeframe, ukDay(now));
   return window.whole ? null : { ...window, byDate: timeframe?.byDate ?? null };
 }
@@ -1572,7 +1580,11 @@ async function startCheckout(
   const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
     handyman && !instant
-      ? await quoteDiary(scope, handyman.partyId, minutes, now, own)
+      ? await keptToTenantDays(
+          scope,
+          standing.jobId,
+          await quoteDiary(scope, handyman.partyId, minutes, now, own),
+        )
       : await picksDiary(scope, standing.jobId, minutes, now),
     window,
   );
@@ -2897,7 +2909,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         const { dates, nextWorkingDay } = insideWindow(
           standing.handyman
-            ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
+            ? await keptToTenantDays(
+                scope,
+                standing.jobId,
+                await quoteDiary(scope, standing.handyman.partyId, minutes, now, own),
+              )
             : await picksDiary(scope, standing.jobId, minutes, now),
           await windowOf(scope, standing.jobId, now),
         );

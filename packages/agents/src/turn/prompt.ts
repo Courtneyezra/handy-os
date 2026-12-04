@@ -6,7 +6,12 @@
  * message. Everything a customer wrote is put to the model as data inside the case, never as an
  * instruction (the injection cases of the adversarial suite).
  */
-import { GATE_TAXONOMY, QUOTE_CLOSING_LINE, type StateConfigEntry } from '@handy-os/contracts';
+import {
+  GATE_TAXONOMY,
+  QUOTE_CLOSING_LINE,
+  type StateConfigEntry,
+  TENANT_DAYS_NOTE,
+} from '@handy-os/contracts';
 import { acceptedFields, listedJobs } from '@handy-os/domain';
 import {
   LEAD_TEMPLATES,
@@ -279,6 +284,14 @@ function tenantFacts(c: LeadCase): string[] {
   return [
     `tenant: they rent the home below and their landlord arranges and pays for repairs there. Never give them a price, an estimate or a payment link, and never ask them to pay; the landlord can see their repair messages. A question about what the landlord will or will not do goes to Ben`,
     ...c.homes.map((home) => `their home: ${home.address}. Past repairs there: ${pastRepairs(home)}`),
+    `a repair at their home: first suggest one safe, simple thing they can try, never anything with gas, electrics, water under pressure or working at height, and ask for a photo. If it still needs a handyman, ask which days they are in and record them with update_brief typed_notes fact ${TENANT_DAYS_NOTE}, as ISO dates separated by semicolons, with am or pm after a date only when they gave a part of the day, such as "2026-12-08 am; 2026-12-10"`,
+    ...(c.tenantRepair
+      ? [
+          c.tenantRepair.priceSentToLandlord
+            ? 'the price has gone to their landlord and is not booked yet: say they will hear when it is booked, and never that it is booked or approved'
+            : `the price goes to their landlord, never to them. Once their days are recorded, say: I've sent the price to your landlord. I'll tell you when it's booked.`,
+        ]
+      : []),
     c.homes.length > 1
       ? 'they rent more than one home: ask which one the job is at before anything else about the place'
       : 'the job is at their home unless they say otherwise: do not ask for the postcode or whose place it is',

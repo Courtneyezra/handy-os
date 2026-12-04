@@ -77,6 +77,7 @@ import {
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
+import { landlordQuoteOf, landlordQuoteWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -519,6 +520,10 @@ async function tryQuoteLink(
       !(await assessSkuAutoSend(scope, version, false)).eligible
     )
       return null;
+    // A tenant's repair waits for the days they are in: the landlord is told them with the price,
+    // and the page offers no other.
+    const landlord = await landlordQuoteOf(scope, input.jobId);
+    if (landlord && !landlord.days.length) return null;
     // Validated before creating a durable quote token.
     const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;
@@ -554,6 +559,7 @@ async function tryQuoteLink(
     );
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
     return {
+      landlord,
       callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
@@ -596,14 +602,16 @@ async function tryQuoteLink(
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
   const { reach } = prepared;
-  const fallback = quoteFallbackWords(facts);
+  const { landlord } = prepared;
+  const landlordWords = landlord && landlordQuoteWords({ firstName, job: prepared.job, ...landlord, link });
+  const fallback = landlordWords ?? quoteFallbackWords(facts);
   const composed =
-    input.compose && reach.channel === 'whatsapp'
+    !landlord && input.compose && reach.channel === 'whatsapp'
       ? await input.compose(facts).catch(() => fallback)
       : fallback;
   const body = composed.includes(link) ? composed : fallback;
   // The email and the text stay fixed words.
-  const emailBody = unmarked(quoteReadyWords(facts));
+  const emailBody = unmarked(landlordWords ?? quoteReadyWords(facts));
   const textBody = quoteTextWords(facts);
   // Outside her window, with an instant price: the proposed template, once approved and configured.
   const closedWindowTemplate = prepared.instant

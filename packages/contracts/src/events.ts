@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import { COPY_NAMES, type CopyName } from './image-variants';
 import {
   AGENT_TOOLS,
@@ -449,6 +450,14 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  /** A tenant's repair became the landlord's to pay for: the landlord is now the job's customer. */
+  'job.handed_to_landlord': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
+  },
+  /** The days the tenant said they are in; the days themselves stay on the job. */
+  'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in
    * @handy-os/desk). `evidence` names the row or event that justified the move, ids only. Version 2
@@ -1986,6 +1995,12 @@ export const EVENT_REGISTRY = {
    * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
    * replies and bookings after each can be read. Never the words themselves.
    */
+  /** One of the two reminders a landlord gets for a tenant's repair price they have not answered. */
+  'quote.landlord_reminded': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id, step: z.enum(LANDLORD_REMINDER_STEPS) }),
+  },
   'quote.followed_up': {
     subject: 'turns',
     version: 1,

@@ -8,7 +8,11 @@ import {
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
+  LANDLORD_EMERGENCY_WORDS,
   LANDLORD_LINK_WORDS,
+  LANDLORD_REMINDER_WORDS,
+  LANDLORD_VISIT_WORDS,
+  TENANT_BOOKED_WORDS,
   TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
@@ -115,6 +119,27 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.notification',
     /^.+ is free earlier and can do your job on [^\n]+, arriving [^\n]+\. To take that time, say yes here by [\d.]+[ap]m today: https?:\/\/\S+\n\nIf you do not, nothing changes\. Your price stays the same\.$/,
   ),
+  /** A tenant's repair: its booking, the question once it is done, and what its landlord is told. */
+  tenant_booked: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(TENANT_BOOKED_WORDS, body),
+  },
+  tenant_finished: fixedSms(
+    'system.notification',
+    /^.+ has finished\. Is everything working properly now\?$/,
+  ),
+  landlord_visit: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_VISIT_WORDS, body),
+  },
+  landlord_emergency: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_EMERGENCY_WORDS, body),
+  },
+  landlord_price_reminder: {
+    sender: 'system.quote_followup',
+    matches: (body: string) => renderedFrom(LANDLORD_REMINDER_WORDS, body),
+  },
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
    * them. The gate also asks a reason to text (a refused number, or one that has texted us).

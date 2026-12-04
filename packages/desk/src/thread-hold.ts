@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { lockContact, LIVE_JOB_STAGES, setConversationControl } from '@handy-os/comms';
 import { listOpenExceptions, resolveException } from './exceptions';
 import type { Actor, ConversationControl } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 const { conversations } = schema;
@@ -152,7 +152,7 @@ export async function releaseThread(
     .where(
       and(
         eq(schema.jobs.businessId, scope.businessId),
-        eq(schema.jobs.customerPartyId, contact!.partyId),
+        eq(jobContactPartyId, contact!.partyId),
         inArray(schema.jobs.stage, [...LIVE_JOB_STAGES]),
       ),
     );

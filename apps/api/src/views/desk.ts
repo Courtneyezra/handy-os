@@ -27,7 +27,7 @@ import {
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
   can,
@@ -1107,7 +1107,7 @@ export async function deskErasurePerson(scope: BusinessScope, identifier: string
   const [total] = await scope.tx
     .select({ value: count() })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, match.partyId)));
+    .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(match.partyId)));
   const contacts = await addressesOfParty(scope, match.partyId);
   return {
     person: {

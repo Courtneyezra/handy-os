@@ -22,7 +22,9 @@ import { createParty, findPartyByAddress, partyForTypedPhone } from './parties';
 import { lockProperties, serviceDedupeKey } from './property-key';
 import { assignRole, revokeRole } from './roles';
 
-const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectives } = schema;
+const { landlords, landlordNotes, tenancies, properties, parties, jobs, objectives, quotes, quoteVersions } =
+  schema;
+const { conversations, turns } = schema;
 
 /** How long a landlord's link to their own form opens for. */
 export const LANDLORD_LINK_DAYS = 30;
@@ -360,6 +362,80 @@ export async function liveTenanciesOf(scope: BusinessScope, partyId: string): Pr
       ),
     )
     .orderBy(desc(tenancies.startedAt), desc(tenancies.id));
+}
+
+/** The channels on which a message proves who sent it: anyone can type a number into the web form. */
+const PROVING_CHANNELS = ['whatsapp', 'sms', 'email', 'call'] as const;
+
+async function hasWrittenOrRung(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [turn] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(conversations.partyId, partyId),
+        eq(turns.direction, 'inbound'),
+        inArray(turns.channel, [...PROVING_CHANNELS]),
+      ),
+    )
+    .limit(1);
+  return !!turn;
+}
+
+/**
+ * Make a tenant's repair the landlord's to pay for, before it is priced: the landlord becomes the
+ * job's customer and the tenant is kept as the person to talk to. Only a job at a home the person
+ * rents now, from someone who has written or rung from their own number, and only while no price has
+ * gone to anyone. Anything else stays the tenant's own job, which Ben checks before a price goes
+ * (`tenant_home`). True when this call handed it over.
+ */
+export async function handRepairToLandlord(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+): Promise<boolean> {
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  if (!job || job.tenantPartyId || job.closedAt || !job.propertyId) return false;
+  const tenantPartyId = job.customerPartyId;
+  const tenancy = (await liveTenanciesOf(scope, tenantPartyId)).find((t) => t.propertyId === job.propertyId);
+  if (!tenancy || tenancy.landlordPartyId === tenantPartyId) return false;
+  const [landlord] = await scope.tx
+    .select({ erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, tenancy.landlordPartyId)));
+  if (!landlord || landlord.erasedAt) return false;
+  const [priced] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, job.id),
+        isNotNull(quoteVersions.approvedAt),
+      ),
+    )
+    .limit(1);
+  if (priced || !(await hasWrittenOrRung(scope, tenantPartyId))) return false;
+  await scope.tx.update(jobs).set({ customerPartyId: tenancy.landlordPartyId, tenantPartyId }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.handed_to_landlord',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { landlordPartyId: tenancy.landlordPartyId, tenantPartyId, propertyId: job.propertyId },
+    idempotencyKey: `job.handed_to_landlord:${job.id}`,
+    jobId: job.id,
+    ...(input.at ? { occurredAt: input.at } : {}),
+  });
+  return true;
 }
 
 export interface HomeRepair {

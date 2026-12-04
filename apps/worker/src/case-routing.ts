@@ -14,6 +14,7 @@
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
  */
+import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { knownSupplierAddresses, KNOWN_SUPPLIERS_SETTING, systemSmsReason } from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
@@ -137,6 +138,8 @@ export async function raiseEmergencyCard(
     by: input.by,
     at: input.at,
   });
+  // A tenant's emergency is their landlord's to hear of at once.
+  await queueLandlordEmergencyNotice(scope, input.turnId, input.at);
 }
 
 /** How many messages on a case, up to our last, the router reads beside the new one. */

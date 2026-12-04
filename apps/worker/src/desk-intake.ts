@@ -65,8 +65,17 @@ import {
   liveAssigneeOf,
   notOnWhatsApp,
 } from '@handy-os/comms';
-import { DESK_INBOUND_TOPIC, knownName, systemActor, type Actor, type Channel } from '@handy-os/contracts';
 import {
+  DESK_INBOUND_TOPIC,
+  knownName,
+  systemActor,
+  type Actor,
+  type Channel,
+  parseTenantDaysNote,
+  TENANT_DAYS_NOTE,
+} from '@handy-os/contracts';
+import {
+  jobInvolves,
   enqueueJob,
   queueSchema,
   schema,
@@ -127,7 +136,13 @@ import {
   type TurnWait,
   formReachOf,
 } from '@handy-os/desk';
-import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
+import {
+  loadQuoteForJob,
+  reviewQuoteScope,
+  scopeReviewLineTitles,
+  lastSentQuote,
+  recordTenantDays,
+} from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
@@ -615,6 +630,11 @@ async function readInboundTurn(
       await assertBurstCurrent(scope, held.file.id, holder, now());
       const saved = await saveCaseFile(scope, held, { by: DESK_INTAKE, runId: result.runId, now: now() });
       await noteScopingBegun(scope, saved, DESK_INTAKE);
+      // The days a tenant gave go on the job, where the price's page and its send read them.
+      const note = saved.file.facts.findLast((fact) => fact.key === `brief_note:${TENANT_DAYS_NOTE}`)?.value;
+      const days = note ? parseTenantDaysNote(note.replace(/^"|"$/g, '')) : null;
+      if (days && saved.jobId)
+        await recordTenantDays(scope, { jobId: saved.jobId, days, by: DESK_INTAKE, at: now() });
     });
   } catch (error) {
     // Currentness is checked by the scoped services, separately from queue ownership. A correction
@@ -711,7 +731,7 @@ async function lockCustomerJobs(scope: BusinessScope, partyId: string): Promise<
     scope.tx
       .select({ id: jobs.id })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, partyId)))
+      .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)))
       .orderBy(asc(jobs.id));
   const locked = await customerJobs().for('no key update');
   await scope.tx

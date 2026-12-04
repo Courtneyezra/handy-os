@@ -4,7 +4,7 @@
  * carries no words a person wrote, so none are here.
  */
 import type { DeskCustomerView, EventActorKind } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty } from '@handy-os/identity';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
@@ -28,7 +28,7 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
       objectives,
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, partyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(partyId)))
     .orderBy(desc(jobs.createdAt));
   // Someone with no job is still a customer while they hold no role here: an enquiry not yet a job.
   // This read is not a way to look up staff or handymen.

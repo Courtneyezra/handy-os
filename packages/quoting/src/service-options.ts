@@ -15,7 +15,7 @@
  * own card on the time kept (call C5a): an option's minutes pay him as any line's do.
  */
 import { SERVICE_OPTIONS, type ServiceOption } from '@handy-os/contracts';
-import type { BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
 import {
   CommercialSnapshotSchema,
@@ -73,6 +73,9 @@ const pricedAtPriceCard = (version: Pick<QuoteVersionView, 'pricing'>): boolean 
   return typeof pricing?.factorBasis === 'object' && pricing.factorBasis !== null;
 };
 
+/** What a landlord is not charged for on a repair their tenant reported: both come with it. */
+export const TENANT_REPAIR_INCLUDED = ['photo_report', 'tenant_liaison'] as const satisfies ServiceOption[];
+
 /** The options switched on, in the vocabulary's order. */
 const enabledOf = (config: ServiceOptionsConfig): ServiceOptionOffered[] =>
   SERVICE_OPTIONS.flatMap((option) => {
@@ -105,8 +108,12 @@ export async function serviceOptionsOffered(
     (version.pricing as { factorBasis?: { inputs?: { commercial?: unknown } } }).factorBasis?.inputs
       ?.commercial,
   );
-  if (frozen.success && frozen.data.serviceOptions) return frozen.data.serviceOptions;
-  return enabledOf(await loadServiceOptionsConfig(scope));
+  const offered =
+    frozen.success && frozen.data.serviceOptions
+      ? frozen.data.serviceOptions
+      : enabledOf(await loadServiceOptionsConfig(scope));
+  if (!(await isTenantsRepair(scope, version.jobId))) return offered;
+  return offered.filter((o) => !(TENANT_REPAIR_INCLUDED as readonly ServiceOption[]).includes(o.option));
 }
 
 /** The settings version the options were priced at, for the price record. */

@@ -34,7 +34,14 @@ import {
   type JobStage,
   type MessageChannel,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  jobContactPartyId,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   CaseFileConflictError,
   canonical,
@@ -516,13 +523,13 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
   const [job] = await scope.tx
     .select({
       id: jobs.id,
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
       stage: jobs.stage,
       customerName: parties.displayName,
       jobTitle: objectives.title,
     })
     .from(jobs)
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .innerJoin(
       objectives,
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
@@ -800,9 +807,9 @@ export async function readHandymanThread(
   input: { jobId: string; partyId: string; desk: boolean; now: Date },
 ): Promise<HandymanThreadView | null> {
   const [job] = await scope.tx
-    .select({ id: jobs.id, customerPartyId: jobs.customerPartyId, customerName: parties.displayName })
+    .select({ id: jobs.id, customerPartyId: jobContactPartyId, customerName: parties.displayName })
     .from(jobs)
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job) return null;
   const assignee = await liveAssigneeOf(scope, job.id);
