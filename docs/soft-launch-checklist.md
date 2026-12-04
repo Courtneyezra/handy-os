@@ -126,12 +126,13 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
-- `quote_ready_picks_v2` (the customer's quote-ready message, naming the instant price) was
+- `quote_ready_picks_v3` (the customer's quote-ready message for a quote with an instant price) was
   **submitted to Meta as utility** on 4 Dec 2026, with its URL button (`See your quote`) on
   `<public origin>/q/{{3}}`. Once Meta approves it as utility, add
-  `"quote_ready_picks_v2": { "id": "HX2059e5954f7bb3952ee2e69ee9e34ffd", "approved": true }` to the
+  `"quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true }` to the
   map above. Until it is approved and added, a customer outside her window gets the approved
-  `quote_ready_link`. `quote_ready_picks_v1` is no longer a purpose in code, so the
+  `quote_ready_link`. `quote_ready_picks_v2`, whose words offered the price, was approved as
+  marketing that day and is no longer a purpose in code. Nor is `quote_ready_picks_v1`, so the
   setter refuses a map that names it.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.

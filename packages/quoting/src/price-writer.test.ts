@@ -1914,7 +1914,7 @@ describe('sending the approved quote', () => {
         variables: { '1': expect.any(String), '2': 'tap and shelves', '3': token },
       });
       expect(wire.body).toMatch(
-        /^Hi \S+, your quote for tap and shelves is ready\. It has an instant fixed price you can book now\.$/,
+        /^Hi \S+, your quote for tap and shelves is ready\. Everything is on the link, the itemised price and the booking\. Any questions, just reply here\.$/,
       );
       await approve({});
     });
@@ -2234,7 +2234,7 @@ describe('sending the approved quote where WhatsApp cannot take it', () => {
     expect(quote.wires()).toEqual([
       [
         'sms',
-        `Hi there, your quote for your job is ready. It has an instant fixed price you can book now. See your quote: ${await quote.link()}`,
+        `Hi there, your quote for your job is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here. See your quote: ${await quote.link()}`,
       ],
     ]);
   });
