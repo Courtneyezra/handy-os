@@ -1113,8 +1113,11 @@
 .hs-bens-desk .dp-facts {
   margin: 0;
 }
-.hs-bens-desk .dp-facts dd {
-  overflow-wrap: anywhere;
+/* A card's fact is read before a decision, so it wraps where the job card's figures cut short. */
+.hs-bens-desk .dk-figures.dp-facts dd {
+  overflow: visible;
+  overflow-wrap: break-word;
+  white-space: normal;
 }
 .hs-bens-desk .dp-panel {
   display: grid;
@@ -1159,6 +1162,12 @@
 }
 .hs-bens-desk .dp-main {
   flex: 1 1 100%;
+}
+/* A link drawn as a button takes the touch height a button does, and centres its words in it. */
+.hs-bens-desk .dp-buttons > a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 .hs-bens-desk .dp-track {
   display: grid;
@@ -1647,6 +1656,17 @@
   }
   .hs-bens-desk .hb-screen > .hs-body {
     min-height: 0;
+  }
+}
+
+/* Eight names of unequal length: columns sized to them keep the longer ones apart. */
+@media (min-width: 900px) {
+  .hs-bens-desk .dp-track {
+    display: flex;
+    gap: 4px;
+  }
+  .hs-bens-desk .dp-track li {
+    flex: 1 1 auto;
   }
 }
 

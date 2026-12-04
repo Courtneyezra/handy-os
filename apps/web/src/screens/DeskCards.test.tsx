@@ -110,7 +110,7 @@ describe('the cards that need Ben, one layout each', () => {
           conversationId: uuid(61),
           customerPartyId: uuid(500),
           request: 'Can the new panel match the others?',
-          originalMessage: null,
+          originalMessage: 'The old panel is green. Will the new one look the same?',
           outgoingMessage: 'Yes, we will match them.',
           outgoingStatus: null,
           reason: null,
@@ -128,9 +128,9 @@ describe('the cards that need Ben, one layout each', () => {
     expect(card.querySelector('.hb-card-meta .hb-mono')).toHaveTextContent('1h');
     expect(card.querySelector('.hb-card-title')).toHaveTextContent('Priya Example · Nottingham NG2');
     expect(decision(card)).toBe('Send this reply?');
-    expect(within(card).getByRole('region', { name: 'Priya wrote' })).toHaveTextContent(
-      'Can the new panel match the others?',
-    );
+    const wrote = within(card).getByRole('region', { name: 'Priya wrote' });
+    expect(wrote).toHaveTextContent('The old panel is green. Will the new one look the same?');
+    expect(wrote).toHaveTextContent('Can the new panel match the others?');
     expect(within(card).getByRole('textbox', { name: /Reply to send/ })).toHaveValue(
       'Yes, we will match them.',
     );
@@ -156,7 +156,11 @@ describe('the cards that need Ben, one layout each', () => {
           },
         }),
       ],
-      answer('deskLeadCall', { bridgeId: uuid(77), status: 'ringing_assignee' }, { conversationId: uuid(61) }),
+      answer(
+        'deskLeadCall',
+        { bridgeId: uuid(77), status: 'ringing_assignee' },
+        { conversationId: uuid(61) },
+      ),
     );
     const card = await settled([
       'Rang: 20 min ago',
@@ -201,13 +205,24 @@ describe('the cards that need Ben, one layout each', () => {
   });
 
   it('a paid job nobody took: what is paid, the day, how long, who is free, give or offer again', async () => {
-    open([{ ...unassigned(7, 120, [], 'unclaimed'), customerName: 'Priya Example' }]);
+    const full: HomeHandyman = {
+      ...ravi,
+      partyId: uuid(902),
+      name: 'Sam Example',
+      week: ravi.week.map((day) => ({ ...day, am: true, pm: true })),
+    };
+    open(
+      [{ ...unassigned(7, 120, [], 'unclaimed'), customerName: 'Priya Example' }],
+      {},
+      emptyDeskHome({ team: [full, ravi] }),
+    );
     const card = await settled(['Paid: £49.00', 'Day: Tue 10 Nov, morning', 'Up for grabs: 2h']);
     expect(label(card)).toBe('Paid, nobody took it');
     expect(decision(card)).toBe('Who should do this?');
     expect(within(card).getByRole('region', { name: 'Free this week' })).toHaveTextContent(
       'Ravi ExampleTue, Thu',
     );
+    expect(within(card).getByRole('region', { name: 'Free this week' })).not.toHaveTextContent('Sam');
     expect(buttons(card)).toEqual(['Give it to this handyman', 'Offer it round again']);
   });
 

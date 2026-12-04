@@ -82,18 +82,17 @@ export const firstName = (name: string) => name.split(' ')[0] ?? name;
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
 const weekday = (day: string) => WEEKDAY.format(new Date(`${day}T12:00:00Z`));
 
-/** Each handyman's days with a half still open this week, the ones with most first. */
-export function freeThisWeek(team: HomeHandyman[], today: string): { label: string; value: string }[] {
-  return team
+/** Each handyman with a half day still open this week, the ones with most days first. */
+export function freeThisWeek(team: HomeHandyman[], today: string): { label: string; value?: string }[] {
+  const free = team
     .map((one) => ({
       label: one.name,
       days: one.week.filter((day) => day.day >= today && !day.off && !(day.am && day.pm)),
     }))
+    .filter(({ days }) => days.length)
     .sort((a, b) => b.days.length - a.days.length)
-    .map(({ label, days }) => ({
-      label,
-      value: days.length ? days.map((day) => weekday(day.day)).join(', ') : 'No free day',
-    }));
+    .map(({ label, days }) => ({ label, value: days.map((day) => weekday(day.day)).join(', ') }));
+  return free.length ? free : [{ label: 'Nobody has a free day' }];
 }
 
 const ESCALATION_FLAGS: Record<Escalation, string> = {
@@ -578,7 +577,16 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
 
   const recovery = item.recovery;
   const review = recovery?.communicationReview;
-  const request = <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />;
+  const original = recovery?.originalMessage;
+  const needed = original && recovery.request !== original ? recovery.request : undefined;
+  const request = needed ? (
+    <Panel title={`${first} wrote`}>
+      <blockquote>{original}</blockquote>
+      <p className="dk-quiet">{needed}</p>
+    </Panel>
+  ) : (
+    <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />
+  );
   const stopped = recovery?.contactStopped ? (
     <p className="hs-alert">They asked us to stop. Do not contact them.</p>
   ) : null;
