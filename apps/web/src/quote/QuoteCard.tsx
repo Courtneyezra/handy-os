@@ -55,7 +55,7 @@ import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
 import { keepOption, leftOut, visitLines } from './eitherOr';
 import { WindowNote } from './WindowNote';
-import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
+import { bookingLabel, clockLabel, coverLabel, pounds, SLOT_LABELS } from './format';
 import { optionPriceWords } from './ServiceOptions';
 import { Protection } from './Protection';
 
@@ -843,10 +843,11 @@ export const CHIPS = [
 
 /**
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
- * what the business has set: its insured line, and its insurer when it has entered current proof.
+ * what the business has set: what it covers (`coverLabel`), and its insurer when it has entered
+ * current proof.
  */
 export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
-  const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
+  const label = coverLabel(trust);
   if (!label) return null;
   return (
     <div className="mt-2 flex justify-center">
