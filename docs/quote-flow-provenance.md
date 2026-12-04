@@ -47,7 +47,7 @@ references, photos and credentials before anything was taken from it.
 | "Ben's checking who's free near {outward postcode}"                                                 | replaced by "Opening your checked quote": the handyman was matched and checked his quote before the link went.                                  |
 | Wistia video ids, PostHog and A/B assignment, Google Maps static map                                | not taken                                                                                                                                       |
 | The paid add-on menu ("add a small job, 25% off") and payment toggles                               | Payment choices use Handy OS money rules; accepted deferrals are recorded in [the port record](quote-page-port/README.md#accepted-differences). |
-| Handy logo image, product thumbnails                                                                | not taken. The page shows the business name as its wordmark, and neutral tiles where thumbnails were.                                           |
+| Handy logo image, product thumbnails                                                                | not taken: the business name and neutral tiles instead. The Express page has since taken the mark ([assets](../apps/web/src/assets/README.md)). |
 
 ## What changed on the way
 

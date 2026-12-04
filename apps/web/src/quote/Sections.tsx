@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import handyMark from '../assets/handy-mark-large.webp';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { tradeWords } from '../screens/handymanWords';
 import { AxaMark, isAxa } from './AxaMark';
@@ -114,23 +115,6 @@ const HEADER = 'sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border
 const HEADER_ROW = 'max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3';
 
 /**
- * The header while the quote loads: grey shapes the size of the face and name, since whose header it
- * is comes with the quote. Its height is `StickyHeader`'s, so nothing jumps when that arrives.
- */
-export function HeaderPlaceholder() {
-  return (
-    <header className={HEADER} aria-hidden="true">
-      <div className={HEADER_ROW}>
-        <div className="flex items-center gap-2.5">
-          <span className="ex-bone w-9 h-9" style={{ borderRadius: '50%' }} />
-          <span className="ex-bone w-[120px] h-3" />
-        </div>
-      </div>
-    </header>
-  );
-}
-
-/**
  * The old sticky contact header: a face, a name and the WhatsApp action, pinned to the top of every
  * screen. Once a handyman holds the job it wears his skin (ruling 45): his photo and first name, as
  * the business's handyman. Before that the face and name are the business's. The message always
@@ -139,12 +123,15 @@ export function HeaderPlaceholder() {
 export function StickyHeader({
   business,
   skin = null,
-  outline = false,
+  express = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
-  /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
-  outline?: boolean;
+  /**
+   * The Express page's header: with no handyman it wears the Handy mark, and "Message us" is drawn
+   * in outline, since the one filled button there is Book.
+   */
+  express?: boolean;
 }) {
   const businessName = business?.name ?? 'Your quote';
   const name = skin?.name ?? businessName;
@@ -153,7 +140,11 @@ export function StickyHeader({
       <div className={HEADER_ROW}>
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            {express && !skin ? (
+              <img src={handyMark} alt="" className="w-9 h-9 rounded-full border-2 border-[#7DB00E]" />
+            ) : (
+              <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            )}
             <span
               className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#7DB00E] ring-2 ring-[#0f172a]"
               aria-hidden="true"
@@ -182,7 +173,7 @@ export function StickyHeader({
               rel="noopener noreferrer"
               aria-label="Message us"
               className={
-                outline
+                express
                   ? 'w-9 h-9 rounded-full border-[1.5px] border-[#7DB00E]/70 text-[#a3d04a] flex items-center justify-center transition-colors hover:bg-white/5'
                   : 'w-9 h-9 rounded-full bg-[#7DB00E] text-white flex items-center justify-center shadow-sm transition-colors hover:bg-[#6a9a0c]'
               }
@@ -525,14 +516,19 @@ export function Guarantee({
   businessName,
   trust,
   imageUrl,
+  express = false,
 }: {
   businessName: string;
   trust?: QuotePageView['trust'];
   /** The handyman's guarantee scene, when the business has set one. */
   imageUrl?: string | undefined;
+  /** The Express page's band: the guarantee in one sentence, and its cards centred. */
+  express?: boolean;
 }) {
   const cover = coverWords(trust);
   const policy = trust?.insurance;
+  // Centred, the icon sits above: beside a title that wraps it would be left at the card's edge.
+  const title = `flex items-center gap-2 font-bold text-white ${express ? 'flex-col text-balance' : ''}`;
   return (
     <SectionWrapper
       className="bg-[#1D2D3D] text-white relative py-16 lg:py-24"
@@ -569,7 +565,7 @@ export function Guarantee({
             .
           </span>
         </h2>
-        <div className="grid gap-3 text-left max-w-xl mx-auto">
+        <div className={`grid gap-3 max-w-xl mx-auto ${express ? 'text-center' : 'text-left'}`}>
           {imageUrl && (
             <img
               src={imageUrl}
@@ -579,14 +575,22 @@ export function Guarantee({
             />
           )}
           <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
-            <p className="flex items-center gap-2 font-bold text-white">
+            <p className={title}>
               <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
               {GUARANTEE_WORDS}
             </p>
-            <p className="mt-1.5 text-slate-300 text-[15px] leading-relaxed">
-              If the work is not right, tell {businessName} within 12 months of the job. We review it and put
-              it right at no charge, and any fix or return visit is recorded against your job. Your legal
-              rights still apply.
+            <p
+              className={`mt-1.5 text-slate-300 text-[15px] leading-relaxed ${express ? 'text-balance' : ''}`}
+            >
+              {express ? (
+                'Tell us within 12 months and we put it right at no charge.'
+              ) : (
+                <>
+                  If the work is not right, tell {businessName} within 12 months of the job. We review it and
+                  put it right at no charge, and any fix or return visit is recorded against your job. Your
+                  legal rights still apply.
+                </>
+              )}
             </p>
           </div>
           {cover && (
@@ -594,7 +598,7 @@ export function Guarantee({
               className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5"
               aria-label="Insurance details"
             >
-              <p className="flex items-center gap-2 font-bold text-white">
+              <p className={title}>
                 <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
                 {cover}
               </p>

@@ -1975,11 +1975,14 @@ export function QuoteTimer({
   lockedUntil,
   totalPence,
   calm,
+  corner = '24px',
   children,
 }: {
   lockedUntil: string | null;
   totalPence: number;
   calm: boolean;
+  /** The frame's corner radius, as CSS. */
+  corner?: string;
   children: ReactNode;
 }) {
   const lock = useLock(lockedUntil, totalPence);
@@ -1991,9 +1994,10 @@ export function QuoteTimer({
   return (
     <div className="relative">
       <div
-        className="relative rounded-3xl transition-all duration-1000"
+        className="relative transition-all duration-1000"
         style={
           {
+            borderRadius: corner,
             padding: '5px',
             background: border,
             animation: live && !calm ? `cq-timer-pulse ${lock.pulseSpeed} ease-in-out infinite` : 'none',
@@ -2038,7 +2042,13 @@ export function QuoteTimer({
             </div>
           </div>
         )}
-        <div className="relative rounded-[19px] overflow-hidden transition-all duration-700">{children}</div>
+        <div
+          className="relative overflow-hidden transition-all duration-700"
+          // Inside the frame's 5px, so the two curves run parallel.
+          style={{ borderRadius: `calc(${corner} - 5px)` }}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

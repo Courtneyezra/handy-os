@@ -7,7 +7,10 @@ process.env.VITE_API_BASE_URL ??= '';
 
 export default defineConfig({
   plugins: [react()],
-  // The Handy mark is inlined: the cold-start splash in index.html shows it with no second request.
-  build: { assetsInlineLimit: (file) => (file.endsWith('handy-mark.png') ? true : undefined) },
+  // The Handy mark is inlined: the cold-start splash in index.html and the quote's loading screen show
+  // it with no second request.
+  build: {
+    assetsInlineLimit: (file) => (/handy-mark(\.png|-large\.webp)$/.test(file) ? true : undefined),
+  },
   server: { port: 5173 },
 });

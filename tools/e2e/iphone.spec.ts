@@ -385,13 +385,17 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   const bones = page.locator('.ex-bone');
   expect(await bones.count()).toBeGreaterThan(0);
   for (const bone of await bones.all()) await still(bone);
-  await still(page.locator('.ex-skeleton-dot'));
+  const ring = page.locator('.ex-load-mark svg');
+  await still(ring);
+  await still(page.locator('.ex-load-mark img'));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(bones.first()).not.toHaveCSS('animation-name', 'none');
+  await expect(ring).not.toHaveCSS('animation-name', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   release();
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
   await page.unroute('**/public/v1/quotes/*/open');
+  await still(page.locator('.ex-arrive'));
   await still(page.locator('.ex-gift-sweep'));
   for (const tile of await page.locator('.ex-gift-tile').all()) await still(tile);
   await expect(page.locator('.ex-toast')).toBeVisible();
@@ -433,6 +437,11 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   await page.goto(`/quote/${fixture.welcome.token}`);
   await expect(page.getByRole('status')).toContainText('Opening your quote');
   await expect(page.locator('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+  // The mark has to be drawn while the quote is still on its way.
+  const mark = page.locator('.ex-load-mark img');
+  await expect
+    .poll(() => mark.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth))
+    .toBeGreaterThan(0);
   await shot(page, info, 'welcome-01-loading');
   release();
 
