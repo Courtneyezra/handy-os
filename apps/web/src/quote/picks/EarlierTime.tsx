@@ -18,8 +18,9 @@ const UK_CLOCK = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h12',
 });
-/** "1pm" or "1:30pm", by the UK clock, as the message that asked wrote it. */
-const ukClock = (instant: string) => UK_CLOCK.format(new Date(instant)).replace(/\s/g, '').replace(':00', '');
+/** "1pm" or "1.30pm", by the UK clock, as the message that asked wrote it. */
+const ukClock = (instant: string) =>
+  UK_CLOCK.format(new Date(instant)).replace(/\s/g, '').replace(':00', '').replace(':', '.');
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
 
 export function EarlierTime({ client }: { client: QuoteClient }) {
