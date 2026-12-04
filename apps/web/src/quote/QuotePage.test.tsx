@@ -585,7 +585,11 @@ describe('the customer’s quote', () => {
     expect(extra).toHaveTextContent('Extra work: Board over the hole, £120');
     expect(extra).toHaveTextContent('The time for the other work has been updated too.');
     expect(extra).toHaveTextContent('New job total £400');
-    expect(extra).toHaveTextContent('New · Board over the hole');
+    // Drawn as the quote they were sent: the captain, "the ui doesnt seem to match or tie in with the
+    // quote they are sent".
+    const added = within(extra).getByText('Board over the hole', { exact: true }).closest('li')!;
+    expect(added).toHaveTextContent('New');
+    expect(added).toHaveTextContent('Labour £120 · Materials £0');
     expect(extra).toHaveTextContent('Your £69 deposit stands');
     expect(extra).toHaveTextContent('becomes £331');
     await user.click(screen.getByRole('button', { name: 'Yes, do the extra · £400 in all' }));

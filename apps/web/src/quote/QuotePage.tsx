@@ -23,7 +23,7 @@ import { QuoteFailure, type QuoteClient } from './api';
 import { declinedKeys, visitLines } from './eitherOr';
 import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
-import { AgreedPrice, QuoteCard } from './QuoteCard';
+import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
@@ -206,6 +206,10 @@ export function QuotePage({
     <Frame business={view.business} skin={view.skin ?? null}>
       <div className="px-4 pt-8 pb-16">
         <div className="w-full max-w-lg mx-auto space-y-6">
+          {/* An amendment waiting for their answer comes first: he is waiting at the door. */}
+          {view.state === 'accepted' && view.quote && view.extraWork && (
+            <ExtraWork view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+          )}
           {view.quote?.explanation && view.state !== 'unavailable' && (
             <Panel>
               <Explanation text={view.quote.explanation} light />
@@ -401,42 +405,41 @@ function Accepted({
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
-  const extra = (
-    <>
-      {view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null}
-      {view.extraWorkRecord ? <ChangeRecord record={view.extraWorkRecord} /> : null}
-    </>
-  );
+  const record = view.extraWorkRecord ? <ChangeRecord record={view.extraWorkRecord} /> : null;
   if (view.visit === 'done' && booking)
     return (
-      <Panel>
-        {extra}
-        <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
-      </Panel>
+      <>
+        <Panel>
+          <JobDone view={view} quote={quote} booking={booking} client={client} onChanged={onChanged} />
+        </Panel>
+        {record}
+      </>
     );
   if (!dated || !booking?.slot)
     return (
-      <Panel>
-        <EarlierTime client={client} />
-        <section aria-label="Your booking" className="hs-stack">
-          <h2>We have your payment</h2>
-          <p>
-            The date you chose was taken while your payment went through. We will be in touch to arrange one
-            that suits you.
-          </p>
-          {booking && (
-            <KeyValue
-              rows={[
-                ['Paid', pounds(booking.paidPence)],
-                ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
-              ]}
-            />
-          )}
-          {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
-        </section>
-        {extra}
-        <Price view={view} quote={quote} />
-      </Panel>
+      <>
+        <Panel>
+          <EarlierTime client={client} />
+          <section aria-label="Your booking" className="hs-stack">
+            <h2>We have your payment</h2>
+            <p>
+              The date you chose was taken while your payment went through. We will be in touch to arrange one
+              that suits you.
+            </p>
+            {booking && (
+              <KeyValue
+                rows={[
+                  ['Paid', pounds(booking.paidPence)],
+                  ['Left to pay', booking.balancePence > 0 ? pounds(booking.balancePence) : 'Nothing'],
+                ]}
+              />
+            )}
+            {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
+          </section>
+          <Price view={view} quote={quote} />
+        </Panel>
+        {record}
+      </>
     );
   // The old paid hub: the confirmation first, then what is next and what can still change.
   return (
@@ -444,12 +447,12 @@ function Accepted({
       <EarlierTime client={client} />
       <PaidHero view={view} booking={booking} />
       <Panel>
-        {extra}
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (
           <ChangeDate view={view} client={client} onChanged={onChanged} />
         )}
       </Panel>
+      {record}
       <Price view={view} quote={quote} />
     </>
   );
@@ -891,17 +894,23 @@ type ShownChange = NonNullable<QuotePageView['extraWork']>['changes'][number];
 
 const CHANGE_WORDS = { added: 'Added', changed: 'Changed', removed: 'Taken off' } as const;
 
+const CHANGE_COLOURS = {
+  added: 'text-[#a3d65f]',
+  changed: 'text-[#FFE500]',
+  removed: 'text-slate-400',
+} as const;
+
 /** Each line added, changed or taken off, and what it moves the price by. */
 function Changes({ changes }: { changes: readonly ShownChange[] }) {
   return (
-    <ul aria-label="What changes" className="hs-stack">
+    <ul aria-label="What changes" className="space-y-1.5 text-left">
       {changes.map((change, index) => (
-        <li key={index} className="hs-row hs-sp">
-          <span>
-            <b>{CHANGE_WORDS[change.change]}</b> · {change.title}
+        <li key={index} className="flex justify-between gap-3 rounded-lg bg-white/5 px-2.5 py-2 text-[13px]">
+          <span className="text-slate-100">
+            <b className={CHANGE_COLOURS[change.change]}>{CHANGE_WORDS[change.change]}</b> · {change.title}
             {change.was && change.was !== change.title ? `, instead of ${change.was}` : ''}
           </span>
-          <span className="hs-amount">
+          <span className="shrink-0 font-bold tabular-nums text-white">
             {change.pricePence < 0 ? '−' : '+'}
             {pounds(Math.abs(change.pricePence))}
           </span>
@@ -922,35 +931,51 @@ const answeredOn = (at: string) =>
 
 function WorkVideo({ url, label }: { url: string; label: string }) {
   return (
-    <video className="hs-work-video" src={url} aria-label={label} controls playsInline preload="metadata" />
+    <video
+      className="w-full max-h-[60vh] rounded-2xl bg-black"
+      src={url}
+      aria-label={label}
+      controls
+      playsInline
+      preload="metadata"
+    />
   );
 }
+
+/** The quote's own dark price card, which an amendment to it and its record are drawn in. */
+const QUOTE_CARD =
+  'text-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl shadow-2xl p-6';
 
 /** The changes the customer has already answered, kept for their record with the video of each. */
 function ChangeRecord({ record }: { record: NonNullable<QuotePageView['extraWorkRecord']> }) {
   return (
-    <section aria-label="Changes to your job" className="hs-stack">
-      <h2>Changes to your job</h2>
+    <section aria-label="Changes to your job" className={`${QUOTE_CARD} space-y-3`}>
+      <h2 className="text-lg font-bold text-white">Changes to your job</h2>
       {record.map((entry) => (
-        <Card key={entry.extraWorkId} tone="note" className="hs-stack">
-          <b>
+        <div key={entry.extraWorkId} className="space-y-2 border-t border-white/10 pt-3">
+          <p className="text-left text-sm font-bold text-white">
             {entry.outcome === 'accepted' ? 'You said yes' : 'You said no'} on {answeredOn(entry.at)}
-          </b>
+          </p>
           <Changes changes={entry.changes} />
           {entry.videoUrl && <WorkVideo url={entry.videoUrl} label={`Video of ${entry.title}`} />}
-        </Card>
+        </div>
       ))}
     </section>
   );
 }
 
-/** Extra or changed work found on site: the new price, and the customer's answer before he starts it. */
+/**
+ * Extra or changed work found on site: the quote as it would stand, drawn as the quote they were
+ * sent, and the customer's answer before he starts it.
+ */
 function ExtraWork({
   view,
+  quote,
   client,
   onChanged,
 }: {
   view: QuotePageView;
+  quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
 }) {
@@ -972,89 +997,104 @@ function ExtraWork({
   const name = view.handymanName ?? 'Your handyman';
   // A change to agreed work, not only more of it, is worded as one.
   const altered = extra.changes.some((change) => change.change !== 'added');
-  const fresh = new Set(extra.changes.map((change) => change.title));
+  const lines = extra.lines.filter((line) => line.answer !== 'declined');
+  const tags = new Map(
+    lines.flatMap((line) => {
+      const change = extra.changes.find((c) => c.change !== 'removed' && c.title === line.description);
+      return change ? [[line.key, change.change === 'added' ? 'New' : 'Changed'] as const] : [];
+    }),
+  );
   return (
-    <section aria-label="Extra work" className="hs-stack">
-      <Card tone="decision" className="hs-stack">
-        <h2>
+    <section aria-label="Extra work" className={`${QUOTE_CARD} space-y-4`}>
+      <div>
+        <p className="text-slate-400 text-sm mb-1">
+          {view.customerFirstName ? `${view.customerFirstName}, your amended quote` : 'Your amended quote'}
+        </p>
+        <h2 className="text-lg font-bold leading-snug text-white">
           {name} {altered ? 'suggests a change to the work' : 'has found something extra'}
         </h2>
-        <p>
-          {/* A change is named line by line under the video, so only added work is summed up here. */}
-          {altered ? '' : `Extra work: ${extra.title}, ${priceChange(extra.pricePence)}. `}He is at yours now.
-          Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
-          {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+      </div>
+      <div>
+        <p className="text-xs font-bold text-white">
+          New job total{' '}
+          <span className="block text-5xl font-black tabular-nums">{pounds(extra.totalPence)}</span>
         </p>
-        {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
-        {altered && <Changes changes={extra.changes} />}
-        <p>
-          {extra.later ? (
-            <>
-              It does not fit the visit already booked, which stays as it is. Only the extra work would be
-              done on <b>{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
-            </>
-          ) : extra.noDay ? (
-            `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
-          ) : (
-            'It fits the visit already booked.'
-          )}
+        <p className="mt-1 text-xs text-slate-400">
+          <span className="font-bold text-white">All-in fixed price.</span> Was {pounds(quote.totalPence)},{' '}
+          {extra.pricePence < 0 ? 'less' : 'extra'} {pounds(Math.abs(extra.pricePence))}
         </p>
-        <p>
-          <span className="hs-tiny hs-mut">New fixed price</span> <b>{pounds(extra.totalPence)}</b>
-          {view.quote ? <span className="hs-tiny hs-mut"> was {pounds(view.quote.totalPence)}</span> : null}
-          <span className="hs-tiny">
-            {' '}
-            {extra.pricePence < 0 ? 'less' : 'extra'} {pounds(Math.abs(extra.pricePence))}
-          </span>
-        </p>
-        <ul
-          aria-label={altered ? 'The job with the change' : 'The job with the extra work'}
-          className="hs-stack"
-        >
-          {extra.lines
-            .filter((line) => line.answer !== 'declined')
-            .map((line, index) => (
-              <li key={index} className="hs-row hs-sp">
-                <span>
-                  {fresh.has(line.description) ? <b>New · </b> : null}
-                  {line.description}
-                </span>
-                <span>{pounds(line.pricePence)}</span>
-              </li>
-            ))}
-        </ul>
-        <p style={{ fontWeight: 700 }}>New job total {pounds(extra.totalPence)}</p>
-        <p className="hs-tiny hs-mut">
-          Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
-          {pounds(balanceIfYes)}.
-        </p>
-        <Button
-          variant="hy"
+      </div>
+      <p className="text-sm leading-relaxed text-slate-200">
+        {/* A change is named line by line below, so only added work is summed up here. */}
+        {altered ? '' : `Extra work: ${extra.title}, ${priceChange(extra.pricePence)}. `}He is at yours now.
+        Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
+        {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+      </p>
+      {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
+      {altered && <Changes changes={extra.changes} />}
+      <Lines
+        quote={{ ...quote, lines, answerable: false }}
+        label={altered ? 'The job with the change' : 'The job with the extra work'}
+        tags={tags}
+        declined={[]}
+        onCross={() => undefined}
+        onKeep={() => undefined}
+        gift={null}
+        onRemoveGift={undefined}
+        giftStillYours={null}
+        options={null}
+        totalPence={extra.totalPence}
+      />
+      <p className="text-sm text-slate-200">
+        {extra.later ? (
+          <>
+            It does not fit the visit already booked, which stays as it is. Only the extra work would be done
+            on <b className="text-white">{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
+          </>
+        ) : extra.noDay ? (
+          `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
+        ) : (
+          'It fits the visit already booked.'
+        )}
+      </p>
+      <p className="rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm text-slate-200">
+        Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
+        {pounds(balanceIfYes)}.
+      </p>
+      <div className="space-y-3">
+        <button
+          type="button"
+          className="w-full min-h-14 rounded-2xl px-4 py-3 font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy disabled:opacity-60"
           disabled={answer.isPending || extra.noDay}
           onClick={() => answer.mutate('accept')}
         >
           {altered ? 'Yes, make the change' : 'Yes, do the extra'} · {pounds(extra.totalPence)} in all
-        </Button>
-        <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate('decline')}>
+        </button>
+        <button
+          type="button"
+          className="w-full min-h-12 rounded-2xl px-4 py-2 font-bold border border-white/25 text-white hover:bg-white/10 disabled:opacity-60"
+          disabled={answer.isPending}
+          onClick={() => answer.mutate('decline')}
+        >
           {altered ? 'No, keep the work as agreed' : 'No, just the original work'}
-        </Button>
+        </button>
         {view.business.whatsapp && (
           <a
             href={whatsappLink(
               view.business.whatsapp,
               `I have a question about the ${altered ? 'change to the' : 'extra'} work: ${extra.title}`,
             )}
-            className="hs-btn hs-btn-line hs-grow"
+            className="flex min-h-11 items-center justify-center text-sm text-slate-300 underline"
           >
             Ask a question
           </a>
         )}
         {answer.isError && (
-          <p role="alert" className="hs-alert">
+          <p role="alert" className="text-sm font-semibold text-[#FFE500]">
             {(answer.error instanceof QuoteFailure && ANSWER_REFUSALS[answer.error.code]) || COULD_NOT_ANSWER}
           </p>
         )}
-      </Card>
+      </div>
     </section>
   );
 }
