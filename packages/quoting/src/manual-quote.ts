@@ -15,9 +15,10 @@ import {
   deliverQuoteNow,
   lastSentQuote,
   publicSiteOriginOf,
+  QUOTE_LINK_RETRY_DELAY_MS,
   quoteLink,
   quoteReadyWords,
-  retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
   type DeliverQuoteInput,
   type QuoteLinkOutcome,
 } from './deliver-quote';
@@ -84,8 +85,12 @@ export async function sendManualQuote(
     delivery?: Pick<DeliverQuoteInput, 'providers' | 'compose' | 'pageStart' | 'now'>;
   },
 ): Promise<ManualQuoteSent> {
-  const made = await startManualQuote(db, context, input);
+  const made = await startManualQuote(db, context, {
+    ...input,
+    ...(input.delivery ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS } : {}),
+  });
   let delivery: ManualQuoteSent['delivery'] = null;
+  let refusal: ManualQuoteSent['refusal'];
   if (!made.held && input.delivery) {
     const message: DeliverQuoteInput = {
       ...input.delivery,
@@ -94,13 +99,11 @@ export async function sendManualQuote(
       quoteId: made.quoteId,
       versionId: made.versionId,
     };
-    // The first try's key answers from the record, so a later press needs the next one.
-    delivery =
-      DELIVERY[
-        made.created
-          ? (await deliverQuoteNow(db, context, message)).outcome
-          : await retryApprovedQuoteLink(db, context, message)
-      ];
+    const went = made.created
+      ? await deliverQuoteNow(db, context, message)
+      : await sendQuoteLinkAgain(db, context, message);
+    delivery = DELIVERY[went.outcome];
+    if (delivery === 'undeliverable') refusal = went.refusal ?? undefined;
   }
   const link = made.held
     ? null
@@ -110,5 +113,12 @@ export async function sendManualQuote(
         const { token } = await createQuoteLink(scope, { quoteId: made.quoteId, by: systemActor('quote') });
         return quoteLink(token, origin);
       });
-  return { versionId: made.versionId, created: made.created, held: made.held, delivery, link };
+  return {
+    versionId: made.versionId,
+    created: made.created,
+    held: made.held,
+    delivery,
+    ...(refusal ? { refusal } : {}),
+    link,
+  };
 }

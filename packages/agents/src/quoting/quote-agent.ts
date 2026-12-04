@@ -512,15 +512,16 @@ function userPrompt(
 /**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
  * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
- * extras go on its either-or option too, so keeping that one keeps them. `inherited` names the lines
- * whose extra time came from the earlier draft.
+ * extras go on its either-or option too, so keeping that one keeps them. Two lines both kept
+ * unchanged stay apart, so each keeps what was quoted for it. `inherited` names the lines whose
+ * extra time came from the earlier draft.
  */
 function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
   const counted = lines.filter((line) => !line.insteadOf);
   const unpaired = (line: DraftLine) => !lines.some((option) => option.insteadOf === line.lineKey);
   const folds = [...tvExtraLines(counted)]
     .map(([from, into]) => ({ extra: counted[from]!, mount: counted[into]! }))
-    .filter(({ extra }) => unpaired(extra))
+    .filter(({ extra, mount }) => unpaired(extra) && !(extra.unchanged && mount.unchanged))
     .flatMap(({ extra, mount }) =>
       [mount, ...lines.filter((option) => option.insteadOf === mount.lineKey)].map((into) => ({
         extra,

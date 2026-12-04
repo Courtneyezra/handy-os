@@ -15,6 +15,7 @@ import {
   ManualQuoteSent,
   ManualQuoteStartView,
   QUOTE_PAGE_ROUTES,
+  partyActor,
   systemActor,
   type ManualQuoteJob,
   type ManualQuoteRequest,
@@ -26,8 +27,16 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import {
+  addIdentifier,
+  createStubAuthProvider,
+  liftOptOut,
+  linkLogin,
+  recordOptOut,
+} from '@handy-os/identity';
+import { ensureConversation } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { takeThread } from '@handy-os/desk';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
@@ -49,12 +58,14 @@ import {
   loadQuoteVersion,
   loadQuoteForJob,
   previewManualQuote,
+  QUOTE_LINK_RETRY_DELAY_MS,
   retryApprovedQuoteLink,
   setQuotingSetting,
   startManualQuote,
   type AgentDraftInput,
 } from '@handy-os/quoting';
 import { createApp } from './app';
+import { factsOf } from './views/ops-metrics';
 import { seedFixtureCustomer, seedFixtureHandyman } from './quote-fixtures';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -369,10 +380,158 @@ it('says whether the message went, and tries it again when the same quote is sen
   const failed = await send();
   expect(failed.held).toBeNull();
   expect(failed.delivery).toBe('retrying');
+  // The desk is carrying it now, so the queue's own copy waits its turn.
+  const [queue] = await t.admin<{ wait: number }>(
+    "select extract(epoch from run_at - created_at)::int as wait from queue.jobs where payload->>'jobId' = $1 and type = 'quote.send_link'",
+    [jobId],
+  );
+  expect(queue!.wait).toBeGreaterThanOrEqual(QUOTE_LINK_RETRY_DELAY_MS / 1000);
   // The provider is back.
   providers.messaging = createFakeProviders(`${jobId}:back`).messaging;
   const again = await send();
   expect(again).toMatchObject({ versionId: failed.versionId, created: false, delivery: 'sent' });
+});
+
+/** A customer of her own, reached at one address. */
+const customerAt = async (kind: 'email' | 'phone_e164', value: string) => {
+  const partyId = await seedFixtureCustomer(t.db, seeded.first);
+  const identifierId = await withBusiness(t.db, seeded.first, (scope) =>
+    addIdentifier(scope, { partyId, address: { kind, value }, source: 'seed', by: systemActor('test') }),
+  );
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: partyId,
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+  });
+  return { partyId, identifierId, jobId };
+};
+
+/** Check a quote and send it through the desk's routes, with the message carried at once. */
+const checkedSend = async (jobId: string) => {
+  const providers = createFakeProviders(`${jobId}:wire`);
+  const api = app(undefined, { delivery: { providers, publicSiteOrigin: ORIGIN, now: () => NOW } });
+  const priced = await previewOf(api, jobId, inputs);
+  const send = async () =>
+    ManualQuoteSent.parse(
+      await (
+        await api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey: priced.previewKey }))
+      ).json(),
+    );
+  return { providers, priced, send };
+};
+
+const takeOver = (customerPartyId: string) =>
+  withBusiness(t.db, seeded.first, async (scope) => {
+    const by = partyActor(seeded.first.parties.operator);
+    const { conversationId } = await ensureConversation(scope, customerPartyId, by);
+    await takeThread(scope, { conversationId, by, at: NOW, idempotencyKey: `test:take:${conversationId}` });
+  });
+
+const quoteTurns = (jobId: string) =>
+  t.admin<{ approver: string; template_id: string | null }>(
+    "select approver, template_id from turns where job_id = $1 and direction = 'outbound' and status = 'sent'",
+    [jobId],
+  );
+
+/** Whether the ops console's facts hold a quote sent on the job, read from the record in its order. */
+const countedAsSent = async (jobId: string) => {
+  const rows = await t.admin<{
+    seq: string;
+    type: string;
+    actor: string;
+    subject_id: string;
+    job_id: string | null;
+    party_id: string | null;
+    payload: Record<string, unknown>;
+  }>('select seq, type, actor, subject_id, job_id, party_id, payload from events where business_id = $1', [
+    seeded.first.businessId,
+  ]);
+  // One instant for all: the record dates some events by the wall clock and the send by the test's.
+  return factsOf(
+    rows.map((row) => ({
+      seq: Number(row.seq),
+      type: row.type,
+      actor: row.actor,
+      subjectId: row.subject_id,
+      jobId: row.job_id,
+      partyId: row.party_id,
+      payload: row.payload,
+      occurredAt: NOW,
+    })),
+  ).sent.has(jobId);
+};
+
+it("sends Ben's quote as his own message, in the words he checked, where he has taken the conversation over", async () => {
+  await vettedHandyman();
+  const { partyId, jobId } = await customerAt('email', 'held.thread@example.invalid');
+  await takeOver(partyId);
+  const { providers, priced, send } = await checkedSend(jobId);
+  expect(await countedAsSent(jobId)).toBe(false);
+  const result = await send();
+  expect(result.delivery).toBe('sent');
+  expect(providers.email.sent.map((mail) => mail.text)).toEqual([
+    priced.message.replace('the link to this quote', result.link!),
+  ]);
+  expect(await quoteTurns(jobId)).toEqual([
+    { approver: partyActor(seeded.first.parties.operator), template_id: null },
+  ]);
+  expect(await countedAsSent(jobId)).toBe(true);
+});
+
+it("carries Ben's held-conversation quote on the queue's retry, outside the WhatsApp window", async () => {
+  await vettedHandyman();
+  const { partyId, jobId } = await customerAt('phone_e164', '+447700900178');
+  await takeOver(partyId);
+  const { providers, send } = await checkedSend(jobId);
+  providers.messaging.failNext('whatsapp', '+447700900178', null);
+  expect((await send()).delivery).toBe('retrying');
+  const [queued] = await t.admin<{ payload: { jobId: string; quoteId: string; versionId: string } }>(
+    "select payload from queue.jobs where payload->>'jobId' = $1 and type = 'quote.send_link'",
+    [jobId],
+  );
+  const back = createFakeProviders(`${jobId}:back`);
+  expect(
+    await retryApprovedQuoteLink(t.db, seeded.first, {
+      ...queued!.payload,
+      providers: back,
+      publicSiteOrigin: ORIGIN,
+      now: NOW,
+    }),
+  ).toBe('sent');
+  expect(await quoteTurns(jobId)).toEqual([
+    { approver: partyActor(seeded.first.parties.operator), template_id: expect.any(String) },
+  ]);
+});
+
+it('says why a quote was refused, and sends it on a later press once that has gone', async () => {
+  await vettedHandyman();
+  const phone = '+447700900179';
+  const { partyId, identifierId, jobId } = await customerAt('phone_e164', phone);
+  const by = partyActor(seeded.first.parties.operator);
+  const stop = await withBusiness(t.db, seeded.first, (scope) =>
+    recordOptOut(scope, { identifierId, partyId, scope: 'all', by }),
+  );
+  const { providers, send } = await checkedSend(jobId);
+  expect(await send()).toMatchObject({ delivery: 'undeliverable', refusal: 'opted_out' });
+  expect(await quoteTurns(jobId)).toEqual([]);
+  await withBusiness(t.db, seeded.first, (scope) => liftOptOut(scope, { consentId: stop.consentId, by }));
+  // The cause is gone and the provider is down: the fresh try is queued again.
+  for (const channel of ['whatsapp', 'sms'] as const) providers.messaging.failNext(channel, phone, null);
+  expect(await send()).toMatchObject({ delivery: 'retrying' });
+  const [queued] = await t.admin<{ payload: { jobId: string; quoteId: string; versionId: string } }>(
+    "select payload from queue.jobs where payload->>'jobId' = $1 and payload->>'again' = 'true'",
+    [jobId],
+  );
+  const back = createFakeProviders(`${jobId}:back`);
+  expect(
+    await retryApprovedQuoteLink(t.db, seeded.first, {
+      ...queued!.payload,
+      providers: back,
+      publicSiteOrigin: ORIGIN,
+      now: NOW,
+    }),
+  ).toBe('sent');
+  expect(await quoteTurns(jobId)).toHaveLength(1);
 });
 
 it('holds a quote for a customer with no phone number or email address, and says so', async () => {

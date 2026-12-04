@@ -83,7 +83,7 @@ const said = (id: number, body: string, minutes: number) => ({
   at: minutesAgo(minutes),
   direction: 'inbound' as const,
   body,
-  writer: { kind: 'customer' as const, name: 'Taylor Sample' },
+  writer: { kind: 'customer' as const, name: 'Taylor' },
 });
 
 const thread = (messages: ReturnType<typeof said>[]) => {
@@ -381,11 +381,12 @@ describe('checking a quote', () => {
   });
 
   it.each([
-    ['undeliverable', 'Not delivered', /could not be delivered. Check how to reach them/],
-    ['retrying', 'Not delivered yet', /has not gone yet. It is tried again by itself/],
+    ['undeliverable', undefined, 'Not delivered', /could not be delivered. Check how to reach them/],
+    ['undeliverable', 'opted_out', 'Not delivered', /could not be sent: Taylor asked not to be contacted/],
+    ['retrying', undefined, 'Not delivered yet', /has not gone yet. It is tried again by itself/],
   ] as const)(
-    'does not call a quote sent when its message is %s, and keeps Send',
-    async (delivery, said, why) => {
+    'does not call a quote sent when its message is %s (%s), and keeps Send',
+    async (delivery, refusal, said, why) => {
       const view = renderApp({
         at: quotePath,
         answers: desk(
@@ -396,6 +397,7 @@ describe('checking a quote', () => {
               created: true,
               held: null,
               delivery,
+              ...(refusal ? { refusal } : {}),
               link: 'https://quotes.invalid/q/abc',
             },
             params,

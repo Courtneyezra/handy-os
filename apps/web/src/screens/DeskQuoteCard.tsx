@@ -214,6 +214,25 @@ const NOT_GONE = {
     `The message to ${name} could not be delivered. Check how to reach them, then press Send again.`,
 };
 
+/** Why the message was refused, in Ben's words. */
+const REFUSED: Partial<Record<NonNullable<ManualQuoteSent['refusal']>, (name: string) => string>> = {
+  opted_out: (name) => `${name} asked not to be contacted`,
+  window_shut: (name) => `${name} has not messaged on WhatsApp in the last day`,
+  not_permitted: (name) => `it cannot be texted to ${name} this way`,
+  no_address: (name) => `there is no number or email address for ${name} that can take it`,
+  no_sender_identity: () => 'your business has no number or mailbox set up to send it from',
+  switched_off: () => 'quote messages are switched off',
+  person_in_control: (name) => `a person has taken over the conversation with ${name}`,
+  personal_contact: () => 'its words carry someone else’s number or email address',
+};
+
+function refusedWords(name: string, refusal: ManualQuoteSent['refusal']) {
+  const why = refusal && REFUSED[refusal]?.(name);
+  return why
+    ? `The message to ${name} could not be sent: ${why}. Press Send again once that has changed.`
+    : NOT_GONE.undeliverable(name);
+}
+
 /** Why a quote cannot be sent, where it is not its price. */
 const BLOCKED: Record<
   Exclude<NonNullable<ManualQuotePreview['held']>, 'nobody_to_offer'>,
@@ -414,7 +433,7 @@ function Editor({
         {result.held && <p className="hq-notice">{NOBODY}</p>}
         {unsent && (
           <p className="hq-notice" role="alert">
-            {NOT_GONE[unsent](name)}
+            {unsent === 'undeliverable' ? refusedWords(name, result.refusal) : NOT_GONE.retrying(name)}
           </p>
         )}
         {send.isError && (

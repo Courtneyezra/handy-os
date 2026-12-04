@@ -119,7 +119,12 @@ going while no handyman fits the job (`nobody_to_offer`, sent once Ben places it
 sent while a message from the customer is still being read (`message_waiting`), a change of the work
 waits for Ben's decision (`change_held`), a message is not yet put on a job (`which_job`) or the
 customer has no phone number or email address (`no_address`). A send tries the message at once and
-answers whether it went; sending the same quote again tries one that has not. A live Feed post
+answers whether it went, with the gate's reason where it refused it; the queue's own copy waits
+`QUOTE_LINK_RETRY_DELAY_MS`. Sending the same quote again makes a fresh try past earlier refusals
+(`sendQuoteLinkAgain`, up to `QUOTE_LINK_PRESSED_SLOTS` keyed tries). Where a person has taken the
+customer's conversation over, the quote goes as that operator's own message (`desk.human_reply`) in
+the words the card showed, not composed. The gate's rules for a person's message then apply: outside
+the WhatsApp window the approved `quote_ready_link` template goes, and it is not texted. A live Feed post
 follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same.
 
@@ -603,8 +608,9 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
 - **Ben's typed price stays on a job the change did not touch** (the founder, 4 Dec 2026). His own
   quote goes out as Handy's, so a change re-prices it too. Where the drafter says a line kept from
   the quote is `unchanged` and Ben typed its price, the writer carries the job over as he quoted it,
-  its time, parts, words and price, and Handy prices the rest. A line whose category or count moved,
-  or that the drafter does not call unchanged, is priced by Handy. Proved by
+  its time, category, parts, words and price, and Handy prices the rest. A line whose count moved,
+  or that the drafter does not call unchanged, is priced by Handy. Two TV lines both unchanged are
+  not folded into one. Proved by
   `apps/worker/src/quote-agent-journeys.test.ts` and `apps/api/src/manual-quote.test.ts`.
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is

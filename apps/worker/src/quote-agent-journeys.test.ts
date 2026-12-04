@@ -1061,6 +1061,110 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(priced.minutes).toBe(180);
     expect(priced.linePence).not.toBe(typedPricePence);
   });
+  // The founder, 4 Dec 2026, on the jobs Handy's redraft would file or fold differently: a job Ben
+  // added in his own words is General fixing, and he may quote a TV and its cables apart.
+  it('keeps Ben’s price on untouched TV and floorboard jobs the redraft files differently', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['kept-added'],
+      location: milesNorth(2),
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+        NOW,
+      ),
+    );
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['kept-added'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    // Each job as Ben adds it, and the kind of work Handy's redraft files it under.
+    const added = [
+      ['tap', 'Replace the kitchen mixer tap cartridge', 'plumbing_minor', 60],
+      ['floor', 'Fix a loose floorboard', 'carpentry', 30],
+      ['tv', 'Mount a TV', 'tv_mounting', 60],
+      ['cables', 'Hide the TV cables', 'general_fixing', 30],
+    ] as const;
+    const bens = (typed: ReadonlyArray<number | null> = []) => ({
+      jobId,
+      byPartyId: business.parties.operator,
+      request: {
+        jobs: added.map(([lineKey, title, category, minutes], i) => ({
+          lineKey,
+          title,
+          category: lineKey === 'tap' ? category : ('general_fixing' as const),
+          minutes,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+          ...(typed[i] ? { typedPricePence: typed[i]! } : {}),
+        })),
+      },
+    });
+    const handys = await previewManualQuote(t.db, business, bens(), NOW);
+    const typed = handys.jobs.map((job, i) => (i ? job.amountPence + 900 : null));
+    const checked = await previewManualQuote(t.db, business, bens(typed), NOW);
+    const sent = await startManualQuote(
+      t.db,
+      business,
+      { ...bens(typed), previewKey: checked.previewKey },
+      NOW,
+    );
+    const redraft: QuoteAgentOutput = {
+      lines: added.map(([key, description, category, minutes]) => ({
+        ...FIRST.lines[0]!,
+        line_key: key,
+        description,
+        category,
+        // Only the tap changes.
+        hours: key === 'tap' ? 2 : minutes / 60,
+        materials: [],
+        assumptions: [],
+        unchanged: key !== 'tap',
+      })),
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'The tap, a floorboard and the TV.',
+    };
+    const changed = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        lines: [
+          {
+            lineId: 'line_1',
+            title: 'Replace the tap too',
+            category: 'plumbing_minor',
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+        reprice: { sourceVersionId: sent.versionId },
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: { client: new FakeModelClient({ specialist: () => redraft }), now: () => NOW },
+      },
+    );
+    const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, changed.versionId));
+    expect(version!.lines).toMatchObject([
+      { lineKey: 'tap', minutes: 120 },
+      ...added.slice(1).map(([lineKey, , , minutes], i) => ({
+        lineKey,
+        category: 'general_fixing',
+        minutes,
+        linePence: typed[i + 1],
+      })),
+    ]);
+  });
 
   const refreshFixture = async (days: number[], inherited: FlexOptions['tiers'][number]['days']) => {
     const handyman = await addTestHandyman(t.db, business, { skills: ['retain-flex'], days, now: NOW });

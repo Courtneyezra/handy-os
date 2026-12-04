@@ -11,9 +11,12 @@
 /** How many keyed tries a quote link can take: the first, then its queued retries. */
 export const QUOTE_LINK_SLOTS = 4;
 
+/** How many it can take where a person asks for it again: each refused press uses one up. */
+export const QUOTE_LINK_PRESSED_SLOTS = 12;
+
 /** What follows `quote.link:<versionId>` in each key, in the order they are tried. */
 export const QUOTE_LINK_KEY_SUFFIXES: readonly string[] = Array.from(
-  { length: QUOTE_LINK_SLOTS },
+  { length: QUOTE_LINK_PRESSED_SLOTS },
   (_, slot) => {
     const retry = slot === 0 ? '' : `:retry${slot}`;
     return [retry, `${retry}:template`, `${retry}:sms`, `${retry}:email`];

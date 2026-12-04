@@ -2682,10 +2682,10 @@ function manualLine(
  */
 function bensLine(line: AgentDraftLine, quoted: QuoteVersionView | null): CardLine | null {
   if (!line.unchanged || !quoted) return null;
+  // The key names the job. Its category is Ben's own as quoted, whatever the redraft would file it under.
   const was = [...quoted.lines, ...quoted.alternatives].find(
     (old) =>
       old.lineKey === line.lineKey &&
-      old.category === line.category &&
       old.status !== 'declined' &&
       // A count that moved is changed work, whatever the draft says of it.
       (old.unitCount == null || line.unitCount == null || old.unitCount === line.unitCount),
@@ -2877,6 +2877,7 @@ async function manualVersion(
   request: ManualQuoteRequest,
   input: ManualQuoteInput,
   marks: { previewKey: string; requestKey: string },
+  linkDelayMs = 0,
   now = new Date(),
 ) {
   const { job, live, standing } = target;
@@ -3072,7 +3073,7 @@ async function manualVersion(
   if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
   const blocked = held !== null;
   if (!held && !underFloor) {
-    await priceDraft(scope, job.id, versionId, now);
+    await priceDraft(scope, job.id, versionId, now, linkDelayMs);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
   }
 
@@ -3195,7 +3196,11 @@ export interface StartedManualQuote extends DraftedQuote {
 export async function startManualQuote(
   db: Database,
   context: BusinessContext,
-  input: ManualQuoteInput & { previewKey: string },
+  input: ManualQuoteInput & {
+    previewKey: string;
+    /** How long the queue waits before carrying the message, where the caller carries it now. */
+    linkDelayMs?: number;
+  },
 ): Promise<StartedManualQuote> {
   return withQuoteEconomics(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
@@ -3223,7 +3228,7 @@ export async function startManualQuote(
       };
     assertManualOpen(target);
     const marks = { previewKey: input.previewKey, requestKey };
-    const made = await manualVersion(scope, target, request, input, marks);
+    const made = await manualVersion(scope, target, request, input, marks, input.linkDelayMs);
     if (made.result.jobs.some((job) => job.tooLow))
       throw new QuoteEditRejectedError(['A price is too low to make a profit.']);
     if (made.result.previewKey !== input.previewKey || !made.result.canSend)
@@ -3245,7 +3250,13 @@ export async function startManualQuote(
  * accreditations and area (`eligibleForJob`). A job a handyman already holds needs neither: he does
  * it at that price and is asked nothing.
  */
-async function priceDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
+async function priceDraft(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string,
+  now = new Date(),
+  linkDelayMs = 0,
+) {
   if (await liveLeadPartyId(scope, jobId)) {
     // On a job somebody holds, a price under the contribution floor stays a draft: writing it gave
     // the operator its `quote_economics` card.
@@ -3262,7 +3273,7 @@ async function priceDraft(scope: BusinessScope, jobId: string, versionId: string
       return;
     }
   }
-  await sendHandyPrice(scope, versionId, now);
+  await sendHandyPrice(scope, versionId, now, linkDelayMs);
 }
 
 /**
@@ -3271,7 +3282,12 @@ async function priceDraft(scope: BusinessScope, jobId: string, versionId: string
  * turn that made the price sends it as its own reply at once (`deliverQuoteNow`, the founder, 26 Nov
  * 2026); the queued send shares its key at the gate, so whichever goes first is the one message.
  */
-export async function sendHandyPrice(scope: BusinessScope, versionId: string, now = new Date()) {
+export async function sendHandyPrice(
+  scope: BusinessScope,
+  versionId: string,
+  now = new Date(),
+  linkDelayMs = 0,
+) {
   if (!(await approveForPicks(scope, versionId, now))) return false;
   const version = (await loadQuoteVersion(scope, versionId))!;
   await enqueueJob(
@@ -3280,7 +3296,8 @@ export async function sendHandyPrice(scope: BusinessScope, versionId: string, no
       type: 'quote.send_link',
       payload: { jobId: version.jobId, quoteId: version.quoteId, versionId },
       dedupeKey: `quote.send_link:${versionId}`,
-      runAt: now,
+      // A caller that sends it at once itself leaves the queue its retry alone.
+      runAt: new Date(now.getTime() + linkDelayMs),
     },
     now,
   );

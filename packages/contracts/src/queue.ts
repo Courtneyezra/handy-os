@@ -315,8 +315,11 @@ export const QUEUE_REGISTRY = {
    * An approved quote's link, sent again until it has gone. Queued beside the first try, a little
    * later, so a link that did not go (a provider down, a process that died mid-send) is retried. It
    * does nothing once the link has gone, the version no longer stands, or the gate refused it.
+   * `again` marks the retry of a send a person asked for again, which passes earlier refusals.
    */
-  'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
+  'quote.send_link': {
+    payload: z.strictObject({ jobId: id, quoteId: id, versionId: id, again: z.literal(true).optional() }),
+  },
   /**
    * One follow-up to a customer who has a quote link and has not booked. `anchorTurnId` is the
    * message it is timed from: the quote link, or the desk's latest answer to them since. The handler

@@ -109,6 +109,7 @@ import {
   TURN_STATUSES,
   MESSAGE_CHANNELS,
   INSTANT_PRICE_REASONS,
+  SEND_REFUSALS,
 } from './vocabulary';
 
 /**
@@ -3376,6 +3377,8 @@ export const ManualQuoteSent = z.object({
    * while it waits, or where the message is left to the queue.
    */
   delivery: z.enum(['sent', 'retrying', 'undeliverable']).nullable(),
+  /** Why the gate would not send it, where that is what makes it undeliverable. */
+  refusal: z.enum(SEND_REFUSALS).optional(),
   /** The address the customer opens it at; null while it waits, or where no public address is set. */
   link: z.string().nullable(),
 });

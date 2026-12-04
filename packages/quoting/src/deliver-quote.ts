@@ -46,6 +46,7 @@ import {
   QUOTE_CALL_LINE,
   quoteLinkPath,
   quoteLinkSendKeys,
+  QUOTE_LINK_PRESSED_SLOTS,
   QUOTE_LINK_SLOTS,
   QUOTE_READY_SMS_BODY,
   QUOTE_READY_TEMPLATE,
@@ -53,8 +54,11 @@ import {
   APPROVED_TEMPLATES,
   greetingFirstName,
   systemActor,
+  type Actor,
+  type SendRefusal,
 } from '@handy-os/contracts';
 import {
+  conversationOf,
   CUSTOMER_SIGN_OFF,
   jobTopic,
   notOnWhatsApp,
@@ -281,6 +285,8 @@ export interface DeliverQuoteInput {
   pageStart?: InstantPageStartReader;
   /** The lead's own words on the turn the quote goes as its reply (`QuoteMessageFacts.answer`). */
   answer?: string | null;
+  /** A person asked for it again, or this retries such a send: earlier refusals are passed over. */
+  again?: boolean;
 }
 
 /** What went, when the link did: the outbound turn, its channel and its words. */
@@ -358,7 +364,7 @@ export async function deliverQuoteNow(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-): Promise<{ outcome: QuoteLinkOutcome; sent: DeliveredQuote | null }> {
+): Promise<{ outcome: QuoteLinkOutcome; sent: DeliveredQuote | null; refusal: SendRefusal | null }> {
   const now = input.now ?? new Date();
   try {
     await withBusiness(db, context, (scope) =>
@@ -376,11 +382,15 @@ export async function deliverQuoteNow(
   } catch {
     // The database is away: the send below cannot be recorded either, and says so.
   }
-  const delivered: { sent: DeliveredQuote | null } = { sent: null };
+  const delivered: Attempted = { sent: null, refusal: null };
   const outcome = await deliverQuoteLink(db, context, input, 1, delivered).catch(() => 'retry' as const);
   // The link has gone whatever happens here: the queued retry above puts them on the clock again.
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input).catch(() => null);
-  return { outcome, sent: outcome === 'sent' ? delivered.sent : null };
+  return {
+    outcome,
+    sent: outcome === 'sent' ? delivered.sent : null,
+    refusal: outcome === 'sent' ? null : delivered.refusal,
+  };
 }
 
 /**
@@ -437,7 +447,45 @@ export async function retryApprovedQuoteLink(
   context: BusinessContext,
   input: DeliverQuoteInput,
 ): Promise<QuoteLinkOutcome> {
-  const outcome = await deliverQuoteLink(db, context, input, QUOTE_LINK_SLOTS);
+  return retryQuoteLink(db, context, input);
+}
+
+/**
+ * A person asks again for a link that has not gone: a fresh try, whatever refused the earlier ones,
+ * with its own queued retry where the try fails.
+ */
+export async function sendQuoteLinkAgain(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<{ outcome: QuoteLinkOutcome; refusal: SendRefusal | null }> {
+  const now = input.now ?? new Date();
+  const delivered: Attempted = { sent: null, refusal: null };
+  const outcome = await retryQuoteLink(db, context, { ...input, again: true }, delivered);
+  if (outcome === 'retry')
+    await withBusiness(db, context, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'quote.send_link',
+          payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId, again: true },
+          dedupeKey: `quote.send_link:${input.versionId}:again:${now.toISOString()}`,
+          runAt: new Date(now.getTime() + QUOTE_LINK_RETRY_DELAY_MS),
+        },
+        now,
+      ),
+    );
+  return { outcome, refusal: outcome === 'sent' ? null : delivered.refusal };
+}
+
+async function retryQuoteLink(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+  delivered?: Attempted,
+): Promise<QuoteLinkOutcome> {
+  const slots = input.again ? QUOTE_LINK_PRESSED_SLOTS : QUOTE_LINK_SLOTS;
+  const outcome = await deliverQuoteLink(db, context, input, slots, delivered);
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input);
   return outcome;
 }
@@ -464,12 +512,18 @@ async function queueFollowUpsFromLink(
 
 export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
 
+/** What a try leaves behind: the message that went, or the reason the gate last refused one. */
+interface Attempted {
+  sent: DeliveredQuote | null;
+  refusal: SendRefusal | null;
+}
+
 async function deliverQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
   slots: number,
-  delivered?: { sent: DeliveredQuote | null },
+  delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   const outcome = await tryQuoteLink(db, context, input, slots, delivered);
   // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
@@ -515,7 +569,7 @@ async function tryQuoteLink(
   context: BusinessContext,
   input: DeliverQuoteInput,
   slots: number,
-  delivered?: { sent: DeliveredQuote | null },
+  delivered?: Attempted,
 ): Promise<QuoteLinkOutcome> {
   if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
@@ -600,8 +654,18 @@ async function tryQuoteLink(
           },
         }
       : null;
+    // The gate sends nothing automated into a conversation a person has taken over. A quote Ben
+    // made by hand is his to send there, as his own message.
+    const conversation = await conversationOf(scope, job.customerPartyId);
+    const bens =
+      (version.pricing as { manualRequestKey?: string }).manualRequestKey &&
+      conversation &&
+      (conversation.control === 'human' || conversation.humanHoldsThread)
+        ? (version.createdBy as Actor)
+        : null;
     return {
       landlord,
+      bens,
       // Asked here because the gate takes one template for a shut window: where Meta has not approved
       // the landlord's own, the quote-ready one still names the home, which `quote_ready_link` would not.
       landlordTemplate:
@@ -649,30 +713,36 @@ async function tryQuoteLink(
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
-  const { reach } = prepared;
-  const { landlord } = prepared;
+  const { reach, landlord, bens } = prepared;
   const landlordWords = landlord && landlordQuoteWords({ firstName, job: prepared.job, ...landlord, link });
-  const fallback = landlordWords ?? quoteFallbackWords(facts);
+  // Sent as Ben's own, it says what his card showed him: no start day, no call line, nothing composed.
+  const bensWords = bens ? quoteReadyWords({ ...facts, start: undefined, callLine: null }) : null;
+  const fallback = landlordWords ?? bensWords ?? quoteFallbackWords(facts);
   const composed =
-    !landlord && input.compose && reach.channel === 'whatsapp'
+    !landlord && !bens && input.compose && reach.channel === 'whatsapp'
       ? await input.compose(facts).catch(() => fallback)
       : fallback;
   const body = composed.includes(link) ? composed : fallback;
   // The email and the text stay fixed words.
-  const emailBody = unmarked(landlordWords ?? quoteReadyWords(facts));
+  const emailBody = unmarked(landlordWords ?? bensWords ?? quoteReadyWords(facts));
   // A landlord may let several homes, so the fixed words name this one where they name the job.
   const about = landlord ? landlordTextJob(landlord.home) : prepared.job;
-  const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
+  const textBody = landlord
+    ? quoteTextWords({ ...facts, job: about, instant: true })
+    : bensWords
+      ? unmarked(bensWords)
+      : quoteTextWords(facts);
   // Outside the window: a landlord's own template where it is configured; otherwise, with an instant
   // price or for a landlord, the quote-ready template, once approved and configured.
-  const closedWindowTemplate =
-    prepared.landlordTemplate ??
-    (prepared.instant || landlord
-      ? {
-          id: QUOTE_READY_TEMPLATE,
-          variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
-        }
-      : undefined);
+  const closedWindowTemplate = bens
+    ? undefined
+    : (prepared.landlordTemplate ??
+      (prepared.instant || landlord
+        ? {
+            id: QUOTE_READY_TEMPLATE,
+            variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
+          }
+        : undefined));
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
@@ -687,11 +757,12 @@ async function tryQuoteLink(
         throw new StaleQuoteScopeError(input.versionId);
     },
   };
-  const approver = systemActor('quote');
+  const from = bens
+    ? ({ sender: 'desk.human_reply', approver: bens } as const)
+    : ({ sender: 'system.quote', approver: systemActor('quote') } as const);
   const base = {
-    sender: 'system.quote' as const,
+    ...from,
     preparedThrough: prepared.preparedThrough,
-    approver,
     toPartyId: prepared.customerPartyId,
     body,
     jobId: input.jobId,
@@ -772,9 +843,13 @@ async function tryQuoteLink(
     // The gate's own SMS in WhatsApp's place already found no mobile: asking again changes nothing.
     return result.attempts.some((a) => a.notMobile) && reach.email ? byEmail(slot) : bySms(slot);
   };
-  const attempt = async (slot: number): Promise<SendResult> => went(...(await tryOnce(slot)));
+  const attempt = async (slot: number): Promise<SendResult> => {
+    const result = went(...(await tryOnce(slot)));
+    if (result.outcome === 'refused' && delivered) delivered.refusal = result.reason;
+    return result;
+  };
   try {
-    return await sendInSlots(slots, attempt);
+    return await sendInSlots(slots, attempt, { pastRefusals: input.again });
   } catch (error) {
     // The version stopped standing while it was being sent: there is nothing left to send.
     if (error instanceof StaleQuoteScopeError) return 'not_sendable';
