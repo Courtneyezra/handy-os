@@ -107,6 +107,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'feed.post_job': note,
     'invoice.present': note,
     'call.recording.store': note,
+    'call.summarise': note,
     'payout.weekly_run': note,
     'materials.import': note,
     ...on,
