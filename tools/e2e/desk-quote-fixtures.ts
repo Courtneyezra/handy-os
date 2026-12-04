@@ -11,7 +11,7 @@ export async function seedDeskQuoteJob(db: Database, business: SeededBusiness) {
   await withBusiness(db, business, (scope) =>
     addIdentifier(scope, {
       partyId: customerPartyId,
-      address: { kind: 'phone', value: '+447700900177' },
+      address: { kind: 'phone_e164', value: '+447700900177' },
       source: 'seed',
       by: systemActor('fixtures'),
     }),
