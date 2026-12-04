@@ -148,7 +148,10 @@ export function CompletionCheckFacts({ item, now }: { item: HeldException; now: 
     <div className="hs-stack">
       <h3>{said.heading}</h3>
       <KeyValue
-        rows={[...rowsOf(said.facts), ...(said.other ? [['Other card', said.other] as [string, ReactNode]] : [])]}
+        rows={[
+          ...rowsOf(said.facts),
+          ...(said.other ? [['Other card', said.other] as [string, ReactNode]] : []),
+        ]}
       />
       {said.wrote && (
         <div>
