@@ -771,6 +771,13 @@ describe('the quiet quotes', () => {
     await userEvent.click(within(rows[0]!).getByRole('button'));
     expect(await screen.findByRole('region', { name: 'Job' })).toBeVisible();
   });
+
+  it('list nobody as waiting on the customer when there are none', async () => {
+    open([]);
+    expect(await screen.findByText('0 working this week')).toBeVisible();
+    expect(await screen.findByText('Nothing needs you.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Waiting on a customer' })).toBeNull();
+  });
 });
 
 // The report that "Could not load what needs you" came up most of the time, that Team stayed empty
