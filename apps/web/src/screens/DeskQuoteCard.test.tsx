@@ -7,9 +7,10 @@
  * that computer.
  */
 import type { ApiResponse, JobStage, ManualQuoteJob } from '@handy-os/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIVE_REFRESH_MS } from '../api/hooks';
 import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
 import { answer, renderApp, type Answers, type Call } from '../test/harness';
 
@@ -359,6 +360,32 @@ describe('checking a quote', () => {
     Object.assign(answers, thread([said(1, 'Can you hang two shelves?', 60), said(2, 'Make that three', 0)]));
     await checkIt();
     expect(await screen.findByText('Taylor wrote while you were working')).toBeInTheDocument();
+  });
+
+  // The server refuses a price read before the customer's latest message, so the card reads it again.
+  it('reads the price again when its refresh brings a new message, and sends that one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const answers = desk();
+      const view = renderApp({ at: quotePath, answers });
+      expect(await screen.findByText('Can you hang two shelves?')).toBeInTheDocument();
+      await checkIt();
+      Object.assign(
+        answers,
+        thread([said(1, 'Can you hang two shelves?', 60), said(2, 'Make that three', 0)]),
+        priced({ previewKey: 'b'.repeat(64) }),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS));
+      expect(await screen.findByText('Taylor wrote while you were working')).toBeInTheDocument();
+      const send = screen.getByRole('button', { name: 'Send to Taylor' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      await waitFor(() =>
+        expect(bodies(view.calls, '/send')).toEqual([{ jobs: [shelves], previewKey: 'b'.repeat(64) }]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not send while the customer’s new message is still being read', async () => {

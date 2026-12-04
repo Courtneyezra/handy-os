@@ -178,7 +178,7 @@ tracker and the web form:
   among those with a job to quote, `/desk/new-quote`), and **Make a quote** or **Change quote** sits on
   a job's card until the customer accepts. Ben sets each job's time, parts and price beside Handy's,
   **Check it** reads the quote back with the date prices and shows the message in the conversation, and
-  it is sent from there. While it is open the Team and Activity panels fold away; on a phone
+  it is sent from there; a message the customer sends meanwhile is shown and the price read again. While it is open the Team and Activity panels fold away; on a phone
   **Conversation** swaps to the messages and photos. A quote half made is kept in that browser until it
   is sent or closed with its jobs removed. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility,

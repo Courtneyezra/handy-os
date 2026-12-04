@@ -282,6 +282,24 @@ it('previews without writes, rejects a total and money in the words, and sends o
   expect(await startOf(api, jobId)).toMatchObject({ available: true, versionId: created.versionId });
 });
 
+// Intent: the approved plan's "If the customer writes while Ben is working, the check step shows the
+// new message before he sends."
+it('refuses a send checked before the customer’s latest message, writing nothing', async () => {
+  await vettedHandyman();
+  const phone = '+447700900191';
+  const { jobId } = await customerAt('phone_e164', phone);
+  const api = app();
+  const checked = await previewOf(api, jobId, inputs);
+  await writes(phone, 'sms', new Date(NOW.getTime() - 1_000));
+  const send = (previewKey: string) =>
+    api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey }));
+  expect((await send(checked.previewKey)).status).toBe(409);
+  expect(await startOf(api, jobId)).toMatchObject({ versionId: null });
+  expect(await sendLinks(jobId)).toBe(0);
+  const readAgain = await previewOf(api, jobId, inputs);
+  expect(await (await send(readAgain.previewKey)).json()).toMatchObject({ created: true, held: null });
+});
+
 // The floor is a job's own: one price that is too low says nothing against a fair one beside it.
 it('flags only the typed price that is too low, not a fair one typed beside it', async () => {
   await vettedHandyman();

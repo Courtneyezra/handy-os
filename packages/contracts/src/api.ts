@@ -3328,7 +3328,10 @@ export const MANUAL_QUOTE_HOLDS = [
 
 /** The quote as the customer would read it, priced and written nowhere. */
 export const ManualQuotePreview = z.object({
-  /** Names this price. A send carries it back, and is refused once the price would differ. */
+  /**
+   * Names this price. A send carries it back, and is refused once the price would differ or the
+   * customer has written since.
+   */
   previewKey: z.string(),
   /** The rate an emergency quote was priced at; absent on any other. */
   emergencyRate: EmergencyRate.optional(),

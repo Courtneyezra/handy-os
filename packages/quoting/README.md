@@ -111,7 +111,8 @@ the price is at least Handy's or the job clears the floor sold alone. Anything l
 and the card is told the least whole pounds that can. Nothing else lets a person set a customer price.
 
 `startManualQuote` requires operator authority and the key of the price he checked. It prices again
-under the current settings and price list; a different price or scope needs a fresh check. It locks
+under the current settings and price list; a different price or scope, or a message from the customer
+since the check, needs a fresh check. It locks
 the job, writes the next version through the one price writer with typed events, supersedes what
 stood, and sends it as Handy's own price at the same quote link, on a job a handyman holds or not
 (under customer picks, below). Sending the same quote again creates nothing. It waits instead of

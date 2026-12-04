@@ -305,6 +305,17 @@ function Editor({
   useEffect(() => {
     if (thread.read && draft.heard === undefined) setDraft((was) => ({ ...was, heard: lastHeard }));
   }, [thread.read, draft.heard, lastHeard]);
+  // The server refuses a send whose price was read before the customer's latest message, so one that
+  // arrives is priced again before Ben presses.
+  const heardAt = thread.read ? lastHeard : undefined;
+  const pricedAt = useRef(heardAt);
+  useEffect(() => {
+    if (heardAt === undefined) return;
+    const before = pricedAt.current;
+    pricedAt.current = heardAt;
+    if (before !== undefined && before !== heardAt)
+      void queries.invalidateQueries({ queryKey: ['deskManualQuotePreview', jobId] });
+  }, [heardAt, jobId, queries]);
   const since =
     draft.heard === undefined
       ? []

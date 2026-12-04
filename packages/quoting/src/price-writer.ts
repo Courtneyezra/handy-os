@@ -82,7 +82,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { sendStatusesByKey, whichJobHolds } from '@handy-os/comms';
+import { sendStatusesByKey, whichJobHolds, customerInputSequence } from '@handy-os/comms';
 import {
   hasPendingQuoteInput,
   openException,
@@ -3083,6 +3083,9 @@ async function manualVersion(
     line.notIncluded,
   ];
   // Everything the customer would read and pay, and what it stands on: nothing that differs by writing.
+  // Their latest message is part of that: `quoteInputHold` sees none that arrived before this writing,
+  // so without it a send would pass one that landed after Ben's check.
+  const heardThrough = await customerInputSequence(scope, job.customerPartyId);
   const previewKey = createHash('sha256')
     .update(
       JSON.stringify([
@@ -3090,6 +3093,7 @@ async function manualVersion(
         job.id,
         job.scopeVersion,
         standing?.id ?? null,
+        heardThrough,
         !!request.emergency,
         written.totalPence,
         written.depositPence,
