@@ -608,7 +608,7 @@ describe('the card stack', () => {
 });
 
 describe('the team panel', () => {
-  it('shows each handyman’s week, flags one with no days left, and opens his card over the pile', async () => {
+  it('shows each handyman’s week, flags one with no days left, and opens them on the Team tab', async () => {
     const team: HomeHandyman[] = [
       {
         partyId: uuid(50),
@@ -628,7 +628,7 @@ describe('the team panel', () => {
         customers: [],
       },
     ];
-    open([nobody], {}, emptyDeskHome({ team }));
+    const { path } = open([nobody], {}, emptyDeskHome({ team }));
     const panel = await screen.findByRole('region', { name: 'Team this week' });
     expect(await within(panel).findByRole('list', { name: 'Craig Example’s week' })).toBeVisible();
     expect(within(panel).getAllByLabelText('Mon: gone')).toHaveLength(2);
@@ -637,11 +637,9 @@ describe('the team panel', () => {
     const craig = within(panel).getByRole('button', { name: /Craig Example/ });
     expect(craig).toHaveTextContent('No working days left this week');
     await userEvent.click(craig);
-    const note = await screen.findByRole('region', { name: 'Handyman' });
-    expect(within(note).getByRole('tab', { name: /Diary/ })).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
-    await userEvent.click(within(note).getByRole('button', { name: 'Close' }));
-    expect(headingOf(await card())).toBe('Repair the garden fence');
+    expect(path()).toBe(`/desk/team/${uuid(51)}`);
+    const views = screen.getByRole('navigation', { name: 'Desk views' });
+    expect(within(views).getByRole('link', { name: 'Team' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

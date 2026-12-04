@@ -168,7 +168,9 @@
 }
 .hs-bens-desk .dtm-line {
   display: grid;
-  grid-template-columns: 6px minmax(0, 2fr) minmax(0, 3fr) auto;
+  /* A fixed last column: each row is its own grid, and a column sized to its own figure would start
+     the words at a different place on every row. */
+  grid-template-columns: 6px minmax(0, 2fr) minmax(0, 3fr) 140px;
   align-items: center;
   column-gap: 10px;
   width: 100%;
@@ -193,6 +195,9 @@
   justify-content: flex-end;
   gap: 10px;
   white-space: nowrap;
+}
+.hs-bens-desk .dtm-diary > :not(h3) {
+  padding: 4px 8px 0;
 }
 .hs-bens-desk .dtm-change {
   color: var(--desk-accent-text);

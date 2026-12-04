@@ -489,15 +489,15 @@ function PickupsTab({ partyId, first, today }: { partyId: string; first: string;
 }
 
 const SETTLED_WORDS: Record<ExceptionResolution, string> = {
-  assigned: 'given to a handyman',
-  approved: 'approved',
-  declined: 'declined',
-  refunded: 'refunded',
-  checked: 'checked',
-  sent: 'answered',
-  reconciled: 'reconciled',
-  cleared: 'cleared',
-  reversed: 'reversed',
+  assigned: 'by giving it to a handyman',
+  approved: 'as approved',
+  declined: 'as declined',
+  refunded: 'with a refund',
+  checked: 'after a check',
+  sent: 'with an answer',
+  reconciled: 'as reconciled',
+  cleared: 'as cleared',
+  reversed: 'as reversed',
 };
 
 function feedbackWords(row: TeamFeedbackRow): string {
@@ -509,7 +509,7 @@ function feedbackWords(row: TeamFeedbackRow): string {
       return `Not happy${said}`;
     case 'complaint':
       return row.resolution
-        ? `Complaint, settled as ${SETTLED_WORDS[row.resolution]}${said}`
+        ? `Complaint, settled ${SETTLED_WORDS[row.resolution]}${said}`
         : `Complaint, still open${said}`;
     case 'late_start': {
       const late = row.minutesLate ?? 0;
@@ -590,7 +590,7 @@ function PayTab({ partyId, today }: { partyId: string; today: string }) {
                   title={job.title}
                   about={
                     job.blockers.length
-                      ? `Not ready: ${job.blockers.map((blocker) => BLOCKER_WORDS[blocker] ?? blocker).join(', ')}`
+                      ? `Not ready: ${joined(...job.blockers.map((blocker) => BLOCKER_WORDS[blocker] ?? blocker))}`
                       : 'Ready for you to approve'
                   }
                   end={job.amountPence === null ? 'Not set' : pounds(job.amountPence)}
@@ -753,14 +753,17 @@ function DetailsTab({
             : []),
         ]}
       </Group>
-      {canEdit ? (
-        <DiaryRow
-          partyId={partyId}
-          booked={Object.fromEntries(week.map(({ day, am, pm }) => [day, { am, pm }]))}
-        />
-      ) : (
-        <p className="hb-empty">{`You cannot change ${first}'s days.`}</p>
-      )}
+      <section aria-label="Diary" className="dtm-group dtm-diary">
+        <h3 className="hb-label">Diary</h3>
+        {canEdit ? (
+          <DiaryRow
+            partyId={partyId}
+            booked={Object.fromEntries(week.map(({ day, am, pm }) => [day, { am, pm }]))}
+          />
+        ) : (
+          <p className="hb-empty">{`You cannot change ${first}'s days.`}</p>
+        )}
+      </section>
     </>
   );
 }
