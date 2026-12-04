@@ -10,7 +10,12 @@
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, phonesOfParties, type Principal } from '@handy-os/identity';
-import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import {
+  extraWorkForHandyman,
+  jobBookingState,
+  signDocumentRead,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
@@ -27,7 +32,7 @@ const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying'])
  * too, for the desk and the job's handyman. Open offers expose photos and customer videos only.
  */
 const MEDIA_KINDS = [...PHOTO_KINDS, 'customer_video'] as const;
-const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'price_photo', 'signature'] as const;
+const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'price_photo', 'signature', 'extra_work_photo'] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -206,6 +211,10 @@ export async function jobSheet(
     offers: [],
     timeline: [],
   };
+  if (viewer === 'assigned') {
+    const extra = await extraWorkForHandyman(scope, jobId);
+    if (extra) sheet.extraWork = extra;
+  }
   if (viewer !== 'desk') return sheet;
 
   const place = await jobBookingState(scope, jobId, now);

@@ -163,13 +163,32 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 
 ## Extra work and a handyman running late
 
+**Found on site** (`found-work.ts`). The handyman on a booked job he has arrived at gives words and
+any photos, never a time, part or price. The find is saved and `extra.price` queued in one
+transaction. A job has one find open at a time, so a second tap adds nothing.
+
+| Status     | What it means                                                                      | What happens next                                                                    |
+| ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pricing`  | Handy is pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS` (2 minutes) | Handy's price, or Ben's                                                              |
+| `checking` | The handyman reads the work, its time, parts and pay, never her price              | He sends it, or says it is not right: once for another price, the second time to Ben |
+| `held`     | A check every quote gets, the profit check or a second correction holds it         | Ben sets time and parts, which goes straight to her, or turns it down                |
+| `proposed` | She has a fixed price to accept                                                    | Her answer, as for any extra work                                                    |
+
+Whichever price is sent first stands: a later one is dropped or refused. Sending needs
+`jobs.report_progress`; Ben's price needs `approvals.decide`. Finishing the job withdraws a find
+nobody has answered. Ben's card is the `found_work` exception, messaged to him at once with
+`desk_approver_chase_v1` (the night's quiet hours still hold it). The
+[worker](../../apps/worker/README.md#extra-work-found-on-site) prices it. Proved by
+`src/progress.test.ts`.
+
 **Extra work never moves the visit under way** (`job-progress.ts`; where it goes is scheduling's
 `placeExtraWork`). A morning visit may run on into an afternoon that holds nothing else, and the day
 is then held in full. When the visit cannot hold it, or too little of today is left for it, only the
 extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
 that day and part of the day on the text and the page before they answer; an answer to a visit that
 has since changed is refused, and nothing is accepted while there is no free day in the next four
-weeks. The job is sized whole with its materials trip, but never grows by less than the extra work's
+weeks. The same placing is applied with the priced minutes when a price is offered and again when she
+accepts it. The job is sized whole with its materials trip, but never grows by less than the extra work's
 own minutes, and wherever they go they must leave the [room between jobs](../scheduling/README.md).
 Proved by `src/progress.test.ts`.
 

@@ -70,6 +70,22 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
+export {
+  chaseFoundWork,
+  correctFoundWork,
+  declineFoundWork,
+  extraWorkForHandyman,
+  foundWorkForOperator,
+  foundWorkToPrice,
+  priceFoundWork,
+  recordFoundPrice,
+  reportFoundWork,
+  sendFoundWork,
+  type FoundWorkForOperator,
+  type FoundWorkResult,
+  type FoundWorkStanding,
+  type FoundWorkToPrice,
+} from './found-work';
 export { reportRunningLate, sendLateNotice, type LateNoticeOutcome } from './running-late';
 export { setContractorProfile, type ContractorProfile } from './profiles';
 export {

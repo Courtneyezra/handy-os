@@ -209,13 +209,13 @@ export const FEED_ROUTES = {
     response: FeedPostView,
   },
   /**
-   * The price list searched by words (`?q=`), for a material to add to extra work on the day. Trade
-   * cost only, never a customer price.
+   * The price list searched by words (`?q=`), for a material to add to extra work. Trade cost only,
+   * never a customer price.
    */
   feedMaterialSearch: {
     path: '/v1/handyman/materials',
     query: ['q'],
-    anyOf: ['feed.take_part', 'jobs.report_progress'],
+    anyOf: ['feed.take_part', 'jobs.report_progress', 'approvals.decide'],
     response: FeedMaterialSearchView,
   },
   /**

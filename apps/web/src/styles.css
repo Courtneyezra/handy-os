@@ -59,6 +59,29 @@ textarea.hs-field {
   text-align: center;
 }
 
+.hs-times-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* A fieldset is otherwise as wide as its widest row, and pushes a part's buttons off a phone. */
+.hs-found-line {
+  min-width: 0;
+}
+
+.hs-found-line .hs-mat-on > li {
+  flex-wrap: wrap;
+}
+
+.hs-found-line .hs-mat-on > li > .hs-qty {
+  margin-left: auto;
+}
+
+/* Remove is a word: the square that fits a plus or minus sign cuts it. */
+.hs-found-line .hs-qty .hs-btn:last-child {
+  width: auto;
+  padding: 0 12px;
+}
+
 .hs-times .hs-ask {
   background: var(--amber-100);
   border-radius: 12px;

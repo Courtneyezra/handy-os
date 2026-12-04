@@ -202,8 +202,12 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '06-handyman-arrived');
   await page.getByText('Found more work', { exact: true }).tap();
   await page.getByLabel('What else is needed').fill('Fit an extra shelf');
-  await page.getByRole('button', { name: 'Send the extra work' }).tap();
-  await expect(page.getByText('Sent. She gets a fixed price to accept before you start.')).toBeVisible();
+  await page.getByRole('button', { name: 'Get the price' }).tap();
+  await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
+  const priced = await request.post('/__e2e/extra/price').then((response) => response.json());
+  expect(priced).toEqual({ standings: ['checking'] });
+  await page.getByRole('button', { name: 'Send to customer' }).tap();
+  await expect(page.getByText('Sent. She has a fixed price to accept.')).toBeVisible();
   await shot(page, info, '07-handyman-extra-work');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByText('At yours', { exact: true })).toBeVisible();

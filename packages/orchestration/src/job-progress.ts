@@ -11,15 +11,18 @@ import { customerInputSequence, nudgeHandyman } from '@handy-os/comms';
  * and the diary are one transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
  * EXTRA_WORK: the customer is asked, and the quote that stands is replaced only when they accept.
- * The time is his to set. Extra work he sends to the operator is held for the operator first; what
- * the operator approves is then asked of the customer the same way. Finishing the job withdraws what nobody
- * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
+ * Work a handyman describes is priced first (./found-work). A receipt above what the quote allowed is
+ * proposed here at the receipt's price. Extra work held for the operator is asked of the customer
+ * the same way once approved. Finishing the job withdraws what nobody answered. COMPLETION_SIGNOFF is
+ * applied by `completionGate` before anything is stored as finished.
  */
 import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
+  exceptionKey,
   isUuid,
+  OPEN_EXTRA_WORK_STATUSES,
   partyActor,
   type Actor,
   type Capability,
@@ -37,7 +40,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseBelowPaid, transitionJobStage } from '@handy-os/desk';
+import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { extendInvoice } from '@handy-os/money';
@@ -340,9 +343,7 @@ export async function completeJob(
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
 
-    const unanswered = await openExtra(scope, input.jobId);
-    if (unanswered)
-      await withdrawOfferWithin(scope, { versionId: unanswered.quoteVersionId, byPartyId: input.byPartyId });
+    await withdrawUnansweredExtra(scope, input.jobId, input.byPartyId);
 
     const taskRows = await scope.tx
       .select({ id: tasks.id })
@@ -494,7 +495,8 @@ interface ExtraLine {
   sendToBen?: true;
 }
 
-async function openExtra(scope: BusinessScope, jobId: string) {
+/** The job's unanswered extra work, priced or not. A job has one at most. */
+export async function openExtra(scope: BusinessScope, jobId: string) {
   const [row] = await scope.tx
     .select()
     .from(extraWork)
@@ -502,10 +504,45 @@ async function openExtra(scope: BusinessScope, jobId: string) {
       and(
         eq(extraWork.businessId, scope.businessId),
         eq(extraWork.jobId, jobId),
-        inArray(extraWork.status, ['proposed', 'held']),
+        inArray(extraWork.status, [...OPEN_EXTRA_WORK_STATUSES]),
       ),
     );
   return row ?? null;
+}
+
+interface RowPrice {
+  quoteVersionId: string | null;
+  lineKey: string | null;
+}
+
+/** A row with its price. One still waiting for a price has none to show, decide or accept. */
+function withPrice<T extends RowPrice>(row: T): T & { quoteVersionId: string; lineKey: string } {
+  if (row.quoteVersionId === null || row.lineKey === null) throw new JobCommandError('not_found');
+  return row as T & { quoteVersionId: string; lineKey: string };
+}
+
+/** Extra work nobody answered, closed because the job is finished. */
+async function withdrawUnansweredExtra(scope: BusinessScope, jobId: string, byPartyId: string) {
+  const open = await openExtra(scope, jobId);
+  if (!open) return;
+  if (open.quoteVersionId) {
+    await withdrawOfferWithin(scope, { versionId: open.quoteVersionId, byPartyId });
+    return;
+  }
+  const by = partyActor(byPartyId);
+  await scope.tx
+    .update(extraWork)
+    .set({ status: 'withdrawn' })
+    .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.id, open.id)));
+  await appendEvent(scope, {
+    type: 'extra.work_withdrawn',
+    actor: by,
+    subjectId: open.id,
+    payload: {},
+    idempotencyKey: `extra.work_withdrawn:${open.id}`,
+    jobId,
+  });
+  await resolveException(scope, { key: exceptionKey.foundWork(open.id), resolution: 'cleared', by });
 }
 
 async function jobPeople(scope: BusinessScope, jobId: string) {
@@ -592,6 +629,16 @@ async function addedMinutes(
   return Math.max(grown, onSiteMinutes(kept) - onSiteMinutes(stood));
 }
 
+/** The new work's name: every line it adds, since found work can be more than one. */
+function titleOf(offered: QuoteVersionView, standing: QuoteVersionView, lineKey: string): string {
+  const stood = new Set(standing.lines.map((line) => line.lineKey));
+  const added = offered.lines.filter((line) => !stood.has(line.lineKey));
+  return (
+    added.map((line) => line.description).join(', ') ||
+    (offered.lines.find((line) => line.lineKey === lineKey)?.description ?? 'Extra work')
+  );
+}
+
 /**
  * The offer behind an open row: the price of the new lines themselves, whether the lines that stood
  * were changed too, the new total, and when the extra would be done as the diary stands now.
@@ -619,7 +666,7 @@ async function offerOf(
       : undefined;
   return {
     extraWorkId: row.id,
-    title: offered.lines.find((line) => line.lineKey === row.lineKey)?.description ?? 'Extra work',
+    title: titleOf(offered, standing, row.lineKey),
     pricePence: added.reduce((sum, line) => sum + line.linePence, 0),
     otherWorkChanged:
       kept.length !== standing.lines.length ||
@@ -638,7 +685,7 @@ export async function pendingExtraWork(
   now: Date,
 ): Promise<ExtraWorkOffer | null> {
   const row = await openExtra(scope, jobId);
-  return row?.status === 'proposed' ? offerOf(scope, jobId, row, now) : null;
+  return row?.status === 'proposed' ? offerOf(scope, jobId, withPrice(row), now) : null;
 }
 
 /** Whether the customer has accepted extra work on this job since they paid for it. */
@@ -665,18 +712,18 @@ interface StandingExtra {
   notice: { preparedThrough: number; toPartyId: string; words: string; token: string } | null;
 }
 
-/** An open proposal, and what the customer is told of it. */
-async function standingExtra(
+/** An open proposal, and what the customer is told of it. Anything not yet with them reads as held. */
+export async function standingExtra(
   scope: BusinessScope,
   jobId: string,
-  row: { id: string; status: string; lineKey: string; quoteVersionId: string },
+  row: { id: string; status: string } & RowPrice,
   by: Actor,
   now: Date,
 ): Promise<StandingExtra> {
-  const status = row.status === 'held' ? 'held' : 'proposed';
-  const answer = { extraWorkId: row.id, status, lineKey: row.lineKey } as const;
+  const status = row.status === 'proposed' ? 'proposed' : 'held';
+  const answer = { extraWorkId: row.id, status, lineKey: row.lineKey ?? '' } as const;
   if (status === 'held') return { ...answer, notice: null };
-  const offer = await offerOf(scope, jobId, row, now);
+  const offer = await offerOf(scope, jobId, withPrice(row), now);
   const people = await jobPeople(scope, jobId);
   const link = await createQuoteLink(scope, { quoteId: offer.version.quoteId, by });
   return {
@@ -691,7 +738,7 @@ async function standingExtra(
 }
 
 /** Ask the customer, once per proposal, with the link to the page they answer on. */
-async function askCustomer(
+export async function askCustomer(
   db: Database,
   context: BusinessContext,
   jobId: string,
@@ -739,7 +786,7 @@ export async function proposeExtraWork(
   if (!input.materialsOnly && input.line.minutes < 1) throw new JobCommandError('out_of_order');
   const at = () => notices?.now?.() ?? new Date();
   const preview = await withBusiness(db, context, async (scope) => {
-    const job = await assignedJob(scope, input.byPartyId, input.jobId, 'quotes.approve_within_guardrails');
+    const job = await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
     requireBooked(job);
     if (job.progressStep !== 'arrived') throw new JobCommandError('out_of_order');
     const open = await openExtra(scope, input.jobId);
@@ -827,7 +874,7 @@ export async function decideHeldExtraWork(
     if (!row) throw new JobCommandError('not_found');
     if (input.quoteVersionId !== undefined && row.quoteVersionId !== input.quoteVersionId)
       throw new JobCommandError('out_of_order');
-    return row;
+    return withPrice(row);
   });
   if (open.status === 'held') {
     if (input.decision === 'approve' && !notices) throw new JobCommandError('notices_not_configured');
@@ -871,8 +918,11 @@ async function latestExtra(scope: BusinessScope, jobId: string, named: string | 
     // A job has one quote; its version number orders proposals even when creation times tie.
     .orderBy(desc(quoteVersions.versionNo));
   if (named !== undefined && rows[0]?.id !== named) throw new JobCommandError('out_of_order');
-  return rows;
+  return rows.map(withPrice);
 }
+
+const isUnanswered = (row: { status: string }) =>
+  (OPEN_EXTRA_WORK_STATUSES as readonly string[]).includes(row.status);
 
 /**
  * The job's own customer, or an operator in their place. The customer is who the job names, not a
@@ -943,7 +993,7 @@ export async function acceptExtraWork(
     await lockJob(scope, input.jobId);
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
-    const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
+    const open = rows.find(isUnanswered);
     const accepted = rows[0]?.status === 'accepted' ? rows[0] : null;
     if (accepted?.taskId) {
       const booking = await loadJobBooking(scope, input.jobId);
@@ -961,8 +1011,8 @@ export async function acceptExtraWork(
         title: '',
       };
     }
-    if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');
-    if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
+    if (open && open.status !== 'proposed') throw new JobCommandError('waiting_for_operator');
+    if (!open) throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
 
     const { customerPartyId, stage, lead } = await jobPeople(scope, input.jobId);
@@ -973,7 +1023,7 @@ export async function acceptExtraWork(
     const offered = await loadQuoteVersion(scope, open.quoteVersionId);
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
-    const title = offered.lines.find((line) => line.lineKey === open.lineKey)?.description ?? 'Extra work';
+    const title = titleOf(offered, standing, open.lineKey);
     const actor = partyActor(input.byPartyId);
     const now = notices.now?.() ?? new Date();
     await lockDiary(scope, booking.contractorPartyId);
@@ -1126,9 +1176,9 @@ export async function declineExtraWork(
   const answer = async (scope: BusinessScope) => {
     await authoriseCustomer(scope, input.byPartyId, input.jobId);
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
-    const open = rows.find((row) => row.status === 'proposed' || row.status === 'held');
+    const open = rows.find(isUnanswered);
     const declined = rows[0]?.status === 'declined' ? rows[0] : null;
-    if (open?.status === 'held') throw new JobCommandError('waiting_for_operator');
+    if (open && open.status !== 'proposed') throw new JobCommandError('waiting_for_operator');
     if (declined)
       return {
         write: false as const,

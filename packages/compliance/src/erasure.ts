@@ -32,6 +32,8 @@
  *   stays  a completion's verdict, sign-offs, snags and extras: the handyman's record of the work
  *          done and left to do, which is what the business answers a workmanship claim from inside
  *          the limitation period. With the name, numbers and address gone it names nobody.
+ *   stays  a handyman's description and photos of extra work he found: his record of why the work
+ *          was priced, held and answered the same way.
  *
  * What is refused. A party who is a handyman or a member of staff (their records carry tax and pay
  * obligations: by hand, with the adviser), and a customer with work in hand (accepted, booked, in

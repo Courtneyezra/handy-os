@@ -34,7 +34,7 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const PHOTO_MAX = 8 * 1024 * 1024;
 const RECEIPT_MAX = 15_000_000;
 
-export type JobFileKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
+export type JobFileKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo' | 'extra_work_photo';
 
 export interface PreparedJobFile extends SignedUpload {
   documentId: string;
@@ -211,7 +211,8 @@ function isJobFileKind(kind: string): kind is JobFileKind {
     kind === 'after' ||
     kind === 'receipt' ||
     kind === 'signature' ||
-    kind === 'price_photo'
+    kind === 'price_photo' ||
+    kind === 'extra_work_photo'
   );
 }
 
@@ -229,7 +230,8 @@ function checkFile(
     throw new JobCommandError('invalid');
   const max = receipt ? RECEIPT_MAX : PHOTO_MAX;
   if (byteLength > max) throw new JobCommandError('too_large');
-  if (receipt || kind === 'signature') {
+  // A photo of extra work is of work that has no task yet.
+  if (receipt || kind === 'signature' || kind === 'extra_work_photo') {
     if (taskId) throw new JobCommandError('invalid');
   } else if (taskId && !isUuid(taskId)) {
     throw new JobCommandError('invalid');
