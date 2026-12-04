@@ -32,11 +32,13 @@ import {
   loadQuoteForJob,
   recordQuotePageInteraction,
 } from '@handy-os/quoting';
+import { loadPrincipal } from '@handy-os/identity';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deskBrief } from './views/brief';
 import { exceptionsQueue } from './views/desk';
 import { deskHome } from './views/home';
+import { jobSheet } from './views/sheet';
 
 const BY = systemActor('quiet-quotes-test');
 
@@ -251,5 +253,35 @@ describe("the 8am brief's line on quotes not booked", () => {
 
   it('says nothing when no quote went since the last brief', async () => {
     expect(await notBooked('2026-10-09T07:30:00Z')).toEqual([]);
+  });
+});
+
+// Intent (the approved desk layout): an opened job tells staff when its quote went and was opened,
+// its follow-ups, and the money in and left; none of it is on the sheet a handyman reads.
+describe('the desk facts on a job sheet', () => {
+  const read = (party: 'operator' | 'contractor', jobId: string) =>
+    withBusiness(t.db, business, async (scope) => {
+      const principal = (await loadPrincipal(scope, business.parties[party]))!;
+      return jobSheet(scope, principal, jobId, new Date('2026-10-07T10:00:00Z'));
+    });
+
+  it('says when the quote first reached the customer and that nothing has been paid on it', async () => {
+    const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fence.jobId));
+    const desk = (await read('operator', fence.jobId))!.desk!;
+    expect(desk).toMatchObject({
+      quote: { sentAt: '2026-10-06T12:00:00.000Z', openedAt: null, followUps: 0 },
+      paidPence: 0,
+      refundedPence: 0,
+      leftPence: null,
+    });
+    expect(desk.quote!.totalPence).toBe(quote!.current!.totalPence);
+    expect(desk.quote!.lines.map((line) => line.description)).toEqual(['Synthetic repair']);
+  });
+
+  it('gives the handyman who holds a job none of them', async () => {
+    const sheet = await read('contractor', business.jobId);
+    expect(sheet).toMatchObject({ viewer: 'assigned' });
+    expect(sheet).not.toHaveProperty('desk');
+    expect((await read('operator', business.jobId))!.desk).toBeDefined();
   });
 });

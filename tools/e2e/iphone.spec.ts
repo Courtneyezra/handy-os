@@ -761,13 +761,17 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await shot(page, info, 'ben-job-thread-released');
 
   // By the card's own title: a handyman of the same name is an option in another card's picker.
-  const held = await openDeskCard(page, (card) => card.locator('.hb-card-title').getByText('Robin Example'));
-  const gate = held.getByLabel('The scoping gate');
-  await gate.getByRole('button', { name: 'Mark scoped' }).tap();
+  await openDeskCard(page, (card) => card.locator('.hb-card-title').getByText('Robin Example'));
+  // The rarer steps sit under More, in the bar below the card.
+  await deskCard(page).getByRole('button', { name: 'More', exact: true }).tap();
+  const gate = deskCard(page).getByLabel('The scoping gate');
+  await gate.getByRole('button', { name: 'Mark ready to price' }).tap();
   await expect(gate).toContainText('nothing more is asked of the customer');
   await shot(page, info, 'ben-mark-scoped-confirm');
   await gate.getByRole('button', { name: 'Yes, mark scoped' }).tap();
-  await expect(held.getByRole('status')).toContainText('Marked scoped. The quote is being drafted.');
+  await expect(
+    deskCard(page).getByRole('status').filter({ hasText: 'Marked scoped. The quote is being drafted.' }),
+  ).toBeVisible();
   await shot(page, info, 'ben-marked-scoped');
 });
 

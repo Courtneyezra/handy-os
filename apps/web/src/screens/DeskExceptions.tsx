@@ -21,7 +21,10 @@ import {
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
+import { useRing } from './CallButton';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
+import { faceOf, firstName, useCardData } from './deskFaces';
+import { Decision, Facts, usePhoneWidth } from './deskPanels';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts, FoundWorkPrice } from './FoundWorkCard';
 import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
@@ -97,7 +100,7 @@ export function exceptionLabel(item: ExceptionItem): string {
   return EXCEPTION_KIND_WORDS[item.kind].label;
 }
 
-function contextOf(item: ExceptionItem, now: Date): Context {
+function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
       if (item.reason === 'awaiting_handyman_days') {
@@ -673,7 +676,13 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         };
       if (item.reason === 'which_job' && item.turnId)
         return {
-          happened: <HeldMessage turnId={item.turnId} now={now} />,
+          happened: (
+            <HeldMessage
+              turnId={item.turnId}
+              now={now}
+              closeLabel={slim ? 'Close, I answered' : 'Close, I have answered her'}
+            />
+          ),
           stopped: 'She has more than one live job and the message names none, so no handyman has it yet.',
           options: [
             'Put it on the job it is about, while it is live',
@@ -985,7 +994,7 @@ function LeadCall({ task }: { task: NonNullable<Extract<ExceptionItem, { kind: '
   );
 }
 
-function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
+function HeldMessage({ turnId, now, closeLabel }: { turnId: string; now: Date; closeLabel: string }) {
   const held = useRoute('deskHeldTurn', { turnId });
   const route = usePost('deskRouteHeldTurn', { turnId }, ['deskExceptions']);
   const done = usePost('deskCloseHeldTurn', { turnId }, ['deskExceptions']);
@@ -1046,7 +1055,7 @@ function HeldMessage({ turnId, now }: { turnId: string; now: Date }) {
           disabled={busy || !note.trim()}
           onClick={() => done.mutate({ note: note.trim() })}
         >
-          Close, I have answered her
+          {closeLabel}
         </Button>
       </div>
       {(route.isError || done.isError) && (
@@ -1065,6 +1074,7 @@ interface Action {
     | {
         resolution: ExceptionResolution | 'confirm_opt_out' | 'decline_opt_out';
         reply?: true;
+        note?: string;
         /** The held price he was shown: a version replaced since is refused. */
         versionId?: string;
       }
@@ -1248,6 +1258,33 @@ const DONE_WORDS: Partial<Record<ExceptionKind, string>> = {
   unassigned: 'Close, nothing sent',
 };
 
+/** A watch or a note asks Ben for nothing but to have seen it, so it asks him for no words either. */
+const GOT_IT: Action = {
+  label: 'Got it',
+  key: 'resolveException',
+  body: { resolution: 'cleared', note: 'Got it.' },
+};
+
+const carries = (next: Action, resolution: string) =>
+  'resolution' in next.body && next.body.resolution === resolution;
+
+/** The one line a press is answered with. The card itself leaves the queue. */
+function saidOf(item: ExceptionItem, next: Action): string {
+  const first = firstName(item.customerName);
+  if ('reply' in next.body || (next.sendsReply && carries(next, 'approved')))
+    return `Reply sent to ${first}.`;
+  if (carries(next, 'sent'))
+    return item.kind === 'held' ? `The quote is on its way to ${first}.` : 'Saved. It is off your list.';
+  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${first}.`;
+  if (item.kind === 'refund' && carries(next, 'refunded'))
+    return `${poundsLabel(item.amountPence)} is on its way back to ${first}.`;
+  if ('reoffer' in next.body) return 'It is being offered round again.';
+  if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
+  if ('to' in next.body) return 'It is yours now.';
+  if (carries(next, 'cleared')) return 'Cleared.';
+  return 'Done. The card is cleared.';
+}
+
 function done(item: ExceptionItem): Action {
   const resolution: ExceptionResolution =
     item.kind === 'refund'
@@ -1275,11 +1312,20 @@ export function ExceptionCard({
   canManage,
   refundLimitPence = BEN_REFUND_LIMIT_PENCE,
   slim = false,
+  older = false,
+  onSaid,
+  onAside,
 }: {
   item: ExceptionItem;
   rank: number;
-  /** In a row that already names the job: what happened, then the buttons; the rest folds away. */
+  /** In a card that already names the job: what Ben decides, its facts, the thing itself and the buttons. */
   slim?: boolean;
+  /** Under the top card on the same stack, so it says its own label and wait. */
+  older?: boolean;
+  /** Told the one line that answers a press, once it is saved. */
+  onSaid?: (line: string) => void;
+  /** Puts the whole card aside: the way off one that has nothing to press. */
+  onAside?: () => void;
   now: Date;
   canManage: boolean;
   /** The business's refund limit: past it on the job, a refund is the founder's. */
@@ -1287,8 +1333,34 @@ export function ExceptionCard({
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];
   const callBridge = callBridgeOf(item);
-  const context = contextOf(item, now);
-  const actions = actionsFor(item, canManage);
+  const context = contextOf(item, now, slim);
+  const data = useCardData(item, now, slim);
+  const face = slim ? faceOf(item, data, context.happened) : null;
+  const stored = actionsFor(item, canManage);
+  // The desk's own layout leads with the reply where there is one.
+  const actions = !face
+    ? stored
+    : face.gotIt && stored.length && item.assignee !== 'founder'
+      ? [GOT_IT]
+      : [...stored].sort((a, b) => Number('reply' in b.body) - Number('reply' in a.body));
+  const way = face?.way;
+  const phone = usePhoneWidth();
+  const people = useRoute('deskHandymen', undefined, { enabled: way?.kind === 'handyman' && phone });
+  const mobile =
+    way?.kind === 'handyman'
+      ? people.data?.people.find((person) => person.partyId === way.partyId)?.mobile
+      : undefined;
+  const ring = useRing(
+    item.kind === 'held' && item.callTask
+      ? { conversationId: item.callTask.conversationId }
+      : item.job
+        ? { jobId: item.job.jobId }
+        : {
+            conversationId:
+              item.conversationId ?? (item.kind === 'held' ? item.recovery?.conversationId : undefined),
+          },
+    firstName(item.customerName),
+  );
   const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
   const action = useExceptionAction();
   const [failed, setFailed] = useState<string | boolean>(false);
@@ -1340,7 +1412,115 @@ export function ExceptionCard({
   ) : threadId ? (
     <ThreadControl conversationId={threadId} />
   ) : null;
-  const decide = (
+  const send = (next: Action) => {
+    setFailed(false);
+    setNobodyNew(false);
+    void action
+      .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
+      .then((answer) => {
+        if (answer.outcome === 'escalated') setNobodyNew(true);
+        else onSaid?.(saidOf(item, next));
+      })
+      .catch((error: unknown) => setFailed(refusalOf(error) ?? true));
+  };
+  const toFounder =
+    item.kind === 'complaint' &&
+    refundPence !== null &&
+    pendingPence === undefined &&
+    refundAssignee(refundPence, item.refundedPence, refundLimitPence) === 'founder' &&
+    !canManage;
+  const refundButton = canRefundComplaint && refundPence !== null && (
+    <Button
+      key="refund"
+      variant={way ? 'ghost' : 'dark'}
+      block={false}
+      disabled={action.isPending || !given.note}
+      onClick={() => {
+        setFailed(false);
+        void action
+          .mutateAsync({
+            key: 'resolveException',
+            exceptionId: item.id,
+            body: {
+              resolution: 'refunded',
+              amountPence: refundPence,
+              note: given.note,
+              ...(refundReason ? { refundReason } : {}),
+            },
+          })
+          .then(() =>
+            onSaid?.(
+              toFounder
+                ? 'Sent to the founder.'
+                : `${poundsLabel(refundPence)} is on its way back to ${firstName(item.customerName)}.`,
+            ),
+          )
+          .catch(() => setFailed(true));
+      }}
+    >
+      {toFounder ? 'Send to the founder' : slim ? `Refund ${poundsLabel(refundPence)}` : 'Refund'}
+    </Button>
+  );
+  // One button leads the row. Found work's is sending his price, in the form above these.
+  const leads = (index: number) =>
+    index === 0 && item.kind !== 'found_work' && !(face && (way || canRefundComplaint));
+  const actionButtons = actions.map((next, index) => (
+    <Button
+      key={next.label}
+      variant={leads(index) ? 'dark' : 'ghost'}
+      block={false}
+      disabled={
+        action.isPending ||
+        (next.needs !== undefined && !given[next.needs]) ||
+        (next.sendsReply === true && !reply.trim())
+      }
+      onClick={() => send(next)}
+    >
+      {face?.rename?.(next) ?? next.label}
+    </Button>
+  ));
+  const decideLink = item.kind === 'outside_guardrails' && (
+    <Link key="decide" href={`/desk/item/${encodeURIComponent(item.id)}`} className="hs-btn hs-btn-ghost">
+      Open and decide
+    </Link>
+  );
+  const wayButton =
+    way?.kind === 'call' ? (
+      <Button key="way" variant="dark" block={false} disabled={ring.busy} onClick={ring.ring}>
+        {way.label}
+      </Button>
+    ) : way?.kind === 'page' ? (
+      <Link key="way" href={way.href} className="hs-btn hs-btn-dark">
+        {way.label}
+      </Link>
+    ) : way?.kind === 'handyman' && mobile ? (
+      <a key="way" href={`tel:${mobile}`} className="hs-btn hs-btn-dark">
+        {way.label}
+      </a>
+    ) : null;
+  // A card with nothing to press can still be put away. A held message carries its own buttons.
+  const bare =
+    !!onAside &&
+    !wayButton &&
+    !actions.length &&
+    !refundButton &&
+    item.kind !== 'found_work' &&
+    item.kind !== 'outside_guardrails' &&
+    !(item.kind === 'held' && item.turnId);
+  const buttons = face
+    ? [
+        wayButton,
+        refundButton,
+        ...actionButtons,
+        decideLink,
+        bare && (
+          <Button key="aside" variant="dark" block={false} onClick={onAside}>
+            Got it
+          </Button>
+        ),
+      ].filter(Boolean)
+    : [decideLink, ...actionButtons, refundButton].filter(Boolean);
+  const inputs = (
     <>
       {callBridge && <CallFollowUp bridgeId={callBridge} />}
       {actions.some((next) => next.sendsReply) && (
@@ -1410,73 +1590,11 @@ export function ExceptionCard({
           />
         </label>
       )}
-      {(item.kind === 'outside_guardrails' ||
-        actions.length > 0 ||
-        (canRefundComplaint && refundPence !== null)) && (
-        <div className="hs-row">
-          {item.kind === 'outside_guardrails' && (
-            <Link href={`/desk/item/${encodeURIComponent(item.id)}`} className="hs-btn hs-btn-ghost">
-              Open and decide
-            </Link>
-          )}
-          {actions.map((next, index) => (
-            <Button
-              key={next.label}
-              // Found work's one main step is sending his price, in the form above these.
-              variant={index === 0 && item.kind !== 'found_work' ? 'dark' : 'ghost'}
-              size={slim ? 'sm' : undefined}
-              block={false}
-              disabled={
-                action.isPending ||
-                (next.needs !== undefined && !given[next.needs]) ||
-                (next.sendsReply === true && !reply.trim())
-              }
-              onClick={() => {
-                setFailed(false);
-                setNobodyNew(false);
-                void action
-                  .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
-                  .then((answer) => setNobodyNew(answer.outcome === 'escalated'))
-                  .catch((error: unknown) => setFailed(refusalOf(error) ?? true));
-              }}
-            >
-              {next.label}
-            </Button>
-          ))}
-          {canRefundComplaint && refundPence !== null && (
-            <Button
-              variant="dark"
-              block={false}
-              disabled={action.isPending || !given.note}
-              onClick={() => {
-                setFailed(false);
-                void action
-                  .mutateAsync({
-                    key: 'resolveException',
-                    exceptionId: item.id,
-                    body: {
-                      resolution: 'refunded',
-                      amountPence: refundPence,
-                      note: given.note,
-                      ...(refundReason ? { refundReason } : {}),
-                    },
-                  })
-                  .catch(() => setFailed(true));
-              }}
-            >
-              {pendingPence === undefined &&
-              refundAssignee(
-                refundPence,
-                item.kind === 'complaint' ? item.refundedPence : 0,
-                refundLimitPence,
-              ) === 'founder' &&
-              !canManage
-                ? 'Send to the founder'
-                : 'Refund'}
-            </Button>
-          )}
-        </div>
-      )}
+    </>
+  );
+  const row = buttons.length > 0 && <div className="hs-row dp-buttons">{buttons}</div>;
+  const alerts = (
+    <>
       {failed && (
         <p role="alert" className="hs-alert">
           {failed === 'send_failed' && item.kind === 'held' && item.reason === 'quote_not_sent'
@@ -1489,48 +1607,28 @@ export function ExceptionCard({
           There was nobody new to offer it to. It is still yours.
         </p>
       )}
+      {ring.line && <p role={ring.failed ? 'alert' : 'status'}>{ring.line}</p>}
     </>
   );
-  if (slim)
+  if (face)
     return (
       <div className="dv-slim hs-stack">
-        <div className="dv-what hs-stack">{context.happened}</div>
-        <p className="dv-why">{context.stopped}</p>
+        {older && <p className="dp-older">{`${face.label} · ${spanLabel(new Date(item.since), now)}`}</p>}
+        <Decision>{face.decision}</Decision>
+        <Facts facts={face.facts} />
         {item.assignee === 'founder' && <Chip tone="s">With the founder</Chip>}
-        {decide}
-        <details className="dv-more">
-          <summary>Job and conversation</summary>
-          <div className="hs-stack">
-            <div className="hs-row">
-              <Link
-                href={`/desk/item/${encodeURIComponent(item.id)}`}
-                className="hs-btn hs-btn-ghost hs-btn-sm"
-              >
-                Open the full card
-              </Link>
-              {item.job && (
-                <Link href={jobHref(item.job.jobId)} className="hs-btn hs-btn-ghost hs-btn-sm">
-                  Open the job
-                </Link>
-              )}
-            </div>
-            {item.job && <JobFacts job={item.job} />}
-            {thread}
-            {(item.kind === 'held' || item.kind === 'escalation') && item.job && (
-              <MarkScoped key={item.job.jobId} jobId={item.job.jobId} stage={item.job.stage} />
-            )}
-            {context.options.length > 0 && (
-              <div>
-                <Eyebrow>Your options</Eyebrow>
-                <ul>
-                  {context.options.map((option) => (
-                    <li key={option}>{option}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        </details>
+        {(item.kind === 'complaint' || item.kind === 'refund') && item.refundFailed && (
+          <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
+        )}
+        {face.panels}
+        {inputs}
+        {row}
+        {alerts}
+        {older && (
+          <Link href={`/desk/item/${encodeURIComponent(item.id)}`} className="dk-link">
+            Open the full card
+          </Link>
+        )}
       </div>
     );
   return (
@@ -1572,7 +1670,9 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
-          {decide}
+          {inputs}
+          {row}
+          {alerts}
         </div>
       </div>
     </QueueCard>

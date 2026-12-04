@@ -424,7 +424,8 @@ describe('the card stack', () => {
     );
   });
 
-  it('opens the conversation beside the card, and Escape shuts it without putting the card aside', async () => {
+  // The approved desk layout: Chat only reads until it can be answered from there; taking it over is under More.
+  it('opens the chat beside the card to read, takes it over under More, and Escape shuts the chat alone', async () => {
     const worktop = complaint(1, 40, 10);
     const conversationId = uuid(61);
     const thread = {
@@ -461,13 +462,15 @@ describe('the card stack', () => {
         { conversationId },
       ),
     });
-    const toggle = within(await card()).getByRole('button', { name: 'Open conversation' });
+    const toggle = within(await card()).getByRole('button', { name: 'Chat' });
     expect(screen.queryByRole('complementary')).toBeNull();
     await userEvent.click(toggle);
     const side = screen.getByRole('complementary', { name: 'Conversation with Test Customer' });
     expect(await within(side).findByText('The invented worktop has a chip in it.')).toBeVisible();
     expect(await card()).toBeVisible();
-    await userEvent.click(within(side).getByRole('button', { name: 'Take over' }));
+    expect(within(side).queryByRole('button', { name: /Take over/ })).toBeNull();
+    await userEvent.click(within(await card()).getByRole('button', { name: 'More' }));
+    await userEvent.click(await within(await card()).findByRole('button', { name: 'Take over the chat' }));
     expect(calls).toContainEqual(
       expect.objectContaining({
         method: 'POST',

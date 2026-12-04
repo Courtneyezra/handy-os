@@ -6,16 +6,31 @@
  * It decides nothing itself: the job is the job sheet, the buttons are the exception card's, the
  * conversation is the thread, and the days are the diary, each as the API serves them.
  */
-import type { DeskHomeView, ExceptionItem, HandymanProfileGap, HomeHandyman } from '@handy-os/contracts';
+import type {
+  DeskHomeView,
+  ExceptionItem,
+  HandymanProfileGap,
+  HomeHandyman,
+  JobStage,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { OutlineIcon, Photos } from '@handy-os/ui';
+import { OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { OFFER_RESPONSE_LABELS, plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { useRing } from './CallButton';
+import { ConversationThread } from './ConversationThread';
 import { DiaryRow } from './DeskAvailability';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
-import { chipOf, spansSeveral, stackTitle, tagOf, type CardChip, type Stack } from './deskStacks';
+import { faceLabel, hasNoCustomer } from './deskFaces';
+import { jobFaceOf } from './deskJobFace';
+import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
+import { NudgeButton } from './DeskRails';
+import { chipOf, spansSeveral, stackTitle, type CardChip, type Stack } from './deskStacks';
+import { DeskJobMoney } from './JobMoney';
+import { ForBen } from './JobSheet';
+import { MarkScoped } from './MarkScoped';
 import { MoveJob } from './MoveJob';
 import { ThreadControl } from './ThreadControl';
 import { ThreadEntry } from './ThreadEntry';
@@ -50,8 +65,8 @@ function useAskedFocus<T extends HTMLElement>({ ref, token }: FocusAsked) {
   return card;
 }
 
-export const Chip = ({ kind }: { kind: CardChip }) => (
-  <span className={`hb-chip hb-chip-${kind.toLowerCase()}`}>{kind}</span>
+export const Chip = ({ kind, label }: { kind: CardChip; label?: string | undefined }) => (
+  <span className={`hb-chip hb-chip-${kind.toLowerCase()}`}>{label ?? kind}</span>
 );
 
 export const AsideButton = ({ onClick }: { onClick: () => void }) => (
@@ -64,7 +79,6 @@ export const AsideButton = ({ onClick }: { onClick: () => void }) => (
 
 function Shell({
   label,
-  eyebrow,
   title,
   about,
   lead,
@@ -74,8 +88,6 @@ function Shell({
   children,
 }: {
   label: string;
-  /** Said beside the chip when it adds to it: a job's stage. */
-  eyebrow?: string;
   /** Left out when what the card holds is headed already. */
   title?: string;
   about?: string;
@@ -92,7 +104,7 @@ function Shell({
     <section ref={card} aria-label={label} tabIndex={-1} className="hb-card">
       <div className="hb-card-meta">
         <Chip kind="Note" />
-        <span className="hb-mono">{eyebrow ?? label}</span>
+        <span className="hb-mono">{label}</span>
         <button type="button" className="hb-icon" onClick={onClose} aria-label="Close">
           <OutlineIcon>
             <path d="M18 6 6 18M6 6l12 12" />
@@ -124,7 +136,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The last few messages, so Ben reads where the customer is without the whole thread. */
-function LastMessages({ jobId, canDecide }: { jobId: string; canDecide: boolean }) {
+function LastMessages({ jobId }: { jobId: string }) {
   const byJob = useRoute('deskJobThread', { jobId });
   const conversationId = byJob.data?.conversationId ?? '';
   const thread = useRoute('deskThread', { conversationId }, { enabled: !!conversationId });
@@ -143,97 +155,130 @@ function LastMessages({ jobId, canDecide }: { jobId: string; canDecide: boolean 
         <ThreadEntry key={message.id} conversationId={conversationId} message={message} />
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
-      {canDecide && <ThreadControl conversationId={conversationId} compact />}
     </div>
   );
 }
 
-/** A job as Ben needs it: where it stands, who has it, the customer's last words, and what he can do. */
-function JobBody({
+/** The stages before money has moved, the only ones a price can still be made by hand at. */
+const UNPRICED: ReadonlySet<JobStage> = new Set(['enquiry', 'scoping', 'chat_scoping', 'quoted']);
+
+/** The bar fixed under every card: the chat, a call, a quote made by hand, and the rarer steps. */
+function Bar({
   jobId,
+  conversationId,
+  name,
   canDecide,
-  now,
-  conversation,
-  onOpen,
+  chat,
+  onChat,
+  more,
+  onMore,
 }: {
-  jobId: string;
+  jobId: string | undefined;
+  conversationId: string | undefined;
+  name: string;
   canDecide: boolean;
-  now: Date;
-  /** Whether the card carries the conversation itself: a card on the pile opens it beside instead. */
-  conversation: boolean;
-  onOpen: (target: DeskCardTarget) => void;
+  chat: boolean;
+  onChat: () => void;
+  more: boolean;
+  onMore: () => void;
 }) {
-  const sheet = useRoute('jobSheet', { jobId });
-  if (!sheet.data)
-    return <p className="dk-quiet">{sheet.isError ? 'The job could not be loaded.' : 'Loading the job'}</p>;
-  const { job, scope, photos, visit, lead, booking, offers } = sheet.data;
-  const open = offers.filter((offer) => !offer.response);
-  const last = offers[offers.length - 1];
-  const stills = photos.filter((photo) => photo.kind !== 'customer_video' && photo.url);
+  const sheet = useRoute('jobSheet', { jobId: jobId ?? '' }, { enabled: !!jobId });
+  const stage = sheet.data?.job.stage;
+  const quote = useRoute(
+    'deskManualQuote',
+    { jobId: jobId ?? '' },
+    { enabled: canDecide && !!stage && UNPRICED.has(stage) },
+  );
+  const call = useRing(jobId ? { jobId } : { conversationId }, name);
   return (
     <>
-      <dl className="dk-figures">
-        <div>
-          <dt>Handyman</dt>
-          <dd>{lead ? lead.name : 'Nobody yet'}</dd>
-          <small>
-            {lead
-              ? `Since ${timeLabel(lead.assignedAt, now)}`
-              : open.length
-                ? `Offered to ${open.map((offer) => offer.contractorName.split(' ')[0]).join(', ')}`
-                : last?.response
-                  ? `${last.contractorName.split(' ')[0]}: ${OFFER_RESPONSE_LABELS[last.response].toLowerCase()}`
-                  : 'Not offered to anyone'}
-          </small>
-        </div>
-        <div>
-          <dt>Booked</dt>
-          <dd>{booking ? DAY.format(new Date(`${booking.days[0]}T12:00:00Z`)) : 'Not yet'}</dd>
-          <small>
-            {booking
-              ? booking.days.length > 1
-                ? `${booking.days.length} days · ${booking.slot}`
-                : booking.slot
-              : STAGE_LABELS[job.stage]}
-          </small>
-        </div>
-        <button
-          type="button"
-          className="dk-figure-button"
-          aria-haspopup="dialog"
-          onClick={() => onOpen({ kind: 'customer', jobId })}
-        >
-          <dt>Customer</dt>
-          <dd>{visit?.customerName ?? 'Not shown'}</dd>
-          <small>See their timeline ›</small>
+      {call.line && (
+        <p className="dp-said" role={call.failed ? 'alert' : 'status'}>
+          {call.line}
+        </p>
+      )}
+      <div className="dp-bar">
+        <button type="button" className="hb-btn" aria-expanded={chat} onClick={onChat}>
+          Chat
         </button>
-      </dl>
-      {(scope.summary || stills.length > 0) && (
-        <Part title="The job">
-          {scope.summary && <p className="dk-summary">{scope.summary}</p>}
-          {stills.length > 0 && (
-            <Photos
-              size={72}
-              items={stills.map((photo, index) => ({ src: photo.url!, alt: `Photo ${index + 1}` }))}
-            />
-          )}
-        </Part>
-      )}
-      {conversation && (
-        <Part title="Conversation">
-          <LastMessages jobId={jobId} canDecide={canDecide} />
-        </Part>
-      )}
-      {canDecide && booking && (
+        {call.can && (
+          <button type="button" className="hb-btn" disabled={call.busy} onClick={call.ring}>
+            Call
+          </button>
+        )}
+        {jobId && quote.data?.available && (
+          <Link href={`/desk/jobs/${jobId}/manual-quote`} className="hb-btn">
+            Make a quote
+          </Link>
+        )}
+        <button type="button" className="hb-btn" aria-expanded={more} onClick={onMore}>
+          More
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** The rarer steps on a card's job or conversation. */
+function More({
+  jobId,
+  conversationId,
+  exceptionId,
+  canDecide,
+  now,
+  onOpen,
+}: {
+  jobId: string | undefined;
+  conversationId: string | undefined;
+  exceptionId?: string | undefined;
+  canDecide: boolean;
+  now: Date;
+  onOpen: (target: DeskCardTarget) => void;
+}) {
+  const sheet = useRoute('jobSheet', { jobId: jobId ?? '' }, { enabled: !!jobId });
+  const booking = sheet.data?.booking;
+  return (
+    <section className="dp-more" aria-label="More">
+      {canDecide && jobId && booking && (
         <details className="dk-fold">
           <summary>Move the booking</summary>
-          <MoveJob jobId={jobId} booking={booking} handymanName={lead?.name ?? null} now={now} />
+          <MoveJob jobId={jobId} booking={booking} handymanName={sheet.data?.lead?.name ?? null} now={now} />
         </details>
       )}
-      <Link href={`/jobs/${jobId}`} className="dk-link">
-        Open the full job: materials, money, refunds and history
-      </Link>
-    </>
+      {canDecide && jobId && (
+        <details className="dk-fold">
+          <summary>Refund or open a complaint</summary>
+          <ForBen jobId={jobId} />
+        </details>
+      )}
+      {canDecide && jobId && sheet.data && (
+        <MarkScoped key={jobId} jobId={jobId} stage={sheet.data.job.stage} label="Mark ready to price" />
+      )}
+      {canDecide && (jobId || conversationId) && (
+        <ThreadControl
+          {...(jobId ? { jobId } : { conversationId: conversationId! })}
+          compact
+          takeLabel="Take over the chat"
+        />
+      )}
+      {exceptionId && (
+        <Link href={`/desk/item/${encodeURIComponent(exceptionId)}`} className="dk-link">
+          The full card
+        </Link>
+      )}
+      {jobId ? (
+        <>
+          <Link href={`/jobs/${jobId}`} className="dk-link">
+            The full job
+          </Link>
+          <button type="button" className="dk-link" onClick={() => onOpen({ kind: 'customer', jobId })}>
+            The customer’s history
+          </button>
+        </>
+      ) : (
+        conversationId && <CustomerLink conversationId={conversationId} onOpen={onOpen} />
+      )}
+    </section>
   );
 }
 
@@ -252,19 +297,109 @@ function JobCard({
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
 }) {
+  const card = useAskedFocus<HTMLElement>(focus);
   const sheet = useRoute('jobSheet', { jobId });
-  const job = sheet.data?.job;
+  const byJob = useRoute('deskJobThread', { jobId });
+  const conversationId = byJob.data?.conversationId ?? '';
+  const thread = useRoute('deskThread', { conversationId }, { enabled: !!conversationId });
+  const home = useRoute('deskHome');
+  const phone = usePhoneWidth();
+  const people = useRoute('deskHandymen', undefined, { enabled: phone });
+  const [chat, setChat] = useState(false);
+  const [more, setMore] = useState(false);
+  const data = sheet.data;
+  const face = data
+    ? jobFaceOf(data, { control: thread.data?.control, messages: thread.data?.messages ?? [] }, now)
+    : null;
+  const lead = data?.lead;
+  const mobile = people.data?.people.find((person) => person.partyId === lead?.partyId)?.mobile;
+  const nudge = home.data?.proposals.find(
+    (proposal) => proposal.kind === 'nudge' && proposal.jobId === jobId,
+  );
+  const callHandyman =
+    face?.point === 'booked' || face?.point === 'on_the_day'
+      ? phone && lead && mobile
+        ? mobile
+        : null
+      : null;
+  const main =
+    !data || !face ? null : face.point === 'pricing' ? (
+      <Link href={`/jobs/${jobId}`} className="hs-btn hs-btn-dark">
+        See the draft
+      </Link>
+    ) : face.point === 'handyman_turn' && canDecide && nudge?.kind === 'nudge' ? (
+      <NudgeButton item={nudge} />
+    ) : face.point === 'booked' && canDecide && data.booking ? (
+      <details className="dk-fold dp-main">
+        <summary>Move the booking</summary>
+        <MoveJob jobId={jobId} booking={data.booking} handymanName={lead?.name ?? null} now={now} />
+      </details>
+    ) : null;
+  const about = [data?.visit?.customerName, data?.job.area].filter(Boolean).join(' · ');
   return (
-    <Shell
-      label="Job"
-      eyebrow={job ? STAGE_LABELS[job.stage] : undefined}
-      title={job?.title ?? 'Job'}
-      about={sheet.data?.lead ? `With ${sheet.data.lead.name}` : job ? 'Nobody holds it yet' : undefined}
-      focus={focus}
-      onClose={onClose}
-    >
-      <JobBody jobId={jobId} canDecide={canDecide} now={now} conversation onOpen={onOpen} />
-    </Shell>
+    <section ref={card} aria-label="Job" tabIndex={-1} className="hb-card">
+      <div className="hb-card-meta">
+        <Chip kind="Note" label={face?.label} />
+        <span className="hb-mono">{data ? spanLabel(new Date(data.job.createdAt), now) : ''}</span>
+        <button type="button" className="hb-icon" onClick={onClose} aria-label="Close">
+          <OutlineIcon>
+            <path d="M18 6 6 18M6 6l12 12" />
+          </OutlineIcon>
+        </button>
+      </div>
+      <header className="hb-card-head">
+        <span className="hb-card-title">
+          <h2>{data?.job.title ?? 'Job'}</h2>
+          {about && <span>{about}</span>}
+        </span>
+      </header>
+      <div className="hb-card-body">
+        {!data || !face ? (
+          <p className="dk-quiet">{sheet.isError ? 'The job could not be loaded.' : 'Loading the job'}</p>
+        ) : (
+          <>
+            <StageTrack stage={data.job.stage} priced={face.point === 'pricing'} />
+            <Decision>{face.decision}</Decision>
+            <Facts facts={face.facts} />
+            {face.panels}
+            {face.point === 'finished' && <DeskJobMoney jobId={jobId} />}
+            <div className="hs-row dp-buttons">
+              {main}
+              {callHandyman && (
+                <a href={`tel:${callHandyman}`} className="hs-btn hs-btn-ghost">
+                  {`Call ${lead!.name.split(' ')[0]}`}
+                </a>
+              )}
+              {!main && !callHandyman && (
+                <button type="button" className="hs-btn hs-btn-dark" onClick={onClose}>
+                  Got it
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {chat && (
+          <Panel title="Conversation">
+            <LastMessages jobId={jobId} />
+          </Panel>
+        )}
+        {more && (
+          <More jobId={jobId} conversationId={undefined} canDecide={canDecide} now={now} onOpen={onOpen} />
+        )}
+      </div>
+      <footer className="hb-card-foot">
+        <Bar
+          jobId={jobId}
+          conversationId={undefined}
+          name={data?.visit?.customerName?.split(' ')[0] ?? 'The customer'}
+          canDecide={canDecide}
+          chat={chat}
+          onChat={() => setChat(!chat)}
+          more={more}
+          onMore={() => setMore(!more)}
+        />
+      </footer>
+    </section>
   );
 }
 
@@ -311,14 +446,22 @@ export function NeedCard({
   const card = useAskedFocus<HTMLElement>(focus);
   const [first, ...older] = stack?.items ?? [];
   const jobId = first?.job?.jobId;
+  const [said, setSaid] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   // One customer's cards about several jobs or conversations: the card is the customer's, as its row
   // is, and each card under it says which job it is about.
   const several = spansSeveral(stack?.items ?? []);
   const aboutOf = (item: ExceptionItem) =>
     several ? <p className="dv-about">{item.job?.title ?? 'New enquiry'}</p> : null;
-  const about =
-    !several && first && first.job && first.customerName !== first.job.title ? first.customerName : null;
-  const exception = (item: ExceptionItem) => (
+  const about = first
+    ? [
+        !several && first.customerName !== first.job?.title ? first.customerName : null,
+        several ? null : first.job?.area,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+  const exception = (item: ExceptionItem, under: boolean) => (
     <ExceptionCard
       key={item.id}
       item={item}
@@ -327,18 +470,19 @@ export function NeedCard({
       canManage={canManage}
       refundLimitPence={refundLimitPence}
       slim
+      older={under}
+      onSaid={setSaid}
+      {...(under ? {} : { onAside })}
     />
   );
+  const conversation = conversationOf(stack);
+  const conversationId = first?.conversationId ?? undefined;
   return (
     <section ref={card} aria-label="Needs you" tabIndex={-1} className="hb-card">
       {first && (
         <div className="hb-card-meta">
-          <Chip kind={chipOf(first)} />
-          <span className="hb-mono">
-            {[tagOf(first), first.job?.area, spanLabel(new Date(first.since), now)]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
+          <Chip kind={chipOf(first)} label={faceLabel(first)} />
+          <span className="hb-mono">{spanLabel(new Date(first.since), now)}</span>
           <AsideButton onClick={onAside} />
         </div>
       )}
@@ -349,10 +493,15 @@ export function NeedCard({
         </span>
       </header>
       <div className="hb-card-body">
+        {said && (
+          <p className="dp-said" role="status">
+            {said}
+          </p>
+        )}
         {first ? (
           <section className="dk-decide" aria-label="What needs you">
             {aboutOf(first)}
-            {exception(first)}
+            {exception(first, false)}
             {older.length > 0 && (
               <details className="dv-older">
                 <summary>{`${plural(older.length, 'older card')} for this ${
@@ -362,7 +511,7 @@ export function NeedCard({
                   {older.map((item) => (
                     <li key={item.id}>
                       {aboutOf(item)}
-                      {exception(item)}
+                      {exception(item, true)}
                     </li>
                   ))}
                 </ol>
@@ -374,10 +523,15 @@ export function NeedCard({
             Done. Nothing more needs you here.
           </p>
         )}
-        {jobId ? (
-          <JobBody jobId={jobId} canDecide={canDecide} now={now} conversation={false} onOpen={onOpen} />
-        ) : (
-          first?.conversationId && <CustomerLink conversationId={first.conversationId} onOpen={onOpen} />
+        {more && first && (
+          <More
+            jobId={jobId}
+            conversationId={conversationId}
+            exceptionId={first.id}
+            canDecide={canDecide}
+            now={now}
+            onOpen={onOpen}
+          />
         )}
       </div>
       <footer className="hb-card-foot">
@@ -386,10 +540,17 @@ export function NeedCard({
             {doneWords}
           </button>
         )}
-        {conversationOf(stack) && (
-          <button type="button" className="hb-btn" aria-expanded={conversationOpen} onClick={onConversation}>
-            {conversationOpen ? 'Hide conversation' : 'Open conversation'}
-          </button>
+        {first && !hasNoCustomer(first) && conversation && (
+          <Bar
+            jobId={jobId}
+            conversationId={conversationId}
+            name={first.customerName.split(' ')[0]!}
+            canDecide={canDecide}
+            chat={conversationOpen}
+            onChat={onConversation}
+            more={more}
+            onMore={() => setMore(!more)}
+          />
         )}
       </footer>
     </section>
@@ -399,11 +560,9 @@ export function NeedCard({
 /** The customer's thread, beside the card, or in its place on a phone. */
 export function ConversationSide({
   of,
-  canDecide,
   onClose,
 }: {
   of: NonNullable<ReturnType<typeof conversationOf>>;
-  canDecide: boolean;
   onClose: () => void;
 }) {
   return (
@@ -418,9 +577,9 @@ export function ConversationSide({
       </header>
       <div className="hb-thread-body">
         {of.jobId ? (
-          <LastMessages key={of.jobId} jobId={of.jobId} canDecide={canDecide} />
+          <LastMessages key={of.jobId} jobId={of.jobId} />
         ) : (
-          <ThreadControl key={of.conversationId} conversationId={of.conversationId} />
+          <ConversationThread key={of.conversationId} conversationId={of.conversationId!} />
         )}
       </div>
     </aside>

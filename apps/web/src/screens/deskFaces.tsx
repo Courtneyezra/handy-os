@@ -1,0 +1,1047 @@
+/**
+ * What each card that needs Ben shows in the one desk layout: its label, the line saying what he
+ * decides, up to three facts, the panel holding the thing itself, and the words on its buttons.
+ *
+ * It decides nothing and adds no action. A card's buttons are the ones `ExceptionCard` already
+ * offers; a face may name one in plainer words, or put a call or a page beside it. A stored word is
+ * never printed: each is turned into a sentence here, and one nobody has named reads as a plain card.
+ */
+import {
+  HANDYMAN_NOTICE_REFUSAL,
+  type CommunicationRecovery,
+  type DeskHomeView,
+  type Escalation,
+  type ExceptionItem,
+  type HomeHandyman,
+  type JobSheet,
+} from '@handy-os/contracts';
+import type { ReactNode } from 'react';
+import { useRoute } from '../api/hooks';
+import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
+import { FoundWorkFacts } from './FoundWorkCard';
+import { REVIEW_REASON_WORDS } from './HeldPrice';
+import { bookedWords } from './MoveJob';
+import { OfferChain } from './JobSheet';
+import { Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
+
+type Held = Extract<ExceptionItem, { kind: 'held' }>;
+
+/** The part of a card's action a face reads to name its button. */
+export interface FaceAction {
+  label: string;
+  body: object;
+}
+
+/** A way on that is not one of the card's actions. It is the card's first button. */
+export type Way =
+  | { kind: 'call'; label: string }
+  | { kind: 'handyman'; label: string; partyId: string }
+  | { kind: 'page'; label: string; href: string };
+
+export interface Face {
+  label: string;
+  decision: string;
+  facts: Fact[];
+  panels?: ReactNode;
+  way?: Way | undefined;
+  /** Words for the card's own buttons; one not named keeps the words it has. */
+  rename?: (next: FaceAction) => string | undefined;
+  /** A watch or a note: its one button is Got it. */
+  gotIt?: boolean;
+}
+
+export interface CardData {
+  sheet: JobSheet | undefined;
+  /** The customer's latest message on the thread. */
+  said: string | undefined;
+  team: HomeHandyman[];
+  today: string;
+  now: Date;
+}
+
+/** The reads a face needs beyond its own card: the job, the customer's last words, and the week. */
+export function useCardData(item: ExceptionItem, now: Date, enabled: boolean): CardData {
+  const jobId = item.job?.jobId ?? '';
+  const sheet = useRoute('jobSheet', { jobId }, { enabled: enabled && !!jobId });
+  const byJob = useRoute('deskJobThread', { jobId }, { enabled: enabled && !!jobId });
+  const conversationId = item.conversationId ?? byJob.data?.conversationId ?? '';
+  const thread = useRoute('deskThread', { conversationId }, { enabled: enabled && !!conversationId });
+  const home = useRoute('deskHome', undefined, { enabled });
+  const team: DeskHomeView['team'] = home.data?.team ?? [];
+  return {
+    sheet: sheet.data,
+    said: thread.data?.messages.filter((message) => message.direction === 'inbound').at(-1)?.body,
+    team,
+    today: home.data?.day ?? '',
+    now,
+  };
+}
+
+export const firstName = (name: string) => name.split(' ')[0] ?? name;
+
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
+const weekday = (day: string) => WEEKDAY.format(new Date(`${day}T12:00:00Z`));
+
+/** Each handyman's days with a half still open this week, the ones with most first. */
+export function freeThisWeek(team: HomeHandyman[], today: string): { label: string; value: string }[] {
+  return team
+    .map((one) => ({
+      label: one.name,
+      days: one.week.filter((day) => day.day >= today && !day.off && !(day.am && day.pm)),
+    }))
+    .sort((a, b) => b.days.length - a.days.length)
+    .map(({ label, days }) => ({
+      label,
+      value: days.length ? days.map((day) => weekday(day.day)).join(', ') : 'No free day',
+    }));
+}
+
+const ESCALATION_FLAGS: Record<Escalation, string> = {
+  safety: 'Safety',
+  urgent: 'Urgent job',
+  legal: 'Legal',
+  complaint: 'Complaint',
+  low_confidence: 'Unclear message',
+  anger: 'Angry',
+  stress: 'Under stress',
+  abuse: 'Abuse',
+  minor: 'May be a child',
+  identity: 'Who they are',
+  refund: 'Refund',
+};
+
+const NO_REPLY_WHY: Record<CommunicationRecovery['failureKind'], string> = {
+  unresolved_hold: 'The desk held it',
+  model_failure: 'The desk could not write one',
+  inbound_exhausted: 'The desk could not read it',
+  inbound_not_recorded: 'The message was not saved',
+  delivery_unknown: 'Delivery not confirmed',
+  delivery_failed: 'It did not arrive',
+  customer_waiting: 'Nobody has answered',
+};
+
+/** Why a message did not go, by the end of the card's reason word. */
+const UNSENT_WHY: [string, string][] = [
+  ['window', 'WhatsApp is closed'],
+  ['template', 'No approved template'],
+  ['opt', 'They asked us to stop'],
+  ['address', 'No number or email'],
+];
+const unsentWhy = (reason: string) =>
+  UNSENT_WHY.find(([part]) => reason.includes(part))?.[1] ?? 'It could not be sent';
+
+const QUOTE_UNSENT_WHY = {
+  ready: 'Waiting for you',
+  not_gone: 'The link did not arrive',
+  undeliverable: 'It cannot be delivered',
+  no_address: 'No number or email',
+  nobody_fits: 'No handyman covers it',
+  sent_back: 'Sent back to redraft',
+  work_changed: 'The work changed',
+  job_ended: 'The job has ended',
+} as const;
+
+const FOLLOW_UP_WHY: Record<string, string> = {
+  post_call_follow_up_waiting: 'No WhatsApp or text',
+  call_handoff_failed: 'It failed to send',
+  call_template_unconfigured: 'No approved template',
+};
+
+const NOTES: Record<string, { label: string; decision: (first: string, handyman: string) => string }> = {
+  complaint_with_handyman: {
+    label: 'With the handyman',
+    decision: (first, handyman) => `${handyman} has ${first}’s complaint`,
+  },
+  regulated_work: { label: 'Work we don’t do', decision: (first) => `${first} asked about regulated work` },
+  lead_flag: { label: 'Question for you', decision: (first) => `The desk has a question about ${first}` },
+  commercial_acceptance_pullback: { label: 'Price notice', decision: () => 'A price rule was eased' },
+};
+
+const FOLLOW_UPS = ['post_call_follow_up_waiting', 'call_handoff_failed', 'call_template_unconfigured'];
+const CALL_BACKS = ['call_back_now', 'callback_booked'];
+
+const noCompletionYet = (item: Held) =>
+  (item.completionFailures ?? []).every((failure) => failure === 'open_exceptions');
+
+function heldLabel(item: Held): string {
+  const review = item.recovery?.communicationReview;
+  if (review?.requiresConfirmation)
+    return review.proposedKind === 'calls_allowed' ? 'Asked about calls' : 'Asked us to stop';
+  if (item.reason === 'quote_frozen') return 'Quote on hold';
+  if (item.recovery) {
+    if (item.recovery.closureProposed) return 'Close the chat';
+    if (item.recovery.sendProposed) return 'Reply to approve';
+    if (item.recovery.failureKind.startsWith('delivery_')) return 'Not delivered';
+    return 'No reply went';
+  }
+  if (item.reason === 'completion_validation_failed') {
+    if (item.completionFailures?.includes('customer_not_happy')) return 'Not happy with the work';
+    return item.completionFailures?.length && noCompletionYet(item)
+      ? 'Held by another card'
+      : 'Finish not checked';
+  }
+  if (FOLLOW_UPS.includes(item.reason)) return 'Follow-up did not go';
+  return (
+    NOTES[item.reason]?.label ??
+    (
+      {
+        quote_review: 'Price to check',
+        quote_not_sent: 'Quote not sent',
+        quote_wait: 'Price is late',
+        quote_economics: 'Below your minimum',
+        check_first: 'Paid job to check',
+        visit_needed: 'Visit needed',
+        accepted_offer_review: 'Who should do it',
+        which_job: 'Which job',
+        customer_media_review: 'Photos to look at',
+        customer_media_review_overdue: 'Photos to look at',
+        call_task: 'Ring them',
+        callback_booked: 'Ring them',
+        call_back_now: 'Ring them',
+        call_fit_uncertain: 'Details to confirm',
+        call_not_fit: 'Details to confirm',
+        withheld_call: 'Withheld number',
+        call_on_handyman_job: 'Call to follow up',
+        date_clash: 'Booked day shut',
+        late_no_day: 'Running late',
+        booking_change: 'Booking change',
+        no_bookable_dates: 'No day to offer',
+        late_start: 'Late start',
+        booking_cancelled: 'Booking called off',
+        paid_version_replaced: 'Paid on an old price',
+        desk_model_unavailable: 'The desk is down',
+        email_attachment_inbox: 'Email attachment',
+        call_pool_unconfigured: 'Calls not set up',
+      } as Record<string, string>
+    )[item.reason] ??
+    'Reply'
+  );
+}
+
+const UNASSIGNED_LABELS: Record<string, string> = {
+  dropped_claim: 'Handyman dropped it',
+  nobody_to_offer: 'Nobody fits',
+  ben_owns: 'Yours to place',
+  awaiting_handyman_days: 'Waiting for working days',
+  unclaimed: 'Paid, nobody took it',
+  unclaimed_priority: 'Paid, nobody took it',
+};
+
+/** The card's label, which its own words give without any further read. */
+export function faceLabel(item: ExceptionItem): string {
+  switch (item.kind) {
+    case 'held':
+      return heldLabel(item);
+    case 'unassigned':
+      return UNASSIGNED_LABELS[item.reason] ?? 'Nobody took it';
+    case 'escalation':
+      if (item.reason === 'complaint') return 'Complaint';
+      if (item.reason === 'refund') return 'Refund asked for';
+      return 'Safety, legal or upset';
+    case 'found_work':
+      return 'Extra work found';
+    case 'outside_guardrails':
+      return 'Change to approve';
+    case 'complaint':
+      return 'Complaint';
+    case 'refund':
+      return 'Refund asked for';
+    case 'unallocated_payment':
+      return 'Money with no job';
+    case 'paid_without_date':
+      return 'Paid, no day';
+    case 'receipt_to_check':
+      return 'Receipt to check';
+    case 'message_unsent':
+      return 'Not delivered';
+    case 'call_to_reconcile':
+      return 'Call to write up';
+    case 'below_paid':
+      return 'Extra below paid';
+    case 'payout_failed':
+      return 'Payout refused';
+    case 'payment_failed':
+      return 'Payment failed';
+    case 'anomaly':
+      return 'Does not add up';
+  }
+}
+
+/** A card about money with no customer, or a fault of the desk itself, has nobody to chat to or ring. */
+export const hasNoCustomer = (item: ExceptionItem): boolean =>
+  (item.kind === 'unallocated_payment' && !item.job) ||
+  (item.kind === 'held' &&
+    ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
+
+const done = (words: string) => (next: FaceAction) =>
+  'resolution' in next.body && next.body.resolution === 'cleared' && !('reply' in next.body)
+    ? words
+    : undefined;
+
+export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode): Face {
+  const { sheet, now } = data;
+  const first = firstName(item.customerName);
+  const lead = sheet?.lead ?? null;
+  const handyman = lead ? firstName(lead.name) : 'The handyman';
+  const waiting: Fact = { label: 'Waiting', value: spanLabel(new Date(item.since), now) };
+  const holder: Fact = { label: 'Handyman', value: lead?.name ?? 'Nobody yet' };
+  const booked: Fact = { label: 'Booked', value: sheet?.booking ? bookedWords(sheet.booking) : 'Not yet' };
+  const withWhom: Fact = { label: 'With', value: lead?.name ?? 'Nobody yet' };
+  const paidPence = sheet?.desk?.paidPence;
+  const paid: Fact = { label: 'Paid', value: paidPence === undefined ? '–' : poundsLabel(paidPence) };
+  const quote = sheet?.desk?.quote ?? null;
+  const words = <Said title={`${first} wrote`} words={data.said} />;
+  const quoted = (
+    <Lines
+      title="Quoted work"
+      lines={(quote?.lines ?? []).map((line) => ({
+        label: line.description,
+        value: poundsLabel(line.pence),
+      }))}
+    />
+  );
+  const job = <Said title="The job" words={sheet?.scope.summary ?? item.job?.title} />;
+  const photos = (
+    <Pictures
+      title="Photos"
+      urls={(sheet?.photos ?? []).flatMap((photo) =>
+        photo.kind !== 'customer_video' && photo.url ? [photo.url] : [],
+      )}
+    />
+  );
+  const callThem: Way = { kind: 'call', label: `Call ${first}` };
+  const callHandyman: Way | undefined = lead
+    ? { kind: 'handyman', label: `Call ${handyman}`, partyId: lead.partyId }
+    : undefined;
+  const fullJob = item.job ? `/jobs/${item.job.jobId}` : undefined;
+  const page = (label: string, href: string | undefined): Way | undefined =>
+    href ? { kind: 'page', label, href } : undefined;
+  const free = <Lines title="Free this week" lines={freeThisWeek(data.team, data.today)} />;
+  const base = { label: faceLabel(item) };
+
+  switch (item.kind) {
+    case 'unassigned':
+      return {
+        ...base,
+        decision:
+          item.reason === 'dropped_claim'
+            ? 'Who should take this over?'
+            : item.reason === 'nobody_to_offer'
+              ? 'No handyman fits this job'
+              : 'Who should do this?',
+        facts: [
+          paid,
+          {
+            label: 'Day',
+            value: sheet?.booking
+              ? bookedWords(sheet.booking)
+              : (item.job?.customerTimeframe?.label ?? 'Not picked'),
+          },
+          {
+            label: item.reason === 'dropped_claim' ? 'Dropped' : 'Up for grabs',
+            value: spanLabel(new Date(item.since), now),
+          },
+        ],
+        panels: (
+          <>
+            {free}
+            {item.reason === 'awaiting_handyman_days' ? (
+              <Panel title="What is happening">{happened}</Panel>
+            ) : (
+              item.offers.length > 0 && (
+                <Panel title="Tried">
+                  <OfferChain offers={item.offers} now={now} />
+                </Panel>
+              )
+            )}
+          </>
+        ),
+      };
+    case 'escalation':
+      return {
+        ...base,
+        decision: 'Answer this one yourself',
+        facts: [
+          waiting,
+          { label: 'Flagged', value: item.escalations.map((word) => ESCALATION_FLAGS[word]).join(', ') },
+          { label: 'They have had', value: 'An acknowledgement' },
+        ],
+        panels: words,
+        rename: (next) => ('reply' in next.body ? 'Send reply' : undefined),
+      };
+    case 'found_work':
+      return {
+        ...base,
+        decision: 'What should the extra cost?',
+        facts: [
+          { label: 'Found by', value: item.handymanName },
+          {
+            label: 'Handy’s estimate',
+            value: item.estimate.length
+              ? poundsLabel(item.estimate.reduce((sum, line) => sum + line.pricePence, 0))
+              : 'No price',
+          },
+        ],
+        panels: (
+          <Panel title="What was found">
+            <FoundWorkFacts item={item} />
+          </Panel>
+        ),
+      };
+    case 'outside_guardrails':
+      return {
+        ...base,
+        decision: 'Approve this change?',
+        facts: [
+          { label: 'Asked for', value: minutesLabel(item.proposedMinutes) },
+          { label: 'Estimate', value: minutesLabel(item.estimatedMinutes) },
+          { label: 'Handyman', value: item.handymanName },
+        ],
+        panels: <Panel title="What changed">{happened}</Panel>,
+      };
+    case 'complaint':
+      return {
+        ...base,
+        decision: `Put this right with ${first}`,
+        facts: [
+          paid,
+          { label: 'Refunded', value: poundsLabel(item.refundedPence) },
+          { label: 'Done by', value: lead?.name ?? 'Nobody yet' },
+        ],
+        panels: words,
+      };
+    case 'refund':
+      return {
+        ...base,
+        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${first}?`,
+        facts: [
+          { label: 'Asked for', value: poundsLabel(item.amountPence) },
+          paid,
+          { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
+        ],
+        panels: words,
+        rename: (next) => {
+          if (!('resolution' in next.body)) return undefined;
+          if (next.body.resolution === 'refunded') return `Refund ${poundsLabel(item.amountPence)}`;
+          return next.body.resolution === 'declined' ? 'Refuse' : undefined;
+        },
+      };
+    case 'unallocated_payment':
+      return {
+        ...base,
+        decision: 'Where does this money go?',
+        facts: [
+          { label: 'Arrived', value: dayTimeLabel(item.since) },
+          { label: 'Amount', value: poundsLabel(item.amountPence) },
+        ],
+        panels: item.job ? job : undefined,
+        way: page('Open the job', fullJob),
+        rename: done('Close, it is placed'),
+      };
+    case 'paid_without_date':
+      return {
+        ...base,
+        decision: `${first} needs a day`,
+        facts: [paid, waiting, holder],
+        panels: job,
+        way: callThem,
+      };
+    case 'receipt_to_check':
+      return {
+        ...base,
+        decision: item.pricePhoto ? 'Is the price right?' : 'Does the receipt match?',
+        facts: [
+          {
+            label: 'Amount',
+            value: item.material
+              ? poundsLabel(item.material.receiptUnitPence * item.material.quantity)
+              : 'See photo',
+          },
+          { label: 'Material', value: item.material?.name ?? 'On the quote' },
+          { label: 'Holds the job', value: 'No' },
+        ],
+        panels: item.photoUrl ? (
+          <Panel title={item.pricePhoto ? 'Price photo' : 'Receipt'}>
+            <img src={item.photoUrl} alt={item.pricePhoto ? 'Price photo' : 'Receipt photo'} />
+          </Panel>
+        ) : undefined,
+        rename: (next) =>
+          'resolution' in next.body && next.body.resolution === 'checked' ? 'It matches' : undefined,
+      };
+    case 'message_unsent': {
+      const toHandyman = item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
+      const who = toHandyman ? handyman : first;
+      return {
+        ...base,
+        decision: `${who} did not get a message`,
+        facts: [
+          { label: 'To', value: toHandyman ? (lead?.name ?? 'The handyman') : item.customerName },
+          { label: 'Tried', value: dayTimeLabel(item.since) },
+          { label: 'Why', value: unsentWhy(item.reason) },
+        ],
+        panels: <Panel title="What it was">{happened}</Panel>,
+        way: toHandyman ? callHandyman : callThem,
+        rename: (next) =>
+          'resolution' in next.body && next.body.resolution === 'sent'
+            ? toHandyman
+              ? `Done, ${who} knows`
+              : `Done, I told ${who}`
+            : undefined,
+      };
+    }
+    case 'call_to_reconcile':
+      return {
+        ...base,
+        decision: 'Write up this call',
+        facts: [waiting, holder],
+        panels: words,
+        way: callThem,
+      };
+    case 'below_paid':
+      return {
+        ...base,
+        decision: `Settle the new total with ${first}`,
+        facts: [
+          { label: 'New total', value: poundsLabel(item.proposedTotalPence) },
+          { label: 'Paid', value: poundsLabel(item.paidPence) },
+          { label: 'Accepted', value: 'No' },
+        ],
+        panels: <Said title={`${first} was told`} words="Handy will be in touch." />,
+        way: callThem,
+        rename: done('Close, it is settled'),
+      };
+    case 'payout_failed':
+      return {
+        ...base,
+        decision: `${firstName(item.handymanName)} has not been paid`,
+        facts: [
+          { label: 'Owed', value: poundsLabel(item.owedPence) },
+          { label: 'Tries', value: item.attempts },
+          {
+            label: 'Why',
+            value:
+              item.failure === 'unreconciled'
+                ? 'Bank and books differ'
+                : item.failure === 'outcome_unknown'
+                  ? 'No answer from the bank'
+                  : 'The bank refused it',
+          },
+        ],
+        panels: <Panel title="What happened">{happened}</Panel>,
+        way: page(
+          `Open ${firstName(item.handymanName)}’s details`,
+          data.team.flatMap((one) =>
+            one.name === item.handymanName ? [`/desk/handymen/${one.partyId}`] : [],
+          )[0],
+        ),
+        rename: done('Close, I paid by hand'),
+      };
+    case 'payment_failed':
+      return {
+        ...base,
+        decision: `${first}’s payment failed`,
+        facts: [
+          { label: item.stage === 'deposit' ? 'Deposit' : 'Balance', value: poundsLabel(item.amountPence) },
+          booked,
+        ],
+        panels: (
+          <Said
+            title="What happens next"
+            words={
+              item.stage === 'deposit' ? 'Nothing is booked until they pay.' : 'The balance is still owed.'
+            }
+          />
+        ),
+        way: callThem,
+      };
+    case 'anomaly':
+      return {
+        ...base,
+        decision: item.payoutId ? 'Should this payout stand?' : 'Check this job’s money',
+        facts: [
+          {
+            label: item.check === 'refund_after_payout' ? 'Allowed back' : 'Came in',
+            value: poundsLabel(item.expectedPence),
+          },
+          {
+            label: item.check === 'refund_after_payout' ? 'Refunded' : 'Paid out',
+            value: poundsLabel(item.actualPence),
+          },
+          { label: 'Gap', value: poundsLabel(Math.abs(item.actualPence - item.expectedPence)) },
+        ],
+        panels: <Panel title="What happened">{happened}</Panel>,
+        rename: done('It is right, close'),
+      };
+    case 'held':
+      break;
+  }
+
+  const recovery = item.recovery;
+  const review = recovery?.communicationReview;
+  const request = <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />;
+  const stopped = recovery?.contactStopped ? (
+    <p className="hs-alert">They asked us to stop. Do not contact them.</p>
+  ) : null;
+
+  if (review?.requiresConfirmation) {
+    const kind = review.proposedKind;
+    return {
+      ...base,
+      decision:
+        kind === 'calls_allowed'
+          ? `Call ${first} again?`
+          : kind === 'all_contact'
+            ? `Stop all contact with ${first}?`
+            : `Stop calling ${first}?`,
+      facts: [
+        waiting,
+        {
+          label: 'Asked for',
+          value:
+            kind === 'calls_allowed' ? 'Calls again' : kind === 'all_contact' ? 'No contact' : 'No calls',
+        },
+      ],
+      panels: request,
+      rename: (next) =>
+        'resolution' in next.body && next.body.resolution === 'decline_opt_out'
+          ? kind === 'calls_allowed'
+            ? 'Keep no calls'
+            : kind === 'all_contact'
+              ? 'Keep contact on'
+              : 'Keep calls on'
+          : undefined,
+    };
+  }
+  if (item.reason === 'quote_frozen')
+    return {
+      ...base,
+      decision: 'Does this change the work?',
+      facts: [
+        { label: 'Quote', value: quote ? poundsLabel(quote.totalPence) : 'Hidden' },
+        { label: `${first} can pay`, value: 'Not until you decide' },
+      ],
+      panels: (
+        <>
+          {request}
+          {quoted}
+        </>
+      ),
+      way: page('Price it again', fullJob),
+      rename: done('No change, open the quote'),
+    };
+  if (recovery) {
+    if (recovery.closureProposed)
+      return { ...base, decision: 'Close this conversation?', facts: [waiting, holder], panels: request };
+    if (recovery.sendProposed)
+      return {
+        ...base,
+        decision: 'Send this reply?',
+        facts: [waiting, holder],
+        panels: (
+          <>
+            {stopped}
+            {request}
+          </>
+        ),
+        rename: (next) => {
+          if (!('resolution' in next.body)) return undefined;
+          return next.body.resolution === 'approved' ? 'Send reply' : 'Don’t send it';
+        },
+      };
+    const failed = recovery.failureKind.startsWith('delivery_');
+    return {
+      ...base,
+      decision: failed ? `Did ${first} get it?` : `Answer ${first}`,
+      facts: [waiting, holder, { label: 'Why', value: NO_REPLY_WHY[recovery.failureKind] }],
+      panels: (
+        <>
+          {stopped}
+          {failed ? <Said title="What it said" words={recovery.outgoingMessage ?? undefined} /> : request}
+        </>
+      ),
+      way: recovery.contactStopped ? undefined : callThem,
+      rename: (next) => {
+        if ('reply' in next.body) return 'Send reply';
+        return failed ? done(`Done, I told ${first}`)(next) : undefined;
+      },
+    };
+  }
+
+  const note = NOTES[item.reason];
+  if (note)
+    return {
+      ...base,
+      decision: note.decision(first, handyman),
+      facts: [waiting, holder],
+      panels:
+        item.reason === 'regulated_work' || item.reason === 'complaint_with_handyman' ? (
+          words
+        ) : (
+          <Panel title="What was said">{happened}</Panel>
+        ),
+      gotIt: true,
+    };
+  if (CALL_BACKS.includes(item.reason) || item.reason === 'call_task') {
+    const task = item.callTask;
+    const due = task?.dueAt ?? item.callback?.startsAt;
+    return {
+      ...base,
+      decision: `Ring ${first} back`,
+      facts: [
+        { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Ring by', value: due ? dayTimeLabel(due) : 'Now' },
+        { label: 'Job', value: item.job?.title ?? 'New enquiry' },
+      ],
+      panels: task ? (
+        <Panel title="What they sent">
+          <blockquote>{task.message}</blockquote>
+          {task.media.map((media) =>
+            media.url ? (
+              <a key={media.documentId} href={media.url} target="_blank" rel="noreferrer">
+                Open enquiry media
+              </a>
+            ) : (
+              <p key={media.documentId}>Enquiry media unavailable</p>
+            ),
+          )}
+          {task.contact.map((contact) => (
+            <p key={contact.kind + contact.value}>{contact.value}</p>
+          ))}
+        </Panel>
+      ) : (
+        words
+      ),
+      way: callThem,
+      rename: done('Done, I rang'),
+    };
+  }
+  const heard = <Said title="What was said" words={item.callWords ?? data.said} />;
+  if (item.reason === 'call_fit_uncertain' || item.reason === 'call_not_fit')
+    return {
+      ...base,
+      decision: 'Are these details right?',
+      facts: [
+        waiting,
+        { label: 'Read as', value: item.reason === 'call_not_fit' ? 'Not our work' : 'Unclear' },
+      ],
+      panels: heard,
+      rename: done('Not a job for us'),
+    };
+  if (FOLLOW_UPS.includes(item.reason))
+    return {
+      ...base,
+      decision: `${first} has heard nothing since the call`,
+      facts: [
+        { label: 'Call', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Why', value: FOLLOW_UP_WHY[item.reason]! },
+      ],
+      panels: heard,
+      way: callThem,
+      rename: done('Done, I followed up'),
+    };
+
+  switch (item.reason) {
+    case 'quote_review': {
+      const price = item.review;
+      return {
+        ...base,
+        decision: 'Send this price?',
+        facts: price
+          ? [
+              { label: 'Total', value: poundsLabel(price.totalPence) },
+              {
+                label: 'Work',
+                value: minutesLabel(price.lines.reduce((sum, line) => sum + line.minutes, 0)),
+              },
+              {
+                label: 'Checked because',
+                value: price.reasons.map((reason) => REVIEW_REASON_WORDS[reason]).join(', '),
+              },
+            ]
+          : [waiting],
+        panels: (
+          <Lines
+            title="Handy’s price"
+            lines={(price?.lines ?? []).map((line) => ({
+              label: line.description,
+              value: poundsLabel(line.pence),
+            }))}
+          />
+        ),
+      };
+    }
+    case 'quote_not_sent': {
+      const unsent = item.unsentQuote;
+      return {
+        ...base,
+        decision: unsent ? 'This quote never went' : 'This quote is dealt with',
+        facts: unsent
+          ? [
+              { label: 'Total', value: poundsLabel(unsent.totalPence) },
+              { label: 'Drafted', value: dayTimeLabel(unsent.draftedAt) },
+              { label: 'Why', value: QUOTE_UNSENT_WHY[unsent.state] },
+            ]
+          : [waiting],
+        panels: unsent && (
+          <>
+            <Lines
+              title="Handy’s price"
+              lines={unsent.lines.map((line) => ({
+                label: line.description,
+                value: poundsLabel(line.pence),
+              }))}
+            />
+            {unsent.openQuestions && (
+              <Lines
+                title="Still open"
+                lines={unsent.openQuestions.map((question) => ({ label: question }))}
+              />
+            )}
+          </>
+        ),
+      };
+    }
+    case 'quote_wait':
+      return {
+        ...base,
+        decision: `${first} is still waiting for a price`,
+        facts: [
+          {
+            label: 'Told it was coming',
+            value: `${spanLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now)} ago`,
+          },
+          withWhom,
+        ],
+        panels: job,
+        way: page('Make the quote', fullJob),
+      };
+    case 'quote_economics':
+      return {
+        ...base,
+        decision: 'This price earns too little',
+        facts: [
+          { label: 'Total', value: quote ? poundsLabel(quote.totalPence) : '–' },
+          {
+            label: 'Left after costs',
+            value:
+              item.economics?.contributionPence === undefined
+                ? '–'
+                : poundsLabel(item.economics.contributionPence),
+          },
+          { label: 'Needs', value: '£20 and 20%' },
+        ],
+        panels: quoted,
+        way: page('Change the price', fullJob),
+        rename: done('Close without sending'),
+      };
+    case 'check_first':
+      return {
+        ...base,
+        decision: 'Is the job as small as quoted?',
+        facts: [paid, booked, holder],
+        panels: (
+          <>
+            {photos}
+            {quoted}
+          </>
+        ),
+        way: page('Send a new price', fullJob),
+        rename: done('Yes, it is fine'),
+      };
+    case 'visit_needed':
+      return {
+        ...base,
+        decision: 'Does this need a visit?',
+        facts: [waiting, holder],
+        panels: <Panel title="Why">{happened}</Panel>,
+      };
+    case 'accepted_offer_review':
+      return { ...base, decision: 'Who should do this?', facts: [waiting, holder, booked], panels: free };
+    case 'which_job':
+      return {
+        ...base,
+        decision: 'Which job is this about?',
+        facts: [waiting],
+        panels: <Panel title="Their message and jobs">{happened}</Panel>,
+      };
+    case 'customer_media_review':
+    case 'customer_media_review_overdue':
+      return {
+        ...base,
+        decision: 'What do the photos show?',
+        facts: [
+          waiting,
+          { label: 'Look by', value: item.reviewDueAt ? dayTimeLabel(item.reviewDueAt) : 'Now' },
+          { label: 'They know', value: 'It is being checked' },
+        ],
+        panels: (
+          <>
+            {photos}
+            {words}
+          </>
+        ),
+        rename: done('Close, I answered'),
+      };
+    case 'withheld_call':
+      return {
+        ...base,
+        decision: 'Do you know who this is?',
+        facts: [
+          { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+          { label: 'Number', value: 'Withheld' },
+        ],
+        panels: heard,
+        rename: done('Done'),
+      };
+    case 'call_on_handyman_job':
+      return {
+        ...base,
+        decision: 'Follow up this call',
+        facts: [waiting, holder],
+        panels: heard,
+        way: callThem,
+        rename: done('Done, I followed up'),
+      };
+    case 'date_clash':
+      return {
+        ...base,
+        decision: `${handyman} is off on the booked day`,
+        facts: [booked, withWhom],
+        panels: job,
+        rename: done(`${handyman} will still go`),
+      };
+    case 'late_no_day':
+      return {
+        ...base,
+        decision: `${handyman} can’t fit this in today`,
+        facts: [booked, withWhom],
+        panels: <Said title="What is needed" words={`A new time, agreed with ${first}.`} />,
+        way: callThem,
+        rename: done(`${handyman} will still go`),
+      };
+    case 'booking_change':
+      return {
+        ...base,
+        decision: `${first} wants to change the booking`,
+        facts: [booked, withWhom, waiting],
+        panels: words,
+        way: callThem,
+      };
+    case 'no_bookable_dates':
+      return {
+        ...base,
+        decision: `${first} can’t book: no free day`,
+        facts: [{ label: 'Quote', value: quote ? poundsLabel(quote.totalPence) : '–' }, withWhom],
+        panels: free,
+        way: lead ? page(`Open a day for ${handyman}`, `/desk/handymen/${lead.partyId}`) : undefined,
+      };
+    case 'late_start':
+      return {
+        ...base,
+        decision: `${handyman} has not set off`,
+        facts: [booked, withWhom],
+        panels: <Said title="What happens" words="This clears itself when they set off." />,
+        way: callHandyman,
+        gotIt: true,
+      };
+    case 'booking_cancelled':
+      return {
+        ...base,
+        decision: `${first} called it off`,
+        facts: [{ ...paid, label: 'Deposit paid' }, booked, withWhom],
+        panels: words,
+        rename: done('Keep the deposit'),
+      };
+    case 'paid_version_replaced':
+      return {
+        ...base,
+        decision: 'Settle the difference',
+        facts: [paid, waiting],
+        panels: quoted,
+        way: callThem,
+        rename: done('Close, it is settled'),
+      };
+    case 'completion_validation_failed': {
+      const failures = item.completionFailures ?? [];
+      const unhappy = failures.includes('customer_not_happy');
+      const doneBy: Fact = { label: 'Done by', value: lead?.name ?? 'Nobody yet' };
+      const invoice: Fact = { label: 'Invoice', value: 'On hold' };
+      if (unhappy)
+        return {
+          ...base,
+          decision: `Put this right with ${first}`,
+          facts: [invoice, doneBy, { label: 'To put right', value: `Free for ${first}` }],
+          panels: <Said title={`${first} said`} words={item.completionReason ?? data.said} />,
+          way: callThem,
+        };
+      if (failures.length && noCompletionYet(item))
+        return {
+          ...base,
+          decision: 'Another card holds this invoice',
+          facts: [doneBy, invoice],
+          panels: (
+            <Said title="What happens" words="Clear the other card on this job, then check it again." />
+          ),
+          rename: done('Check it again'),
+        };
+      const missing = failures.filter((failure) => failure.startsWith('photo_')).length;
+      return {
+        ...base,
+        decision: 'The finish could not be checked',
+        facts: [
+          doneBy,
+          { label: 'Missing', value: missing ? plural(missing, 'photo check') : 'See below' },
+          invoice,
+        ],
+        panels: (
+          <Said title="Why" words={item.completionReason ?? 'The completion evidence is not enough yet.'} />
+        ),
+        way: callHandyman,
+        rename: done('Check it again'),
+      };
+    }
+    case 'desk_model_unavailable':
+      return {
+        ...base,
+        decision: 'The desk can’t answer customers',
+        facts: [
+          { label: 'Since', value: dayTimeLabel(item.since) },
+          {
+            label: 'Waiting',
+            value: item.deskModel ? plural(item.deskModel.conversations, 'conversation') : '–',
+          },
+          { label: 'They have had', value: 'A holding line' },
+        ],
+        panels: (
+          <Said
+            title="What happens next"
+            words="This clears itself when the desk next answers. Fix the model account first."
+          />
+        ),
+        way: page('See who is waiting', '/desk/conversations'),
+      };
+    case 'email_attachment_inbox':
+      return {
+        ...base,
+        decision: 'Look at this email',
+        facts: [waiting],
+        panels: <Said title="What happened" words="An attachment was not imported. Open it in the inbox." />,
+        rename: done('Done'),
+      };
+    case 'call_pool_unconfigured':
+      return {
+        ...base,
+        decision: 'Calls from the desk are not set up',
+        facts: [waiting],
+        panels: <Said title="What happened" words="There is no number to call from." />,
+      };
+    default:
+      return {
+        ...base,
+        decision: 'Decide what happens next',
+        facts: [waiting, holder],
+        panels: words,
+        way: callThem,
+      };
+  }
+}

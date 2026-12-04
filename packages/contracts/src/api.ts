@@ -610,6 +610,28 @@ export const JobSheetExtraWork = z.object({
 });
 export type JobSheetExtraWork = z.infer<typeof JobSheetExtraWork>;
 
+/**
+ * The quote and the money on a job as the desk's opened job states them. `quote` is the version
+ * standing on the job's scope, drafted or sent; `leftPence` is null until there is an invoice.
+ */
+export const JobDeskFacts = z.object({
+  quote: z
+    .object({
+      totalPence: z.number().int(),
+      lines: z.array(z.object({ description: z.string(), pence: z.number().int() })),
+      /** When its link first reached the customer. */
+      sentAt: at.nullable(),
+      /** When the customer first opened it: later opens are not recorded. */
+      openedAt: at.nullable(),
+      followUps: z.number().int().nonnegative(),
+    })
+    .nullable(),
+  paidPence: z.number().int(),
+  refundedPence: z.number().int().nonnegative(),
+  leftPence: z.number().int().nullable(),
+});
+export type JobDeskFacts = z.infer<typeof JobDeskFacts>;
+
 export const JobSheet = z.object({
   job: JobCard,
   viewer: z.enum(JOB_VIEWERS),
@@ -692,6 +714,8 @@ export const JobSheet = z.object({
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
   /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
   booking: JobBookingView.nullable().optional(),
+  /** Staff only; absent for a handyman. */
+  desk: JobDeskFacts.optional(),
   /** The offer chain. Staff only; empty for a handyman. */
   offers: z.array(OfferTrail),
   /** What has happened to the job, oldest first, from the event record. Staff only; empty for a handyman. */
