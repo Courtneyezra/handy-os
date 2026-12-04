@@ -3,13 +3,15 @@
  * shown as a row of portrait reels the customer swipes through, not as square gallery tiles.
  *
  * Each card is a plain muted, looping `<video>`. Nothing of a clip is fetched until its card comes
- * within about a screen's edge of the viewport; then its address is set and it loads. It plays only
- * while most of it is on screen, once it can play, and pauses when scrolled away. A card paints its
- * poster (the clip's first frame) at once, or a dark card while the clip has none.
+ * within about a screen's edge of the viewport; then its address is set and it loads. It moves with
+ * the clip's short muted preview where there is one, so it starts without waiting for the whole
+ * upload. It plays only while most of it is on screen, once it can play, and pauses when scrolled
+ * away. A card paints its poster (the clip's first frame) at once, or a dark card while it has none.
  *
- * Sound is off until the customer taps a card's speaker: that one is heard and every other is muted,
- * so only one reel speaks at a time. With reduced motion asked for, nothing plays on its own: each
- * card shows its poster and a play button.
+ * Sound is off until the customer taps a card's speaker: that one is heard, from the start of the
+ * whole clip, and every other is muted, so only one reel speaks at a time. With reduced motion asked
+ * for, nothing plays on its own: each card shows its poster and a play button, which plays the whole
+ * clip.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { Play, Volume2, VolumeX } from 'lucide-react';
@@ -53,6 +55,8 @@ function ReelCard({
   const ready = useRef(false);
   /** Most of the card is on screen. */
   const onScreen = useRef(false);
+  /** The card holds the preview clip, which has no sound and is only its first seconds. */
+  const previewing = useRef(false);
   /** Reduced motion: the customer tapped play, so it may play while on screen. */
   const chosen = useRef(false);
   const [playing, setPlaying] = useState(false);
@@ -68,8 +72,21 @@ function ReelCard({
     const node = video.current;
     if (!node || loaded.current) return;
     loaded.current = true;
+    previewing.current = !reduced && !!item.previewUrl;
+    node.src = previewing.current ? item.previewUrl! : item.url;
+    node.load();
+  };
+  /** Put the whole clip where the preview was, so there is sound to hear. */
+  const loadWhole = () => {
+    const node = video.current;
+    if (!node || (loaded.current && !previewing.current)) return;
+    loaded.current = true;
+    previewing.current = false;
+    ready.current = false;
     node.src = item.url;
     node.load();
+    // Asked for inside the tap, before the clip can play: iOS lets sound start only from a tap.
+    if (mayPlay()) void node.play()?.catch(() => undefined);
   };
 
   // Muted on the element itself, not only as an attribute: iOS plays a clip on its own only when
@@ -186,7 +203,10 @@ function ReelCard({
             // Unmuted inside the tap itself, so the browser counts it as the customer's choice.
             if (node) node.muted = !on;
             onVoice(on);
-            if (on && !reduced) play();
+            if (on && !reduced) {
+              if (previewing.current || !loaded.current) loadWhole();
+              else play();
+            }
           }}
         >
           {voiced ? (

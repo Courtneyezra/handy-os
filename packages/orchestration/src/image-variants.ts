@@ -7,12 +7,13 @@
  * photo's location goes with it), stored beside the original, and recorded on the document row with a
  * `document.variants_made` event. The original is kept as uploaded.
  *
- * A work example that is a video gets one copy, its poster: the first frame (`video-poster.ts`) made into the
- * `VIDEO_POSTER_VARIANT` size, stored and recorded exactly as a photo's copy is.
+ * A work example that is a video gets two copies (`video-poster.ts`): its poster, the first frame
+ * made into the `VIDEO_POSTER_VARIANT` size, and its muted preview clip (`VIDEO_CLIP_VARIANT`). Both
+ * are stored and recorded as a photo's copies are.
  *
  * Making them never refuses a confirm: a file the encoder cannot read keeps no variants, and the
- * page shows the original as it did before (a video, a dark card). A document confirmed before
- * variants existed is caught up by `backfillImageVariants`.
+ * page shows the original as it did before (a video, a dark card, moving with the whole clip). A
+ * document confirmed before a copy existed is caught up by `backfillImageVariants`.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -22,8 +23,11 @@ import {
   ImageVariants,
   imageVariantStorageKey,
   type Actor,
+  type CopyName,
   type ImageVariant,
   type ImageVariantName,
+  VIDEO_CLIP_CONTENT_TYPE,
+  VIDEO_CLIP_VARIANT,
   VIDEO_POSTER_VARIANT,
   WORK_EXAMPLE_TYPES,
 } from '@handy-os/contracts';
@@ -32,7 +36,7 @@ import type { ObjectStore } from '@handy-os/money';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import sharp from 'sharp';
 import { documentUploaded } from './storage';
-import { videoFirstFrame } from './video-poster';
+import { videoFirstFrame, videoPreviewClip } from './video-poster';
 
 const { documents } = schema;
 
@@ -82,6 +86,38 @@ export async function makeImageVariants(
   }
 }
 
+/** A video's preview clip as a copy to store, measured from its own first frame. */
+async function makeVideoClip(bytes: Uint8Array): Promise<MadeVariant | null> {
+  const clip = await videoPreviewClip(bytes);
+  const frame = clip && (await videoFirstFrame(clip));
+  if (!clip || !frame) return null;
+  const { width, height } = await sharp(frame).metadata();
+  if (!width || !height) return null;
+  return {
+    name: VIDEO_CLIP_VARIANT,
+    sha256: createHash('sha256').update(clip).digest('hex'),
+    width,
+    height,
+    byteLength: clip.byteLength,
+    bytes: clip,
+  };
+}
+
+/** The copies a video lacks, of those it takes: each is made on its own, so one failing keeps the other. */
+async function makeVideoCopies(bytes: Uint8Array, held: readonly ImageVariant[]): Promise<MadeVariant[]> {
+  const lacks = (name: CopyName) => !held.some((variant) => variant.name === name);
+  const made: MadeVariant[] = [];
+  if (lacks(VIDEO_POSTER_VARIANT)) {
+    const frame = await videoFirstFrame(bytes);
+    made.push(...((frame && (await makeImageVariants(frame, [VIDEO_POSTER_VARIANT]))) || []));
+  }
+  if (lacks(VIDEO_CLIP_VARIANT)) {
+    const clip = await makeVideoClip(bytes);
+    if (clip) made.push(clip);
+  }
+  return made;
+}
+
 interface PhotoDocument {
   id: string;
   kind: string;
@@ -90,8 +126,8 @@ interface PhotoDocument {
 }
 
 /**
- * Make and record the variants for one confirmed photo, if its kind takes any and it has none yet.
- * Answers the variants recorded, or null when none could be made (the page then shows the original).
+ * Make and record the copies one confirmed file takes and does not have yet. Answers the copies the
+ * row then holds, or null when it holds none (the page then shows the original).
  * Called inside the confirm's own transaction, after the bytes were checked.
  */
 export async function ensureImageVariants(
@@ -107,28 +143,31 @@ export async function ensureImageVariants(
   if (!head) return null;
   const video = document.kind === 'work_example' && isVideoType(head.contentType);
   if (!video && !PHOTO_TYPE.test(head.contentType)) return null;
-  const names: readonly ImageVariantName[] = video ? [VIDEO_POSTER_VARIANT] : kindNames;
+  const names: readonly CopyName[] = video ? [VIDEO_POSTER_VARIANT, VIDEO_CLIP_VARIANT] : kindNames;
   const [row] = await scope.tx
     .select({ imageVariants: documents.imageVariants })
     .from(documents)
     .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, document.id)));
-  const held = row?.imageVariants ? ImageVariants.safeParse(row.imageVariants) : null;
-  if (held?.success && names.every((name) => held.data.some((variant) => variant.name === name)))
-    return held.data;
+  const held = recordedVariants(row?.imageVariants);
+  const complete = names.every((name) => held.some((variant) => variant.name === name));
+  if (complete) return held;
 
   const original = await store.get(document.storageKey);
-  if (!original || original.contentType !== head.contentType) return null;
-  const still = video ? await videoFirstFrame(original.bytes) : original.bytes;
-  if (!still) return null;
-  const made = await makeImageVariants(still, names);
-  if (!made) return null;
+  if (!original || original.contentType !== head.contentType) return held.length ? held : null;
+  const made = video
+    ? await makeVideoCopies(original.bytes, held)
+    : await makeImageVariants(original.bytes, kindNames);
+  if (!made?.length) return held.length ? held : null;
   for (const variant of made)
     await store.put(
       imageVariantStorageKey(document.storageKey, variant.name),
       variant.bytes,
-      IMAGE_VARIANT_CONTENT_TYPE,
+      variant.name === VIDEO_CLIP_VARIANT ? VIDEO_CLIP_CONTENT_TYPE : IMAGE_VARIANT_CONTENT_TYPE,
     );
-  const variants: ImageVariants = made.map(({ bytes: _bytes, ...variant }) => variant);
+  const variants: ImageVariants = [
+    ...held.filter((variant) => !made.some((one) => one.name === variant.name)),
+    ...made.map(({ bytes: _bytes, ...variant }) => variant),
+  ];
   await scope.tx
     .update(documents)
     .set({ imageVariants: variants })
@@ -138,8 +177,7 @@ export async function ensureImageVariants(
     actor: by,
     subjectId: document.id,
     payload: { variants: variants.map((variant) => variant.name) },
-    // The same bytes make the same variants, so a retried make is the same change. A video's
-    // poster is a copy like any other, so it is recorded as one.
+    // The same bytes make the same copies, so a retried make is the same change.
     idempotencyKey: `document.variants_made:${document.id}:${variants.map((v) => v.sha256).join(':')}`,
     ...(document.partyId ? { partyId: document.partyId } : {}),
   });
@@ -154,11 +192,11 @@ export function recordedVariants(value: unknown): ImageVariants {
 }
 
 /**
- * Catch up the photos confirmed before variants were made, and the videos confirmed before posters
- * were: every live work example, profile photo (a handyman's scenes among them) and team photo of
- * this business whose bytes are in the store and that has no variants. Answers how many were made and
- * how many could not be (a file the encoder cannot read keeps showing its original). Safe to run
- * again: a photo with variants is skipped.
+ * Catch up the files confirmed before their copies were made on confirm: every live work example,
+ * profile photo (a handyman's scenes among them) and team photo of this business whose bytes are in
+ * the store and that has no copies, and every video example that lacks one of its two. Answers how
+ * many files gained a copy and how many could not (a file the encoder cannot read keeps showing its
+ * original). Safe to run again: a file with all its copies is skipped.
  */
 export async function backfillImageVariants(
   scope: BusinessScope,
@@ -173,6 +211,7 @@ export async function backfillImageVariants(
       contentHash: documents.contentHash,
       durability: documents.durability,
       partyId: documents.partyId,
+      imageVariants: documents.imageVariants,
     })
     .from(documents)
     .where(
@@ -180,18 +219,33 @@ export async function backfillImageVariants(
         eq(documents.businessId, scope.businessId),
         inArray(documents.kind, ['work_example', 'profile_photo', 'team_photo']),
         isNull(documents.erasedAt),
-        isNull(documents.imageVariants),
       ),
     );
   let made = 0;
   let skipped = 0;
   for (const row of rows) {
+    const held = recordedVariants(row.imageVariants);
+    if (held.length && !(await lacksVideoCopy(row, held, store))) continue;
     if (!(await documentUploaded(store, row))) {
       skipped += 1;
       continue;
     }
-    if (await ensureImageVariants(scope, row, store, by)) made += 1;
+    const now = await ensureImageVariants(scope, row, store, by);
+    if (now && now.length > held.length) made += 1;
     else skipped += 1;
   }
   return { made, skipped };
+}
+
+/** Whether this is a video example without its poster or its preview clip. */
+async function lacksVideoCopy(
+  document: { kind: string; storageKey: string },
+  held: ImageVariants,
+  store: ObjectStore,
+): Promise<boolean> {
+  if (document.kind !== 'work_example') return false;
+  const names = [VIDEO_POSTER_VARIANT, VIDEO_CLIP_VARIANT];
+  if (names.every((name) => held.some((variant) => variant.name === name))) return false;
+  const head = await store.head(document.storageKey);
+  return !!head && isVideoType(head.contentType);
 }

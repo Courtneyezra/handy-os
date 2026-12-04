@@ -58,6 +58,7 @@ import {
   imageVariantStorageKey,
   THUMB_IMAGE_VARIANT,
   SCENE_IMAGE_VARIANT,
+  VIDEO_CLIP_VARIANT,
   VIDEO_POSTER_VARIANT,
   type ImageVariantName,
   type ImageVariants,
@@ -138,6 +139,7 @@ import {
   signDocumentRead,
   type ObjectStore,
   workExampleRead,
+  workPreviewRead,
   workGalleryFiles,
   heroImageFile,
   teamFiles,
@@ -728,6 +730,8 @@ interface ShowcaseUrls {
   copy: (documentId: string, variants: ImageVariants, name: ImageVariantName) => string | null;
   /** The original behind a gallery file or a team photo, for a file with no web-sized copy. */
   original: (documentId: string, of: 'gallery' | 'team') => string;
+  /** A gallery video's muted preview clip, where this surface moves its thumbnails with one. */
+  preview?: (documentId: string) => string;
 }
 
 /**
@@ -779,7 +783,11 @@ async function showcaseParts(
             // A photo is its own still; a video's one copy is its poster.
             const poster =
               file.media === 'video' ? urls.copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
+            const preview =
+              file.variants.some((variant) => variant.name === VIDEO_CLIP_VARIANT) &&
+              urls.preview?.(file.documentId);
             return {
+              ...(preview ? { previewUrl: preview } : {}),
               url:
                 (file.media === 'photo' && urls.copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
                 urls.original(file.documentId, 'gallery'),
@@ -810,6 +818,8 @@ async function showcaseOnPage(
       copy: (documentId, variants, name) => variantUrl(apiBase, token, documentId, variants, name),
       original: (documentId, of) =>
         `${apiBase}${(of === 'team' ? QUOTE_PAGE_ROUTES.teamPhoto : QUOTE_PAGE_ROUTES.workExample).replace(':token', token).replace(':documentId', documentId)}`,
+      preview: (documentId) =>
+        `${apiBase}${QUOTE_PAGE_ROUTES.workPreview.replace(':token', token).replace(':documentId', documentId)}`,
     })),
     ...(hero
       ? heroSizes
@@ -1746,6 +1756,9 @@ const ROUTES = {
   ),
   workExample: new RegExp(
     `^${QUOTE_PAGE_ROUTES.workExample.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
+  workPreview: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.workPreview.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   customerMedia: new RegExp(
     `^${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
@@ -3176,14 +3189,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
-  /** A gallery example, or the hero image when no example is named: a redirect to a short-lived signed read. */
-  async function workExample(token: string, documentId: string | null): Promise<Response> {
+  /**
+   * A gallery example (or, asked for, its preview clip), or the hero image when no example is named:
+   * a redirect to a short-lived signed read.
+   */
+  async function workExample(
+    token: string,
+    documentId: string | null,
+    read: typeof workExampleRead = workExampleRead,
+  ): Promise<Response> {
     const store = deps.photos;
     const signed = store
       ? await inBusinessOf(token, async (scope) =>
           (await standingOf(scope, token))
             ? documentId
-              ? workExampleRead(scope, documentId, store)
+              ? read(scope, documentId, store)
               : heroRead(scope, token, store)
             : null,
         )
@@ -3528,6 +3548,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/work-example';
         return await workExample(work[1]!, work[2]!.toLowerCase());
+      }
+      const preview = ROUTES.workPreview.exec(pathname);
+      if (preview) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/work-preview';
+        return await workExample(preview[1]!, preview[2]!.toLowerCase(), workPreviewRead);
       }
       const mine = ROUTES.customerMedia.exec(pathname);
       if (mine) {

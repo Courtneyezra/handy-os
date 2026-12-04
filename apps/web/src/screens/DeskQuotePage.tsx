@@ -367,14 +367,15 @@ function GalleryEditor({
   return (
     <div className="hs-stack">
       <Muted>
-        These show on every quote as examples of the kind of work we do, labelled as examples. Tick &ldquo;Our
-        own work&rdquo; for a photo or film of a job we really did: it is labelled as our work instead. Never
-        a customer&apos;s photo, and never tied to the handyman on a quote.
+        These show on every quote under the kind of work we do, with their captions and no label, so a
+        customer may take any of them for a job we did. Tick &ldquo;Our own work&rdquo; for a photo or film of
+        a job we really did. Never a customer&apos;s photo, and never tied to the handyman on a quote.
       </Muted>
       <Muted>
         A video ticked &ldquo;Our own work&rdquo; shows as a reel: a portrait clip in its own row on the quote
-        page, playing on its own with the sound off until the customer taps it. Upload reels as upright phone
-        clips (9:16) of 20 to 30 seconds, at 720p. A video left as an example stays a gallery tile.
+        page. Its first five seconds play on their own with the sound off, and a tap on the speaker plays the
+        whole clip. Upload reels as upright phone clips (9:16) of 20 to 30 seconds, at 720p. A video left as
+        an example stays a gallery tile.
       </Muted>
       <form
         className="hs-stack"
