@@ -68,7 +68,12 @@ async function validateCustomerCompletion(
   store: DocumentStore,
   input?: CustomerCompletionRequest & { byPartyId: string },
   options: { handymanFirst?: boolean; raise?: boolean } = {},
-): Promise<{ status: 'passed' | 'failed'; failures: string[] } | null> {
+): Promise<{
+  status: 'passed' | 'failed';
+  failures: string[];
+  /** Failed, and Ben has already asked for it to be put right. */
+  settled: boolean;
+} | null> {
   return withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select()
@@ -94,9 +99,10 @@ async function validateCustomerCompletion(
     if (!['verifying', 'done', 'closed'].includes(job.stage)) throw new JobCommandError('out_of_order');
     if (completion.validationStatus === 'passed') {
       if (input && completion.verdict !== input.verdict) throw new JobCommandError('out_of_order');
-      return { status: 'passed', failures: [] };
+      return { status: 'passed', failures: [], settled: false };
     }
     if (input?.verdict === 'not_happy' && !input.reason?.trim()) throw new JobCommandError('invalid');
+    let settled = false;
     const now = new Date();
     const customerActor = input ? partyActor(input.byPartyId) : null;
     const validatorActor = systemActor('completion_validation');
@@ -215,7 +221,8 @@ async function validateCustomerCompletion(
         now,
       );
     } else if (!check.passed) {
-      if (options.raise && !(!input && (await askedToPutRight(scope, job.id, verdict))))
+      settled = !input && (await askedToPutRight(scope, job.id, verdict));
+      if (options.raise && !settled)
         await raiseCompletionCard(scope, job.id, completion.id, check.failures, now);
     } else {
       await resolveException(scope, {
@@ -246,7 +253,7 @@ async function validateCustomerCompletion(
         now,
       );
     }
-    return { status, failures: check.failures };
+    return { status, failures: check.failures, settled };
   });
 }
 
@@ -315,7 +322,8 @@ export async function completionBackstop(
   if (store) {
     try {
       const result = await validateCustomerCompletion(db, context, jobId, store, undefined, { raise: true });
-      return result ? (result.status === 'passed' ? 'passed' : 'raised') : 'skipped';
+      if (!result || result.settled) return 'skipped';
+      return result.status === 'passed' ? 'passed' : 'raised';
     } catch (error) {
       if (error instanceof JobCommandError) return 'skipped';
       throw error;

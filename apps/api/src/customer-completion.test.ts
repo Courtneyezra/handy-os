@@ -363,8 +363,8 @@ it('asks the handyman to put an unhappy job right, and raises the card again onl
   ).toEqual([{ to: f.handyman, about: 'completion' }]);
 
   await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
-  await completionBackstop(t.db, f.business, f.jobId, f.photos);
-  await completionBackstop(t.db, f.business, f.jobId, null);
+  expect(await completionBackstop(t.db, f.business, f.jobId, f.photos)).toBe('skipped');
+  expect(await completionBackstop(t.db, f.business, f.jobId, null)).toBe('skipped');
   expect(await openCompletionCards(f)).toHaveLength(0);
   expect(await queuedInvoices(f)).toHaveLength(0);
   expect(await invoicePdfs(f)).toHaveLength(0);
