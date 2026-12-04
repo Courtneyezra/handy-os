@@ -95,7 +95,8 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
-(approved by Meta as marketing) and `week_confirm_v1` on 3 Dec 2026. They are "proposed" purposes in code
+(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1` and
+`quote_ready_picks_v3` on 4 Dec 2026. They are "proposed" purposes in code
 (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
 only with `"approved": true`.
 
@@ -111,7 +112,9 @@ only with `"approved": true`.
   "booking_confirmation_v1": { "id": "HXd8bca1691382f350463eaff08294a69f", "approved": true },
   "booking_reminder_v1": { "id": "HXfa7735a3fa51eac16d6ac9e221e539d5", "approved": true },
   "quote_reminder_day3_v1": { "id": "HX3b0874e7cbc3624a56537997bf3b3c0b", "approved": true },
-  "week_confirm_v1": { "id": "HX7503dfb26ae4e2182de05a9bbf6a87f8", "approved": true }
+  "week_confirm_v1": { "id": "HX7503dfb26ae4e2182de05a9bbf6a87f8", "approved": true },
+  "visit_running_late_v1": { "id": "HX42ccad21909f7d33a44d90faeb696133", "approved": true },
+  "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true }
 }
 ```
 
@@ -126,13 +129,12 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
-- `quote_ready_picks_v2` (the customer's quote-ready message, naming the instant price) was
-  **submitted to Meta as utility** on 4 Dec 2026, with its URL button (`See your quote`) on
-  `<public origin>/q/{{3}}`. Once Meta approves it as utility, add
-  `"quote_ready_picks_v2": { "id": "HX2059e5954f7bb3952ee2e69ee9e34ffd", "approved": true }` to the
-  map above. Until it is approved and added, a customer outside her window gets the approved
-  `quote_ready_link`. `quote_ready_picks_v1` is no longer a purpose in code, so the
-  setter refuses a map that names it.
+- `quote_ready_picks_v3` (the customer's quote-ready message for a quote with an instant price) is
+  **approved by Meta as utility**, with its URL button (`See your quote`) on
+  `<public origin>/q/{{3}}`. A map without it sends a customer outside her window the approved
+  `quote_ready_link`. `quote_ready_picks_v2`, whose words offered the price, was approved as
+  marketing and is no longer a purpose in code. Nor is `quote_ready_picks_v1`, so the setter refuses
+  a map that names either.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
@@ -148,8 +150,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   by SMS to a customer outside her window.
 - `week_confirm_v1` (the weekly question to a handyman about his usual days, with a **Yes** button) is
   **approved by Meta as utility**. A map without it asks only the handymen whose window is open.
-- `visit_running_late_v1` (a handyman running late) is **not yet approved**. Leave it out until it is;
-  the same words go by SMS outside her window.
+- `visit_running_late_v1` (a handyman running late) is **approved by Meta as utility**. A map without
+  it sends those words by SMS to a customer outside her window.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
