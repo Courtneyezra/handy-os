@@ -1,0 +1,196 @@
+/**
+ * A paid job with no date: while Ben's `paid_without_date` card is open the customer may pick a day
+ * herself, at the price she already paid and with no fee. Booking it clears the card.
+ *
+ * The days are her job's lead handyman's, through the one resolver. A job nobody leads was sold under
+ * customer picks, so it offers every eligible handyman's days and books through its claim, as a
+ * payment would have (`./picks`).
+ */
+import { exceptionKey, type Actor, type DiarySlot } from '@handy-os/contracts';
+import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { openException, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  confirmBooking,
+  holdSlot,
+  jobNeeds,
+  loadJobBooking,
+  quoteDiary,
+  SlotUnavailableError,
+  type ExtraTask,
+} from '@handy-os/scheduling';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import {
+  bookForHolder,
+  bookForLead,
+  holdClaimDay,
+  leadOf,
+  liveClaimOf,
+  lockJob,
+  paidHoldEnds,
+  picksDiary,
+  setClaim,
+} from './picks';
+
+const { bookings, jobClaims } = schema;
+
+export class PaidDayUnavailableError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} is not waiting for its paid customer to pick a day`);
+    this.name = 'PaidDayUnavailableError';
+  }
+}
+
+/** The claim and the place the payment was taken for, whichever the job had, newest first. */
+async function soldTerms(scope: BusinessScope, jobId: string) {
+  const [claim] = await scope.tx
+    .select()
+    .from(jobClaims)
+    .where(and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.jobId, jobId)))
+    .orderBy(desc(jobClaims.createdAt))
+    .limit(1);
+  const [place] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.jobId, jobId),
+        eq(bookings.offerHold, false),
+        isNull(bookings.changeOfBookingId),
+      ),
+    )
+    .orderBy(desc(bookings.heldAt))
+    .limit(1);
+  const minutes = claim?.minutes ?? place?.minutes ?? Math.max((await jobNeeds(scope, jobId)).minutes, 1);
+  return {
+    claim: claim ?? null,
+    minutes,
+    earlyStartRequest: claim?.earlyStartRequest ?? place?.earlyStartRequest ?? null,
+  };
+}
+
+async function waiting(scope: BusinessScope, jobId: string, now: Date) {
+  const job = await lockJob(scope, jobId);
+  if (!job || job.closedAt || job.stage !== 'accepted') return null;
+  if (!(await openException(scope, exceptionKey.paidWithoutDate(jobId)))) return null;
+  if (await liveClaimOf(scope, jobId)) return null;
+  if ((await loadJobBooking(scope, jobId))?.status === 'confirmed') return null;
+  const terms = await soldTerms(scope, jobId);
+  const lead = await leadOf(scope, jobId);
+  if (!lead && !terms.claim) return null;
+  const diary = lead
+    ? await quoteDiary(scope, lead, terms.minutes, now)
+    : await picksDiary(scope, jobId, terms.minutes, now);
+  return { ...terms, lead, dates: diary.dates as Array<{ day: string; slots: DiarySlot[] }> };
+}
+
+/** The days a paid customer with none may pick from. Null when the job is not waiting for her to. */
+export async function paidDayPicker(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }> } | null> {
+  const open = await waiting(scope, jobId, now);
+  return open && { dates: open.dates };
+}
+
+/**
+ * Book the day she picked. `SlotUnavailableError` when it is no longer on offer,
+ * `PaidDayUnavailableError` when the job is not waiting for a day; the caller lets either undo the
+ * transaction. The same day pressed again once booked is answered `already` and books nothing.
+ */
+export async function pickPaidDay(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    day: string;
+    slot: DiarySlot;
+    by: Actor;
+    /** For a job with no claim: what she declined and was given at checkout, as its payment books. */
+    declinedLineKeys?: readonly string[];
+    extraTasks?: readonly ExtraTask[];
+  },
+  now: Date,
+): Promise<{ outcome: 'booked' | 'already'; bookingId: string }> {
+  const { jobId, day, slot, by } = input;
+  const open = await waiting(scope, jobId, now);
+  if (!open) {
+    const standing = await loadJobBooking(scope, jobId);
+    if (standing?.status === 'confirmed' && standing.firstDay === day && standing.slot === slot)
+      return { outcome: 'already', bookingId: standing.id };
+    throw new PaidDayUnavailableError(jobId);
+  }
+  if (!open.dates.some((date) => date.day === day && date.slots.includes(slot)))
+    throw new SlotUnavailableError(day, slot);
+
+  const { claim, lead, minutes, earlyStartRequest } = open;
+  if (claim) {
+    const picked = await setClaim(scope, claim, { day, slot, closedAt: null }, by, now);
+    if (lead) {
+      const bookingId = await bookForLead(scope, picked, lead, now);
+      if (!bookingId) throw new SlotUnavailableError(day, slot);
+      await tellHandyman(scope, jobId, lead, bookingId, now);
+    } else {
+      const held = await holdClaimDay(scope, picked, by, paidHoldEnds(picked), now, true);
+      if (!held || !(await bookForHolder(scope, picked, now))) throw new SlotUnavailableError(day, slot);
+    }
+  } else {
+    const held = await holdSlot(
+      scope,
+      {
+        jobId,
+        contractorPartyId: lead!,
+        day,
+        slot,
+        minutes,
+        by,
+        ...(earlyStartRequest ? { earlyStartRequest } : {}),
+      },
+      now,
+    );
+    const confirmed = await confirmBooking(
+      scope,
+      {
+        bookingId: held.bookingId,
+        by,
+        declinedLineKeys: input.declinedLineKeys ?? [],
+        extraTasks: input.extraTasks ?? [],
+      },
+      now,
+    );
+    if (!confirmed.booked) throw new SlotUnavailableError(day, slot);
+    await transitionJobStage(scope, {
+      jobId,
+      to: 'scheduled',
+      by,
+      evidence: `booking:${held.bookingId}`,
+      at: now,
+    });
+    await tellHandyman(scope, jobId, lead!, held.bookingId, now);
+  }
+  await resolveException(scope, {
+    key: exceptionKey.paidWithoutDate(jobId),
+    resolution: 'cleared',
+    by,
+    at: now,
+  });
+  return { outcome: 'booked', bookingId: (await loadJobBooking(scope, jobId))!.id };
+}
+
+async function tellHandyman(
+  scope: BusinessScope,
+  jobId: string,
+  contractorPartyId: string,
+  bookingId: string,
+  now: Date,
+) {
+  await enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: { jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+      dedupeKey: `handyman.booked:${bookingId}`,
+    },
+    now,
+  );
+}

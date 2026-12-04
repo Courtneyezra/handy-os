@@ -13,7 +13,8 @@
  *                 it gets it. Ben is alerted if nobody has claimed it 30 minutes after it went up
  *                 (`picks.unclaimed`). A checkout that closes unpaid cancels its claim and frees
  *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
- *                 paid with no date (`paid_without_date`), and nothing goes up to claim.
+ *                 paid with no date (`paid_without_date`), and nothing goes up to claim; while that
+ *                 card is open she may pick another day herself (`./paid-day`).
  *   FLEXIBLE      ("Let us pick") a booking at a lower price with no day picked, done by a date she
  *                 is told. One eligible diary holds a place `FLEXIBLE_HELD_FROM_DAYS` or more days
  *                 out, the least driving first (`./flexible`). Paying puts the job up for grabs at
@@ -570,7 +571,7 @@ type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStar
 type ClaimTerms = ClaimDay & Pick<ClaimRow, 'priorityThrough'>;
 
 /** A paid day stays held past the last day its work could reach, so it never lapses before the visit. */
-const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
+export const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
   ukInstant(addDays(day, daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS), '00:00');
 
 /**
@@ -579,7 +580,7 @@ const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
  * Null, with nothing changed, when no such diary can take the day. `paid`: the days the job already
  * holds are sold, so its holder's lapsed week keeps them. `only`: his diary and no other.
  */
-async function holdClaimDay(
+export async function holdClaimDay(
   scope: BusinessScope,
   claim: ClaimDay,
   by: Actor,
@@ -1117,7 +1118,7 @@ async function openFlexible(scope: BusinessScope, claim: ClaimRow, now: Date): P
  * a time to hand it back. Only where that diary is a barred man's, no other having room, does the job
  * go up to claim instead. False when the day cannot be booked after all.
  */
-async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<boolean> {
+export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<boolean> {
   const { jobId } = claim;
   const contractorPartyId = (await loadJobBooking(scope, jobId))!.contractorPartyId;
   if (await barredUntil(scope, contractorPartyId, now)) {
@@ -1148,7 +1149,7 @@ async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): 
  * The paid day booked for a handyman, and the claim closed as his. The booking's id, or null when his
  * diary cannot take the day.
  */
-async function bookForLead(
+export async function bookForLead(
   scope: BusinessScope,
   claim: ClaimRow,
   contractorPartyId: string,

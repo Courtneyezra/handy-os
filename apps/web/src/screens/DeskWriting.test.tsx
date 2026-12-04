@@ -1,0 +1,244 @@
+// @vitest-environment jsdom
+/**
+ * Ben writes to a customer from a card (the approved card plan's chat change): the box stays under
+ * the chat, a button that asks the customer something puts the words ready, nothing goes until he
+ * presses Send, and a card rings only from a phone.
+ */
+import { API_ROUTES, type ExceptionItem, type ConversationThreadView } from '@handy-os/contracts';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
+import { answer, asPhone, refusal, renderApp, type Answers } from '../test/harness';
+
+const JOB = uuid(7);
+const CHAT = uuid(61);
+const WRITING = `${API_ROUTES.deskWriting.path.replace(':conversationId', CHAT)}?jobId=${JOB}`;
+const SEND = API_ROUTES.deskSendMessage.path.replace(':conversationId', CHAT);
+const PICK =
+  'Hi Priya, your payment is in but your job has no day yet, sorry. Pick one here: https://handy.invalid/q/abc#pick-day';
+
+const noDay: ExceptionItem = {
+  id: `paid_without_date:${JOB}`,
+  kind: 'paid_without_date',
+  job: job(7, { title: 'Repair the garden fence', stage: 'accepted' }),
+  customerName: 'Priya Example',
+  since: minutesAgo(90),
+  urgency: 50,
+  assignee: 'desk',
+};
+
+const holding: Omit<ConversationThreadView, 'messages'> = {
+  conversationId: CHAT,
+  jobId: JOB,
+  control: 'desk',
+  held: false,
+  by: null,
+  since: null,
+  partyId: uuid(500),
+  stop: null,
+};
+
+const thread: ConversationThreadView = {
+  ...holding,
+  messages: [
+    {
+      id: 'turn-1',
+      at: minutesAgo(100),
+      direction: 'inbound',
+      writer: { kind: 'customer', name: 'Priya' },
+      body: 'Any news on my Friday?',
+    },
+  ],
+};
+
+function open(items: ExceptionItem[], more: Answers = {}, at = '/desk') {
+  return renderApp({
+    at,
+    answers: {
+      ...answer('me', meAs('operator', 'Test Operator')),
+      ...answer('deskExceptions', { items }),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('settingProposals', { proposals: [] }),
+      ...answer('jobSheet', sheet({ viewer: 'desk' }), { jobId: JOB }),
+      ...answer('deskJobThread', holding, { jobId: JOB }),
+      ...answer('deskThread', thread, { conversationId: CHAT }),
+      [WRITING]: { channel: 'whatsapp', blocked: null },
+      ...answer('deskReadyWords', { words: PICK, why: null }, { jobId: JOB }),
+      ...answer(
+        'deskSendMessage',
+        { outcome: 'sent', turnId: uuid(70), channel: 'whatsapp' },
+        {
+          conversationId: CHAT,
+        },
+      ),
+      ...more,
+    },
+  });
+}
+
+const needs = () => screen.findByRole('region', { name: 'Needs you' });
+const buttons = (card: Element) =>
+  [...card.querySelectorAll('.dp-buttons :is(button, a)')].map((node) => node.textContent);
+const bar = (card: Element) =>
+  [...card.querySelectorAll('.dp-bar :is(button, a)')].map((node) => node.textContent);
+const chat = () => screen.findByRole('complementary', { name: 'Conversation with Priya Example' });
+const box = async (root: HTMLElement) =>
+  within(root).findByRole<HTMLTextAreaElement>('textbox', { name: 'Write to Priya' });
+const sends = (calls: Array<{ method: string; path: string; body?: unknown }>) =>
+  calls.filter((call) => call.method === 'POST' && call.path === SEND).map((call) => call.body);
+
+describe('Ben writes to a customer from a card', () => {
+  it('opens the chat with the words ready, and sends them only when he presses Send', async () => {
+    const { calls } = open([noDay]);
+    const card = await needs();
+    await userEvent.click(await within(card).findByRole('button', { name: 'Ask Priya to pick' }));
+    const side = await chat();
+    expect(await within(side).findByText('Any news on my Friday?')).toBeVisible();
+    const words = await box(side);
+    await expect.poll(() => words.value).toBe(PICK);
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        path: API_ROUTES.deskReadyWords.path.replace(':jobId', JOB),
+        body: { purpose: 'pick_day' },
+      }),
+    );
+    expect(sends(calls)).toEqual([]);
+
+    await userEvent.type(words, ' Thank you.');
+    await userEvent.click(within(side).getByRole('button', { name: 'Send' }));
+    expect(await within(side).findByRole('status')).toHaveTextContent('Sent to Priya.');
+    expect(words.value).toBe('');
+    expect(sends(calls)).toEqual([
+      { words: `${PICK} Thank you.`, jobId: JOB, requestId: expect.any(String) },
+    ]);
+  });
+
+  // A send whose answer was lost may have gone: pressed again, it is the same send to the server.
+  it('keeps the same send when a lost one is pressed again, and starts a new one once the words change', async () => {
+    const { calls } = open([noDay], { [`POST ${SEND}`]: refusal(502, 'bad_gateway') });
+    await userEvent.click(within(await needs()).getByRole('button', { name: 'Chat' }));
+    const side = await chat();
+    const words = await box(side);
+    const send = within(side).getByRole('button', { name: 'Send' });
+    expect(send).toBeDisabled();
+    await userEvent.type(words, 'Pick another day');
+    for (const press of [1, 2]) {
+      await userEvent.click(send);
+      await expect.poll(() => sends(calls).length).toBe(press);
+      await expect.poll(() => (send as HTMLButtonElement).disabled).toBe(false);
+    }
+    expect(within(side).getByRole('alert')).toHaveTextContent(
+      'That did not go through. Press Send to try again; it will not go twice.',
+    );
+    expect(words.value).toBe('Pick another day');
+    await userEvent.type(words, '.');
+    await userEvent.click(send);
+    await expect.poll(() => sends(calls).length).toBe(3);
+    const ids = sends(calls).map((body) => (body as { requestId: string }).requestId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('asks a customer to confirm from the unhappy finish card, with the words and their page ready', async () => {
+    const confirm =
+      'Hi Priya, are you happy with the work now? You can confirm on your job page: https://handy.invalid/q/abc';
+    const unhappy: ExceptionItem = {
+      ...noDay,
+      id: `held:${JOB}`,
+      kind: 'held',
+      reason: 'completion_validation_failed',
+      completionFailures: ['customer_not_happy'],
+      completionReason: 'The new panel is loose.',
+      completion: {
+        invoiceDuePence: 37_100,
+        refundablePence: 4900,
+        doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+        handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+      },
+    };
+    const { calls } = open([unhappy], {
+      ...answer('deskReadyWords', { words: confirm, why: null }, { jobId: JOB }),
+    });
+    await userEvent.click(await within(await needs()).findByRole('button', { name: 'Ask Priya to confirm' }));
+    const words = await box(await chat());
+    await expect.poll(() => words.value).toBe(confirm);
+    expect(calls).toContainEqual(expect.objectContaining({ body: { purpose: 'confirm_work' } }));
+    expect(sends(calls)).toEqual([]);
+  });
+
+  it('says why nothing can be sent and keeps Send shut', async () => {
+    const why = 'WhatsApp is closed until Priya writes again. Your words cannot go by text instead.';
+    const { calls } = open([noDay], { [WRITING]: { channel: null, blocked: why } });
+    await userEvent.click(within(await needs()).getByRole('button', { name: 'Chat' }));
+    const side = await chat();
+    expect(await within(side).findByText(why)).toBeVisible();
+    await userEvent.type(await box(side), 'Hello');
+    expect(within(side).getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(sends(calls)).toEqual([]);
+  });
+
+  it('keeps the box under the chat on a card’s own page, where its button fills it', async () => {
+    open([noDay], {}, `/desk/item/${encodeURIComponent(noDay.id)}`);
+    const words = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Write to Priya' });
+    expect(words.value).toBe('');
+    expect(await screen.findByRole('region', { name: 'Conversation' })).toBeVisible();
+  });
+
+  it('opens an opened job’s chat to write from its main button', async () => {
+    const quoted = sheet({
+      viewer: 'desk',
+      job: job(7, { title: 'Repair the garden fence', stage: 'quoted' }),
+    });
+    open([], {
+      ...answer('jobSheet', quoted, { jobId: JOB }),
+      ...answer(
+        'deskHome',
+        emptyDeskHome({
+          proposals: [
+            {
+              kind: 'nudge',
+              jobId: JOB,
+              title: 'Repair the garden fence',
+              district: 'NG2',
+              handyman: { partyId: uuid(901), name: 'Ravi Example' },
+              waitingSince: minutesAgo(50),
+            },
+          ],
+        }),
+      ),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Repair the garden fence/ }));
+    const card = await screen.findByRole('region', { name: 'Job' });
+    await userEvent.click(await within(card).findByRole('button', { name: 'Write to the customer' }));
+    const words = await within(card).findByRole('textbox', { name: /^Write to / });
+    await expect.poll(() => document.activeElement).toBe(words);
+    expect(within(card).getByRole('region', { name: 'Conversation' })).toBeVisible();
+  });
+});
+
+describe('a card rings only from a phone', () => {
+  it('offers a message in place of the call at a computer', async () => {
+    open([noDay]);
+    const card = await needs();
+    await within(card).findByRole('button', { name: 'Ask Priya to pick' });
+    expect(buttons(card).slice(0, 1)).toEqual(['Ask Priya to pick']);
+    expect(buttons(card)).not.toContain('Call Priya');
+    expect(bar(card)).toEqual(['Chat', 'More']);
+  });
+
+  it('keeps the call beside the message on a phone, and the chat takes the card’s place', async () => {
+    asPhone();
+    open([noDay]);
+    const card = await needs();
+    await within(card).findByRole('button', { name: 'Ask Priya to pick' });
+    expect(buttons(card).slice(0, 2)).toEqual(['Ask Priya to pick', 'Call Priya']);
+    expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Ask Priya to pick' }));
+    const side = await chat();
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    await userEvent.click(within(side).getByRole('button', { name: 'Back to the card' }));
+    expect(await needs()).toBeVisible();
+  });
+});

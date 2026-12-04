@@ -423,8 +423,9 @@ function Accepted({
           <section aria-label="Your booking" className="hs-stack">
             <h2>We have your payment</h2>
             <p>
-              The date you chose was taken while your payment went through. We will be in touch to arrange one
-              that suits you.
+              {view.pickDay
+                ? 'The day you chose has gone, sorry. Your price and what you have paid stay the same, and there is no fee.'
+                : 'The date you chose was taken while your payment went through. We will be in touch to arrange one that suits you.'}
             </p>
             {booking && (
               <KeyValue
@@ -436,6 +437,7 @@ function Accepted({
             )}
             {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
           </section>
+          {view.pickDay && <PickDay view={view} client={client} onChanged={onChanged} />}
           <Price view={view} quote={quote} />
         </Panel>
         {record}
@@ -495,7 +497,6 @@ function ChangeDate({
       onChanged();
     },
   });
-  const chosen = view.dates.find((d) => d.day === day);
   return (
     <section id="change-date" aria-label="Change your date" className="hs-stack">
       <h2>{view.dateChangeAsked ? 'Choose a new day' : 'Change your date'}</h2>
@@ -526,41 +527,14 @@ function ChangeDate({
             <p>No dates are available just now. Please message us.</p>
           ) : (
             <>
-              <label>
-                New date
-                <select
-                  aria-label="New date"
-                  value={day}
-                  onChange={(e) => {
-                    const next = view.dates.find((d) => d.day === e.target.value);
-                    setDay(e.target.value);
-                    setSlot(next?.slots[0] ?? 'am');
-                  }}
-                >
-                  <option value="">Choose a date</option>
-                  {view.dates.map((d) => (
-                    <option key={d.day} value={d.day}>
-                      {dayLabel(d.day)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {chosen && (
-                <label>
-                  Time
-                  <select
-                    aria-label="New time"
-                    value={slot}
-                    onChange={(e) => setSlot(e.target.value as DiarySlot)}
-                  >
-                    {chosen.slots.map((s) => (
-                      <option key={s} value={s}>
-                        {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <DayFields
+                labels={{ day: 'New date', slot: 'New time' }}
+                dates={view.dates}
+                day={day}
+                slot={slot}
+                onDay={setDay}
+                onSlot={setSlot}
+              />
               <Button variant="hy" disabled={!day} busy={choose.isPending} onClick={() => choose.mutate()}>
                 Hold new date
               </Button>
@@ -573,6 +547,121 @@ function ChangeDate({
           That date or fee has changed. Please choose again. Your current booking is still in place.
         </p>
       )}
+    </section>
+  );
+}
+
+/** A day from the diary, then the part of it, starting at the first that day still has. */
+function DayFields({
+  labels,
+  dates,
+  day,
+  slot,
+  onDay,
+  onSlot,
+}: {
+  labels: { day: string; slot: string };
+  dates: QuotePageView['dates'];
+  day: string;
+  slot: DiarySlot;
+  onDay: (day: string) => void;
+  onSlot: (slot: DiarySlot) => void;
+}) {
+  const chosen = dates.find((d) => d.day === day);
+  return (
+    <>
+      <label>
+        {labels.day}
+        <select
+          aria-label={labels.day}
+          value={day}
+          onChange={(e) => {
+            const next = dates.find((d) => d.day === e.target.value);
+            onDay(e.target.value);
+            onSlot(next?.slots[0] ?? 'am');
+          }}
+        >
+          <option value="">Choose a date</option>
+          {dates.map((d) => (
+            <option key={d.day} value={d.day}>
+              {dayLabel(d.day)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {chosen && (
+        <label>
+          Time
+          <select aria-label={labels.slot} value={slot} onChange={(e) => onSlot(e.target.value as DiarySlot)}>
+            {chosen.slots.map((s) => (
+              <option key={s} value={s}>
+                {s === 'am' ? 'Morning' : s === 'pm' ? 'Afternoon' : 'Full day'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** A paid job with no day: the customer books one at the price already paid. */
+function PickDay({
+  view,
+  client,
+  onChanged,
+}: {
+  view: QuotePageView;
+  client: QuoteClient;
+  onChanged: () => void;
+}) {
+  const queries = useQueryClient();
+  const [day, setDay] = useState('');
+  const [slot, setSlot] = useState<DiarySlot>('am');
+  const [confirming, setConfirming] = useState(false);
+  const book = useMutation({
+    mutationFn: async () => {
+      if (!client.pickDay) throw new Error('unavailable');
+      return client.pickDay({ day, slot });
+    },
+    onSuccess: (next) => queries.setQueryData(['quote'], next),
+    onError: () => {
+      setConfirming(false);
+      setDay('');
+      onChanged();
+    },
+  });
+  return (
+    <section id="pick-day" aria-label="Pick your day" className="hs-stack">
+      <h2>Pick your day</h2>
+      {view.dates.length === 0 ? (
+        <p>No days are free just now. We will be in touch to arrange one that suits you.</p>
+      ) : confirming ? (
+        <>
+          <p>Book {bookingLabel([day], slot)}?</p>
+          <Button variant="hy" busy={book.isPending} onClick={() => book.mutate()}>
+            Book this day
+          </Button>
+          <Button variant="ghost" disabled={book.isPending} onClick={() => setConfirming(false)}>
+            Choose another day
+          </Button>
+        </>
+      ) : (
+        <>
+          <DayFields
+            labels={{ day: 'Day', slot: 'Time of day' }}
+            dates={view.dates}
+            day={day}
+            slot={slot}
+            onDay={setDay}
+            onSlot={setSlot}
+          />
+          <Button variant="hy" disabled={!day} onClick={() => setConfirming(true)}>
+            Choose this day
+          </Button>
+        </>
+      )}
+      {book.isError && <p role="alert">That day could not be booked. Please choose again.</p>}
     </section>
   );
 }

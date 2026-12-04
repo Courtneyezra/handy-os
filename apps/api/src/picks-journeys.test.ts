@@ -1726,6 +1726,40 @@ describe('a paid instant job keeps its day', () => {
     expect(told[0]!.n).toBe(0);
   }, 300_000);
 
+  // The approved card plan's chat change: a paid customer with no day picks one from their quote page.
+  it('books the day she picks after being paid with no date to a handyman who can do it', async () => {
+    const first = await herJob({ only: 'Dev' });
+    const second = await anotherJob(first.app);
+    const hers = await first.settle(await first.book());
+    wait(21);
+    await first.pay(await second.book());
+    await first.deliver(hers);
+    await first.runQueue();
+
+    const offered = QuotePageView.parse(
+      await (await first.app.request(`${API}${first.quotePath('view')}`)).json(),
+    );
+    expect(offered.pickDay).toBe(true);
+    expect(offered.dates.find((date) => date.day === DAY_BOOKED)?.slots ?? []).not.toContain('am');
+    const FRIDAY = '2026-11-27';
+    expect(offered.dates.find((date) => date.day === FRIDAY)?.slots).toContain('am');
+
+    const picked = await first.publicPost(first.quotePath('pickDay'), { day: FRIDAY, slot: 'am' });
+    expect(picked.status).toBe(200);
+    await first.runQueue();
+    expect(await placesOf(first.jobId)).toEqual([
+      expect.objectContaining({ who: 'Dev', status: 'confirmed', day: FRIDAY, slot: 'am' }),
+    ]);
+    expect(await claimsOf(first.jobId)).toEqual([
+      { status: 'claimed', urgent: false, booking: expect.any(String) },
+    ]);
+    expect(await stageOf(first.jobId)).toBe('scheduled');
+    expect(await openCards(first.jobId)).not.toContain('paid_without_date');
+    expect(first.toHer().filter((body) => body.includes('Dev'))).toEqual([
+      confirmationWith('Dev', 'Friday 27 November 2026'),
+    ]);
+  }, 300_000);
+
   // The quote page's standing rule: she paid for the quote as it was approved, so a revision of it
   // still waiting for an approval is withdrawn. Booking her day at payment must not leave it waiting.
   it('withdraws a revision still waiting for approval when her payment books the day', async () => {

@@ -1,0 +1,303 @@
+/**
+ * Ben writes to a customer (the approved card plan's chat change), driven as his desk drives it: whether
+ * he can write, the send through the gate, and the words a card's button puts ready. His own words
+ * carry no content checks and the channel's rules still apply (rulings 43, 145; ruling 34 for a shut
+ * window). An embedded Postgres, the fake payment provider and fake channels: nothing is sent to
+ * anybody, and everyone here is invented.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { receiveMessage } from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  API_ROUTES,
+  BUSINESS_HEADER,
+  ConversationThreadView,
+  DeskReadyWords,
+  DeskSendResult,
+  DeskWritingView,
+  QUOTE_PAGE_ROUTES,
+  QuoteCheckoutStarted,
+  quoteLinkPath,
+  systemActor,
+  type DeskReadyPurpose,
+} from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  snapshotTestDatabase,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { addIdentifier, createStubAuthProvider } from '@handy-os/identity';
+import {
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  type FakePaymentProvider,
+} from '@handy-os/money';
+import { createApp } from './app';
+import {
+  seedFixtureCustomer,
+  seedFixtureHandyman,
+  seedQuoteFixture,
+  type QuoteFixture,
+} from './quote-fixtures';
+import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
+
+const API = 'https://api.handy.example.invalid';
+const WEB = 'https://app.handy.example.invalid';
+/** Tuesday 6 October 2026, 11:00 in the UK. */
+const NOW = new Date('2026-10-06T10:00:00Z');
+const SECRET = 'whsec_first_business_test_only';
+const WED = '2026-10-07';
+const THU = '2026-10-08';
+const TEST = systemActor('desk-writing-test');
+/** The invented customer's number. */
+const HER_PHONE = '+447700900641';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let payments: FakePaymentProvider;
+let providers: FakeProviders;
+let app: ReturnType<typeof createApp>;
+let reset: () => Promise<void>;
+let clock = NOW;
+const minutesOn = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  reset = await snapshotTestDatabase(t);
+}, 180_000);
+afterAll(() => t.close());
+
+beforeEach(async () => {
+  await reset();
+  clock = NOW;
+  payments = createFakePaymentProvider({ now: () => clock });
+  providers = createFakeProviders();
+  app = createApp({
+    auth: {
+      db: t.db,
+      provider: createStubAuthProvider({
+        ben: {
+          provider: 'clerk',
+          subject: seeded.first.operatorLogin.subject,
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
+        },
+      }),
+      clerkWebhookSigningSecret: null,
+      now: () => clock,
+    },
+    quotePage: {
+      payments,
+      documents: createFakeDocumentStore(),
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+    },
+    notices: { providers, now: () => clock },
+    providers,
+  });
+});
+
+const asBen = { authorization: 'Bearer ben', 'content-type': 'application/json' };
+const desk = (path: string, body?: unknown, headers: Record<string, string> = asBen) =>
+  app.request(`${API}${path}`, {
+    headers: { ...headers, [BUSINESS_HEADER]: seeded.first.businessId },
+    ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+  });
+const pagePath = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string) =>
+  `${API}${QUOTE_PAGE_ROUTES[route].replace(':token', token)}`;
+const customerPost = (route: keyof typeof QUOTE_PAGE_ROUTES, token: string, body: unknown) =>
+  app.request(pagePath(route, token), {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'content-type': 'application/json' },
+  });
+
+async function quoted(handyman?: string): Promise<QuoteFixture & { handyman: string; customer: string }> {
+  const sam = handyman ?? (await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW));
+  const customer = handyman
+    ? seeded.first.parties.customer
+    : await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
+  if (!handyman)
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: HER_PHONE },
+        source: 'test',
+        by: TEST,
+      }),
+    );
+  const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, customer });
+  return { ...fixture, handyman: sam, customer };
+}
+
+async function startPaying(token: string): Promise<string> {
+  const started = await customerPost('checkout', token, {
+    day: WED,
+    slot: 'am',
+    paymentOption: 'deposit_then_balance',
+  });
+  expect(started.status).toBe(200);
+  return QuoteCheckoutStarted.parse(await started.json())
+    .payUrl.split('/')
+    .at(-1)!;
+}
+
+async function tellOfPayment(reference: string) {
+  const delivery = payments.webhookFor(reference, SECRET, clock);
+  const response = await app.request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+    method: 'POST',
+    body: delivery.rawBody,
+    headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+  });
+  expect(response.status).toBe(200);
+}
+
+const readyWords = async (jobId: string, purpose: DeskReadyPurpose) => {
+  const response = await desk(API_ROUTES.deskReadyWords.path.replace(':jobId', jobId), { purpose });
+  expect(response.status).toBe(200);
+  return DeskReadyWords.parse(await response.json());
+};
+
+/** She writes on WhatsApp, which opens her 24-hour window; the conversation it is on. */
+async function customerWrites(customer: string): Promise<string> {
+  const arrived = await receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'whatsapp',
+      from: HER_PHONE,
+      to: seeded.first.businessPhone,
+      body: 'Morning, just checking you still have me down.',
+      providerMessageId: `SM${randomUUID()}`,
+    },
+    { now: () => clock },
+  );
+  expect(arrived.outcome).toBe('recorded');
+  const [row] = await t.admin<{ id: string }>('select id from conversations where party_id = $1', [customer]);
+  return row!.id;
+}
+
+const writing = async (conversationId: string, jobId: string) => {
+  const response = await desk(
+    `${API_ROUTES.deskWriting.path.replace(':conversationId', conversationId)}?jobId=${jobId}`,
+  );
+  expect(response.status).toBe(200);
+  return DeskWritingView.parse(await response.json());
+};
+const sendPath = (conversationId: string) =>
+  API_ROUTES.deskSendMessage.path.replace(':conversationId', conversationId);
+const send = async (conversationId: string, body: unknown) => {
+  const response = await desk(sendPath(conversationId), body);
+  expect(response.status).toBe(200);
+  return DeskSendResult.parse(await response.json());
+};
+const toHer = () => providers.messaging.sent.filter((wire) => wire.to === HER_PHONE).map((wire) => wire.body);
+
+describe('Ben’s own words', () => {
+  it('go once by WhatsApp inside her window, as typed and unchecked', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'whatsapp', blocked: null });
+
+    // A promise, a day and a claim no reply of the desk's own could make: his to make (ruling 43).
+    const words = 'I’ll come round on Friday and sort it, we’re fully insured.';
+    const press = { words, requestId: randomUUID(), jobId: job.jobId };
+    const first = await send(conversationId, press);
+    expect(first).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    expect(await send(conversationId, press)).toEqual(first);
+    expect(toHer().filter((body) => body === words)).toHaveLength(1);
+
+    const read = await desk(API_ROUTES.deskThread.path.replace(':conversationId', conversationId));
+    const thread = ConversationThreadView.parse(await read.json());
+    expect(thread.messages.filter((m) => m.body === words)).toEqual([
+      expect.objectContaining({ direction: 'outbound', writer: expect.objectContaining({ kind: 'human' }) }),
+    ]);
+  });
+
+  it('are not sent once her WhatsApp window has shut, and he is told why', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    clock = minutesOn(25 * 60);
+    const why = 'WhatsApp is closed until Cara writes again. Your words cannot go by text instead.';
+
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: null, blocked: why });
+    expect(await send(conversationId, { words: 'Are you still about?', requestId: randomUUID() })).toEqual({
+      outcome: 'blocked',
+      explanation: why,
+    });
+    expect(toHer()).not.toContain('Are you still about?');
+  });
+
+  it('are refused to someone who may not reply from the desk', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const refused = await desk(
+      sendPath(conversationId),
+      { words: 'Hello', requestId: randomUUID() },
+      { 'content-type': 'application/json' },
+    );
+    expect(refused.status).toBe(401);
+    expect(toHer()).not.toContain('Hello');
+  });
+});
+
+describe('the words a card’s button puts ready', () => {
+  it('give a paid customer with no day the link that books one, and nothing once she has', async () => {
+    const job = await quoted();
+    const reference = await startPaying(job.token);
+    // Her hold runs out, another customer takes the morning, and then her payment's news lands.
+    clock = minutesOn(21);
+    const other = await quoted(job.handyman);
+    const quick = await startPaying(other.token);
+    payments.settlePayment(quick, minutesOn(22));
+    clock = minutesOn(23);
+    await tellOfPayment(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    clock = minutesOn(25);
+    await tellOfPayment(reference);
+    providers.messaging.sent.length = 0;
+
+    expect(await readyWords(job.jobId, 'pick_day')).toEqual({
+      words: `Hi Cara, your payment is in but your job has no day yet, sorry. Pick one here: ${API}${quoteLinkPath(job.token)}#pick-day`,
+      why: null,
+    });
+    expect(toHer()).toEqual([]);
+
+    expect((await customerPost('pickDay', job.token, { day: THU, slot: 'pm' })).status).toBe(200);
+    expect(await readyWords(job.jobId, 'pick_day')).toEqual({
+      words: null,
+      why: 'Their page offers no day to pick for this job now.',
+    });
+  });
+
+  it('name the deposit that failed and where to pay it again', async () => {
+    const job = await quoted();
+    const reference = await startPaying(job.token);
+    payments.failPayment(reference);
+    clock = minutesOn(2);
+    await tellOfPayment(reference);
+
+    expect(await readyWords(job.jobId, 'pay_again')).toEqual({
+      words: `Hi Cara, your £69 deposit did not go through. You can pay it here: ${API}${quoteLinkPath(job.token)}`,
+      why: null,
+    });
+  });
+
+  it('say the plain thing where there is nothing to link to, and link the job page to confirm', async () => {
+    const job = await quoted();
+    expect((await readyWords(job.jobId, 'cannot_do')).words).toBe(
+      'Hi Cara, sorry, none of our handymen can take this job on.',
+    );
+    expect((await readyWords(job.jobId, 'price_late')).words).toBe(
+      "Hi Cara, sorry for the wait. Your price is still being worked out and we'll send it as soon as it's ready.",
+    );
+    expect((await readyWords(job.jobId, 'confirm_work')).words).toBe(
+      `Hi Cara, are you happy with the work now? You can confirm on your job page: ${API}${quoteLinkPath(job.token)}`,
+    );
+  });
+});

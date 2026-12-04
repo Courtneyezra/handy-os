@@ -850,6 +850,28 @@
   flex: none;
 }
 
+.hs-bens-desk .hb-writer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 100%;
+  gap: 8px;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hb-writer textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+}
+.hs-bens-desk .hb-writer p {
+  margin: 0;
+}
+.hs-bens-desk .hb-thread > .hb-writer {
+  flex: none;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--desk-line-1);
+}
+
 .hs-bens-desk .hb-pager {
   display: flex;
   flex: none;

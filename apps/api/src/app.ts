@@ -117,6 +117,7 @@ import {
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
+import { mountDeskWriting } from './desk-writing';
 import {
   DeskActionError,
   raiseJobComplaint,
@@ -1491,6 +1492,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,
   };
+  mountDeskWriting(app, {
+    db: auth.db,
+    providers,
+    quoteLinkUrl: commands.quoteLinkUrl ?? null,
+    now: () => auth.now?.() ?? new Date(),
+  });
   // Ben moves a booked job: to another handyman on the same day, or to another day the customer picks.
   const move = API_ROUTES.deskMoveJob;
   app.post(move.path, async (c) => {

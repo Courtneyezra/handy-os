@@ -26,6 +26,17 @@ customer reply since its source turn prevents sending and leaves the card open. 
 [`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the
 [worker guide](../../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3).
 
+## A person's own words from the desk
+
+`readDeskWriting` and `sendDeskMessage` (`src/desk-writing.ts`) are Ben's box under a customer's
+chat. His words go through `sendMessage` as `desk.human_reply` and are held to
+`checkPersonMessage` (`packages/desk`): no content checks, the channel's own rules (rulings 43, 145
+and 185). A text cannot carry them, so they go inside the WhatsApp window or by email; otherwise, or
+where the customer asked not to be contacted, nothing goes and the reason is said. One press is one
+`requestId`: sending it again after a lost answer sends once. The words land on the conversation and
+the job's case file under Ben's name. Proved by
+[`desk-writing.test.ts`](../../apps/api/src/desk-writing.test.ts).
+
 ## STOP confirmation delivery
 
 The [product communication policy](../../README.md#notification-and-message-tone) owns the STOP

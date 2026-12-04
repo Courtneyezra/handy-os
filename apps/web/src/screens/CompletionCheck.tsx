@@ -9,6 +9,7 @@ import type {
   ExceptionItem,
   HeldException,
   RefundReason,
+  DeskReadyPurpose,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, KeyValue } from '@handy-os/ui';
@@ -260,6 +261,7 @@ export function CompletionCheckActions({
   slim,
   older,
   onSaid,
+  onWrite,
 }: {
   item: HeldException;
   /** In the Today screen's layout, where the top card's refund sits under the card's More. */
@@ -267,6 +269,8 @@ export function CompletionCheckActions({
   older: boolean;
   /** What a step that takes the card away did, for a screen that outlives it. */
   onSaid?: (words: string) => void;
+  /** Opens the customer's chat with the words asking them to confirm. */
+  onWrite: (purpose: DeskReadyPurpose) => void;
 }) {
   const face = faceOf(item);
   const card = item.completion;
@@ -328,7 +332,13 @@ export function CompletionCheckActions({
             >
               {handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman'}
             </Button>
+            {item.job && (
+              <Button variant="ghost" block={false} onClick={() => onWrite('confirm_work')}>
+                Ask {customer} to confirm
+              </Button>
+            )}
             {item.job &&
+              phone &&
               (slim ? (
                 <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
                   Call {customer}

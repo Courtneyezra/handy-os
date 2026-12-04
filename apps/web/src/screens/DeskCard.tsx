@@ -13,6 +13,7 @@ import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
+import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
@@ -31,7 +32,7 @@ import { ThreadEntry } from './ThreadEntry';
 /** What Ben opened over the pile: a job, a customer, the opening invoices, or a note. */
 export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
-  | { kind: 'customer'; jobId?: string; partyId?: string }
+  | { kind: 'customer'; jobId?: string; partyId?: string; conversationId?: string }
   | { kind: 'invoices' }
   | { kind: 'note'; key: string; title: string };
 
@@ -71,9 +72,12 @@ function Shell({
   action,
   focus,
   onClose,
+  foot,
   children,
 }: {
   label: string;
+  /** Held in view under the card. */
+  foot?: ReactNode;
   /** Left out when what the card holds is headed already. */
   title?: string;
   about?: string;
@@ -108,6 +112,7 @@ function Shell({
         </header>
       )}
       <div className="hb-card-body">{children}</div>
+      {foot && <footer className="hb-card-foot">{foot}</footer>}
     </section>
   );
 }
@@ -167,6 +172,7 @@ function Bar({
     { enabled: canDecide && !!stage && UNPRICED.has(stage) },
   );
   const call = useRing(jobId ? { jobId } : { conversationId }, name);
+  const phone = usePhoneWidth();
   return (
     <>
       {call.line && (
@@ -178,7 +184,7 @@ function Bar({
         <button type="button" className="hb-btn" aria-expanded={chat} onClick={onChat}>
           Chat
         </button>
-        {call.can && (
+        {phone && call.can && (
           <button type="button" className="hb-btn" disabled={call.busy} onClick={call.ring}>
             Call
           </button>
@@ -205,7 +211,10 @@ function More({
   canDecide,
   now,
   onOpen,
+  write,
 }: {
+  /** A way to write to the customer that is not the card's main button. */
+  write?: { label: string; press: () => void } | undefined;
   jobId: string | undefined;
   conversationId: string | undefined;
   exceptionId?: string | undefined;
@@ -219,6 +228,11 @@ function More({
   const booking = sheet.data?.booking;
   return (
     <section className="dp-more" aria-label="More">
+      {write && (
+        <button type="button" className="dk-link" onClick={write.press}>
+          {write.label}
+        </button>
+      )}
       {canDecide && jobId && booking && (
         <details className="dk-fold">
           <summary>Move the booking</summary>
@@ -292,7 +306,16 @@ function JobCard({
   const phone = usePhoneWidth();
   const people = useRoute('deskHandymen', undefined, { enabled: phone });
   const [chat, setChat] = useState(false);
+  const [asked, setAsked] = useState<Asked>();
   const [more, setMore] = useState(false);
+  const write = () => {
+    setChat(true);
+    setAsked((last) => ({ n: (last?.n ?? 0) + 1 }));
+  };
+  const toggleChat = () => {
+    setAsked(undefined);
+    setChat(!chat);
+  };
   const data = sheet.data;
   const face = data
     ? jobFaceOf(
@@ -312,6 +335,20 @@ function JobCard({
         ? mobile
         : null
       : null;
+  // The points where the next thing is Ben's own word to the customer.
+  const theirTurn =
+    face &&
+    (face.point === 'new' ||
+      face.point === 'chatting' ||
+      face.point === 'quoted' ||
+      face.point === 'closed' ||
+      (face.point === 'paid' && !lead));
+  const underMore =
+    face?.point === 'handyman_turn'
+      ? 'Answer it yourself'
+      : face?.point === 'on_the_day'
+        ? 'Write to the customer'
+        : null;
   const main =
     !data || !face ? null : face.point === 'pricing' ? (
       <Link href={`/jobs/${jobId}`} className="hs-btn hs-btn-dark">
@@ -324,6 +361,10 @@ function JobCard({
         <summary>Move the booking</summary>
         <MoveJob jobId={jobId} booking={data.booking} handymanName={lead?.name ?? null} now={now} />
       </details>
+    ) : theirTurn && conversationId ? (
+      <button type="button" className="hs-btn hs-btn-dark" onClick={write}>
+        Write to the customer
+      </button>
     ) : null;
   const about = [data?.visit?.customerName, data?.job.area].filter(Boolean).join(' · ');
   return (
@@ -374,17 +415,34 @@ function JobCard({
           </Panel>
         )}
         {more && (
-          <More jobId={jobId} conversationId={undefined} canDecide={canDecide} now={now} onOpen={onOpen} />
+          <More
+            jobId={jobId}
+            conversationId={undefined}
+            canDecide={canDecide}
+            now={now}
+            onOpen={onOpen}
+            write={underMore && conversationId ? { label: underMore, press: write } : undefined}
+          />
         )}
       </div>
       <footer className="hb-card-foot">
+        {chat && conversationId && (
+          <ChatWriter
+            key={conversationId}
+            conversationId={conversationId}
+            jobId={jobId}
+            name={data?.visit?.customerName?.split(' ')[0] ?? 'the customer'}
+            asked={asked}
+            onBack={toggleChat}
+          />
+        )}
         <Bar
           jobId={jobId}
           conversationId={undefined}
           name={data?.visit?.customerName?.split(' ')[0] ?? 'The customer'}
           canDecide={canDecide}
           chat={chat}
-          onChat={() => setChat(!chat)}
+          onChat={toggleChat}
           more={more}
           onMore={() => setMore(!more)}
         />
@@ -412,6 +470,7 @@ export function NeedCard({
   conversationOpen,
   focus,
   onConversation,
+  onWrite,
   onAside,
   onDone,
   doneWords,
@@ -428,6 +487,7 @@ export function NeedCard({
   conversationOpen: boolean;
   focus: FocusAsked;
   onConversation: () => void;
+  onWrite: (ask: WriteAsk) => void;
   onAside: () => void;
   onDone: () => void;
   doneWords: string;
@@ -462,6 +522,7 @@ export function NeedCard({
       slim
       older={under}
       onSaid={setSaid}
+      onWrite={onWrite}
       {...(under ? {} : { onAside })}
     />
   );
@@ -551,9 +612,11 @@ export function NeedCard({
 /** The customer's thread, beside the card, or in its place on a phone. */
 export function ConversationSide({
   of,
+  asked,
   onClose,
 }: {
   of: NonNullable<ReturnType<typeof conversationOf>>;
+  asked?: Asked | undefined;
   onClose: () => void;
 }) {
   return (
@@ -573,6 +636,13 @@ export function ConversationSide({
           <ConversationThread key={of.conversationId} conversationId={of.conversationId!} />
         )}
       </div>
+      <CardWriter
+        jobId={of.jobId}
+        conversationId={of.conversationId}
+        name={of.name.split(' ')[0]!}
+        asked={asked}
+        onBack={onClose}
+      />
     </aside>
   );
 }
@@ -662,7 +732,11 @@ function CustomerLink({
   if (!thread.data) return null;
   const partyId = thread.data.partyId;
   return (
-    <button type="button" className="dk-link" onClick={() => onOpen({ kind: 'customer', partyId })}>
+    <button
+      type="button"
+      className="dk-link"
+      onClick={() => onOpen({ kind: 'customer', partyId, conversationId })}
+    >
       See this customer's timeline
     </button>
   );
@@ -692,6 +766,11 @@ function CustomerCard({
   const [tab, setTab] = useState<'timeline' | 'jobs'>('timeline');
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
+  const onPhone = usePhoneWidth();
+  const [writing, setWriting] = useState<Asked>();
+  const writeJob = target.jobId ?? customer?.jobs[0]?.jobId;
+  const thread = useRoute('deskJobThread', { jobId: writeJob ?? '' }, { enabled: !!writeJob });
+  const conversationId = writeJob ? thread.data?.conversationId : target.conversationId;
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
@@ -714,13 +793,34 @@ function CustomerCard({
         </span>
       }
       action={
-        phone ? (
+        onPhone && phone ? (
           <a href={`tel:${phone.value}`} className="dk-call">{`Call ${name.split(' ')[0]}`}</a>
         ) : undefined
+      }
+      foot={
+        !conversationId ? undefined : writing ? (
+          <ChatWriter
+            conversationId={conversationId}
+            jobId={writeJob}
+            name={name.split(' ')[0]!}
+            asked={writing}
+            onBack={() => setWriting(undefined)}
+          />
+        ) : (
+          <button type="button" className="hb-btn" onClick={() => setWriting({ n: 1 })}>
+            {`Write to ${name.split(' ')[0]}`}
+          </button>
+        )
       }
       focus={focus}
       onClose={onClose}
     >
+      {writing && writeJob && (
+        <Part title="Conversation">
+          <LastMessages jobId={writeJob} />
+        </Part>
+      )}
+      {writing && !writeJob && conversationId && <ConversationThread conversationId={conversationId} />}
       {!customer ? (
         <p className="dk-quiet">
           {found.isError ? 'This customer could not be loaded.' : 'Loading the customer'}
