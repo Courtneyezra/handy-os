@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `78561577a1ebc7bc5df373cf302c6640fc94132328f9b51904528b7c20d02757`          |
+| sha256 of `docs/rulings.md` | `41a3deec064bd39fb365f251005a48bfc8f9260360e9dcced8d8f112f498b908`          |
 
 ## Is the copy current?
 
@@ -55,13 +55,13 @@ renumbered.
 | Line | What was there                                                  | Class               | Now reads                                       |
 | ---- | --------------------------------------------------------------- | ------------------- | ----------------------------------------------- |
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
-| 338  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
-| 357  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 734  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 926  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 975  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1017 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1018 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 342  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
+| 361  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
+| 741  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 933  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 982  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1024 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1025 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -126,6 +126,8 @@ notes forward, and the live record must be given the same revisions.
 | 277    | 26 Nov 2026 | the desk names a saving only if her page shows it; Flex and Relax only on a handyman's quote where he selected them      |
 | 261    | 30 Nov 2026 | under customer picks Handy's price goes to the customer with no person checking it first; approval mode does not hold it |
 | 287    | 30 Nov 2026 | a handyman's own quote only; under customer picks Handy's price is approved by the system with no check (see 261)        |
+| 26     | 4 Dec 2026  | landlords, homes and tenants are built first; a price for a tenant's home waits for Ben until repairs follow             |
+| 150    | 4 Dec 2026  | a manager added as a landlord is kept as one; their own enquiries stay a customer's until two-party repairs              |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

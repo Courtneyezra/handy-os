@@ -144,6 +144,21 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
+  /** A new tenant's welcome (`TENANT_WELCOME_TEMPLATE`): who Handy is, and that their landlord sees. */
+  'system.tenant_welcome': {
+    what: "a new tenant's welcome message, saying that their landlord sees their repair messages",
+    actor: { is: 'system', name: 'tenant_welcome' },
+    smsWhenWhatsAppFails: true,
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /** A landlord's link to add their homes and tenants, texted when Ben sends it. */
+  'system.landlord_link': {
+    what: "a landlord's link to add their homes and tenants, sent when Ben sends it",
+    actor: { is: 'system', name: 'landlord_link' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   /**
    * The balance invoice. A do-not-contact does not bar it (ruling 214(b)): the bill for work done
    * still goes. The delivery plan, not this flag, keeps it to one channel after a stop (ruling 227).

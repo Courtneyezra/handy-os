@@ -4,6 +4,8 @@ import {
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
+  LANDLORD_LINK_WORDS,
+  TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
   QUOTE_READY_SMS_BODY,
@@ -156,6 +158,15 @@ export const APPROVED_SMS_TEMPLATES = {
   handyman_invitation: {
     sender: 'system.handyman_invitation',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_INVITATION_TEMPLATE]!.body, body),
+  },
+  /** A tenant's welcome, in the words its WhatsApp template carries, when WhatsApp refuses the number. */
+  tenant_welcome: {
+    sender: 'system.tenant_welcome',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[TENANT_WELCOME_TEMPLATE]!.body, body),
+  },
+  landlord_link: {
+    sender: 'system.landlord_link',
+    matches: (body: string) => renderedFrom(LANDLORD_LINK_WORDS, body),
   },
   ben_missed_you: {
     sender: 'system.call_bridge',

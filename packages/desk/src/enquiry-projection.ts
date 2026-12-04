@@ -1,8 +1,8 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
-import { createHash } from 'node:crypto';
 import { PostalAddress, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
+import { and, desc, eq } from 'drizzle-orm';
 import { formContextProven, isReady, type CaseFile } from './case-file';
 import { fullPostcodeIn } from './lexicon';
 
@@ -24,20 +24,17 @@ export interface EnquiryWork {
   assumptions?: readonly string[];
   notIncluded?: readonly string[];
 }
-const canonical = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(canonical)
-    : value && typeof value === 'object'
-      ? Object.fromEntries(
-          Object.entries(value)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, item]) => [key, canonical(item)]),
-        )
-      : value;
-const hash = (value: unknown) =>
-  createHash('sha256')
-    .update(JSON.stringify(canonical(value)))
-    .digest('hex');
+/**
+ * Whether two writings of an address in one postcode name one door, by their numbers: a tenant who
+ * types "Rd" for the "Road" their landlord typed still means their own home.
+ */
+function sameDoor(a: Record<string, string>, b: Record<string, string>): boolean {
+  const numbers = (address: Record<string, string>) =>
+    (`${address.line1 ?? ''} ${address.line2 ?? ''}`.toLowerCase().match(/\d+[a-z]?\b/g) ?? [])
+      .sort()
+      .join(' ');
+  return numbers(a) !== '' && numbers(a) === numbers(b);
+}
 
 /**
  * The latest event on a row. Every change to the row has one, so it names the state a projection
@@ -73,7 +70,7 @@ async function lastEventOn(
 async function placeServiceProperty(
   scope: BusinessScope,
   input: {
-    job: { id: string; propertyId: string | null };
+    job: { id: string; propertyId: string | null; customerPartyId: string };
     postcode: string;
     address: Record<string, string>;
     location: EnquiryLocation | null;
@@ -83,11 +80,8 @@ async function placeServiceProperty(
 ): Promise<string> {
   const { postcode } = input;
   let { address } = input;
-  // Serialize property creation and completion within this business, including two enquiries
-  // completing provisional records at once. The same transaction lock backs diary writes.
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`enquiry-property:${scope.businessId}`}, 0))`,
-  );
+  // Two enquiries can be completing provisional records at once.
+  await lockProperties(scope);
   const [previous] = input.job.propertyId
     ? await scope.tx
         .select()
@@ -101,17 +95,16 @@ async function placeServiceProperty(
     : [];
   // Full addresses share a property. A postcode alone is provisional for this enquiry, never
   // permission to attach somebody else's door. A different door cannot rewrite an earlier visit.
-  if (previous?.postcode === postcode && !Object.keys(address).length)
+  if (
+    previous?.postcode === postcode &&
+    (!Object.keys(address).length ||
+      (sameDoor(previous.address as Record<string, string>, address) &&
+        (await liveTenanciesOf(scope, input.job.customerPartyId)).some((t) => t.propertyId === previous.id)))
+  )
     address = previous.address as Record<string, string>;
-  const addressKey = Object.fromEntries(
-    Object.entries(address).map(([key, value]) => [
-      key,
-      typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, ' ') : value,
-    ]),
-  );
   const dedupeKey = Object.keys(address).length
-    ? `service:${hash([postcode, addressKey])}`
-    : `enquiry:${input.job.id}:${hash(postcode)}`;
+    ? serviceDedupeKey(postcode, address)
+    : `enquiry:${input.job.id}:${canonicalHash(postcode)}`;
   const [existing] = await scope.tx
     .select()
     .from(schema.properties)
@@ -121,7 +114,8 @@ async function placeServiceProperty(
     .for('update');
   const sameAddress =
     previous?.postcode === postcode &&
-    (!Object.keys(previous.address as object).length || hash(previous.address) === hash(address));
+    (!Object.keys(previous.address as object).length ||
+      canonicalHash(previous.address) === canonicalHash(address));
   const property = existing ?? (sameAddress ? previous : undefined);
   let propertyId = property?.id;
   const placed =
@@ -178,13 +172,13 @@ async function placeServiceProperty(
       });
     }
   } else if (
-    hash([
+    canonicalHash([
       property.address,
       property.latitude,
       property.longitude,
       property.locationSource,
       property.dedupeKey,
-    ]) !== hash([address, latitude, longitude, locationSource, dedupeKey])
+    ]) !== canonicalHash([address, latitude, longitude, locationSource, dedupeKey])
   ) {
     await scope.tx
       .update(schema.properties)
@@ -195,7 +189,7 @@ async function placeServiceProperty(
       actor: input.by,
       subjectId: property.id,
       payload: {},
-      idempotencyKey: `property.address_recorded:${property.id}:${hash([...input.retry, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
+      idempotencyKey: `property.address_recorded:${property.id}:${canonicalHash([...input.retry, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
       jobId: input.job.id,
     });
   }
@@ -279,7 +273,7 @@ export async function projectEnquiry(
       actor: input.by,
       subjectId: job.objectiveId,
       payload: {},
-      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash([input.file.facts.length, input.file.turns.length, title, propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
+      idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${canonicalHash([input.file.facts.length, input.file.turns.length, title, propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
       jobId: job.id,
     });
   }
@@ -298,14 +292,14 @@ export async function projectEnquiry(
         })),
       }
     : job.scope;
-  if (job.propertyId !== propertyId || hash(job.scope) !== hash(projectedScope)) {
+  if (job.propertyId !== propertyId || canonicalHash(job.scope) !== canonicalHash(projectedScope)) {
     await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);
     await appendEvent(scope, {
       type: 'job.enquiry_projected',
       actor: input.by,
       subjectId: job.id,
       payload: { scopeVersion: job.scopeVersion },
-      idempotencyKey: `job.enquiry_projected:${job.id}:${hash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
+      idempotencyKey: `job.enquiry_projected:${job.id}:${canonicalHash([input.file.facts.length, input.file.turns.length, propertyId, projectedScope, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
   }
@@ -410,7 +404,7 @@ export async function recordServiceAddress(
   const onRecord = await serviceAddressOf(scope, job.id);
   if (onRecord) {
     const same = (a: PostalAddress) =>
-      hash([
+      canonicalHash([
         a.postcode,
         ...[a.line1, a.line2 ?? '', a.town].map((part) => part.trim().toLowerCase().replace(/\s+/g, ' ')),
       ]);
@@ -433,7 +427,7 @@ export async function recordServiceAddress(
       actor: input.by,
       subjectId: job.id,
       payload: { scopeVersion: job.scopeVersion },
-      idempotencyKey: `job.enquiry_projected:${job.id}:${hash(['service-address', propertyId, await lastEventOn(scope, 'jobs', job.id)])}`,
+      idempotencyKey: `job.enquiry_projected:${job.id}:${canonicalHash(['service-address', propertyId, await lastEventOn(scope, 'jobs', job.id)])}`,
       jobId: job.id,
     });
     const objective = and(
@@ -451,7 +445,7 @@ export async function recordServiceAddress(
         actor: input.by,
         subjectId: job.objectiveId,
         payload: {},
-        idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${hash(['service-address', propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
+        idempotencyKey: `objective.enquiry_projected:${job.objectiveId}:${canonicalHash(['service-address', propertyId, await lastEventOn(scope, 'objectives', job.objectiveId)])}`,
         jobId: job.id,
       });
     }

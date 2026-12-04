@@ -129,16 +129,28 @@ whatever is counted for the founder must be accurate and explainable enough to s
 
 - take a number on trust that cannot be traced to the record behind it.
 
-## Later: landlord, tenant, letting agent
+## Landlords and tenants
 
-Not V1 customers. They are listed so that what is built now does not shut them out.
+Not V1 customers. The landlord service is being built after V1, one change at a time (answers 26 and
+150 of the rulings record).
 
 **Role and decisions.** A landlord or letting agent approves and pays for work on a property they do
 not live in. A tenant lives there and gives access.
 
 **Needs.** Approvals, reporting and access; the property's history and its costs.
 
-**Sees in V1.** Nothing: no V1 screen is built for them.
+**Built: homes and tenants.** Ben keeps landlords and property managers on the desk's **Landlords**
+page: their homes, who rents each, the repairs on record there, his notes, and who to ring next (after
+joining, after the first finished repair, then every three months). The page raises no card. A landlord
+can also add homes and tenants, one at a time or as a pasted list, through a link that needs no sign-in
+and lasts 30 days. A tenant is welcomed once, told that their landlord sees their repair messages, and
+never pays. When they write or ring from their own number the desk knows them, their home and its past
+repairs; a price for their home waits for Ben to check it. A tenant who has moved out is an ordinary
+customer again. A known phone number is always the same person.
+
+**Not built.** A tenant's repair sent to their landlord to approve and pay, a signed-in landlord's page,
+home visits and the monthly fee. A landlord's or letting agent's own enquiries are treated as any
+customer's.
 
 **V1 must never**
 

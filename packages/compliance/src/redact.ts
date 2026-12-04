@@ -29,6 +29,8 @@ const {
   objectives,
   feedPosts,
   inboundReceipts,
+  tenancies,
+  landlordNotes,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -62,6 +64,8 @@ async function record(
     | 'agent.rationale_redacted'
     | 'feed_post.redacted'
     | 'inbound_receipt.redacted'
+    | 'tenancy.redacted'
+    | 'landlord_note.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -151,6 +155,50 @@ export async function redactProperty(
     .returning({ id: properties.id });
   if (!row) return false;
   await record(scope, 'property.redacted', row.id, how);
+  return true;
+}
+
+/** The name a tenant was added under goes. Which home, and when, stay with the home's record. */
+export async function redactTenancy(
+  scope: BusinessScope,
+  tenancyId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(tenancies)
+    .set({ givenName: ERASED_NAME, redactedAt: how.now })
+    .where(
+      and(
+        eq(tenancies.businessId, scope.businessId),
+        eq(tenancies.id, tenancyId),
+        isNull(tenancies.redactedAt),
+      ),
+    )
+    .returning({ id: tenancies.id });
+  if (!row) return false;
+  await record(scope, 'tenancy.redacted', row.id, how);
+  return true;
+}
+
+/** Ben's words about an erased landlord go. That he spoke to them, and when, stay. */
+export async function redactLandlordNote(
+  scope: BusinessScope,
+  noteId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(landlordNotes)
+    .set({ body: ERASED_WORDS, redactedAt: how.now })
+    .where(
+      and(
+        eq(landlordNotes.businessId, scope.businessId),
+        eq(landlordNotes.id, noteId),
+        isNull(landlordNotes.redactedAt),
+      ),
+    )
+    .returning({ id: landlordNotes.id });
+  if (!row) return false;
+  await record(scope, 'landlord_note.redacted', row.id, how);
   return true;
 }
 

@@ -501,6 +501,19 @@ covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.t
 To look at the desk with a believable morning on it, run the preview API from
 `tools/e2e/morning-server.ts` in place of `tools/e2e/server.ts` (same ports and web harness).
 
+## Ben's landlords
+
+**Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
+Ben last spoke to them and whether to ring them now, those due first. **Add landlord** takes a name, a
+mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
+homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
+repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
+own form, texted or only shown. Changes need `landlords.manage`.
+
+The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
+sign-in. It shows their homes, with only the end of each tenant's number, and adds more. Moving a
+tenant out is Ben's.
+
 ## Ben's call facts
 
 There is no calls pop-up on the desk. A call rings Ben's phone and is answered there; a live call shows
@@ -527,6 +540,7 @@ scoping sequence.
 | `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
 | `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
 | `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
+| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`), also outside the shell, and the home forms      |
 
 Three rules hold it together:
 

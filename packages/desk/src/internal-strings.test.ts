@@ -615,6 +615,14 @@ describe('the census: the set is exactly what the provenance tables say', () => 
         evidenceId: x('Request.evidence'),
       },
     ],
+    homes: [
+      {
+        propertyId: x('CaseFile.homes.propertyId'),
+        address: '14 Test Road, Beeston, NG9 2AB',
+        postcode: 'NG9 2AB',
+        repairs: [],
+      },
+    ],
     briefCompletedAt: x('CaseFile.briefCompletedAt'),
     scopeReviewTurnId: x('CaseFile.scopeReviewTurnId'),
     requoteAskedTurnId: x('CaseFile.requoteAskedTurnId'),

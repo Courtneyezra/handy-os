@@ -38,6 +38,10 @@ export type Channel = (typeof CHANNELS)[number];
 export const MEMBERSHIP_ROLES = ['owner', 'staff', 'tenant', 'landlord_agent'] as const;
 export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
 
+/** A landlord lets their own homes; a manager looks after homes for one or several owners. */
+export const LANDLORD_KINDS = ['landlord', 'manager'] as const;
+export type LandlordKind = (typeof LANDLORD_KINDS)[number];
+
 export const OBJECTIVE_STATUSES = ['open', 'in_progress', 'done', 'cancelled'] as const;
 export type ObjectiveStatus = (typeof OBJECTIVE_STATUSES)[number];
 

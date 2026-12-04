@@ -135,6 +135,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   `quote_ready_link`. `quote_ready_picks_v2`, whose words offered the price, was approved as
   marketing and is no longer a purpose in code. Nor is `quote_ready_picks_v1`, so the setter refuses
   a map that names either.
+- `tenant_welcome_v1` (a new tenant's welcome) is not in the map above. Until Meta approves it and it is
+  added, tenants' welcomes wait and none is lost.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as

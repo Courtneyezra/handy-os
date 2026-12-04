@@ -88,6 +88,7 @@ import {
   LEAD_STATES,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
+  LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
   MASKED_SESSION_STATES,
@@ -435,6 +436,92 @@ export const properties = pgTable(
       [parties.businessId, parties.id],
     ),
     unique('properties_dedupe_key').on(t.businessId, t.dedupeKey),
+  ],
+);
+
+// ---------------------------------------------------------------- landlords and their tenants
+
+/**
+ * A landlord or property manager Ben keeps. Their homes are the properties that name them: as
+ * manager, or as owner where nobody manages it for them.
+ */
+export const landlords = pgTable(
+  'landlords',
+  {
+    id: id(),
+    businessId: businessId(),
+    partyId: uuid('party_id').notNull(),
+    kind: text('kind', { enum: LANDLORD_KINDS }).notNull(),
+    /** The sha256 of the live link to their own form, hex. Never the token itself. */
+    linkTokenHash: text('link_token_hash'),
+    linkExpiresAt: at('link_expires_at'),
+    addedBy: text('added_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlords_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    unique('landlords_party_key').on(t.businessId, t.partyId),
+    unique('landlords_link_token_key').on(t.businessId, t.linkTokenHash),
+    oneOf('landlords_kind_check', t.kind, LANDLORD_KINDS),
+    isActor('landlords_added_by_check', t.addedBy),
+    check('landlords_link_check', sql`(${t.linkTokenHash} is null) = (${t.linkExpiresAt} is null)`),
+  ],
+);
+
+export const landlordNotes = pgTable(
+  'landlord_notes',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    body: text('body').notNull(),
+    /** Whether Ben spoke to them: what "who to ring next" counts from. */
+    spoke: boolean('spoke').notNull(),
+    notedBy: text('noted_by').notNull(),
+    notedAt: at('noted_at').notNull().defaultNow(),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_notes_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    isActor('landlord_notes_noted_by_check', t.notedBy),
+  ],
+);
+
+/** One person living in one of a landlord's homes. Moving out ends the row; it is never removed. */
+export const tenancies = pgTable(
+  'tenancies',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    tenantPartyId: uuid('tenant_party_id').notNull(),
+    /**
+     * The name they were added under. A number somebody already holds keeps that person's own name,
+     * so this is what the landlord and Ben see for this home.
+     */
+    givenName: text('given_name').notNull(),
+    startedAt: at('started_at').notNull().defaultNow(),
+    addedBy: text('added_by').notNull(),
+    endedAt: at('ended_at'),
+    endedBy: text('ended_by'),
+    welcomedAt: at('welcomed_at'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('tenancies_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('tenancies_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('tenancies_tenant_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    uniqueIndex('tenancies_live_key')
+      .on(t.businessId, t.propertyId, t.tenantPartyId)
+      .where(sql`${t.endedAt} is null`),
+    index('tenancies_tenant_idx').on(t.businessId, t.tenantPartyId),
+    isActor('tenancies_added_by_check', t.addedBy),
+    isActor('tenancies_ended_by_check', t.endedBy),
+    check('tenancies_ended_check', sql`(${t.endedAt} is null) = (${t.endedBy} is null)`),
   ],
 );
 

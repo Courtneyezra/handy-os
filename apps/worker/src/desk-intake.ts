@@ -82,6 +82,7 @@ import {
   scopeReadPending,
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
+  noteTenantHome,
   appendTurn,
   approverFor,
   holdItem,
@@ -128,7 +129,7 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
-import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
+import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
@@ -469,7 +470,10 @@ async function readInboundTurn(
     await deps.claim?.assertCurrent(scope);
     if (!(await burstReady(scope)))
       return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
-    return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
+    const out = await prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
+    if (out.go && (await noteTenantHome(scope, out.held, { by: DESK_INTAKE, now: now() })))
+      out.held = await saveCaseFile(scope, out.held, { by: DESK_INTAKE, now: now() });
+    return out;
   });
   if (!prepared.go) {
     if (prepared.routerReply && deps.routerReply)
@@ -1562,13 +1566,14 @@ async function routeOrHold(
 
 /**
  * Who wrote in, as the desk's record names them. Staff and handymen are asked of `can`, never read
- * from a role's name; anyone else is a customer, known once a job of theirs has been quoted or invoiced.
+ * from a role's name; a person with a live tenancy is a tenant; anyone else is a customer, known once
+ * a job of theirs has been quoted or invoiced.
  */
-/** Who the party is to the desk: staff, a handyman, a customer who has had a quote, or someone new. */
 export async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
   const principal = await loadPrincipal(scope, partyId);
   if (principal && can(principal, 'desk.view_all')) return 'internal';
   if (principal && can(principal, 'offers.respond')) return 'contractor';
+  if ((await liveTenanciesOf(scope, partyId)).length) return 'tenant';
   return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
 }
 

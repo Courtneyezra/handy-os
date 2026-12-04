@@ -102,10 +102,11 @@ These are the choices from the prototype review. The variants that were not chos
 
 ### Out of scope for this design
 
-- A landlord, tenant or letting-agent portal. Those people come in a later phase. No V1 screen is built
-  for them. A property's finished work still has to stay recorded on the property, and a screen must
-  not assume that the person who asks, the person who approves, the person who pays and the person who
-  lets the handyman in are always the same person.
+- A landlord, tenant or letting-agent portal. Those people come in a later phase. No V1 screen was drawn
+  for them ([what has been built since](docs/personas.md#landlords-and-tenants)). A property's finished
+  work still has to stay recorded on the property, and a screen must not assume that the person who asks,
+  the person who approves, the person who pays and the person who lets the handyman in are always the
+  same person.
 - Multi-trade planning, a task graph, and a materials-ordering loop.
 - The mature contractor build: accreditation gates, team jobs, staged payments, and payout machinery
   beyond V1 manual bank transfers (see [the money guide](packages/money/README.md#not-built)). The light recruit pipeline and the light photo check are in V1.
@@ -263,7 +264,8 @@ An investor or partner has no screen. They see a summary of the founder's number
 to be traceable to the jobs behind it.
 
 A landlord, a tenant and a letting agent have no V1 screen. The constraints in the persona playbook
-still bind every screen designed now.
+still bind every screen designed now. [What has been built for them since](docs/personas.md#landlords-and-tenants)
+is not drawn here.
 
 ## 3. Screen inventory
 
@@ -1340,7 +1342,8 @@ away when those arrive.
 Phase 4 adds multi-trade jobs that depend on each other. A job with two lines, like the sample, is
 still one visit in V1.
 
-Phase 5 adds landlords and property managers. Until then, finished work is recorded on the property,
+Phase 5 adds landlords and property managers, one change at a time. Built so far:
+[homes and tenants](docs/personas.md#landlords-and-tenants). Finished work is recorded on the property,
 and no screen assumes one person is always the asker, the approver, the payer and the person at home.
 
 ## 6. Open product questions

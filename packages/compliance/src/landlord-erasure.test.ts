@@ -1,0 +1,116 @@
+/**
+ * Erasing a landlord or a tenant. The intent is change 1 of the approved landlord plan (homes) under
+ * the standing erasure rule: a verified request removes what identifies the person, ends what hangs
+ * on them and keeps the record. An embedded Postgres; everyone here is invented, on Ofcom's drama
+ * numbers.
+ */
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  addHome,
+  addLandlord,
+  issueLandlordLink,
+  landlordOfLink,
+  liveTenanciesOf,
+  noteLandlord,
+  partyForTypedPhone,
+} from '@handy-os/identity';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eraseParty } from './erasure';
+
+const writing = { by: systemActor('test'), createdFrom: 'staff' as const };
+const now = new Date('2026-10-20T10:00:00Z');
+const files = { delete: async () => {} };
+
+let t: TestDatabase;
+let business: SeededBusiness;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterAll(() => t.close());
+
+/** A landlord with one home, one tenant, a note of Ben's and a live link. */
+async function aLetHome(n: number) {
+  const tenant = { name: `Odalys Brankworth${n}`, phone: `+44770090093${n}` };
+  return withBusiness(t.db, business, async (scope) => {
+    const landlord = await addLandlord(scope, {
+      ...writing,
+      name: `Peregrine Ashcombe${n}`,
+      phone: `+44770090094${n}`,
+      kind: 'landlord',
+    });
+    await addHome(scope, {
+      ...writing,
+      landlordId: landlord.landlordId,
+      address: `${n} Test Road, Beeston, NG9 2AB`,
+      tenants: [tenant],
+    });
+    await noteLandlord(scope, {
+      landlordId: landlord.landlordId,
+      text: `Peregrine${n} prefers mornings`,
+      spoke: true,
+      by: writing.by,
+    });
+    const { token } = await issueLandlordLink(scope, {
+      landlordId: landlord.landlordId,
+      by: writing.by,
+      now,
+    });
+    const { partyId } = await partyForTypedPhone(scope, { ...writing, ...tenant });
+    return { ...landlord, tenantPartyId: partyId, token };
+  });
+}
+
+const erase = (partyId: string) =>
+  eraseParty(
+    t.db,
+    business,
+    { partyId, verifiedBy: 'call_back', by: partyActor(business.parties.operator), now },
+    { files },
+  );
+
+const rows = <T extends Record<string, unknown>>(sql: string, id: string) => t.admin<T>(sql, [id]);
+
+describe('erasing from a let home', () => {
+  it('ends a tenant’s tenancy and takes the name they were added under off it', async () => {
+    const home = await aLetHome(1);
+
+    expect(await erase(home.tenantPartyId)).toMatchObject({ outcome: 'erased', redacted: { tenancies: 1 } });
+
+    expect(await withBusiness(t.db, business, (scope) => liveTenanciesOf(scope, home.tenantPartyId))).toEqual(
+      [],
+    );
+    const [tenancy] = await rows<{ given_name: string }>(
+      'select given_name from tenancies where tenant_party_id = $1',
+      home.tenantPartyId,
+    );
+    expect(tenancy!.given_name).not.toContain('Odalys');
+    // The landlord is somebody else: their link and Ben's note stay.
+    expect(
+      await withBusiness(t.db, business, (scope) => landlordOfLink(scope, home.token, now)),
+    ).toMatchObject({ id: home.landlordId });
+  });
+
+  it('stops an erased landlord’s link, removes Ben’s words about them and ends their tenancies', async () => {
+    const home = await aLetHome(2);
+
+    expect(await erase(home.partyId)).toMatchObject({ outcome: 'erased', redacted: { landlord_notes: 1 } });
+
+    expect(await withBusiness(t.db, business, (scope) => landlordOfLink(scope, home.token, now))).toBeNull();
+    const [note] = await rows<{ body: string }>(
+      'select body from landlord_notes where landlord_id = $1',
+      home.landlordId,
+    );
+    expect(note!.body).not.toContain('mornings');
+    expect(await withBusiness(t.db, business, (scope) => liveTenanciesOf(scope, home.tenantPartyId))).toEqual(
+      [],
+    );
+  });
+});

@@ -14,6 +14,7 @@ import {
   loadCaseFile,
   caseFileOfJob,
   amendTurn,
+  noteTenantHome,
   openEnquiryJob,
   recordFact,
   saveCaseFile,
@@ -267,6 +268,8 @@ export async function callFile(
       idempotencyKey: `bridge.noted:${bridge.id}:enquiry`,
     });
   }
+  if (await noteTenantHome(scope, held, { by: ACTOR, now: bridge.occurredAt }))
+    held = await saveCaseFile(scope, held, { by: ACTOR });
   return { ...held, callTurnId: turn.id };
 }
 
