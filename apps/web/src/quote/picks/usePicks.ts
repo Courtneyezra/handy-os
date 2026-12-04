@@ -6,26 +6,32 @@
  * booked job. The hook reads and decides nothing; every figure is the API's.
  */
 import { useQuery } from '@tanstack/react-query';
-import type { QuoteBookInstantRequest, QuoteCheckoutRequest } from '@handy-os/contracts';
+import type { QuoteBookInstantRequest, QuoteCheckoutRequest, QuotePicksView } from '@handy-os/contracts';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { modelOf, type PicksModel } from './model';
 
 export const PICKS_QUERY_KEY = ['quote-picks'] as const;
 export const PICKS_POLL_MS = 30_000;
 
+/** The one read of the customer-picks view, which the page and the ask of an earlier time share. */
+export const picksQuery = (client: QuoteClient) => ({
+  queryKey: PICKS_QUERY_KEY,
+  queryFn: () => client.picks!(),
+  // A page served by an API without the picks model simply has none.
+  enabled: Boolean(client.picks),
+  retry: (failures: number, error: Error) =>
+    !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
+  // A price a person approved, or a job a handyman holds, is asked again only while an ask is running.
+  refetchInterval: (query: { state: { data?: QuotePicksView | undefined } }) =>
+    query.state.data && (!query.state.data.held || query.state.data.earlier) ? PICKS_POLL_MS : false,
+});
+
 /** The customer-picks page; null when the link has none; undefined until the first read has answered. */
 export function usePicks(client: QuoteClient): PicksModel | null | undefined {
   const read = useQuery({
-    queryKey: PICKS_QUERY_KEY,
-    queryFn: async () => {
-      const view = await client.picks!();
-      // A price a person approved, or a job a handyman holds, is the ordinary quote page.
-      return view.held ? null : modelOf(view);
-    },
-    // A page served by an API without the picks model simply has none.
-    enabled: Boolean(client.picks),
-    retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
-    refetchInterval: (query) => (query.state.data ? PICKS_POLL_MS : false),
+    ...picksQuery(client),
+    // A price a person approved, or a job a handyman holds, is the ordinary quote page.
+    select: (view) => (view.held ? null : modelOf(view)),
   });
   if (!client.picks) return null;
   if (read.isPending) return undefined;

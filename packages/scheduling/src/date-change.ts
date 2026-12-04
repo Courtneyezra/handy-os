@@ -339,3 +339,127 @@ export async function confirmDateChange(
   );
   return { moved: true, feePence, bookingId: current.id };
 }
+
+/**
+ * Holds one day's free time in a handyman's diary for a job until `until`, beside whatever place the
+ * job already has, while its customer decides whether to take it. The hold counts against the diary
+ * like any other until it is released or runs out.
+ */
+export async function holdEarlierTime(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    contractorPartyId: string;
+    day: string;
+    slot: SlotType;
+    minutes: number;
+    until: Date;
+    by: Actor;
+  },
+  now: Date,
+): Promise<{ bookingId: string }> {
+  const { jobId, contractorPartyId, day, slot, minutes } = input;
+  if (!isDay(day) || minutes > SLOT_CAPACITY_MIN.am !== (slot === 'full_day'))
+    throw new SlotUnavailableError(day, slot);
+  await lockDiary(scope, contractorPartyId);
+  const capacities = await capacityOverDays(scope, { contractorPartyId, from: day, days: 1 }, now);
+  if (!daysFor(capacities, slot, minutes)) throw new SlotUnavailableError(day, slot);
+  const id = randomUUID();
+  await scope.tx.insert(bookings).values({
+    id,
+    businessId: scope.businessId,
+    jobId,
+    contractorPartyId,
+    status: 'held',
+    offerHold: true,
+    slot,
+    days: [day],
+    firstDay: day,
+    lastDay: day,
+    minutes,
+    heldBy: input.by,
+    heldAt: now,
+    holdExpiresAt: input.until,
+    startsAt: bookedStart(day, slot, capacities[0]?.window),
+  });
+  await appendEvent(scope, {
+    type: 'booking.held',
+    actor: input.by,
+    subjectId: id,
+    payload: { contractorPartyId, day, slot, days: 1, holdExpiresAt: input.until.toISOString() },
+    idempotencyKey: `booking.held:${id}`,
+    occurredAt: now,
+    jobId,
+    partyId: contractorPartyId,
+  });
+  return { bookingId: id };
+}
+
+/**
+ * Moves a confirmed booking to an earlier time held for it, which its customer has said yes to: the old
+ * place is released with the move. No late fee, since the time was offered to them.
+ */
+export async function moveToEarlierTime(
+  scope: BusinessScope,
+  input: { jobId: string; holdId: string; by: Actor },
+  now: Date,
+): Promise<void> {
+  const standing = await bookedJob(scope, input.jobId);
+  await lockDiary(scope, standing.contractorPartyId);
+  const current = await lockedBooking(scope, standing.id);
+  const held = await lockedBooking(scope, input.holdId);
+  if (
+    current.moveKind !== null ||
+    held.status !== 'held' ||
+    held.holdExpiresAt <= now ||
+    held.jobId !== current.jobId ||
+    held.contractorPartyId !== current.contractorPartyId ||
+    held.minutes !== current.minutes ||
+    held.firstDay >= current.firstDay
+  )
+    throw new SlotUnavailableError(held.firstDay, held.slot);
+  await release(scope, held, 'replaced', input.by, now);
+  const capacities = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId: current.contractorPartyId,
+      from: held.firstDay,
+      days: 1,
+      ignoreBookingId: current.id,
+    },
+    now,
+  );
+  if (!daysFor(capacities, held.slot, held.minutes)) throw new SlotUnavailableError(held.firstDay, held.slot);
+  // A date the customer was part way through choosing for themselves is overtaken.
+  const choosing = await scope.tx
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.changeOfBookingId, current.id),
+        eq(bookings.status, 'held'),
+      ),
+    );
+  for (const change of choosing) await release(scope, change, 'replaced', input.by, now);
+  await scope.tx
+    .update(bookings)
+    .set({
+      days: held.days,
+      firstDay: held.firstDay,
+      lastDay: held.lastDay,
+      slot: held.slot,
+      startsAt: held.startsAt,
+    })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, current.id)));
+  await appendEvent(scope, {
+    type: 'booking.moved',
+    actor: input.by,
+    subjectId: current.id,
+    payload: { day: held.firstDay, slot: held.slot, days: 1, minutes: held.minutes },
+    idempotencyKey: `booking.moved:${current.id}:${held.id}`,
+    occurredAt: now,
+    jobId: current.jobId,
+    partyId: current.contractorPartyId,
+  });
+}

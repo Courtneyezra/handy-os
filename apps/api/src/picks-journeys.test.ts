@@ -82,11 +82,13 @@ import {
   choosePicksAlerts,
   closeInstantCheckout,
   dropClaim,
+  lapseGap,
   lapseOffer,
   memoryObjectStore,
   postJobToFeed,
   runDayMove,
   raiseIfNothingToBook,
+  sendGapAsk,
   setHandBackMinutes,
   vetHandyman,
 } from '@handy-os/orchestration';
@@ -337,6 +339,12 @@ function picksDoor(
           case 'picks.flex_due':
             await scoped((scope) => bookUnpickedFlexible(scope, p.claimId!, now));
             break;
+          case 'picks.gap_ask':
+            await sendGapAsk(t.db, business, p.offerId!, { providers, now: () => now, webBaseUrl: WEB });
+            break;
+          case 'picks.gap_lapse':
+            await scoped((scope) => lapseGap(scope, p.offerId!, now));
+            break;
           case 'picks.offer_lapse':
             await scoped((scope) => lapseOffer(scope, p.offerId!, now));
             break;
@@ -367,15 +375,15 @@ function picksDoor(
             await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
             break;
           case 'handyman.notify':
-            if (p.kind !== 'booked') break;
+            if (p.kind !== 'booked' && p.kind !== 'gap_booked' && p.kind !== 'gap_kept') break;
             await notifyHandyman(
               t.db,
               business,
               {
                 jobId: p.jobId!,
                 contractorPartyId: p.contractorPartyId!,
-                kind: 'booked',
-                idempotencyKey: `handyman.booked:${p.subjectId}`,
+                kind: p.kind,
+                idempotencyKey: `handyman.${p.kind}:${p.subjectId}`,
               },
               { providers, now: () => now },
             );
@@ -2528,6 +2536,160 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([expect.objectContaining({ status: 'confirmed' })]);
       expect((await claimsOf(job.jobId)).filter((claim) => claim.status === 'claimed')).toHaveLength(1);
     }, 300_000);
+
+    // The accepted plan's part 5: within 48 hours a handyman may offer a free time to a flexible
+    // customer, who has two hours to say yes, is asked only between 8am and 8pm and once a day, and
+    // nothing moves without that yes.
+    describe('a free time inside 48 hours', () => {
+      /** Her booking is made on Monday 23 November at 17:00: these start within two days of it. */
+      const SOON = ['2026-11-24', '2026-11-25'];
+      /** A later day he picks, so there is an earlier one to offer her. */
+      const LATER = '2026-12-02';
+      const offer = async (job: Job, name: string, time: { day: string; slot: string }) => {
+        const response = await job.app.request(
+          `${API}${API_ROUTES.feedOfferGap.path.replace(':postId', (await job.feedPost(name)).post!.id)}`,
+          {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${name}`,
+              [BUSINESS_HEADER]: business.businessId,
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ day: time.day, slot: time.slot }),
+          },
+        );
+        return [response.status, ((await response.json()) as { error?: string }).error ?? null];
+      };
+      const answer = async (job: Job, offerId: string, take: boolean) => {
+        const response = await job.publicPost(job.quotePath('earlier'), { offerId, take });
+        return [response.status, ((await response.json()) as { error?: string }).error ?? null];
+      };
+      const gapFor = async (job: Job, name: string) => (await offeredTo(job, name)).gap ?? null;
+      const firstGap = async (job: Job, name: string) => (await gapFor(job, name))!.times[0]!;
+      /** Dev has picked a later day for her, and she has been told it. */
+      const pickedLater = async () => {
+        const job = await paidFlexibly();
+        expect(await take(job, 'Dev', LATER)).toBe(200);
+        await job.runQueue();
+        const [booked] = await placesOf(job.jobId);
+        return { job, booked: booked! };
+      };
+      /** He offers the first free time and she is sent the ask. */
+      const asks = async (job: Job) => {
+        const time = await firstGap(job, 'Dev');
+        const told = job.toHer().length;
+        expect(await offer(job, 'Dev', time)).toEqual([200, null]);
+        await job.runQueue();
+        return { time, sent: job.toHer().slice(told), earlier: (await picksPage(job)).earlier! };
+      };
+
+      it('asks her about it and, on her yes, books the job there and frees the held day', async () => {
+        const job = await paidFlexibly();
+        const [held] = await placesOf(job.jobId);
+        const offered = (await gapFor(job, 'Dev'))!.times;
+        expect(offered.filter((time) => !SOON.includes(time.day))).toEqual([]);
+
+        const { time, sent, earlier } = await asks(job);
+
+        expect(sent).toEqual([expect.stringContaining('say yes here by 7pm today')]);
+        expect(earlier).toMatchObject({
+          handymanFirstName: 'Dev',
+          day: time.day,
+          slot: time.slot,
+          answerBy: '2026-11-23T19:00:00.000Z',
+        });
+        // Until she says yes nothing has moved, and no other handyman may ask her meanwhile.
+        expect(await placesOf(job.jobId)).toEqual([held]);
+        expect(await gapFor(job, 'Tariq')).toBeNull();
+        wait(60);
+
+        expect(await answer(job, earlier.offerId, true)).toEqual([200, null]);
+        await job.runQueue();
+
+        expect(await placesOf(job.jobId)).toEqual([
+          expect.objectContaining({ who: 'Dev', status: 'confirmed', day: time.day, slot: time.slot }),
+        ]);
+        expect((await picksPage(job)).earlier).toBeNull();
+        expect(job.toHandyman('Dev').join('\n')).toContain('Your customer took the earlier time.');
+        // The day that was held is another job's to take.
+        await takeDay(job.handymanId(held!.who), held!.day);
+      }, 300_000);
+
+      it('moves a booked job earlier on her yes and gives the old day back', async () => {
+        const { job } = await pickedLater();
+        const { time, sent, earlier } = await asks(job);
+        expect(sent).toEqual([expect.stringContaining('say yes here by 7pm today')]);
+
+        expect(await answer(job, earlier.offerId, true)).toEqual([200, null]);
+        await job.runQueue();
+
+        expect(await placesOf(job.jobId)).toEqual([
+          expect.objectContaining({ who: 'Dev', status: 'confirmed', day: time.day, slot: time.slot }),
+        ]);
+        expect((await picksPage(job)).booked).toMatchObject({ day: time.day });
+        await takeDay(job.handymanId('Dev'), LATER);
+      }, 300_000);
+
+      it('leaves the booking as it was on a no, frees the free time and asks no more that day', async () => {
+        const { job, booked } = await pickedLater();
+        const { time, earlier } = await asks(job);
+
+        expect(await answer(job, earlier.offerId, false)).toEqual([200, null]);
+        await job.runQueue();
+
+        expect(await placesOf(job.jobId)).toEqual([booked]);
+        expect(job.toHandyman('Dev').join('\n')).toContain('Your customer has not taken the earlier time');
+        expect(await gapFor(job, 'Dev')).toBeNull();
+        expect(await offer(job, 'Dev', time)).toEqual([409, 'asked_today']);
+        // Ten the next morning.
+        wait(17 * 60);
+        expect((await gapFor(job, 'Dev'))!.times.length).toBeGreaterThan(0);
+        await takeDay(job.handymanId('Dev'), time.day);
+      }, 300_000);
+
+      it('leaves the booking as it was when she says nothing for two hours, and a late yes moves nothing', async () => {
+        const { job, booked } = await pickedLater();
+        const { time, earlier } = await asks(job);
+        wait(121);
+
+        expect(await answer(job, earlier.offerId, true)).toEqual([409, 'earlier_gone']);
+        await job.runQueue();
+
+        expect(await placesOf(job.jobId)).toEqual([booked]);
+        expect((await picksPage(job)).earlier).toBeNull();
+        expect(job.toHandyman('Dev').join('\n')).toContain('Your customer has not taken the earlier time');
+        await takeDay(job.handymanId('Dev'), time.day);
+      }, 300_000);
+
+      it.each([
+        ['at 7.59pm', '2026-11-23T19:59:00Z', true],
+        ['at 8pm', '2026-11-23T20:00:00Z', false],
+        ['at 7.59am', '2026-11-24T07:59:00Z', false],
+        ['at 8am', '2026-11-24T08:00:00Z', true],
+      ])(
+        'asks her only between 8am and 8pm: %s',
+        async (_when, at, open) => {
+          const { job, booked } = await pickedLater();
+          const time = await firstGap(job, 'Dev');
+          vi.setSystemTime(new Date(at));
+          // The morning's own free times, whatever the evening's were.
+          const now = (await gapFor(job, 'Dev'))?.times[0];
+
+          expect(Boolean(now)).toBe(open);
+          expect(await offer(job, 'Dev', now ?? time)).toEqual(open ? [200, null] : [409, 'outside_hours']);
+          expect(await placesOf(job.jobId)).toEqual([booked]);
+        },
+        300_000,
+      );
+
+      it('refuses a time that starts more than 48 hours away', async () => {
+        const { job, booked } = await pickedLater();
+
+        expect(await offer(job, 'Dev', { day: '2026-11-26', slot: 'am' })).toEqual([422, 'day_unavailable']);
+        expect(await placesOf(job.jobId)).toEqual([booked]);
+        expect((await picksPage(job)).earlier).toBeNull();
+      }, 300_000);
+    });
 
     it('keeps a day held when the holder takes that day off', async () => {
       const job = await paidFlexibly();

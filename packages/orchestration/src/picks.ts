@@ -22,6 +22,9 @@
  *                 If nobody has `FLEXIBLE_BOOK_HOLDER_DAYS` before the held day (`picks.flex_due`),
  *                 the holder is booked for it with his time to hand it back. From the day it has,
  *                 it is an ordinary booked job: a drop reposts it on that day.
+ *   GAPS          a handyman with a free time that starts within `GAP_NOTICE_HOURS` may ask a flexible
+ *                 booking's customer whether they want it (`./gaps`); only their yes moves it.
+ *                 Anything else that changes the claim's holder or status voids the ask (`setClaim`).
  *   DROPS         a job handed back in his time goes back up with no bar. Otherwise a job given back
  *                 inside 48 hours of its start bars him from claiming for a week; it goes back up
  *                 as urgent and Ben is alerted.
@@ -107,6 +110,7 @@ import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, pickableDays } from './flexible';
+import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
 
@@ -229,7 +233,7 @@ export async function barredUntil(scope: BusinessScope, partyId: string, now: Da
 
 // ---------------------------------------------------------------- reading a job's state
 
-async function lockJob(scope: BusinessScope, jobId: string) {
+export async function lockJob(scope: BusinessScope, jobId: string) {
   if (!isUuid(jobId)) throw new PicksRefusal('closed');
   // FOR UPDATE would also refuse the share lock an event naming the job takes on it, and moving a job
   // to another handyman reaches here holding the customer's row: a send settling on the job, waiting
@@ -247,7 +251,7 @@ async function lockJob(scope: BusinessScope, jobId: string) {
   return job ?? null;
 }
 
-async function leadOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+export async function leadOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [lead] = await scope.tx
     .select({ partyId: assignments.contractorPartyId })
     .from(assignments)
@@ -262,7 +266,7 @@ async function leadOf(scope: BusinessScope, jobId: string): Promise<string | nul
   return lead?.partyId ?? null;
 }
 
-async function liveClaimOf(scope: BusinessScope, jobId: string) {
+export async function liveClaimOf(scope: BusinessScope, jobId: string) {
   const [claim] = await scope.tx
     .select()
     .from(jobClaims)
@@ -920,7 +924,8 @@ export async function attachClaimCheckout(
 
 type ClaimRow = typeof jobClaims.$inferSelect;
 
-async function setClaim(
+/** The one writer of a claim already made. */
+export async function setClaim(
   scope: BusinessScope,
   claim: ClaimRow,
   change: Partial<typeof jobClaims.$inferInsert>,
@@ -928,6 +933,8 @@ async function setClaim(
   now: Date,
 ): Promise<ClaimRow> {
   const next = { ...claim, ...change } as ClaimRow;
+  // An earlier time asked of this claim's customer no longer stands once the job changes hands or ends.
+  if ('status' in change || 'contractorPartyId' in change) await voidGapOffer(scope, claim.jobId, by, now);
   await scope.tx
     .update(jobClaims)
     .set(change)
@@ -1296,30 +1303,51 @@ export async function claimJob(
   } else if (input.day !== undefined && input.day !== claim.day) {
     throw new PicksRefusal('day_unavailable');
   }
-  let bookingId: string;
-  // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
-  const standing = await loadJobBooking(scope, input.jobId);
   try {
-    bookingId = await bookPaidDay(
+    const bookingId = await takeClaim(
       scope,
-      { claim: { ...claim, ...picked }, contractorPartyId: input.contractorPartyId, by },
+      job,
+      claim,
+      { contractorPartyId: input.contractorPartyId, picked, by },
       now,
     );
+    return { claimId: claim.id, bookingId };
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
   }
+}
+
+/**
+ * Books an open claim to a handyman the caller has found may take it, on its day or the `picked` one:
+ * they lead the job, the claim is theirs and the job is scheduled. `SlotUnavailableError` when their
+ * diary cannot take it.
+ */
+export async function takeClaim(
+  scope: BusinessScope,
+  job: { stage: string },
+  claim: ClaimRow,
+  input: { contractorPartyId: string; picked: { day: string; slot: DiarySlot } | null; by: Actor },
+  now: Date,
+): Promise<string> {
+  const { contractorPartyId, picked, by } = input;
+  const { jobId } = claim;
+  // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
+  const standing = await loadJobBooking(scope, jobId);
+  const bookingId = await bookPaidDay(scope, { claim: { ...claim, ...picked }, contractorPartyId, by }, now);
   // The customer hears his name once: from the booking's confirmation when this claim books her day,
   // otherwise from the notice for any handyman taking her job (ruling 276).
-  await assignLead(scope, { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by }, now, {
+  await assignLead(scope, { jobId, contractorPartyId, by }, now, {
     tellCustomer: standing?.status === 'confirmed',
+    // Booked by someone else's yes, they are told by the notice that says so.
+    tellHandyman: by === partyActor(contractorPartyId),
   });
   await setClaim(
     scope,
     claim,
     {
       status: 'claimed',
-      contractorPartyId: input.contractorPartyId,
+      contractorPartyId,
       claimedAt: now,
       bookingId,
       ...(picked ? { ...picked, pickedAt: now } : {}),
@@ -1329,13 +1357,13 @@ export async function claimJob(
   );
   if (job.stage !== 'scheduled')
     await transitionJobStage(scope, {
-      jobId: input.jobId,
+      jobId,
       to: 'scheduled',
       by,
       evidence: `booking:${bookingId}`,
       at: now,
     });
-  return { claimId: claim.id, bookingId };
+  return bookingId;
 }
 
 /**
@@ -1593,6 +1621,12 @@ export async function feedPicksOf(
     why = 'taken';
   }
 
+  // An earlier time: for a flexible job they may take, or one booked to them for a later day.
+  const gap =
+    claim && ((claimable && eligible && !bar) || yourClaim)
+      ? await gapViewFor(scope, claim, reader.partyId, now)
+      : null;
+
   const paid = !!claim && claim.status !== 'awaiting_payment';
   // A flexible job nobody has taken has no day yet, only a place held for it.
   const dated = paid && !(claim.flexThrough && claim.status === 'open');
@@ -1607,6 +1641,7 @@ export async function feedPicksOf(
     day: dated ? claim.day : null,
     slot: dated ? claim.slot : null,
     flexible,
+    gap,
     // At cost, whatever the job's state: never what the customer pays for them.
     materials: {
       lines: guide.materials,
@@ -1741,6 +1776,7 @@ export async function quotePicksView(
   const instantPrice = handyVersionView ? await instantFastTrackPrice(scope, handyVersionView) : null;
 
   return {
+    earlier: await earlierTimeOf(scope, jobId, now),
     // A person approved this price, or a handyman holds the job: the page is the ordinary quote page.
     held: Boolean(lead) || (handyVersion?.approvedBy != null && handyVersion.approvedBy !== PICKS_APPROVER),
     mode: instant ? 'instant' : 'guide',
@@ -1759,6 +1795,27 @@ export async function quotePicksView(
         : null,
     guide: instant ? null : { lowPence: guide.lowPence, highPence: guide.highPence },
     booked,
+  };
+}
+
+/** The earlier time a handyman has asked this job's customer about, while they can still take it. */
+async function earlierTimeOf(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<QuotePicksView['earlier']> {
+  const asked = await pendingGapOf(scope, jobId);
+  if (!asked || asked.expiresAt <= now) return null;
+  const [handyman] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, asked.contractorPartyId)));
+  return {
+    offerId: asked.id,
+    handymanFirstName: greetingFirstName(handyman?.name) ?? 'Your handyman',
+    day: asked.day,
+    slot: asked.slot,
+    answerBy: asked.expiresAt.toISOString(),
   };
 }
 

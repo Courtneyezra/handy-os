@@ -55,6 +55,8 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   day_unavailable  his diary cannot take the job that day
  *   closed           the job is not up to claim
  *   not_yours        a drop of a job he does not hold
+ *   asked_today      the customer has already been asked about an earlier time today
+ *   outside_hours    customers are asked about an earlier time only in the day
  */
 export const PICKS_HANDYMAN_REFUSALS = [
   'not_eligible',
@@ -63,6 +65,8 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'day_unavailable',
   'closed',
   'not_yours',
+  'asked_today',
+  'outside_hours',
 ] as const;
 export type PicksHandymanRefusal = (typeof PICKS_HANDYMAN_REFUSALS)[number];
 
@@ -164,6 +168,18 @@ export const FeedPicksView = z.object({
     .nullable(),
   /** He is barred from claiming until then. Null when he is free to. */
   barredUntil: at.nullable(),
+  /**
+   * Short-notice gaps on a flexible job, his to offer it: the free times of his that start soon, best
+   * first, or the one he has asked about and when the customer must answer by. Null or absent with
+   * neither.
+   */
+  gap: z
+    .object({
+      times: z.array(z.object({ day, slot, near: z.boolean() })),
+      asked: z.object({ day, slot, answerBy: at }).nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type FeedPicksView = z.infer<typeof FeedPicksView>;
 
@@ -238,6 +254,15 @@ export const QuotePicksView = z.object({
       handyman: z.object({ firstName: z.string() }).nullable(),
     })
     .nullable(),
+  /**
+   * An earlier time a handyman has offered a flexible booking, waiting for an answer until
+   * `answerBy`. Nothing changes unless it is taken. Null or absent with none. Shown whether or not
+   * the page is `held`.
+   */
+  earlier: z
+    .object({ offerId: id, handymanFirstName: z.string(), day, slot, answerBy: at })
+    .nullable()
+    .optional(),
 });
 export type QuotePicksView = z.infer<typeof QuotePicksView>;
 
@@ -287,6 +312,10 @@ export const PICKS_BOOK_REFUSALS = [
 ] as const;
 export type PicksBookRefusal = (typeof PICKS_BOOK_REFUSALS)[number];
 
+/** The answer to an earlier time: `take` it, or keep things as they are. */
+export const QuoteEarlierAnswer = z.strictObject({ offerId: id, take: z.boolean() });
+export type QuoteEarlierAnswer = z.infer<typeof QuoteEarlierAnswer>;
+
 /** The price page's picks routes. `:token` is the quote link's token. */
 export const PICKS_QUOTE_PAGE_ROUTES = {
   /**
@@ -298,6 +327,11 @@ export const PICKS_QUOTE_PAGE_ROUTES = {
   picks: '/public/v1/quotes/:token/picks',
   /** POST a `QuoteBookInstantRequest`: book Handy's price as the first available handyman. Answers a checkout started. */
   bookInstant: '/public/v1/quotes/:token/picks/instant',
+  /**
+   * POST a `QuoteEarlierAnswer` to the earlier time offered. Answers the picks view. 409
+   * `earlier_gone` when the offer is over or the time can no longer be had: nothing has changed.
+   */
+  earlier: '/public/v1/quotes/:token/picks/earlier',
 } as const;
 
 // ---------------------------------------------------------------- the desk

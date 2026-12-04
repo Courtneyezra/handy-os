@@ -1688,6 +1688,39 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     );
     await record('job_offer.closed', jobOfferId, { outcome: 'lapsed', wonByOfferId: null }, { jobId });
 
+    // An earlier time offered on that claim which the customer let lapse, its hold freed.
+    const gapOfferId = randomUUID();
+    const gapExpiresAt = new Date(pickOfferedAt.getTime() + 2 * 3_600_000);
+    await tx.insert(s.gapOffers).values({
+      id: gapOfferId,
+      businessId,
+      jobId,
+      claimId,
+      contractorPartyId: parties.contractor,
+      holdBookingId: offerHoldId,
+      day: '2026-10-06',
+      slot: 'am',
+      askedDay: '2026-10-03',
+      askedAt: pickOfferedAt,
+      expiresAt: gapExpiresAt,
+      status: 'lapsed',
+      closedAt: gapExpiresAt,
+    });
+    await record(
+      'gap_offer.asked',
+      gapOfferId,
+      {
+        jobId,
+        claimId,
+        contractorPartyId: parties.contractor,
+        day: '2026-10-06',
+        slot: 'am',
+        expiresAt: gapExpiresAt.toISOString(),
+      },
+      { jobId },
+    );
+    await record('gap_offer.closed', gapOfferId, { jobId, status: 'lapsed' }, { jobId });
+
     // A finished sign-off and a declined extra, so both tables have a row. The seed job stays in
     // scoping: these rows are not its live progress.
     const completionId = randomUUID();

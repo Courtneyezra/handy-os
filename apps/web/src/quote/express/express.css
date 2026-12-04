@@ -1614,6 +1614,9 @@ a.ex-book {
 .ex-booked-body {
   width: 100%;
   max-width: 480px;
+  /* Not stretched to the screen's height: a stretched column squashes the tick and drops the bottom
+     padding once its content is taller than the screen. */
+  height: max-content;
   min-height: 100%;
   padding: 44px 20px 28px;
   display: flex;

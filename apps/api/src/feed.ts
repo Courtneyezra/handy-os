@@ -6,13 +6,14 @@
  *
  * Proved by the journey `handyman-feed`, played by feed-journey.test.ts.
  */
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, type DiarySlot } from '@handy-os/contracts';
 import { searchMaterialsCatalogue } from '@handy-os/quoting';
 import {
   claimJob,
   dropClaim,
   feedMine,
   jobOfPost,
+  offerGap,
   PicksRefusal,
   vetHandyman,
   feedPostView,
@@ -102,6 +103,18 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
       await claimJob(
         scope,
         { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId, day },
+        now,
+      );
+      return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedOfferGap', ({ principal, scope, params, body, now, requestUrl }) =>
+    refused(async () => {
+      const { day, slot } = body as { day: string; slot: DiarySlot };
+      await offerGap(
+        scope,
+        { jobId: await jobOf(scope, params.postId!), contractorPartyId: principal.partyId, day, slot },
         now,
       );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));

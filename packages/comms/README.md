@@ -166,7 +166,9 @@ and the picks journeys `instant-booking-claimed` and `dropped-claim` (`apps/api/
 A flexible booking's customer is told it is booked and paid, the last day it will be done by and that
 the day follows at least 48 hours before (`booked_flexible`); the booking's dated confirmation is
 the one message naming the day. Each handyman's alert for it asks them to pick the day and carries
-no price. Journey `flexible-job-picked`.
+no price. Journey `flexible-job-picked`. The ask about an earlier time (`gapAskWords` in
+`@handy-os/orchestration`) goes on WhatsApp inside the customer's window and otherwise as the same
+words by SMS (`earlier_time_ask` in `src/sms-policy.ts`).
 
 When the desk moved a booked job to him (the handyman before him was released as `moved`), the same
 notice says instead "Your handyman is now Dave." The day and the price are unchanged, so nothing else

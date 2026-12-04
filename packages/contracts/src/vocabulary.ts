@@ -675,6 +675,8 @@ export const BOOKING_RELEASE_REASONS = [
   'offer_not_picked',
   'offer_lapsed',
   'claim_dropped',
+  // An earlier time held while a flexible customer decided, which they did not take.
+  'gap_not_taken',
 ] as const;
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
@@ -778,6 +780,24 @@ export const FLEXIBLE_HELD_FROM_DAYS = 4;
 export const FLEXIBLE_DAY_NOTICE_HOURS = 48;
 /** This many days before the held day, a flexible job nobody has picked is booked to its holder. */
 export const FLEXIBLE_BOOK_HOLDER_DAYS = 3;
+
+/**
+ * A short-notice gap: a free time of a handyman's that starts within this many hours, which he may
+ * offer to a flexible customer. Nothing of theirs moves unless they say yes.
+ */
+export const GAP_NOTICE_HOURS = 48;
+/** How long they have to say yes; the time is held in his diary meanwhile. */
+export const GAP_ANSWER_HOURS = 2;
+/** They are asked only from this hour of the UK day until this one. */
+export const GAP_ASK_FROM_HOUR = 8;
+export const GAP_ASK_UNTIL_HOUR = 20;
+
+/**
+ * An earlier time offered to a flexible customer: waiting for them, taken, turned down, run out with
+ * no answer, overtaken by another change to the job, or never sent to them.
+ */
+export const GAP_OFFER_STATUSES = ['pending', 'accepted', 'declined', 'lapsed', 'void', 'unsent'] as const;
+export type GapOfferStatus = (typeof GAP_OFFER_STATUSES)[number];
 
 /** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
 export const JOB_UNCLAIMED_ALERT_MINUTES = 30;

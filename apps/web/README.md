@@ -6,7 +6,8 @@ tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
   and where he lands. `HandymanFeed.tsx` shows only the job a payment has just booked to him
-  ("Booked for you", while he may still hand it back) and the paid jobs up for grabs, one to a
+  ("Booked for you", while he may still hand it back), the paid jobs up for grabs and his flexible
+  jobs he could do sooner, one to a
   screen, scroll-snapped, with nothing to price or time (the captain's approved plan, December 2026).
   A booked job comes first, and leaves when his time to hand it back ends, with the Feed left open;
   he taps nothing to keep it, and it stays in Work. With neither it shows "You are up to date" over
@@ -31,7 +32,11 @@ tracker and the web form:
   is Drop this job with its warning. A sheet left open past the time sends nothing until he has seen
   the warning. A flexible job up for grabs is a **Pick your day** card: the days that fit as chips,
   the best chosen first, and a button that takes it for that day
-  ([the job card's test](src/screens/feed/JobCard.test.tsx)).
+  ([the job card's test](src/screens/feed/JobCard.test.tsx)). On a flexible job with a free time
+  inside 48 hours the last slide also offers it to the customer (`Gap.tsx`), alone on an **Earlier
+  time free** card where the job is already booked to him; once asked, it says until when the
+  customer may say yes. The quote page puts that ask above the booking, with yes and no
+  (`quote/picks/EarlierTime.tsx`).
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
   after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
 - **The handyman's work** (`/work`), for a phone. Two tabs: **Booked** (booked jobs, done work
