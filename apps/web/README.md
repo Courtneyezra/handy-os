@@ -200,7 +200,9 @@ tracker and the web form:
   held because she has more than one live job and it names none, or asks to book again while her desk
   file is open on work still going (`which_job`), shows her words and the jobs on its card.
   When the desk has asked which job, the card waits up to 24 hours from the held message
-  for her answer before appearing here; an escalated message appears immediately.
+  for her answer before appearing here; an escalated message appears immediately, as does one
+  that needs a scope review, including one Ben has already put on a job whose change was read
+  afterwards, since it closes quotes until he deals with it.
   Ben puts it on one still live from there, or enters **How you settled it** and marks it
   **Done, I have answered her** after answering it himself. Closing an unassigned message leaves
   it on no job. Routing a material message leaves a review for its current human owner;
