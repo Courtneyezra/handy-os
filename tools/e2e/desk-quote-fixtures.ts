@@ -15,11 +15,13 @@ const SKILL = 'desk-quote';
 
 export async function seedDeskQuoteJob(db: Database, business: SeededBusiness, now: Date) {
   const handyman = await addTestHandyman(db, business, { skills: [SKILL], displayName: 'Dana Example', now });
+  // Vetted the day before: the price writer judges who is vetted by `Date`, which the e2e server
+  // holds at its first instant, earlier than any `now` it hands a fixture.
   await withBusiness(db, business, (scope) =>
     vetHandyman(
       scope,
       { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('fixtures') },
-      now,
+      new Date(now.getTime() - 86_400_000),
     ),
   );
   const customerPartyId = await seedFixtureCustomer(db, business, 'Quinn Example');
