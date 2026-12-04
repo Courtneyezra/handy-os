@@ -394,7 +394,7 @@ export const PROPOSED_TEMPLATES: Readonly<
    * A change or extra work on the booked job waits for the customer's answer, for a window that has
    * shut. {{1}} their first name, {{2}} the handyman's; the button's {{3}} is the quote link's token.
    * Never a price: the video, the price and the answer are on the link. Inside the window, and by
-   * text, the longer words naming the change and the new total go instead. Needs Meta's approval.
+   * text, the longer words naming the change and the new total go instead.
    */
   [EXTRA_WORK_ASK_TEMPLATE]: {
     body: 'Hi {{1}}, {{2}} has suggested a change to your booked job. Nothing changes until you say yes. The details and your answer are on the link. Any questions, just reply here.',
