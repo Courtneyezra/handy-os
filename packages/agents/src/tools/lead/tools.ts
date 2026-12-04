@@ -570,8 +570,13 @@ export function scopingQuestionsIn(text: string): string[] {
   return jobDetailAsks(text);
 }
 
+/**
+ * The questions that count as asked about the job: the budget, the questions waiting on the customer
+ * and the one after the postcode. A photo or video request worded as a question is none of them: it is
+ * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
+ */
 export function jobDetailAsks(text: string): string[] {
-  return questionParts(text).filter((q) => !isCallInvitation(q));
+  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -727,8 +732,7 @@ export function answeredInWords(
   const answer = thread.find((m) => m.n === evidence);
   if (!answer || answer.from !== 'customer' || answer.media.length > 0) return false;
   const ours = thread.findLast((m) => m.n < answer.n && m.from !== 'customer');
-  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).some((q) => !RE_MEDIA_ASK.test(q)))
-    return false;
+  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).length) return false;
   const open = openQuestionsOf(
     { thread, brief: leadCase.brief, settledQuestions: leadCase.settledQuestions ?? [] },
     (q) => !jobDetailAsks(q).length,
@@ -1142,7 +1146,8 @@ const updateBrief: LeadToolDef<{
           source &&
           source === latest &&
           ctx.leadCase.thread.some(
-            (m) => m.from === 'agent' && m.n < source.n && questionsIn(m.text).length > 0,
+            (m) =>
+              m.from === 'agent' && m.n < source.n && questionsIn(m.text).some((q) => !RE_MEDIA_ASK.test(q)),
           )
         );
       }) &&
@@ -1891,10 +1896,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
       );
-    const unjudged = unaskableOfCustomer(
-      c,
-      jobAsks.filter((q) => !RE_MEDIA_ASK.test(q)),
-    );
+    const unjudged = unaskableOfCustomer(c, jobAsks);
     if (unjudged) return refuse(unjudged);
     if (media && mediaAsks >= 2)
       return refuse(
@@ -1977,7 +1979,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // (the sweep of 5 Nov 2026, s015: five questions asked, the postcode ask refused as over budget,
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
-    const budgeted = briefHasPostcode(c) ? scoped : scoped.filter((q) => !RE_POSTCODE_ASK.test(q));
+    const budgeted = scoped.filter(
+      (q) => !RE_MEDIA_ASK.test(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+    );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only where one helps (ruling 270: several jobs, hard to judge, likely a large job, or they are struggling to explain), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${

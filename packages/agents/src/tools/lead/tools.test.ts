@@ -1333,7 +1333,7 @@ describe('the guards', () => {
     expect(
       (await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, mediaOnly))
         .refused,
-    ).toMatch(/second question/);
+    ).toMatch(/a photo or video ask goes on its own/);
     expect(mediaOnly.state.reply?.text).toBe('Could you send a photo of the tap?');
     // A joined bubble meets every guard the whole reply does.
     const asking = toolContext();
@@ -2557,6 +2557,35 @@ describe('the questions ruling 268 counts after the postcode', () => {
       'Is it a fire door?',
       'Is the frame sound?',
     ]);
+  });
+
+  it('counts a video request worded as a question nowhere a job question counts (ruling 282)', async () => {
+    const video = 'Could you send a quick video of the wall?';
+    expect(jobDetailAsks(video)).toEqual([]);
+    expect(jobDetailAsks('How wide is the door, and could you send a quick video of it?')).toEqual([
+      'How wide is the door?',
+    ]);
+    const spent = done();
+    spent.questionsAsked = 5;
+    expect(await send(spent, video)).toBeUndefined();
+    const c = done();
+    c.thread.push(...thread(['agent', video], ['customer', 'Maybe']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([]);
+    // Their reply to it answers no question about the job, so nothing is recorded as not known on it.
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: 'door_repair',
+        fields: [{ key: 'door_type', value: 'not known', confidence: 0.9, evidence_message: 5 }],
+        notes: '',
+        settled_questions: [],
+      },
+      ALL,
+      toolContext(c, { ports }),
+    );
+    expect(recorded.refused).toMatch(/requires your reading/);
   });
 
   it('lets an answer to their question go, and still refuses two questions about the job', async () => {

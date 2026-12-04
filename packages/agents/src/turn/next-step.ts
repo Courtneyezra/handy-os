@@ -270,9 +270,7 @@ export function offStep(
         ? 'the step is the postcode, asked plainly and on its own'
         : null;
     case 'ask_video':
-      return !media || asks.some((q) => !RE_MEDIA_ASK.test(q))
-        ? 'the step is the video ask, in a reply that asks nothing else'
-        : null;
+      return !media || asks.length ? 'the step is the video ask, in a reply that asks nothing else' : null;
     case 'offer_call':
       return effects.some((e) => e.kind === 'offer_call') || asks.length === 0
         ? null
