@@ -271,9 +271,8 @@ export interface QuoteSummary {
 }
 
 /**
- * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now with no day of her
- * own to pick: done within the window (`windowDays`) while the first day it offers (`firstDay`) is
- * inside it, otherwise from that day, and with no day at all, none to book online; its one date option
+ * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
+ * it offers (`firstDay`), and with no day at all, none to book online; its one date option
  * is Priority, a faster Handy's price, while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
@@ -281,8 +280,6 @@ export interface QuoteSummary {
  */
 export interface QuotePageFacts {
   kind: 'instant' | 'guide' | 'full';
-  /** The days the instant page promises the job is done within; null where it makes no such promise. */
-  windowDays: number | null;
   /** The first day the instant page offers to book, `YYYY-MM-DD`; null where it offers none, and on other pages. */
   firstDay: string | null;
   dateOptions: readonly ('pick_a_day' | 'flex' | 'relax' | 'priority')[];

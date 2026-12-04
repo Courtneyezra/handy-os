@@ -25,7 +25,6 @@ const summary = (page: QuotePageFacts, cover = false): QuoteSummary => ({
 
 const INSTANT: QuotePageFacts = {
   kind: 'instant',
-  windowDays: 7,
   firstDay: '2026-10-08',
   dateOptions: [],
   checkFirst: true,
@@ -77,7 +76,7 @@ describe("read_quote and the customer's own page", () => {
       note: string;
     };
     expect(result.page.kind).toBe('instant');
-    expect(result.pageSentences.dates).toMatch(/can be done within 7 days/);
+    expect(result.pageSentences.dates).toMatch(/the earliest start is Thu 8 Oct/);
     expect(result.pageSentences.payInFull).toBe('Paying in full on your link takes 3% off.');
     // Ruling 140: what the Fixed-price guarantee line is for is never the page's to say.
     expect(result.pageSentences.cover).toBeUndefined();
@@ -123,14 +122,10 @@ describe("read_quote and the customer's own page", () => {
     ).toMatch(/ruling 140/);
   });
 
-  // The instant page names its first day past the week, or says it has no dates online (30 Nov 2026):
+  // The instant page names its first day, or says it has no dates online (30 Nov 2026):
   // the desk's sentence for it, a named day included, goes through as the page's own words.
   it("lets the instant page's dates sentence through verbatim, whatever the page says of its days", async () => {
-    for (const page of [
-      INSTANT,
-      { ...INSTANT, windowDays: null, firstDay: '2026-10-14' },
-      { ...INSTANT, windowDays: null, firstDay: null },
-    ]) {
+    for (const page of [INSTANT, { ...INSTANT, firstDay: '2026-10-14' }, { ...INSTANT, firstDay: null }]) {
       const { ctx } = context(page);
       const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
       expect((await send(ctx, said.pageSentences.dates!)).refused).toBeUndefined();
@@ -155,7 +150,7 @@ describe("read_quote and the customer's own page", () => {
   });
 
   it('tells the lead to hand a booking on an instant page with no dates online to Ben', async () => {
-    const { ctx } = context({ ...INSTANT, windowDays: null, firstDay: null });
+    const { ctx } = context({ ...INSTANT, firstDay: null });
     const result = (await read(ctx)).result as { note: string };
     expect(result.note).toMatch(/name no day, date or time frame/);
     expect(result.note).toMatch(/flag_human with customer_request so Ben finds them a day/);
