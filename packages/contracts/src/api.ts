@@ -713,6 +713,11 @@ export const JobSheet = z.object({
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
+  /**
+   * What the customer wrote when they said they were not happy, once Ben has asked for it to be put
+   * right and until the completion check passes. Never for a handyman who has only been offered the job.
+   */
+  putRight: z.object({ words: z.string() }).optional(),
   /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
   booking: JobBookingView.nullable().optional(),
   /** Staff only; absent for a handyman. */
@@ -981,6 +986,53 @@ export const AnomalyException = z.object({
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 
+/**
+ * What a `completion_validation_failed` card shows besides the check's failures and the customer's
+ * words, read as the card is: the money held, who did the work, who holds the job now, and the card
+ * on the job that holds it.
+ */
+export const CompletionCard = z.object({
+  /** What the held invoice still asks for. Null when the job has no invoice. */
+  invoiceDuePence: pence.nullable(),
+  /** What has been received for the job and not given back: the most a refund can return. */
+  refundablePence: pence,
+  doneBy: z.object({ name: z.string(), at }).nullable(),
+  /** Whoever holds the job now, who is asked to put it right. Null when nobody does. */
+  handyman: z.object({ partyId: id, name: z.string(), mobile: z.string().nullable() }).nullable(),
+  /** The first other open card that holds the job's completion. */
+  otherCard: z
+    .object({ id: z.string().min(1), kind: z.enum(EXCEPTION_KINDS), reason: reasonWord })
+    .optional(),
+});
+export type CompletionCard = z.infer<typeof CompletionCard>;
+
+/** Ben's steps on a failed completion check: none of them closes the card by his word alone. */
+export const CompletionAction = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('ask_handyman'),
+    /** Who to give the job to first, only when nobody holds it. */
+    contractorPartyId: id.optional(),
+  }),
+  z.strictObject({ action: z.literal('check') }),
+  z.strictObject({
+    action: z.literal('refund'),
+    amountPence: z.number().int().positive(),
+    reason: z.enum(REFUND_REASONS),
+  }),
+]);
+export type CompletionAction = z.infer<typeof CompletionAction>;
+
+export const CompletionActionResult = z.discriminatedUnion('outcome', [
+  /** The handyman has been told. */
+  z.object({ outcome: z.literal('asked') }),
+  /** The check ran. `failures` is empty when it passed and the invoice goes. */
+  z.object({ outcome: z.literal('checked'), failures: z.array(z.string()) }),
+  z.object({ outcome: z.literal('refunded') }),
+  /** Over the limit: the refund is on the founder's queue and nothing has gone back yet. */
+  z.object({ outcome: z.literal('with_founder') }),
+]);
+export type CompletionActionResult = z.infer<typeof CompletionActionResult>;
+
 /** The quote on a `quote_not_sent` card, as it stands now. `pence` is what the quote asks for a line. */
 export const UnsentQuote = z.object({
   draftedAt: z.iso.datetime(),
@@ -1003,6 +1055,7 @@ export const HeldException = z.object({
   handymen: UnassignedException.shape.handymen.optional(),
   completionFailures: z.array(z.string()).optional(),
   completionReason: z.string().nullable().optional(),
+  completion: CompletionCard.optional(),
   reviewDueAt: z.iso.datetime().optional(),
   callback: z.object({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
   /** Ben's call to a new lead (`call_task`, PRD requirement 5): when it is due, and what came with the lead. */
@@ -3591,6 +3644,14 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.strictObject({ versionId: id, lines: QuoteEditRequest.shape.lines.min(1) }),
     response: z.object({ versionId: id, totalPence: z.number().int().nonnegative() }),
+  },
+  /** Ben acts on a failed completion check (`completion_validation_failed`): ask, check again or refund. */
+  deskCompletionAction: {
+    path: '/v1/desk/exceptions/:exceptionId/completion',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: CompletionAction,
+    response: CompletionActionResult,
   },
   /**
    * The operator prices extra work a handyman described (`found_work`): the price goes straight to

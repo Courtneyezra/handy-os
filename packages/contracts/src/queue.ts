@@ -255,6 +255,8 @@ export const QUEUE_REGISTRY = {
       contractorPartyId: id,
       kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
+      /** A `complaint` Ben passed on from the completion check: the customer's words are on the job. */
+      about: z.literal('completion').optional(),
     }),
   },
   /**

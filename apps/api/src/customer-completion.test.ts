@@ -30,6 +30,7 @@ import {
   revalidateCustomerCompletion,
   completionBackstop,
   confirmCustomerCompletion,
+  releaseLead,
 } from '@handy-os/orchestration';
 import { completionWords, deliveryUnknownDue, notifyHandyman, receiveMessage } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
@@ -101,6 +102,7 @@ async function fixture() {
     },
     photos,
     notices,
+    payments,
     quotePage: {
       payments,
       documents,
@@ -241,9 +243,58 @@ it('requires independent customer confirmation, sends the invoice without Ben an
   ).toHaveLength(3);
 });
 
-it('holds an AI failure for Ben, sends no invoice, and resumes only after the exception is resolved', async () => {
-  const f = await fixture();
-  await withBusiness(t.db, f.business, (scope) =>
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+const cardId = (f: Fixture) => `completion_validation:${f.jobId}`;
+
+const openCompletionCards = (f: Fixture) =>
+  t.admin(
+    "select id from exceptions where job_id = $1 and resolved_at is null and reason = 'completion_validation_failed'",
+    [f.jobId],
+  );
+
+const queuedRechecks = (f: Fixture) =>
+  t.admin(
+    "select id from queue.jobs where dedupe_key like 'invoice.present:completion_recheck:%' and payload->>'jobId' = $1",
+    [f.jobId],
+  );
+
+const queuedInvoices = (f: Fixture) =>
+  t.admin('select id from queue.jobs where dedupe_key = $1', [`invoice.present:${f.jobId}`]);
+
+const invoicePdfs = (f: Fixture) =>
+  t.admin("select id from documents where job_id = $1 and kind = 'invoice_pdf'", [f.jobId]);
+
+const act = async (f: Fixture, body: unknown) => {
+  const response = await f.post(
+    API_ROUTES.deskCompletionAction.path.replace(':exceptionId', encodeURIComponent(cardId(f))),
+    body,
+    'operator',
+  );
+  return { status: response.status, body: (await response.json()) as unknown };
+};
+
+const closeByHand = (f: Fixture) =>
+  f.post(
+    API_ROUTES.resolveException.path.replace(':exceptionId', encodeURIComponent(cardId(f))),
+    { resolution: 'cleared', note: 'Spoke to the customer, all agreed.' },
+    'operator',
+  );
+
+const deskCardOf = async (f: Fixture) => {
+  const response = await f.get(API_ROUTES.deskExceptions.path, 'operator');
+  const view = API_ROUTES.deskExceptions.response.parse(await response.json());
+  const item = view.items.find((one) => one.id === cardId(f));
+  return item?.kind === 'held' ? item : undefined;
+};
+
+const sheetFor = async (f: Fixture) => {
+  const response = await f.get(API_ROUTES.jobSheet.path.replace(':jobId', f.jobId), 'handyman');
+  return API_ROUTES.jobSheet.response.parse(await response.json());
+};
+
+const holdWithAnotherCard = (f: Fixture) =>
+  withBusiness(t.db, f.business, (scope) =>
     raiseException(scope, {
       kind: 'held',
       reason: 'test_issue',
@@ -253,6 +304,13 @@ it('holds an AI failure for Ben, sends no invoice, and resumes only after the ex
       by: TEST,
     }),
   );
+
+const unhappy = { verdict: 'not_happy', reason: 'One shelf is not level.' } as const;
+
+// Plan change 5: the card has no close, and the check runs again when the last other card clears.
+it('holds a happy sign-off behind another card, refuses a close, and passes by itself once that card is settled', async () => {
+  const f = await fixture();
+  await holdWithAnotherCard(f);
   expect((await f.command('jobComplete', { nothingToReport: true, verdict: 'happy' })).status).toBe(200);
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
@@ -260,35 +318,161 @@ it('holds an AI failure for Ben, sends no invoice, and resumes only after the ex
   expect(page.completion?.status).toBe('failed');
   expect(page.booking?.balancePayUrl).toBeNull();
   expect(page.booking?.invoiceUrl).toBeNull();
-  const held = await t.admin<{ reason: string; assignee: string }>(
-    'select reason, assignee from exceptions where job_id = $1 and resolved_at is null',
-    [f.jobId],
-  );
-  expect(held).toContainEqual({ reason: 'completion_validation_failed', assignee: 'desk' });
-  expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
-  expect(
-    await t.admin('select id from queue.jobs where dedupe_key = $1', [`invoice.present:${f.jobId}`]),
-  ).toHaveLength(0);
-  await withBusiness(t.db, f.business, async (scope) => {
-    await resolveException(scope, { key: `test_issue:${f.jobId}`, resolution: 'cleared', by: TEST });
+  expect((await deskCardOf(f))?.completion?.otherCard).toEqual({
+    id: `test_issue:${f.jobId}`,
+    kind: 'held',
+    reason: 'test_issue',
   });
-  const resolved = await f.post(
-    API_ROUTES.resolveException.path.replace(
-      ':exceptionId',
-      encodeURIComponent(`completion_validation:${f.jobId}`),
-    ),
-    { resolution: 'cleared', note: 'Invented issue resolved.' },
-    'operator',
+  expect((await closeByHand(f)).status).toBe(400);
+  expect(await openCompletionCards(f)).toHaveLength(1);
+  expect(await queuedRechecks(f)).toHaveLength(0);
+  await withBusiness(t.db, f.business, (scope) =>
+    resolveException(scope, { key: `test_issue:${f.jobId}`, resolution: 'cleared', by: TEST }),
   );
-  expect(resolved.status).toBe(200);
+  expect(await queuedRechecks(f)).toHaveLength(1);
+  await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
+  expect(await openCompletionCards(f)).toHaveLength(0);
+  expect(await queuedInvoices(f)).toHaveLength(1);
+});
+
+// Plan change 5, and the bug that a cleared card came straight back: Ben asks the handyman, the card
+// stays gone until the customer answers again, and an unhappy answer sends no invoice.
+it('asks the handyman to put an unhappy job right, and raises the card again only on a new answer', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  expect((await f.publicPost('completion', unhappy)).status).toBe(200);
+  const card = await deskCardOf(f);
+  expect(card?.completion).toMatchObject({
+    doneBy: { name: 'Completion Handyman' },
+    handyman: { partyId: f.handyman, name: 'Completion Handyman' },
+  });
+  expect(card?.completion?.otherCard).toBeUndefined();
+  expect((await sheetFor(f)).putRight).toBeUndefined();
+  expect((await closeByHand(f)).status).toBe(400);
+
+  expect(await act(f, { action: 'ask_handyman' })).toEqual({ status: 200, body: { outcome: 'asked' } });
   expect(
-    await t.admin("select id from queue.jobs where type = 'invoice.present' and payload->>'jobId' = $1", [
-      f.jobId,
-    ]),
-  ).toHaveLength(1);
-  const resumed = await f.publicPost('completion', { verdict: 'happy' });
-  expect(resumed.status).toBe(200);
-  expect(QuotePageView.parse(await resumed.json()).completion?.status).toBe('passed');
+    await t.admin('select id from exceptions where job_id = $1 and resolved_at is null', [f.jobId]),
+  ).toEqual([]);
+  expect((await sheetFor(f)).putRight).toEqual({ words: unhappy.reason });
+  expect(
+    await t.admin(
+      "select payload->>'contractorPartyId' as to, payload->>'about' as about from queue.jobs where type = 'handyman.notify' and payload->>'kind' = 'complaint' and payload->>'jobId' = $1",
+      [f.jobId],
+    ),
+  ).toEqual([{ to: f.handyman, about: 'completion' }]);
+
+  await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
+  await completionBackstop(t.db, f.business, f.jobId, f.photos);
+  await completionBackstop(t.db, f.business, f.jobId, null);
+  expect(await openCompletionCards(f)).toHaveLength(0);
+  expect(await queuedInvoices(f)).toHaveLength(0);
+  expect(await invoicePdfs(f)).toHaveLength(0);
+
+  expect((await f.publicPost('completion', unhappy)).status).toBe(200);
+  expect(await openCompletionCards(f)).toHaveLength(1);
+  expect(await invoicePdfs(f)).toHaveLength(0);
+});
+
+// The bug: the check counted its own card, so confirming corrected work still failed.
+it('sends one invoice when the customer confirms corrected work with the card still open', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  await f.publicPost('completion', unhappy);
+  expect(await openCompletionCards(f)).toHaveLength(1);
+  for (let press = 0; press < 2; press += 1) {
+    const response = await f.publicPost('completion', { verdict: 'happy' });
+    expect(response.status).toBe(200);
+    const page = QuotePageView.parse(await response.json());
+    expect(page.completion?.status).toBe('passed');
+    expect(page.booking?.balancePayUrl).toBeTruthy();
+  }
+  expect(await openCompletionCards(f)).toHaveLength(0);
+  expect(await invoicePdfs(f)).toHaveLength(1);
+});
+
+// Plan change 5: a refund returns money paid; the invoice is unchanged and still waits.
+it('refunds from an unhappy card without changing what is still to pay or sending the invoice', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  const before = QuotePageView.parse(await (await f.publicPost('completion', unhappy)).json()).booking!;
+  const refundable = (await deskCardOf(f))!.completion!.refundablePence;
+  expect(refundable).toBe(before.paidPence);
+  expect((await deskCardOf(f))!.completion!.invoiceDuePence).toBe(before.balancePence);
+
+  expect((await act(f, { action: 'refund', amountPence: refundable + 1, reason: 'quality' })).status).toBe(
+    400,
+  );
+  expect(await t.admin("select id from exceptions where job_id = $1 and kind = 'refund'", [f.jobId])).toEqual(
+    [],
+  );
+
+  expect(await act(f, { action: 'refund', amountPence: 1000, reason: 'quality' })).toEqual({
+    status: 200,
+    body: { outcome: 'refunded' },
+  });
+  const after = await deskCardOf(f);
+  expect(after?.completion).toMatchObject({
+    invoiceDuePence: before.balancePence,
+    refundablePence: refundable - 1000,
+  });
+  await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
+  expect(await openCompletionCards(f)).toHaveLength(1);
+  expect(await invoicePdfs(f)).toHaveLength(0);
+});
+
+// Plan change 5: with nobody on the job, Ben gives it to a handyman, who is then told.
+it('gives an unhappy job nobody holds to the handyman Ben picks', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  await f.publicPost('completion', unhappy);
+  await withBusiness(t.db, f.business, (scope) => releaseLead(scope, f.jobId, TEST, NOW, 'reassigned'));
+  const card = await deskCardOf(f);
+  expect(card?.completion?.handyman).toBeNull();
+  expect(card?.handymen?.map((person) => person.partyId)).toContain(f.handyman);
+  expect((await act(f, { action: 'ask_handyman' })).status).toBe(400);
+  expect((await act(f, { action: 'ask_handyman', contractorPartyId: f.handyman })).status).toBe(200);
+  expect((await sheetFor(f)).lead?.partyId).toBe(f.handyman);
+  expect((await sheetFor(f)).putRight).toEqual({ words: unhappy.reason });
+  expect(await openCompletionCards(f)).toHaveLength(0);
+});
+
+// Plan change 5: "Check it again" answers on the card, and a photo arriving runs the check by itself.
+it('checks an unproven finish again on request and when a missing photo arrives', async () => {
+  const f = await fixture();
+  expect((await f.command('jobComplete', { nothingToReport: true })).status).toBe(200);
+  const pictures = await withBusiness(t.db, f.business, (scope) =>
+    scope.tx
+      .select()
+      .from(schema.documents)
+      .where(
+        and(eq(schema.documents.businessId, f.business.businessId), eq(schema.documents.jobId, f.jobId)),
+      ),
+  );
+  const after = pictures.find((picture) => picture.kind === 'after')!;
+  await f.photos.put(after.storageKey, new Uint8Array([1]), 'image/png');
+  await f.publicPost('completion', { verdict: 'happy' });
+  expect(await completionBackstop(t.db, f.business, f.jobId, f.photos)).toBe('raised');
+
+  const checked = await act(f, { action: 'check' });
+  expect(checked).toEqual({
+    status: 200,
+    body: { outcome: 'checked', failures: [`photo_after:${after.taskId}`] },
+  });
+  expect(await openCompletionCards(f)).toHaveLength(1);
+  expect(await queuedRechecks(f)).toHaveLength(0);
+
+  await f.photos.put(after.storageKey, PNG, 'image/png');
+  await confirmJobFile(
+    t.db,
+    f.business,
+    { jobId: f.jobId, byPartyId: f.handyman, documentId: after.id },
+    f.photos,
+  );
+  expect(await queuedRechecks(f)).toHaveLength(1);
+  await revalidateCustomerCompletion(t.db, f.business, f.jobId, f.photos);
+  expect(await openCompletionCards(f)).toHaveLength(0);
+  expect(await queuedInvoices(f)).toHaveLength(1);
 });
 
 it('routes a customer rejection to Ben and keeps personal words off the audit event', async () => {

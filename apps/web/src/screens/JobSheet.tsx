@@ -223,7 +223,8 @@ export function JobSheet({
       </div>
     );
 
-  const { job, viewer, scope, tasks, materials, photos, visit, lead, booking, offers, timeline } = sheet.data;
+  const { job, viewer, scope, tasks, materials, photos, visit, lead, putRight, booking, offers, timeline } =
+    sheet.data;
   return (
     <div className="hs-stack">
       {back}
@@ -240,6 +241,20 @@ export function JobSheet({
         )}
         {viewer === 'assigned' && <JobPay jobId={jobId} />}
       </header>
+
+      {putRight && (
+        <Section title="To put right">
+          <Card className="hs-stack">
+            <p>The customer is not happy with the work. Putting it right is free to them.</p>
+            <blockquote>{putRight.words}</blockquote>
+            {viewer === 'assigned' && (
+              <Link href={`/jobs/${jobId}/messages`} className="hs-btn hs-btn-ghost">
+                Message the customer
+              </Link>
+            )}
+          </Card>
+        </Section>
+      )}
 
       <Section title="Scope">
         <Card>

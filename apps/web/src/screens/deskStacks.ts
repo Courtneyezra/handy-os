@@ -10,6 +10,7 @@ import {
   type HomeProposal,
 } from '@handy-os/contracts';
 import { wordsOf } from '../lib/format';
+import { completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { CALL_CARDS, exceptionLabel } from './DeskExceptions';
 
 /** The order Ben works in. */
@@ -40,6 +41,7 @@ export function tagOf(item: ExceptionItem): string {
   const group = groupOf(item);
   if (group === 'call') return 'Call';
   if (group === 'reply' && item.kind === 'held') return 'Customer waiting';
+  if (isCompletionCheck(item)) return completionCheckLabel(item);
   if (item.kind === 'held') return wordsOf(item.reason);
   return exceptionLabel(item);
 }

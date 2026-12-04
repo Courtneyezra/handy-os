@@ -36,6 +36,15 @@ export function dayWords(at: Date): string {
   return `${WEEKDAY.format(at)} ${DAY_OF_MONTH.format(at)} ${MONTH.format(at)}`;
 }
 
+/** A day just gone, as it is said: "today", "yesterday", then "Thu 8 Oct". */
+export function pastDayWords(at: Date, now: Date): string {
+  const day = DATE_KEY.format(at);
+  if (day === DATE_KEY.format(now)) return 'today';
+  // Midday of today's date, so a clock change cannot move "yesterday" onto another date.
+  const before = new Date(Date.parse(`${DATE_KEY.format(now)}T12:00:00Z`) - 86_400_000);
+  return day === DATE_KEY.format(before) ? 'yesterday' : dayWords(at);
+}
+
 /** How long between two moments, coarsely: "now", "20 min", "3h", "2 days". Never negative. */
 export function spanLabel(from: Date, to: Date): string {
   const minutes = Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60_000));

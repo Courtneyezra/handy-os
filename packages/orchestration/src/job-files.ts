@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { FOUND_WORK_VIDEO_MAX_BYTES, isUuid, partyActor } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -26,7 +27,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentStorageKey } from './storage';
 
-const { assignments, documents, jobs, tasks } = schema;
+const { assignments, documents, jobCompletions, jobs, tasks } = schema;
 
 const PHOTO_TYPE = /^image\/(jpeg|png|webp|gif)$/;
 const RECEIPT_TYPE = /^image\/[a-z0-9.+-]+$/;
@@ -203,7 +204,22 @@ export async function confirmJobFile(
       }
       durability = 'stored';
     }
+    if (row.kind === 'before' || row.kind === 'after') await recheckCompletion(scope, input.jobId, row.id);
     return { documentId: row.id, durability, url: await store.signRead(row.storageKey) };
+  });
+}
+
+/** A signed-off job whose completion check failed is checked again when one of its photos arrives. */
+async function recheckCompletion(scope: BusinessScope, jobId: string, documentId: string) {
+  const [completion] = await scope.tx
+    .select({ status: jobCompletions.validationStatus, signedAt: jobCompletions.customerSignedAt })
+    .from(jobCompletions)
+    .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
+  if (completion?.status !== 'failed' || !completion.signedAt) return;
+  await enqueueJob(scope, {
+    type: 'invoice.present',
+    payload: { jobId },
+    dedupeKey: `invoice.present:completion_recheck:${documentId}`,
   });
 }
 

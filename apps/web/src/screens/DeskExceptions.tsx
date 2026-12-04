@@ -25,6 +25,12 @@ import { useRing } from './CallButton';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
 import { faceOf, firstName, useCardData } from './deskFaces';
 import { Decision, Facts, usePhoneWidth } from './deskPanels';
+import {
+  CompletionCheckActions,
+  CompletionCheckFacts,
+  completionCheckLabel,
+  isCompletionCheck,
+} from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts, FoundWorkPrice } from './FoundWorkCard';
 import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
@@ -586,31 +592,10 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         };
       if (item.reason === 'completion_validation_failed')
         return {
-          happened: (
-            <div>
-              <p>The completion check needs Ben.</p>
-              {item.completionReason && <p>{item.completionReason}</p>}
-              <ul>
-                {(item.completionFailures ?? []).map((failure) => (
-                  <li key={failure}>
-                    {failure.startsWith('photo_')
-                      ? 'Completion photo evidence is missing or unverified.'
-                      : failure === 'open_exceptions'
-                        ? 'The job has an open exception.'
-                        : failure === 'customer_not_happy'
-                          ? 'The customer reported an issue with the completed work.'
-                          : wordsOf(failure)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ),
-          stopped:
-            'The customer invoice is held until the issue is resolved and the completion check passes.',
-          options: [
-            'Open the job and resolve the issue',
-            'Record what was done to retry the completion check',
-          ],
+          happened: <CompletionCheckFacts item={item} now={now} />,
+          // Its facts say what happens to the invoice, and its buttons are its options.
+          stopped: '',
+          options: [],
         };
       if (item.reason === 'commercial_acceptance_pullback')
         return {
@@ -1131,6 +1116,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
     return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
+  // A failed completion check has its own buttons (`CompletionCheckActions`) and no close.
+  if (isCompletionCheck(item)) return [];
   if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
   if (item.kind === 'unassigned')
     return [
@@ -1401,9 +1388,11 @@ export function ExceptionCard({
         ? 'Price to check before it goes'
         : item.kind === 'held' && item.reason === 'quote_frozen'
           ? QUOTE_FROZEN_LABEL
-          : item.kind === 'held'
-            ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
-            : exceptionLabel(item);
+          : isCompletionCheck(item)
+            ? completionCheckLabel(item)
+            : item.kind === 'held'
+              ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
+              : exceptionLabel(item);
   const threadId =
     item.conversationId ??
     (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);
@@ -1504,6 +1493,8 @@ export function ExceptionCard({
     !wayButton &&
     !actions.length &&
     !refundButton &&
+    // Its buttons are its own (`CompletionCheckActions`), among the inputs.
+    !isCompletionCheck(item) &&
     item.kind !== 'found_work' &&
     item.kind !== 'outside_guardrails' &&
     !(item.kind === 'held' && item.turnId);
@@ -1523,6 +1514,9 @@ export function ExceptionCard({
   const inputs = (
     <>
       {callBridge && <CallFollowUp bridgeId={callBridge} />}
+      {isCompletionCheck(item) && item.assignee !== 'founder' && (
+        <CompletionCheckActions item={item} slim={slim} older={older} onSaid={onSaid} />
+      )}
       {actions.some((next) => next.sendsReply) && (
         <label className="hs-stack">
           Reply to send (change the words if you want to)
@@ -1659,17 +1653,23 @@ export function ExceptionCard({
           <Eyebrow>What happened</Eyebrow>
           <div className="hs-stack">{context.happened}</div>
         </div>
+        {context.stopped && (
+          <div>
+            <Eyebrow>Why it stopped</Eyebrow>
+            <div>{context.stopped}</div>
+          </div>
+        )}
         <div>
-          <Eyebrow>Why it stopped</Eyebrow>
-          <div>{context.stopped}</div>
-        </div>
-        <div>
-          <Eyebrow>Your options</Eyebrow>
-          <ul>
-            {context.options.map((option) => (
-              <li key={option}>{option}</li>
-            ))}
-          </ul>
+          {context.options.length > 0 && (
+            <>
+              <Eyebrow>Your options</Eyebrow>
+              <ul>
+                {context.options.map((option) => (
+                  <li key={option}>{option}</li>
+                ))}
+              </ul>
+            </>
+          )}
           {inputs}
           {row}
           {alerts}

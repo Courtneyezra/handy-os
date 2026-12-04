@@ -13,6 +13,7 @@ import {
   EXCEPTION_URGENCY,
   exceptionKey,
   isUuid,
+  type CompletionCard,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
@@ -37,6 +38,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import {
+  completionHolds,
   listOpenExceptions,
   readCommunicationRecovery,
   readRefundLimit,
@@ -53,7 +55,8 @@ import {
   loadCurrentQuoteVersions,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
+import { invoiceBalance } from '@handy-os/money';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, ne, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
   readUnsentQuotes,
@@ -78,6 +81,7 @@ const {
   quoteLines,
   roleAssignments,
   jobCompletions,
+  invoices,
 } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
@@ -375,6 +379,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         )
     : [];
   const completionByJob = new Map(completions.map((row) => [row.jobId, row]));
+  const completionViews = await completionCards(scope, completions);
   const customers = await conversationCustomers(
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
@@ -410,7 +415,11 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
           : [],
   );
-  const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
+  // Ben places a job from its unassigned card, or from a failed completion check on a job nobody holds.
+  const placing =
+    open.some((row) => row.kind === 'unassigned') ||
+    [...completionViews.values()].some((card) => !card.handyman);
+  const handymen = placing ? await loadHandymen(scope) : [];
   const names = new Map<string, string>();
   if (handymanIds.length) {
     const rows = await scope.tx
@@ -474,6 +483,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
+            ...completionOnCard(item, completionViews, handymen),
           }
         : item.kind === 'found_work'
           ? { ...item, ...foundCard(found.get(item.id), names) }
@@ -481,6 +491,83 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ? { ...item, lines: markedLines.get(item.id) }
             : item,
     );
+};
+
+/** The facts each failed completion check's card shows, by job, read as the cards are. */
+async function completionCards(
+  scope: BusinessScope,
+  completions: readonly (typeof jobCompletions.$inferSelect)[],
+): Promise<Map<string, CompletionCard>> {
+  const cards = new Map<string, CompletionCard>();
+  if (!completions.length) return cards;
+  const jobIds = completions.map((row) => row.jobId);
+  const leads = await scope.tx
+    .select({ jobId: assignments.jobId, partyId: parties.id, name: parties.displayName })
+    .from(assignments)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        inArray(assignments.jobId, jobIds),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const phones = await phonesOfParties(
+    scope,
+    leads.map((lead) => lead.partyId),
+  );
+  const completerIds = completions.flatMap((row) => {
+    const id = row.completedBy.replace(/^party:/, '');
+    return isUuid(id) ? [id] : [];
+  });
+  const completers = completerIds.length
+    ? await scope.tx
+        .select({ id: parties.id, name: parties.displayName })
+        .from(parties)
+        .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, completerIds)))
+    : [];
+  const holds = await completionHolds(scope, jobIds);
+  const billed = await scope.tx
+    .select({ id: invoices.id, jobId: invoices.jobId })
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        inArray(invoices.jobId, jobIds),
+        ne(invoices.status, 'void'),
+      ),
+    );
+  for (const row of completions) {
+    const invoice = billed.find((one) => one.jobId === row.jobId);
+    const balance = invoice ? await invoiceBalance(scope, invoice.id) : null;
+    const doneBy = completers.find((party) => row.completedBy === `party:${party.id}`);
+    const lead = leads.find((one) => one.jobId === row.jobId);
+    const other = holds.find((card) => card.jobId === row.jobId);
+    cards.set(row.jobId, {
+      invoiceDuePence: balance ? Math.max(0, balance.outstandingPence) : null,
+      refundablePence: Math.max(0, (balance?.paidPence ?? 0) - (await refundedOnJob(scope, row.jobId))),
+      doneBy: doneBy ? { name: doneBy.name, at: row.completedAt.toISOString() } : null,
+      handyman: lead
+        ? { partyId: lead.partyId, name: lead.name, mobile: phones.get(lead.partyId) ?? null }
+        : null,
+      ...(other ? { otherCard: { id: other.key, kind: other.kind, reason: other.reason } } : {}),
+    });
+  }
+  return cards;
+}
+
+const completionOnCard = (
+  item: Extract<ExceptionItem, { kind: 'held' }>,
+  cards: ReadonlyMap<string, CompletionCard>,
+  handymen: Handyman[],
+) => {
+  const card =
+    item.reason === 'completion_validation_failed' && item.job ? cards.get(item.job.jobId) : undefined;
+  return card ? { completion: card, ...(card.handyman ? {} : { handymen }) } : {};
 };
 
 /** What a `found_work` card shows of the find. Its photos are signed when read (`withReceiptPhotos`). */
