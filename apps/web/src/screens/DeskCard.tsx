@@ -850,12 +850,6 @@ function CustomerCard({
       focus={focus}
       onClose={onClose}
     >
-      {writing && target.jobId && (
-        <Part title="Conversation">
-          <LastMessages jobId={target.jobId} />
-        </Part>
-      )}
-      {writing && !target.jobId && conversationId && <CardThread conversationId={conversationId} />}
       {!customer ? (
         <p className="dk-quiet">
           {found.isError ? 'This customer could not be loaded.' : 'Loading the customer'}
@@ -944,6 +938,13 @@ function CustomerCard({
           </div>
         </>
       )}
+      {/* Last, so the writing box sits directly under the chat. */}
+      {writing && target.jobId && (
+        <Part title="Conversation">
+          <LastMessages jobId={target.jobId} />
+        </Part>
+      )}
+      {writing && !target.jobId && conversationId && <CardThread conversationId={conversationId} />}
     </Shell>
   );
 }
