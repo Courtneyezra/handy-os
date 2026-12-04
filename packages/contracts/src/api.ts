@@ -48,6 +48,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
 import { LANDLORD_ROUTES } from './api-landlords';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
@@ -1337,44 +1338,6 @@ export const DeskHandymenView = z.object({
   spareMaskedNumbers: z.array(z.string()),
 });
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
-
-/**
- * How one handyman has been running over the last `days` days, for Ben's glance at him: the offers
- * sent to him and what became of them, how fast he answers, the quotes he approved and how long one
- * waited on him, and the business's own rating of his work. Counts and times only.
- */
-export const HandymanStatsView = z.object({
-  days: z.number().int().positive(),
-  /** Offers that were sent to him. `missed` ran out unanswered. */
-  offers: z.object({ sent: count, accepted: count, declined: count, missed: count }),
-  /** The middle time he took to answer an offer, in minutes; null when he answered none. */
-  answerMinutes: z.number().nonnegative().nullable(),
-  /** Quotes he approved, and the middle time from the job becoming his to his approval, in minutes. */
-  quotes: z.object({ sent: count, medianMinutes: z.number().nonnegative().nullable() }),
-  /** The business's rating of his work, 1 to 5; null until somebody rates him. */
-  rating: z.number().min(1).max(5).nullable(),
-  /** The offers behind the counts, newest first. `response` is null while he has not answered. */
-  offerList: z.array(
-    z.object({
-      offerId: id,
-      jobId: id,
-      title: z.string(),
-      offeredAt: at,
-      response: z.enum(OFFER_RESPONSES).nullable(),
-    }),
-  ),
-  /** The quotes he approved, newest first. `accepted` once the customer has taken it. */
-  quoteList: z.array(
-    z.object({
-      jobId: id,
-      title: z.string(),
-      approvedAt: at,
-      totalPence: z.number().int().nonnegative(),
-      accepted: z.boolean(),
-    }),
-  ),
-});
-export type HandymanStatsView = z.infer<typeof HandymanStatsView>;
 
 /**
  * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
@@ -3756,12 +3719,6 @@ export const API_ROUTES = {
     anyOf: ['desk.view_all'],
     response: DeskCustomerView,
   },
-  /** One handyman's last thirty days: offers, answer speed, quotes approved and the business's rating. */
-  deskHandymanStats: {
-    path: '/v1/desk/handymen/:partyId/stats',
-    anyOf: ['approvals.decide'],
-    response: HandymanStatsView,
-  },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
   /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
@@ -4198,6 +4155,7 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  ...DESK_TEAM_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
   ...PICKS_DESK_ROUTES,
