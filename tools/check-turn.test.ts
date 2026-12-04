@@ -24,7 +24,7 @@ const PLENTY = 6_807_552;
 const ALMOST_NONE = 21_504;
 
 let dir: string;
-let started: ChildProcess[];
+let started: { child: ChildProcess; ended: Promise<number | null> }[];
 const at = (name: string) => join(dir, name);
 const read = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), 'utf8') : '');
 
@@ -34,10 +34,15 @@ beforeEach(() => {
   writeFileSync(at('meminfo'), meminfo(PLENTY));
 });
 
-afterEach(() => {
-  writeFileSync(at('release'), '');
-  // Killed outright, so a wrapper that would not stop cannot outlive its test.
-  for (const child of started) child.kill('SIGKILL');
+afterEach(async () => {
+  // The directory goes only once nothing can write to it: a wrapper's output closes when it and its
+  // check have both ended.
+  for (const { child, ended } of started) {
+    child.kill('SIGTERM');
+    const force = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    await ended;
+    clearTimeout(force);
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -45,7 +50,7 @@ afterEach(() => {
 const held = (name: string) => [
   '/bin/sh',
   '-c',
-  `echo ${name}-start >> "$1/log"; while [ -d "$1" ] && [ ! -e "$1/release" ]; do sleep 0.05; done; echo ${name}-end >> "$1/log"`,
+  `echo ${name}-start >> "$1/log"; while [ ! -e "$1/release" ]; do sleep 0.05; done; echo ${name}-end >> "$1/log"`,
   name,
   dir,
 ];
@@ -67,10 +72,10 @@ function check(command: string[], settings: { turn?: boolean; limitMs?: number }
     ],
     { stdio: ['ignore', 'pipe', 'pipe'], env },
   );
-  started.push(child);
   let said = '';
   child.stderr.on('data', (chunk) => (said += chunk));
   const ended = new Promise<number | null>((resolve) => child.on('close', (code) => resolve(code)));
+  started.push({ child, ended });
   return { child, ended, said: () => said };
 }
 
