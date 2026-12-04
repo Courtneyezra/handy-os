@@ -462,8 +462,6 @@ function ScreenRoutes({
       <Route path="/desk/team">
         <Redirect to="/desk" replace />
       </Route>
-      {/* One route for both views: a second would remount the screen, losing the card Ben is on and the
-          one a press on the pipeline opens. */}
       <Route path={/^\/desk(\/pipeline)?$/}>
         <Gate me={me} route="deskHome">
           <DeskOverview />
