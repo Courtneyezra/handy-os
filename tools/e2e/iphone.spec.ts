@@ -750,7 +750,7 @@ test('Ben reads the pipeline as a board and a flow on his phone and opens a job 
   await views.getByRole('link', { name: 'Pipeline' }).tap();
   await expect(page).toHaveURL('/desk/pipeline');
   const fits = async () => {
-    expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+    expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
       page.viewportSize()!.width,
     );
     for (const control of [

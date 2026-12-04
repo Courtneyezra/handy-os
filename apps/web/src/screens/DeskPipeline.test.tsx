@@ -130,8 +130,9 @@ async function flowed() {
   for (const place of PLACES) {
     await userEvent.click(circle(place));
     expect(circle(place)).toHaveAttribute('aria-pressed', 'true');
-    found[place] = titlesIn(group(place)) as string[];
-    expect(circle(place).textContent).toBe(`${found[place].length}${place}`);
+    const listed = titlesIn(group(place)) as string[];
+    found[place] = listed;
+    expect(circle(place).textContent).toBe(`${listed.length}${place}`);
   }
   return found;
 }
