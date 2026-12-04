@@ -68,8 +68,11 @@ textarea.hs-field {
   min-width: 0;
 }
 
+/* A part's buttons wrap under its name, where the list's pale rule would run along their edges. */
 .hs-found-line .hs-mat-on > li {
   flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 0;
 }
 
 .hs-found-line .hs-mat-on > li > .hs-qty {
