@@ -1205,15 +1205,34 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
     });
 
+    it('closes the quote for a call that asks for a change, until it is answered', async () => {
+      const { phone, link } = await approvedQuote();
+      const call = await inbound(phone);
+      await finish(
+        call,
+        '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.',
+      );
+      // Ben holds the chat, so the desk sends nothing after the call.
+      const { conversationId } = (await file(call))!;
+      await withBusiness(t.db, seeded.first, (scope) =>
+        takeThread(scope, {
+          conversationId,
+          by: partyActor(seeded.first.parties.operator),
+          idempotencyKey: randomUUID(),
+          at,
+        }),
+      );
+      await workAt(at, client());
+      expect(await link(at)).toBe('frozen');
+    });
+
     // Intent (4 Dec 2026): a customer asked for the bathroom tap on a call, and the quote reopened at
     // the old price with the tap not in it.
-    const changing = () =>
+    const changing = (work: 'changed' | 'withdrawn' = 'changed') =>
       new FakeModelClient({
         router: () => routerReading({ turnKind: 'answer' }),
         specialist: (call) =>
-          call.system === CALL_CHANGE_SYSTEM
-            ? { work: 'changed' }
-            : scopingReading({ facts: [], answeredSubjects: [] }),
+          call.system === CALL_CHANGE_SYSTEM ? { work } : scopingReading({ facts: [], answeredSubjects: [] }),
         composer: () => composerWrites('You are welcome.'),
       });
     const asksForMore =
@@ -1266,6 +1285,32 @@ describe('an answered call whose words never arrive, and the reminders after the
       await workAt(after(60_000), changing());
       await workAt(after(120_000), changing());
       expect(await link(after(120_000))).toBe('frozen');
+    });
+
+    // With their WhatsApp window open, a change to this price would be asked about.
+    it('asks nothing and closes the quote when the customer cancels on a call', async () => {
+      const { phone, link } = await approvedQuote('Handy');
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      expect(await link(replied)).toBe('open');
+      const call = await inbound(phone);
+      const before = sent(call).length;
+      await finish(call, '[Customer]: I have had the tap done, so please cancel it.\n[Handyman]: Will do.');
+      await workAt(replied, changing('withdrawn'));
+      expect(await link(replied)).toBe('frozen');
+      expect(sent(call)).toHaveLength(before);
     });
   });
 
