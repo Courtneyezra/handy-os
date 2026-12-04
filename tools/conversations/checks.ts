@@ -13,6 +13,7 @@ import {
   RE_REQUOTE_ASK,
   repeatedPhrasing,
   unsupportedStateClaim,
+  WHO_PRICED_SENTENCE,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
@@ -249,30 +250,36 @@ const GUARANTEE_WORDS = [
 ].map(squeezed);
 
 /**
- * The sentences `read_quote` writes from a quote page and `send_message` lets a reply say again. A page
- * with every option stands for any; the saving is read at the default percentage.
+ * How the sentences `read_quote` writes from a customer's quote begin or read, which `send_message` lets
+ * a reply say again. The day and the figures are that quote's own, so a sentence carrying one is held
+ * only up to it. The saving is read at the default percentage.
  */
-const PAGE_WORDS = [
-  ...pageSentenceList(
-    quotePageSentences({
-      kind: 'instant',
-      firstDay: null,
-      dateOptions: [],
-      checkFirst: false,
-      payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
-      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
-    }),
-  ),
-  ...pageSentenceList(
-    quotePageSentences({
-      kind: 'instant',
-      firstDay: '2026-01-05',
-      dateOptions: ['priority', 'relax'],
-      checkFirst: false,
-      payInFullPercent: null,
-      guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
-    }),
-  ),
+const QUOTE_SENTENCES = [
+  ...(
+    [
+      { kind: 'instant', dateOptions: ['priority', 'relax'] },
+      { kind: 'full', dateOptions: ['flex'] },
+      { kind: 'full', dateOptions: ['relax'] },
+      { kind: 'full', dateOptions: ['flex', 'relax'] },
+      { kind: 'guide', dateOptions: [] },
+    ] as const
+  )
+    .flatMap(({ kind, dateOptions }) =>
+      pageSentenceList(
+        quotePageSentences({
+          kind,
+          dateOptions: [...dateOptions],
+          firstDay: '2026-01-05',
+          checkFirst: false,
+          payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+          guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+        }),
+      ),
+    )
+    .map((sentence) => sentence.replace(/(?<=earliest start is) .*/, '')),
+  ...Object.values(WHO_PRICED_SENTENCE),
+  'Your quote total is',
+  "Your quote's standard price is",
 ];
 
 /**
@@ -300,7 +307,7 @@ function repeatOnTurn(o: TurnObservation): string | null {
       UNSURE_STOP_QUESTION,
       ...(o.approvedWords ?? []),
       ...GUARANTEE_WORDS,
-      ...PAGE_WORDS,
+      ...QUOTE_SENTENCES,
       ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
     ]);
     if (why) return why;

@@ -944,11 +944,19 @@ describe('a reply read against the whole conversation', () => {
     expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(false);
   });
 
-  // Golden 260, full scripted play of 4 Dec 2026: the guard lets a page's sentence be said again.
-  it('never counts a sentence the desk quotes from their quote page', () => {
-    const saving = 'Paying in full on your link takes 3% off.';
-    const replies = [send('d', saving)];
-    const earlier = [send('a', `The price covers fitting your new mixer.\n\n${saving}`)];
+  // Golden 260, full scripted play of 4 Dec 2026, and the review of its fix: `send_message` lets a
+  // sentence code writes for the lead be said again, whatever day or figures this quote's page gives it.
+  it.each([
+    'Paying in full on your link takes 3% off.',
+    'Book it on your link and pick your day there: the earliest start is Thu 3 Dec.',
+    "On your link you pick your day, and Flex (a few days when we're nearby) comes in cheaper.",
+    "Your link shows Handy's guide for this job. It is a guide, not a price to book online.",
+    "That one is our handyman's own price for the job.",
+    'Your quote total is £219.00, with a deposit of £65.70 and a balance of £153.30.',
+    "Your quote's standard price is £219.00, and its £234.00 total includes the Fixed-price guarantee line of £15.00.",
+  ])('never counts a sentence code wrote from their quote, said again: %s', (sentence) => {
+    const replies = [send('d', sentence)];
+    const earlier = [send('a', sentence)];
     expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(true);
   });
 
