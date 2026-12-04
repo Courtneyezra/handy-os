@@ -99,12 +99,15 @@ import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } fr
 import { extractBrief, extractionDue, type ExtractionResult } from './extract';
 import { nextStep, nextStepWords, offStep } from './next-step';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
+import { READY_LINE } from '../tools/lead/repeats';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 import { putsOff } from './putting-off';
 
-/** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
-export const READY_LINE = "We'll get your price over shortly.";
+export { READY_LINE };
+
+/** Marks a `send_message` refused only for its phrasing: no fault the turn is held to. */
+const REPHRASE = 'rephrase_once';
 
 /** What the turn did, as the closing answer reports it. */
 const TURN_OUTCOMES = ['replied', 'silent', 'handed_to_person'] as const;
@@ -636,6 +639,23 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   };
 
   /**
+   * A reply refused only for repeating ours goes as it was where the turn staged no other: a style
+   * check never holds a reply. A turn that handed the matter to a person after the refusal has
+   * chosen not to send it.
+   */
+  const sendHeld = async () => {
+    const held = ctx.state.repeatHeld;
+    if (
+      !held ||
+      ctx.state.reply ||
+      ctx.effects.slice(held.effects).some((e) => e.kind === 'flag_human' || e.kind === 'escalate')
+    )
+      return;
+    const sent = await runLeadTool('send_message', { text: held.text, template: null }, config.tools, ctx);
+    toolCalls.push({ ...sent, preconditions: [...sent.preconditions, 'sent_as_held_by_code'] });
+  };
+
+  /**
    * A new web form enquiry is always acknowledged (the founder, 13 and 14 Nov 2026): where the turn
    * ends with no reply staged, nothing handed to a person and the work not turned away, code stages the approved template
    * through `send_message`, so every rule of a reply still holds. The lead is told to send it; this
@@ -798,6 +818,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         continue;
       }
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
+      await sendHeld();
       await recordBrief();
       await readyByCode();
       await acknowledgeByCode();
@@ -812,6 +833,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       );
     }
     const results: AgentToolResult[] = [];
+    // Set while this round's reply is held for its phrasing: the model has not yet read the refusal,
+    // so its later bubbles of the round belong to the held reply.
+    let holding = false;
     for (const use of res.toolUses) {
       if (toolCalls.length >= config.toolBudget) {
         await traceLeadTool(
@@ -845,39 +869,60 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       // After two refusals restrict the question shape with offStep; a route to Ben is never refused.
       const step = stepNow();
       const locked =
-        step && toolCalls.filter((c) => c.refused).length >= 2
+        step && toolCalls.filter((c) => c.refused && !c.preconditions.includes(REPHRASE)).length >= 2
           ? offStep(step, use.name, use.input, ctx.effects)
           : null;
       const lateCall =
         replyLocked && use.name !== 'flag_human' && !(use.name === 'escalate' && use.input.target === 'ben');
       if (lateCall) closeAfterRefusal = true;
       const execution = { toolUseId: use.id, round, origin: 'model' as const };
+      const held = ctx.state.repeatHeld;
+      const continuing =
+        holding && held && use.name === 'send_message' && typeof use.input.text === 'string'
+          ? use.input.text
+          : null;
+      if (continuing !== null)
+        held!.text = continuing.startsWith(held!.text) ? continuing : `${held!.text}\n\n${continuing}`;
       const shortcut: LeadToolCall | null = lateCall
         ? { name: use.name, args: use.input, preconditions: [], refused: replyLockedReason, result: null }
-        : again
+        : continuing !== null
           ? {
               name: use.name,
               args: use.input,
-              preconditions: [],
-              refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+              preconditions: [REPHRASE],
+              refused:
+                'your reply is held for its phrasing: send the whole of it again in one send_message, in fresh words',
               result: null,
             }
-          : locked
-            ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
-            : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
-              ? {
-                  name: use.name,
-                  args: use.input,
-                  preconditions: [],
-                  result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
-                }
-              : null;
-      const call = shortcut
+          : again
+            ? {
+                name: use.name,
+                args: use.input,
+                preconditions: [],
+                refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+                result: null,
+              }
+            : locked
+              ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
+              : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
+                ? {
+                    name: use.name,
+                    args: use.input,
+                    preconditions: [],
+                    result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
+                  }
+                : null;
+      const ran = shortcut
         ? await traceLeadTool(use.name, use.input, ctx, () => shortcut, execution)
         : await runLeadTool(use.name, use.input, config.tools, ctx, execution);
-      made.set(said, progress());
+      const rephrase = !held && !!ctx.state.repeatHeld;
+      if (rephrase) holding = true;
+      const call = rephrase ? { ...ran, preconditions: [...ran.preconditions, REPHRASE] } : ran;
+      const phrasingOnly = call.preconditions.includes(REPHRASE);
+      // The same words sent again after a phrasing refusal are not a call already made: they go.
+      if (!phrasingOnly) made.set(said, progress());
       // A locked reply is complete; scoping guidance would invite another customer bubble.
-      if (!lateCall) namingStep(call);
+      if (!lateCall && !phrasingOnly) namingStep(call);
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }
@@ -889,6 +934,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     });
     messages.push({ role: 'tool_results', results });
   }
+  await sendHeld();
   await recordBrief();
   await readyByCode();
   await acknowledgeByCode();

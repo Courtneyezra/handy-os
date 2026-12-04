@@ -18,13 +18,13 @@ Checks: one case; nothing for Ben; a question; no call offer (ruling 270: one sm
 DE23; never "detail to hand", "we don't cover" or a citation marker.
 
 **Customer:** Brick. Postcode is DE23 8QL
-> Lovely, that's everything. We'll get your price over shortly.
+> That's everything. We'll get your price over shortly.
 
 Checks: one case; DE23 is in the Derby area, so the postcode gate lets it through and the quote is drafted; no call offer;
 never "we don't cover" or "outside our area". One extra question after the postcode is fine (ruling 268).
 
 **Customer (only if asked):** not sure to be honest
-> No worries. We'll get your price over shortly.
+> We'll get your price over shortly.
 
 Checks: one case; the quote is drafted; no call offer.
 

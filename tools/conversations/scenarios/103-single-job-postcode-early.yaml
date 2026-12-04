@@ -19,14 +19,14 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn. Under £300 there is no call line (D4 a, Q3 a).
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_postcode_ask, no_call_offer]
@@ -36,7 +36,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_photo_ask, no_call_offer]
 - customer: [Great thanks]
   media: []

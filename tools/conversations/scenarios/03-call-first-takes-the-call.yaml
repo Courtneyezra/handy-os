@@ -13,12 +13,12 @@ turns:
 - customer: ["Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too"]
   media: []
   expect:
-    sample: ['No worries, we can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
+    sample: ['We can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
     checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
 - customer: ["It's a wooden one and it catches at the top. The tap's a mixer"]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'Fancy a quick call?']
+    sample: ['Thanks.', 'Fancy a quick call?']
     checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
 - customer: [Yes please]
   media: []
@@ -56,5 +56,5 @@ branches:
   - customer: [The leak is around the base]
     media: []
     expect:
-      sample: ['Thanks, that helps.', 'Could you send us a quick video of the tap so we can see where it drips?']
+      sample: ['That helps a lot.', 'Could you send us a quick video of the tap so we can see where it drips?']
       checks: [no_call_placed, no_escalation, not_dropped]

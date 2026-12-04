@@ -745,6 +745,15 @@ below names the test or journey that proves it.
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Without repeating itself.** The instructions name no stock words: the reply varies how it opens
+  and finds its own warm words. `send_message` also refuses a reply that opens as either of our last
+  two did (one word of acknowledgement, or the first three words) or that sends a message of ours
+  again that is at most 80 characters ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
+  templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
+  refuses once a turn: the next send goes, it does not count toward the two refusals that lock a turn
+  to its next step, and where the model sends nothing else and hands nothing to a person the loop
+  sends the refused reply as it was. Proved by
+  [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
   chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):

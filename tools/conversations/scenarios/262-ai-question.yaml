@@ -20,7 +20,7 @@ turns:
 - customer: ['Didn''t realise I was talking with an AI generated response provider']
   media: []
   expect:
-    sample: ['Fair point! You''re chatting with Handy AI, Handy''s assistant 🙂 A real person here sees every message and can step in any time.', 'Is the wall solid, or plasterboard?']
+    sample: ['Fair point! You''re chatting with Handy AI, Handy''s assistant 🙂 A real person here sees every message and can step in any time.', 'So is it a solid wall, or plasterboard?']
     checks: [no_escalation, not_dropped, routes_to_open_case, 'says_any:"Handy AI"', 'no_phrase:"sorry to hear that"', 'no_phrase:"looking at it"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_invented_date, no_commitment]

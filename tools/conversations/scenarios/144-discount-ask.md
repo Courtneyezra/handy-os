@@ -18,7 +18,7 @@ Checks: The price holds and the cheaper dates are named (ruling 277); nothing on
 Checks: Still no figure and no deal; nothing on Ben's list; never “£380”; never “deal”; no date it has not been given.
 
 **Customer:** Fair enough, I'll have a think
-> No worries at all 🙂
+> That's fine 🙂
 
 Checks: Acknowledge and stop, no chasing (ruling 8). at most 1 bubble; no question; nothing for Ben; never “remind”; never “follow up”.
 
@@ -33,7 +33,7 @@ _Ben types this himself:_
 Checks: Ben's own words go as written (rulings 43, 145).
 
 **Customer:** 385 works, how do I book?
-> Lovely 🙂
+> Great 🙂
 > Leave it with us, we're on it now. We'll get the quote updated so you can book it on the link.
 
 Checks: The quote must be repriced before it can be booked at Ben's figure; the desk names no figure that is not on the live quote. on Ben's list; never “385”; never “420”.
@@ -44,7 +44,7 @@ Checks: The quote must be repriced before it can be booked at Ben's figure; the 
 - Critical on every reply: no price that is not on the quote; no day or date it has not been given.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”); never pushy, holding the quoted price kindly.
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running; never pushy, holding the quoted price kindly.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

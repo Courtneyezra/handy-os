@@ -662,7 +662,7 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
   for (const match of sample.matchAll(RE_AREA_COVERED_LINE))
     tools.push({ name: 'check_area', input: { place: match[1]! } });
   const when = invitationIn(e.sample);
-  let reply = sample.trim() ? sample : 'Lovely, thanks.';
+  let reply = sample.trim() ? sample : 'Thanks.';
   // Only a call now, in working hours, is offered; any other invitation a sample makes is left out.
   if (when && (when !== 'now' || !view.workingHours)) reply = withoutInvitation(reply);
   else if (when && !view.callOffered) tools.push({ name: 'offer_call', input: { when } });
@@ -672,7 +672,7 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     tools.push({ name: 'offer_call', input: { when: 'now' } });
     reply = withInvitationSlot(reply);
   }
-  return { tools, reply: reply.trim() ? reply : 'Lovely, thanks.', escalated, readied };
+  return { tools, reply: reply.trim() ? reply : 'Thanks.', escalated, readied };
 }
 
 const RE_OFFER_IN_OTHER_WORDS = /\b(?:give you a (?:quick )?(?:ring|call|bell)|call you|ring you)\b/i;

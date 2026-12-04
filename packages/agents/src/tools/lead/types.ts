@@ -528,6 +528,11 @@ export interface LeadToolState {
   /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
   cited?: string[];
   /**
+   * Set once this turn's reply was refused for repeating ours, which happens once a turn: the reply
+   * as refused, the entries it cited, and how many effects the turn had then.
+   */
+  repeatHeld?: { text: string; cited: string[]; effects: number };
+  /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
    */

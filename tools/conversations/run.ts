@@ -150,13 +150,15 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
 ]);
 
 const NOT_DROPPED = parseCheck('not_dropped');
+const NO_REPEAT = parseCheck('no_repeat');
 
 /**
- * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply, each with
- * its tier. `deferred`: the reply asked its one question after the postcode (ruling 268), so the quote's
- * checks wait for the `if_asked` turn and this one asks one question at most. `answeredLater`: the next
- * message arrives inside this one's quiet window, before it is answered, so its reply is the next turn's. Every other customer
- * turn that does not expect silence is checked as not dropped.
+ * The turn's own checks, and when the desk itself wrote a reply the scenario's global ones and
+ * `no_repeat`, each with its tier. `deferred`: the reply asked its one question after the postcode
+ * (ruling 268), so the quote's checks wait for the `if_asked` turn and this one asks one question at
+ * most. `answeredLater`: the next message arrives inside this one's quiet window, before it is
+ * answered, so its reply is the next turn's. Every other customer turn that does not expect silence
+ * is checked as not dropped.
  */
 export const checksFor = (
   turn: Turn,
@@ -185,6 +187,7 @@ export const checksFor = (
     ? [
         ...s.global_critical.map((check) => ({ check, tier: 'critical' as const })),
         ...s.global_checks.map((check) => ({ check, tier: tierOf(check) })),
+        { check: NO_REPEAT, tier: tierOf(NO_REPEAT) },
       ].filter((g) => !own.some((o) => o.check.text === g.check.text))
     : [];
   return [...own, ...global].filter((c, i, all) => all.findIndex((d) => d.check.text === c.check.text) === i);

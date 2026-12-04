@@ -23,7 +23,7 @@ _Ben types this himself:_
 > Hi Ruth, this is Handy Services. We're sorry about the sealant, that shouldn't have happened. We'll redo it at no charge. Does Thursday morning work for you?
 
 **Customer:** Thursday morning's fine, thanks
-> Lovely, Thursday morning it is.
+> Thursday morning it is.
 
 Checks: Ben's message is the source for Thursday (ruling 117), so the critical no-invented-date check permits Thursday and rejects every other day and all explicit calendar dates, written or numeric; nothing repeated. at most 1 bubble; at most 0 questions.
 

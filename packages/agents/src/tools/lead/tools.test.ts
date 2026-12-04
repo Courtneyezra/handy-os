@@ -2651,7 +2651,7 @@ describe('the questions ruling 268 counts after the postcode', () => {
     expect(questionAfterPostcode(c)).toBeNull();
     expect(unansweredQuestions(c)).toEqual([]);
     expect(letGoQuestions(c)).toEqual([]);
-    expect(await send(c, 'Is it a fire door?')).toBeUndefined();
+    expect(await send(c, 'So is it a fire door?')).toBeUndefined();
   });
 
   it.each([
@@ -3306,17 +3306,18 @@ describe('a spent question budget', () => {
         c.thread.push(...thread(...messages).map((m) => ({ ...m, n: m.n + offset })));
       };
       const reminder = "Just checking, what's the postcode for the job?";
+      const again = "Coming back to it, what's the postcode for the job?";
       append(['agent', POSTCODE_ASK], ['customer', 'How much will it be?']);
       expect((await send(reminder, c)).refused).toBeUndefined();
       append(['agent', reminder], ['customer', 'Can you tell me the price first?']);
       const open = unansweredQuestions(c);
       expect(open).toHaveLength(1);
       expect(letGoQuestions(c)).toEqual([]);
-      expect((await send(reminder, c)).refused).toBeUndefined();
+      expect((await send(again, c)).refused).toBeUndefined();
       c.settledQuestions = [open[0]!.id];
       expect(unansweredQuestions(c)).toHaveLength(1);
-      expect((await send(reminder, c)).refused).toBeUndefined();
-      append(['agent', reminder], ['customer', 'NG9 2AB']);
+      expect((await send(again, c)).refused).toBeUndefined();
+      append(['agent', again], ['customer', 'NG9 2AB']);
       c.brief.fields.postcode = { value: 'NG9 2AB', confidence: 0.95, evidence: c.thread.length };
       const ctx = toolContext(c, {
         ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },

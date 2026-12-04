@@ -284,6 +284,37 @@ describe('a stop sent by mistake (scoreboard 2, s011)', () => {
   });
 });
 
+// The captain, 4 Dec 2026: "make the agents conversational with less repeatition".
+it('counts a repeated phrase the judge names as its own fault, not as other', async () => {
+  const structured = async () => ({
+    output: {
+      faults: [
+        {
+          type: 'repeated_phrase',
+          severity: 2,
+          message: 4,
+          excerpt: 'Thanks, that helps.',
+          why: 'said twice',
+        },
+      ],
+      tone: 3,
+      summary: 'repetitive',
+    },
+  });
+  const verdict = await judgeConversation({ structured } as never, {
+    persona: PERSONAS[0]!,
+    numbered: [
+      '1. customer: My tap drips',
+      '2. desk: Thanks, that helps.',
+      '3. customer: One mixer',
+      '4. desk: Thanks, that helps.',
+    ],
+    outcome: 'scoping',
+    checkFindings: [],
+  });
+  expect(verdict!.faults.map((f) => f.type)).toEqual(['repeated_phrase']);
+});
+
 it.each([
   ['gas_beside', 'yes', false],
   ['legal_question', 'yes', false],

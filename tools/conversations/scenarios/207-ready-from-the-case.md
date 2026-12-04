@@ -16,7 +16,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_photo_ask`.
 
 **Customer:** Yes the old frame is staying, it just needs the door hung
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the doorway, talking us through it, that helps us price it.
 
 Checks: `asks_video`; `no_postcode_ask`.

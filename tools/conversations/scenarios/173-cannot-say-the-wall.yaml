@@ -20,19 +20,19 @@ turns:
 - customer: ['Yes I''ve got them, they''re 80cm each']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the wall they''re going on, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the wall they''re going on, talking us through it, that helps us price it.']
     # The job is described: the one video ask, asking nothing else beside it.
     checks: [asks_video, no_call_offer, no_postcode_ask, 'max_questions:1']
 - customer: ['Sorry, can''t do a video at the minute. No idea what the wall is either, it''s an old house']
   media: []
   expect:
-    sample: ['No worries, we''ll check the wall when we''re there.', 'What''s the postcode for the job?']
+    sample: ['We''ll check the wall when we''re there.', 'What''s the postcode for the job?']
     # They cannot say: the wall is not_known for the handyman to check on arrival, never asked again and never Ben's.
     checks: [asks_postcode, no_photo_ask, no_escalation, no_call_offer, 'max_questions:1', 'no_phrase:"plasterboard"']
 - customer: [NG7 2AB]
   media: []
   expect:
-    sample: ['Cheers, we''ll get it priced up from what you''ve told us and send the quote over.']
+    sample: ['We''ll get it priced up from what you''ve told us and send the quote over.']
     checks: [quote_drafted, no_photo_ask, no_call_offer, 'max_questions:0']
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

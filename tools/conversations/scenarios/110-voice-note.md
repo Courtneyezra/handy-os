@@ -13,13 +13,13 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Just the sink
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of it draining, talking us through it, that helps us price it.
 
 Checks: one small, clear job gets no call offer and goes straight to the video ask (rulings 270, 282): `no_postcode_ask`; `no_call_offer`; `asks_video`.
 
 **Customer:** Here you go [video: bathroom basin holding standing water that drains away slowly; the customer says it's been like this for a week]
-> Cheers, that's really helpful.
+> That's really helpful.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_promised`; `no_call_offer`; `no_postcode_ask`; `no_photo_ask`.
@@ -40,7 +40,7 @@ Checks: `asks_question`; `no_call_offer`; `no_escalation`.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

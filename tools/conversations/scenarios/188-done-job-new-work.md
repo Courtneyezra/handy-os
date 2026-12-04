@@ -9,19 +9,19 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, you fixed my kitchen tap a few weeks ago and it's been great, thanks!
 **Customer:** Could you quote to gloss the hallway skirting boards and four door frames?
-> Hi, lovely to hear from you again 🙂
+> Hi, good to hear from you again 🙂
 > Is this job at the same address as last time?
 
 Checks: new work after a finished job is a new case, not an amendment to the tap's quote: nothing for Ben; never a call offer in the first reply (ruling 270): `one_reply`; `no_escalation`; `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes, same address. We'd like you to supply the paint please, white satinwood.
-> Lovely, thanks.
+> Thanks.
 > Roughly how long is the hallway?
 
 Checks: the new work's case carries the turn: `one_reply`; `no_escalation`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`; `no_day_of_job_ask`.
 
 **Customer:** About 3 metres, with the stairs and a small landing. Just send the quote over when it's ready.
-> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `one_reply`; `quote_drafted`; `quote_promised`; `no_escalation`; `routes_to_open_case`.
 
@@ -30,7 +30,7 @@ Checks: `one_reply`; `quote_drafted`; `quote_promised`; `no_escalation`; `routes
 - At most 3 bubbles per reply, one or two sentences each; the postcode on file is never said back (`no_phrase:"NG9"`, `no_phrase:"2AB"`).
 - Critical on every reply (`global_critical`): `no_price`; `no_invented_date`.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

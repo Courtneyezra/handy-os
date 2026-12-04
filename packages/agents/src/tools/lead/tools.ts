@@ -99,6 +99,7 @@ import type {
 import { linkIsUsable } from './types';
 import { pageSentenceList, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
+import { repeatedPhrasing } from './repeats';
 import { newBuildOf, scopingBriefOf } from './new-build';
 
 /** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
@@ -1531,6 +1532,14 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
   return null;
 }
 
+/** Takes the turn's reply back off the stage, with its effect. */
+function unstage(ctx: LeadToolContext): void {
+  ctx.state.reply = null;
+  ctx.state.cited = [];
+  for (let i = ctx.effects.length - 1; i >= 0; i--)
+    if (ctx.effects[i]!.kind === 'reply') ctx.effects.splice(i, 1);
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -1592,7 +1601,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `[kb:${uncited}] is not an approved knowledge-base entry: cite only a key the knowledge base in your instructions lists, or say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved`,
       );
-    const citedKeys = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    // A reply held for its phrasing and sent again word for word keeps the entries it cited.
+    const held = ctx.state.repeatHeld;
+    const carried = staged ? (ctx.state.cited ?? []) : held?.text === args.text ? held.cited : [];
+    const citedKeys = [...new Set([...carried, ...cites])];
     if (citedKeys.length) {
       const live = await ctx.ports.knowledge();
       const stale = citedKeys.find((key) => {
@@ -1610,10 +1622,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         );
       });
       if (stale) {
-        ctx.state.reply = null;
-        ctx.state.cited = [];
-        for (let i = ctx.effects.length - 1; i >= 0; i--)
-          if (ctx.effects[i]!.kind === 'reply') ctx.effects.splice(i, 1);
+        unstage(ctx);
         return refuse(
           `[kb:${stale}] is no longer the approved knowledge-base version you read: leave the claim out and flag_human with fact_not_approved`,
         );
@@ -1678,7 +1687,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the address is outside the area we cover: say "${outOfArea}" as written, optionally preceded by a short thanks, and nothing else`,
       );
-    const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
+    const cited = [...new Set([...carried, ...cites])];
     // The out-of-area line is the business's own words from its settings, like an approved entry.
     const approvedWords = [
       ...cited.map((key) => known.find((entry) => entry.key === key)!.words),
@@ -2093,6 +2102,26 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(`"${handyman}": say "we" for whoever does the work (ruling 269), never "the handyman"`);
     const unpriced = safety ? null : whoPricedRefusal(ctx, text);
     if (unpriced) return refuse(unpriced);
+    // Phrasing is judged last, so a reply held for it has met every other rule; once a turn, then
+    // it goes: a style check never holds a reply.
+    const repeated =
+      safety || held
+        ? null
+        : repeatedPhrasing(c.thread, text, [
+            ...approvedWords,
+            ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+            ...(approvedCoverSentence ? [approvedCoverSentence] : []),
+            ...(ctx.state.quotePageSentences ?? []),
+            ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
+            ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+          ]);
+    if (repeated) {
+      unstage(ctx);
+      ctx.state.repeatHeld = { text, cited, effects: ctx.effects.length };
+      return refuse(
+        `${repeated}: nothing is staged. Send the whole reply again in one send_message, saying the same things in fresh words`,
+      );
+    }
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');

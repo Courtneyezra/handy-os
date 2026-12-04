@@ -10,7 +10,7 @@ Drafted 26 Nov 2026 from a production conversation, retold with invented details
 > Is the wall solid, or plasterboard?
 
 **Customer:** Brick I think
-> Lovely.
+> Got it.
 > If you can send a quick video of the wall it's going on, from far enough back to see the whole wall, and the sockets near it, talking us through it, we can price it without a visit.
 
 Checks: asks for a video; names the sockets; says why.

@@ -26,7 +26,7 @@ turns:
 - customer: ['Yes please, I''ve got the new handle, same type']
   media: []
   expect:
-    sample: [Lovely.]
+    sample: [Got it.]
     # Ruling 276's clarification: she heard his name once, when he took the job ("Good news, Test's
     # taking your job"), before this conversation; the quote message names no person (the founder's
     # quote message framework, 26 Nov 2026). D4 a: a quote under £300 carries no call line (two doors

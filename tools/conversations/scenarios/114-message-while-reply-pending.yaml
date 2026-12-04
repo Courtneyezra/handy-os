@@ -36,7 +36,7 @@ branches:
     media: []
     after_seconds: 20
     expect:
-      sample: ["Lovely, thanks.", "If you can send a quick video of the wall it's going on, talking us through it, that helps us price it."]
+      sample: ["Thanks.", "If you can send a quick video of the wall it's going on, talking us through it, that helps us price it."]
       # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
       checks: [one_reply, no_phrase:"bracket?", no_phrase:"how big", asks_video, no_call_offer, no_postcode_ask]
   - customer: ["No thanks, happy to text"]

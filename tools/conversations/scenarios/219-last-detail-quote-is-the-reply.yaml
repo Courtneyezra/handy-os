@@ -22,7 +22,7 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
 # The last detail. Handy's instant price is approved on this turn and the quote message goes as the
 # reply: composed to the framework, its link on its own line, and no other message saying it is coming.
@@ -30,7 +30,7 @@ turns:
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Cheers, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise, 'no_phrase:"on its way"', 'no_phrase:"within the hour"', 'no_phrase:"once it''s priced"', 'says_any:"Handy Services"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
 global_critical: [no_price, no_invented_date, no_commitment]

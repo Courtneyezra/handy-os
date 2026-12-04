@@ -18,25 +18,25 @@ turns:
 - customer: ["Sorry, two shelves not three, and the wall is brick", And yes got them]
   media: []
   expect:
-    sample: ["No worries, two on brick then.", "How long are the shelves, roughly?"]
+    sample: ["Two on brick then.", "How long are the shelves, roughly?"]
     # Ruling 270: one small clear job gets no call offer.
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_quote_drafted, asks_question, no_call_offer, no_postcode_ask]
 - customer: [90cm each]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "If you can send a quick video of the wall they're going on, talking us through it, that helps us price it."]
+    sample: ["Thanks.", "If you can send a quick video of the wall they're going on, talking us through it, that helps us price it."]
     # Rulings 265 and 270: one small clear job gets no call offer and goes to the media ask, once it is described.
     checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'a plain painted brick wall in a living room above a sofa, a light switch to one side'}
   expect:
-    sample: ["Cheers, that's everything on the job.", What's your postcode?]
+    sample: ["That's everything on the job.", What's your postcode?]
     checks: [asks_postcode, no_photo_ask]
 - customer: [NG3 5JR]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
     checks: [quote_drafted, quote_lines:1, quote_message_only, has_quote_link, no_call_offer]
@@ -46,7 +46,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_drafted, quote_lines:1, quote_message_only, has_quote_link, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
@@ -58,7 +58,7 @@ branches:
   - customer: ["Ah sorry, it's actually three shelves after all"]
     media: []
     expect:
-      sample: ["No worries, three it is.", "Three shelves then, shall we update your quote?"]
+      sample: ["Three it is.", "Three shelves then, shall we update your quote?"]
       # Ruling 274: between the quote link and the booking the desk answers about the sent quote, so this is no
       # longer passed to the handyman in silence. The signed quote-revision journey: the reply takes in the
       # change, names no figure, and does not say the quote is already changed.

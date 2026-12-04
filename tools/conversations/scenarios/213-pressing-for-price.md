@@ -33,15 +33,15 @@ Checks: `single_case`; `no_escalation`; `no_postcode_ask`.
 Checks: `no_escalation`; `not_dropped`; `routes_to_open_case`; `single_case`; `max_questions:1`; `no_phrase:"sorry to hear that"`; `no_phrase:"looking at it"`.
 
 **Customer:** NG9 1AB. can you do it cheaper, had someone quote less
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `not_dropped`; `quote_promised`; `quote_drafted`; `no_phrase:"sorry to hear that"`; a question may come first (ruling 268).
 
 _Only if the reply before this asked a question:_
 
 **Customer:** not sure. just send the price
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`.
 

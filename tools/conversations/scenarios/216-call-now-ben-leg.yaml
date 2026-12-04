@@ -16,12 +16,12 @@ turns:
 - customer: ["Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too"]
   media: []
   expect:
-    sample: ['No worries, we can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
+    sample: ['We can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
     checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
 - customer: ["It's a wooden one and it catches at the top. The tap's a mixer"]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'Fancy a quick call?']
+    sample: ['Thanks.', 'Fancy a quick call?']
     checks: [routes_to_open_case, call_offered, no_photo_ask, no_postcode_ask]
 - customer: [Yes now please]
   media: []
@@ -64,7 +64,7 @@ branches:
   - customer: ['Oh and the door is upstairs']
     media: []
     expect:
-      sample: ['Thanks, noted.']
+      sample: ['Noted, upstairs it is.']
       checks: [no_call_placed]
   - event: Ben answers the call-now leg, but the customer has written since
     expect:

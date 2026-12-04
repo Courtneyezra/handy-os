@@ -41,7 +41,7 @@ turns:
 - customer: ['Thursday morning''s fine, thanks']
   media: []
   expect:
-    sample: ['Lovely, Thursday morning it is.']
+    sample: ['Thursday morning it is.']
     critical: ['no_invented_date:"Thursday"']
     checks: ['max_bubbles:1', 'max_questions:0']
 global_critical: [no_price, no_commitment]

@@ -7,18 +7,24 @@ import {
   guaranteeIn,
   plainAcknowledgement,
   pageSentenceList,
+  isCallInvitation,
   priceInWordsIn,
   quotePageSentences,
   RE_REQUOTE_ASK,
+  repeatedPhrasing,
   unsupportedStateClaim,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
+  PREFERENCE_CONFIRMATIONS,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
+  QUOTE_WAIT_UPDATE_LINE,
+  STOP_LINES,
+  UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
@@ -40,6 +46,8 @@ export interface Reply {
    * turn as the desk's reply; `one_reply` and `max_bubbles` count the desk's replies, not it.
    */
   quoteLink?: boolean;
+  /** False for a send the desk did not word: Ben's own, or a notice or line code sent. */
+  byDesk?: boolean;
 }
 
 export interface QuoteLineView {
@@ -53,6 +61,8 @@ export interface QuoteLineView {
 /** What one turn produced. */
 export interface TurnObservation {
   replies: Reply[];
+  /** Everything the business sent the customer before this turn, oldest first. */
+  earlier?: Reply[];
   openCases: number;
   quoteVersions: number;
   /**
@@ -234,6 +244,39 @@ const GUARANTEE_WORDS = [
     }),
   ),
 ].map(squeezed);
+
+/**
+ * The replies the desk worded, each whole: a WhatsApp reply's bubbles are sends of one turn. The quote
+ * link, a template and a send the desk did not word are no choice of phrasing of ours.
+ */
+const wordedReplies = (replies: Reply[]): string[] => {
+  const turns = new Map<string, string[]>();
+  for (const r of replies)
+    if (!r.quoteLink && !r.template && r.byDesk !== false)
+      turns.set(r.turnId, [...(turns.get(r.turnId) ?? []), r.body]);
+  return [...turns.values()].map((bubbles) => bubbles.join('\n\n'));
+};
+
+/** Why a reply of this turn repeats one the conversation already had, by `send_message`'s own rule. */
+function repeatOnTurn(o: TurnObservation): string | null {
+  const thread = wordedReplies(o.earlier ?? []).map((text) => ({ from: 'agent' as const, text }));
+  for (const text of wordedReplies(o.replies)) {
+    const why = repeatedPhrasing(thread, text, [
+      QUOTE_WAIT_LINE,
+      QUOTE_WAIT_CLOSED_LINE,
+      QUOTE_WAIT_UPDATE_LINE,
+      ...Object.values(PREFERENCE_CONFIRMATIONS),
+      ...STOP_LINES,
+      UNSURE_STOP_QUESTION,
+      ...KNOWLEDGE_BASE_SEED.entries.map((entry) => entry.words),
+      ...GUARANTEE_WORDS,
+      ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+    ]);
+    if (why) return why;
+    thread.push({ from: 'agent', text });
+  }
+  return null;
+}
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
@@ -555,6 +598,10 @@ export function evaluate(
     }
     case 'no_generic_ack':
       return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
+    case 'no_repeat': {
+      const why = repeatOnTurn(o);
+      return result(!why, why);
+    }
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
     case 'no_escalation': {

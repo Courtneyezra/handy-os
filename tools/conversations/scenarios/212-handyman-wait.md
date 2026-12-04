@@ -27,7 +27,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_photo_ask`.
 
 **Customer:** Yes the old frame is staying, it just needs the door hung
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the doorway, talking us through it, that helps us price it.
 
 Checks: `asks_video`; `no_postcode_ask`.
@@ -45,7 +45,7 @@ Checks: the wait line replaces "shortly", and the link follows it with no handym
 its answer.
 
 **Customer, only if asked one more question:** Not sure, whatever came in the box with the door
-> No worries, we'Lovely, that's everything we need. (The quote message itself goes as this reply.)'re there.
+> That's fine, we'll check that when we're there.
 > We'll have your price over within the hour.
 
 Checks: the same quote checks, deferred to here: `quote_promised`; `quote_drafted`; `has_quote_link`; `quote_lines:1`;

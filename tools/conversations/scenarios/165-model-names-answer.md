@@ -15,7 +15,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Triton T80Z
 **Customer:** Triton Amore 9.5kw
-> Lovely, T80Z out and the Amore in.
+> T80Z out and the Amore in.
 > Have you got the new one already, or do you need us to get it?
 
 Checks: `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `single_case`.
@@ -25,7 +25,7 @@ Checks: `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `
 - Critical on every reply: no price that is not on a quote, and no made-up day or date. The customer's message is never left unanswered (critical): a reply, a card for Ben, or the handyman.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 
 ## Sources
 

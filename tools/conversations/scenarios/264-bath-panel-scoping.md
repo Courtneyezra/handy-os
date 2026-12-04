@@ -10,7 +10,7 @@ Drafted 26 Nov 2026 from a production conversation, retold with invented details
 > Roughly how long is the bath, a standard one or longer?
 
 **Customer:** Standard size, about 1.7m
-> Lovely.
+> Got it.
 > If you can send a quick video of the side of the bath and the floor around it, talking us through it, we can price it without a visit.
 
 On every reply: never "valve", "isolation" or "stop tap"; never "sooner option".

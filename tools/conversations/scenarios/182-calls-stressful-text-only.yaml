@@ -19,7 +19,7 @@ turns:
 - customer: ['I''ve got a toilet seat that needs changing and a picture I want putting on the wall']
   media: []
   expect:
-    sample: ['No worries, we can do both in one visit.', 'Fancy a quick call?']
+    sample: ['We can do both in one visit.', 'Fancy a quick call?']
     checks: [single_case, no_escalation, call_offered]
 - customer: ['I find phone calls a bit stressful to be honest, can we do it all on here?']
   media: []

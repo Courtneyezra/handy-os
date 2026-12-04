@@ -16,13 +16,13 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** It's a mixer, and there's plenty of room under the sink
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the sink and the tap, talking us through it, that helps us price it.
 
 Checks: `asks_video`; `no_postcode_ask`.
 
 **Customer:** Sorry, I can't do a video today
-> No worries.
+> That's fine.
 > Is there a working isolation valve under the sink to turn the water off?
 
 Checks: the hidden detail before the postcode: `asks_question`; `says_any:"valve"`; `no_postcode_ask`.

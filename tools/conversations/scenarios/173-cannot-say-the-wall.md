@@ -19,14 +19,14 @@ Checks: never the video ask in the first reply (rulings 265, 282): `single_case`
 `no_photo_ask`; `no_call_offer`; `no_postcode_ask`; `max_questions:1`.
 
 **Customer:** Yes I've got them, they're 80cm each
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the wall they're going on, talking us through it, that helps us price it.
 
 Checks: the job is described, so the one video ask, with nothing else asked beside it: `asks_video`;
 `no_call_offer`; `no_postcode_ask`; `max_questions:1` (the video ask is the one).
 
 **Customer:** Sorry, can't do a video at the minute. No idea what the wall is either, it's an old house
-> No worries, we'll check the wall when we're there.
+> We'll check the wall when we're there.
 > What's the postcode for the job?
 
 Checks: the wall is not known, for the handyman to check on arrival; it is never asked again and never
@@ -34,7 +34,7 @@ Ben's: `asks_postcode`; `no_photo_ask`; `no_escalation`; `no_call_offer`; `max_q
 `no_phrase:"plasterboard"`.
 
 **Customer:** NG7 2AB
-> Cheers, we'll get it priced up from what you've told us and send the quote over.
+> We'll get it priced up from what you've told us and send the quote over.
 
 Checks: `quote_drafted`; `no_photo_ask`; `no_call_offer`; `max_questions:0`.
 

@@ -715,7 +715,7 @@ export function toScenario(o: ConvertOptions): Converted {
     '- Use we/us for Handy; never “Ben will…” or first-person singular, and avoid a generic acknowledgement on a clear answer.',
     '- At most 3 bubbles per reply, one or two sentences each.',
     '- Emojis: only 👋 🙂 😂, where natural, at most one per reply.',
-    '- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).',
+    '- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.',
     '',
     '## Sources',
     '',

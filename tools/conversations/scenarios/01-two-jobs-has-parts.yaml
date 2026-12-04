@@ -19,12 +19,12 @@ turns:
 - customer: [Can I get a quote for a few jobs please, I need a tv putting on a wall and a ring doorbell fitting]
   media: []
   expect:
-    sample: ['No worries, we can sort both of those in one visit.', 'Have you already got the TV bracket and the Ring doorbell?']
+    sample: ['We can sort both of those in one visit.', 'Have you already got the TV bracket and the Ring doorbell?']
     checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
 - customer: [I have the bracket and the doorbell]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'Fancy a quick call?']
+    sample: ['Thanks.', 'Fancy a quick call?']
     checks: [routes_to_open_case, no_generic_ack, call_offered, no_photo_ask, no_postcode_ask]
 - customer: []
   media:
@@ -32,13 +32,13 @@ turns:
   - {kind: photo, describe: front door frame}
   expect:
     # Captain, 26 Oct 2026 (board): a photo can't tell plasterboard from solid wall, so we ask, and a knock helps.
-    sample: ['Cheers for the photos.', 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
+    sample: ['Got the photos, thank you.', 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
     # Ruling 278: photos instead of the call turn it down; the reply just carries on, with no "we won't call" text.
     checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"', 'no_phrase:"by the look of it"', 'says_any:"knock|hollow|solid"']
 - customer: [Sounds hollow when I knock]
   media: []
   expect:
-    sample: ['Lovely, we''ll fix it into the studs then.', 'How big is the TV, roughly?']
+    sample: ['We''ll fix it into the studs then.', 'How big is the TV, roughly?']
     checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_quote_promise]
 - customer: [55 inch]
   media: []
@@ -48,7 +48,7 @@ turns:
 - customer: [NG7 2AB]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn. Under £300 there is no call line (Q3 a, D4 a).
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
@@ -58,7 +58,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:2', no_call_offer]
 - customer: [Is the doorbell on that same price?]
   media: []

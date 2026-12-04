@@ -19,7 +19,7 @@ turns:
 - customer: [I have ordered one to be delivered on friday]
   media: []
   expect:
-    sample: ["Lovely, that's handy.", 'Are the posts either side still solid, or do they need doing too?']
+    sample: ["That's handy.", 'Are the posts either side still solid, or do they need doing too?']
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_phrase:"supplier"]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

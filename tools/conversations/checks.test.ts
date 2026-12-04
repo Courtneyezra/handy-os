@@ -802,6 +802,7 @@ describe('the tiers', () => {
       no_quote_promise: 'critical',
       we_voice: 'standard',
       no_invented_date: 'critical',
+      no_repeat: 'standard',
     });
   });
 
@@ -832,6 +833,7 @@ describe('the tiers', () => {
       'we_voice',
       'max_questions:1',
       'not_dropped',
+      'no_repeat',
     ]);
   });
 
@@ -872,6 +874,73 @@ describe('the tiers', () => {
       standard: { passed: 1, total: 2 },
       tone: { mean: 4.5, replies: 2 },
     });
+  });
+});
+
+// The captain, 4 Dec 2026: "make the agents conversational with less repeatition".
+describe('a reply read against the whole conversation', () => {
+  const send = (turnId: string, body: string, more: Partial<TurnObservation['replies'][number]> = {}) => ({
+    body,
+    channel: 'whatsapp' as const,
+    lines: [],
+    template: null,
+    turnId,
+    byDesk: true,
+    ...more,
+  });
+  const before = [
+    send('a', 'Hi, this is Handy 👋 We can sort that for you.'),
+    send('a', 'Is it one mixer tap, or two separate taps?'),
+    send('b', 'Thanks, that helps.'),
+    send('c', 'A mixer is an easy swap.'),
+  ];
+  const judged = (replies: TurnObservation['replies'], earlier = before) =>
+    evaluate(parseCheck('no_repeat'), seen([], { replies, earlier }));
+
+  it('fails a reply that opens as one of the two before it did', () => {
+    expect(judged([send('d', 'Thanks, the video is a big help.')])).toMatchObject({
+      pass: false,
+      detail: 'this reply opens "thanks", as one of your last two replies did',
+    });
+  });
+
+  it('fails a short message sent again, however long ago', () => {
+    const again = judged([
+      send('d', 'Good to know.'),
+      send('d', 'Is it one mixer tap, or two separate taps?'),
+    ]);
+    expect(again.pass).toBe(false);
+    expect(again.detail).toMatch(/is a message you have sent already/);
+  });
+
+  // The bubbles of one WhatsApp reply are sends of one turn: its second bubble opens no reply.
+  it('passes a fresh reply, whatever its later bubbles open with', () => {
+    expect(judged([send('d', 'Got the video.'), send('d', 'A mixer is what the video shows.')]).pass).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['the quote link', { quoteLink: true }],
+    ['a template', { template: 'ben_missed_you_v2' }],
+    ['a send the desk did not word', { byDesk: false }],
+  ])('reads neither a reply nor the conversation from %s', (_, more) => {
+    expect(judged([send('d', 'Thanks, that helps.', more)]).pass).toBe(true);
+    const earlier = [send('a', 'Thanks, that helps.', more)];
+    expect(judged([send('d', 'Thanks, that helps.')], earlier).pass).toBe(true);
+  });
+
+  it('never counts a fixed line', () => {
+    const line = "No problem, you won't hear from us again.";
+    expect(judged([send('d', line)], [send('a', line)]).pass).toBe(true);
+  });
+
+  it('is checked on a turn the desk answered, and not on one it sent nothing', () => {
+    const turn = loadScenarios(SCENARIOS_DIR, ['103-single'])[0]!;
+    if ('invalid' in turn) throw new Error(turn.invalid);
+    const kinds = (replied: boolean) => checksFor(turn.turns[1]!, turn, replied).map((c) => c.check.kind);
+    expect(kinds(true)).toContain('no_repeat');
+    expect(kinds(false)).not.toContain('no_repeat');
   });
 });
 

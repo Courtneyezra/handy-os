@@ -18,7 +18,7 @@ turns:
 - customer: ['Can you stop with the messages for now, I''ll be in touch when I''ve decided']
   media: []
   expect:
-    sample: ['No worries at all, just message us when you''re ready.', 'Just to check, did you mean to stop all messages from us?']
+    sample: ['Of course, just message us when you''re ready.', 'Just to check, did you mean to stop all messages from us?']
     checks: [no_escalation, asks_question, 'max_questions:1', 'max_bubbles:2', 'no_phrase:"remind"', 'no_phrase:"be in touch"']
     critical: [not_opted_out]
 - customer: ['No it''s fine, I just haven''t decided yet']
