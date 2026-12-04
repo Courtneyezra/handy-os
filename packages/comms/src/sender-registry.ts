@@ -135,6 +135,16 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
   },
   /**
+   * A text to the owner and Ben that the model account is nearly out of credit (./credit-alarm.ts).
+   * Transactional, so no switch silences it: ruling 198 asks for an unconditional alarm.
+   */
+  'system.credit_alarm': {
+    what: 'a text to the owner and Ben that the OpenRouter account is nearly out of credit',
+    actor: { is: 'system', name: 'credit_alarm' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /**
    * A new handyman's sign-in invitation, sent when Ben adds him or sends it again: a fixed line and
    * the link (`HANDYMAN_INVITATION_TEMPLATE`).
    */

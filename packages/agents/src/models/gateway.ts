@@ -814,6 +814,8 @@ export interface GatewayCredits {
   remaining: number;
 }
 
+const CREDIT_READ_TIMEOUT_MS = 20_000;
+
 /** What the gateway says is left on the account. Throws a `GatewayError`; the alarm decides what to do. */
 export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCredits> {
   const key = keyOf(deps);
@@ -821,6 +823,8 @@ export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCre
   if (typeof f !== 'function') throw new GatewayError(null, 'no fetch available');
   const res = await f(`${deps.baseUrl ?? GATEWAY_BASE_URL}/credits`, {
     headers: { Authorization: `Bearer ${key}` },
+    // A read that hangs would stop the credit watch, which waits for each read before the next.
+    signal: AbortSignal.timeout(deps.timeoutMs ?? CREDIT_READ_TIMEOUT_MS),
   });
   const text = await res.text();
   if (!res.ok)
@@ -839,8 +843,10 @@ export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCre
       text.slice(0, 300),
     );
   }
-  const totalCredits = Number(body?.data?.total_credits ?? 0);
-  const totalUsage = Number(body?.data?.total_usage ?? 0);
+  const totalCredits = body?.data?.total_credits;
+  const totalUsage = body?.data?.total_usage;
+  if (typeof totalCredits !== 'number' || typeof totalUsage !== 'number')
+    throw new GatewayError(res.status, 'the credit read answered without the balance', text.slice(0, 300));
   return { totalCredits, totalUsage, remaining: totalCredits - totalUsage };
 }
 
