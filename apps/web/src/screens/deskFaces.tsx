@@ -22,7 +22,7 @@ import { FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
 import { bookedWords } from './MoveJob';
 import { OfferChain } from './JobSheet';
-import { Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
+import { Latest, latestFromThem, Lines, Panel, Pictures, Said, type Fact, type Turn } from './deskPanels';
 
 type Held = Extract<ExceptionItem, { kind: 'held' }>;
 
@@ -52,8 +52,8 @@ export interface Face {
 
 export interface CardData {
   sheet: JobSheet | undefined;
-  /** The customer's latest message on the thread. */
-  said: string | undefined;
+  /** The customer's latest message or call on the thread. */
+  said: Turn | undefined;
   team: HomeHandyman[];
   today: string;
   now: Date;
@@ -70,7 +70,7 @@ export function useCardData(item: ExceptionItem, now: Date, enabled: boolean): C
   const team: DeskHomeView['team'] = home.data?.team ?? [];
   return {
     sheet: sheet.data,
-    said: thread.data?.messages.filter((message) => message.direction === 'inbound').at(-1)?.body,
+    said: latestFromThem(conversationId, thread.data?.messages ?? []),
     team,
     today: home.data?.day ?? '',
     now,
@@ -289,7 +289,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
   const paidPence = sheet?.desk?.paidPence;
   const paid: Fact = { label: 'Paid', value: paidPence === undefined ? '–' : poundsLabel(paidPence) };
   const quote = sheet?.desk?.quote ?? null;
-  const words = <Said title={`${first} wrote`} words={data.said} />;
+  const words = <Latest title={`${first} wrote`} turn={data.said} />;
   const quoted = (
     <Lines
       title="Quoted work"
@@ -599,8 +599,10 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           </>
         )}
       </Panel>
+    ) : recovery?.request ? (
+      <Said title={`${first} wrote`} words={recovery.request} />
     ) : (
-      <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />
+      words
     );
   const stopped = recovery?.contactStopped ? (
     <p className="hs-alert">They asked us to stop. Do not contact them.</p>
@@ -738,7 +740,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       rename: done('Done, I rang'),
     };
   }
-  const heard = <Said title="What was said" words={item.callWords ?? data.said} />;
+  const heard = item.callWords ? (
+    <Said title="What was said" words={item.callWords} />
+  ) : (
+    <Latest title="What was said" turn={data.said} />
+  );
   if (item.reason === 'call_fit_uncertain' || item.reason === 'call_not_fit')
     return {
       ...base,
@@ -994,7 +1000,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           ...base,
           decision: `Put this right with ${first}`,
           facts: [invoice, doneBy, { label: 'To put right', value: `Free for ${first}` }],
-          panels: <Said title={`${first} said`} words={item.completionReason ?? data.said} />,
+          panels: item.completionReason ? (
+            <Said title={`${first} said`} words={item.completionReason} />
+          ) : (
+            <Latest title={`${first} said`} turn={data.said} />
+          ),
           way: callThem,
         };
       if (failures.length && noCompletionYet(item))

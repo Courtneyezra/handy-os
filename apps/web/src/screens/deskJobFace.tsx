@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { dayTimeLabel, plural, poundsLabel, spanLabel, STAGE_LABELS } from '../lib/format';
 import { firstName } from './deskFaces';
 import { bookedWords } from './MoveJob';
-import { Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
+import { Latest, latestFromThem, Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
 
 export type JobPoint =
   | 'new'
@@ -36,6 +36,7 @@ const STEP_WORDS: Record<ProgressStep, string> = {
 };
 
 export interface Chat {
+  conversationId: string;
   control: ConversationThreadView['control'] | undefined;
   messages: ConversationThreadView['messages'];
 }
@@ -46,9 +47,9 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
   const handyman = lead ? firstName(lead.name) : 'The handyman';
   const quote = desk?.quote ?? null;
   const money = (pence: number | null | undefined) => (pence == null ? '–' : poundsLabel(pence));
-  const theirs = chat.messages.filter((message) => message.direction === 'inbound').at(-1);
+  const theirs = latestFromThem(chat.conversationId, chat.messages);
   const latest = chat.messages.at(-1);
-  const message = <Said title={`${first} wrote`} words={theirs?.body} />;
+  const message = <Latest title={`${first} wrote`} turn={theirs} />;
   const summary = <Said title="The job" words={scope.summary ?? undefined} />;
   const stills = (
     <Pictures

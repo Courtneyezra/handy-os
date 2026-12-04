@@ -362,6 +362,52 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Done']);
     expect(bar(card)).toEqual([]);
   });
+
+  // A call's turn carries its whole transcript; the card keeps the short box the chat shows.
+  it('a card whose customer last rang shows the call in short, not its transcript', async () => {
+    const thread = {
+      conversationId: uuid(61),
+      jobId: uuid(7),
+      control: 'desk' as const,
+      held: false,
+      by: null,
+      since: null,
+      partyId: uuid(500),
+      stop: null,
+    };
+    const transcript = 'Customer: The back gate will not shut.\nHandyman: I can look on Friday.';
+    open(
+      [held('call_fit_uncertain', { conversationId: uuid(61) })],
+      answer(
+        'deskThread',
+        {
+          ...thread,
+          messages: [
+            {
+              id: 'turn-call',
+              at: minutesAgo(90),
+              direction: 'inbound',
+              writer: { kind: 'customer', name: 'Priya' },
+              body: transcript,
+              call: {
+                state: 'ended',
+                customer: 'Priya',
+                durationSeconds: 240,
+                summary: 'Her back gate will not shut.',
+                lines: null,
+              },
+            },
+          ],
+        },
+        { conversationId: uuid(61) },
+      ),
+    );
+    const card = await settled(['Waiting: 1h', 'Read as: Unclear']);
+    const call = await within(card).findByRole('region', { name: 'Call with Priya' });
+    expect(call).toHaveTextContent('4 min');
+    expect(call).toHaveTextContent('Her back gate will not shut.');
+    expect(card).not.toHaveTextContent('I can look on Friday.');
+  });
 });
 
 describe('an opened job, in the same layout', () => {

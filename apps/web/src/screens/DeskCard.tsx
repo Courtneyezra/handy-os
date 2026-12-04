@@ -309,7 +309,11 @@ function JobCard({
   const [more, setMore] = useState(false);
   const data = sheet.data;
   const face = data
-    ? jobFaceOf(data, { control: thread.data?.control, messages: thread.data?.messages ?? [] }, now)
+    ? jobFaceOf(
+        data,
+        { conversationId, control: thread.data?.control, messages: thread.data?.messages ?? [] },
+        now,
+      )
     : null;
   const lead = data?.lead;
   const mobile = people.data?.people.find((person) => person.partyId === lead?.partyId)?.mobile;

@@ -2,10 +2,11 @@
  * The pieces the one desk layout is made of: what Ben decides, up to three facts, the panels holding
  * the thing itself, an opened job's stage track, and the one line that answers a press.
  */
-import type { JobStage } from '@handy-os/contracts';
+import type { ConversationMessage, JobStage } from '@handy-os/contracts';
 import { Photos } from '@handy-os/ui';
 import type { ReactNode } from 'react';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { ThreadEntry } from './ThreadEntry';
 
 export interface Fact {
   label: string;
@@ -47,6 +48,26 @@ export function Said({ title, words }: { title: string; words: string | undefine
       <blockquote>{words}</blockquote>
     </Panel>
   );
+}
+
+export interface Turn {
+  conversationId: string;
+  message: ConversationMessage;
+}
+
+export function latestFromThem(
+  conversationId: string,
+  messages: readonly ConversationMessage[],
+): Turn | undefined {
+  const message = messages.filter((one) => one.direction === 'inbound').at(-1);
+  return message && { conversationId, message };
+}
+
+/** The customer's latest turn. A call keeps the chat's short box: its body is the whole transcript. */
+export function Latest({ title, turn }: { title: string; turn: Turn | undefined }) {
+  if (!turn) return null;
+  if (turn.message.call) return <ThreadEntry conversationId={turn.conversationId} message={turn.message} />;
+  return <Said title={title} words={turn.message.body} />;
 }
 
 export function Lines({ title, lines }: { title: string; lines: { label: string; value?: string }[] }) {
