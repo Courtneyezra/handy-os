@@ -152,8 +152,8 @@ later rebook or recommend us.
    has arrived. If he messages or calls, it follows the [contact paths](packages/comms/README.md).
 8. **H8 Extra work, if he finds any** ([S13-A](docs/design/v1-screens.html#S13A),
    [S13-B](docs/design/v1-screens.html#S13B)). A revised quote replaces the first (ruling 243). It shows
-   what was added and why. She accepts or declines before any extra work starts. He describes it,
-   Handy or Ben prices it, and he sends it to her. Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
+   what was added, changed or taken off, and why. She accepts or declines before any of it starts. He
+   films it, Handy or Ben prices it, and he sends it to her. Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
 9. **H9 Done** ([S14](docs/design/v1-screens.html#S14), [S8-C](docs/design/v1-screens.html#S8C)). Photos of the
    finished work and independent customer confirmation on the same link. For the invoice and payment
    gate, see [the money guide](packages/money/README.md#the-balance-invoice). She can ask Ben to help
@@ -200,7 +200,7 @@ the job's details or to report extra work.
 7. **M7 Opens the job sheet** ([S6](docs/design/v1-screens.html#S6)). Photos, the scope as a checklist, what
    to pick up and what to bring, and how to get in. The full address is on this screen because the job is booked.
 8. **M8 Taps through the job** ([S8-A](docs/design/v1-screens.html#S8A), [S8-B](docs/design/v1-screens.html#S8B)).
-   On my way, Arrived, Complete. She is told at each one. "Found extra work" is always there.
+   On my way, Arrived, Complete. She is told at each one. "Extra or changed work" is always there.
 9. **M9 Finishes** ([S8-C](docs/design/v1-screens.html#S8C)). Photos and the scope ticked. For his owed
    and paid amounts after completion, see [the money guide](packages/money/README.md#the-balance-invoice).
 
@@ -446,21 +446,23 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 
 [Prototype](docs/design/v1-screens.html#S13B). The same quote page, in its revised state.
 
-- **Purpose.** Let her accept or decline extra work before it is done, with the new price replacing the old one.
+- **Purpose.** Let her accept or decline extra work, or a change to the agreed work, before it is done, with the new price replacing the old one.
 - **Who.** The homeowner. She gets the link in the thread within a minute of the handyman sending it.
-- **Shown.** What was found, in his words, with a photo. The new fixed price, the previous price, and
-  the extra as its own line, marked new. The deposit she has already paid, and the balance if she says yes.
+- **Shown.** The handyman's video of it. What is added, changed and taken off, each with what it
+  adds or takes off the price. The new total and the deposit she has already paid. After she answers,
+  the page keeps a record of each change, what she said and when, with its video.
   Where the visit booked cannot hold the extra, the later day and part of the day only the extra would
   get; the visit already agreed never moves.
-- **Actions.** Yes, do the extra. No, just the original work. Ask him a question (the job thread).
+- **Actions.** Yes, do the extra; or, where agreed work changes, Yes, make the change. No, keep the
+  work as agreed. Ask him a question (the job thread).
 - **Empty.** Not used. The page is the revision.
 - **Loading.** The new total is being prepared. The old quote remains the one she can still see until the new one is ready (ruling 243).
 - **Error.** Accept or decline did not go through. She can try again. The handyman has not started the extra.
 - **Expired.** The same lock rules as S2 (rulings 142 and 153) on the revised quote. The revision's lock starts the next time she opens it (ruling 243).
-- **Waiting.** She has not answered. He carries on with the agreed work and does not start the extra.
+- **Waiting.** She has not answered. He carries on with the agreed work and changes nothing.
 - **Rules.** 243, 245. Ruling 245 says a change of scope is priced by Ben. Handy's AI prices it and
   Ben prices it where Handy cannot (S13-A; December 2026). Journey: `quote-revision`.
-- **Chosen variant.** The existing quote page, iterated, with the extra line marked and two answers. It
+- **Chosen variant.** The existing quote page, iterated, with the changes marked and two answers. It
   goes to her without waiting for Ben unless he is the one pricing it.
 
 #### S14 — Job done, photos, balance
@@ -713,32 +715,36 @@ and is counted ("1 of 2"). It does not appear beside the first.
   delivery, see the [comms guide](packages/comms/README.md#the-call-first-flow-wp2).
 - **Chosen variant.** Stop, explain, and he fixes it himself.
 
-#### S13-A — Flag extra work
+#### S13-A — Flag extra or changed work
 
 [Prototype](docs/design/v1-screens.html#S13A). Opened from S8-B or S6. The prototype's chips, time
 stepper and materials are the earlier design: since December 2026 he gives no time, parts or price.
 
-- **Purpose.** Describe extra work so that Handy prices it and a revised quote can go to her.
+- **Purpose.** Show work to add, change or take off, so that Handy prices it and a revised quote can
+  go to her.
 - **Who.** The handyman, on the job.
-- **Shown.** First his own words and photos, if they help. Then the work as Handy understood it, the
-  time allowed, the parts and his pay. Never her price.
-- **Actions.** Get the price. Send to customer. That's not right, which takes one correction to the
-  words or the photos; the second time, it goes to Ben.
-- **Empty.** Get the price stays unavailable until there is a description. The original job is untouched.
-- **Loading.** Handy is pricing it. Where Ben is, the screen says so.
+- **Shown.** First his video of it, with words and photos if he likes. Then Handy's questions, if it
+  has any. Then what changes as Handy understood it, the time that adds or takes off, the parts and
+  what his pay goes up or down by. Never her price.
+- **Actions.** Get the price. Answer the questions. Send to customer. That's not right, which takes
+  one correction with a new video, words or photos; the second time, it goes to Ben.
+- **Empty.** Get the price stays unavailable until there is a video. The original job is untouched.
+- **Loading.** The video is being added, then Handy is pricing it. Where Ben is, the screen says so.
 - **Error.** It did not go through. He can tap again; the same find is not saved twice. She has not
-  been asked, and he has not started the extra.
-- **Expired.** No separate clock. If the job is finished before anyone has answered, the extra is
+  been asked, and nothing about the job has changed.
+- **Expired.** No separate clock. If the job is finished before anyone has answered, the find is
   withdrawn. If she declines, the original scope stands.
-- **Waiting.** He carries on with the agreed work and does not start the extra until she says yes. A
-  job holds one unanswered find at a time.
-- **Rules.** Rulings 243 and 245. Handy's AI prices it from his words and photos, and he checks the
-  time and pay before she is asked (the captain, December 2026). Ben prices it where Handy has none
-  after two minutes, where a check every quote gets or the profit check holds Handy's price, or where
-  the handyman says twice that it is not right. Ben's price goes straight to her.
+- **Waiting.** He carries on with the agreed work and changes nothing until she says yes. A job holds
+  one unanswered find at a time.
+- **Rules.** Rulings 243 and 245. Handy's AI reads the video, what is said and what it shows, and any
+  words and photos. It may ask once, up to three questions, about what could change the work or its
+  price a lot. He checks the time and pay before she is asked (the captain, December 2026). Ben prices
+  it where Handy has none after two minutes, where a check every quote gets or the profit check holds
+  Handy's price, where nothing of the job would be left, or where the handyman says twice that it is
+  not right. Ben's price goes straight to her.
   [The orchestration guide](packages/orchestration/README.md#extra-work-and-a-handyman-running-late)
   owns the flow.
-- **Chosen variant.** Not redrawn. One box for words and photos, then one check.
+- **Chosen variant.** Not redrawn. One video, any questions, then one check.
 
 #### Running late — not drawn
 
@@ -1350,10 +1356,11 @@ quote-check time controls.
 
 ### Who prices extra work found on the job
 
-Answered (the captain, December 2026): Handy's AI prices it from the handyman's words and photos, he
-checks the time and pay and sends it, and Ben prices it where Handy cannot (S13-A). Rulings 243 and
-245 stand: a change of scope is a revised quote that replaces the first. Not measured: how long a
-handyman waits for Handy's price on site.
+Answered (the captain, December 2026): the handyman films it, Handy's AI prices it from the video and
+any words and photos, asking first where it must, he checks the time and pay and sends it, and Ben
+prices it where Handy cannot (S13-A). The same covers agreed work that has to change or come off.
+Rulings 243 and 245 stand: a change of scope is a revised quote that replaces the first. Not
+measured: how long a handyman waits for Handy's price on site.
 
 ### How long she waits between scoping and the quote
 

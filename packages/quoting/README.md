@@ -211,9 +211,10 @@ operator's list.
 
 ## Extra work found on site
 
-The handyman gives no time, parts or price: `priceFoundWorkWithin` (`src/price-writer.ts`) takes
-lines for the new work only, from Handy's quote agent or from Ben, and prices them on top of the
-quote that stands, with the quote's other lines untouched. Handy's price is approved by the system
+The handyman gives no time, parts or price: `priceFoundWorkWithin` (`src/price-writer.ts`) takes new
+lines and the keys of agreed lines to take off, from Handy's quote agent or from Ben, and prices them
+on the quote that stands, with the quote's other lines untouched. A changed line is a new one beside
+the removal of the one it redoes, and a job keeps at least one line. Handy's price is approved by the system
 (`agent:extra-work`); `offerFoundWorkWithin` offers it when the handyman sends it on, which needs
 permission to report progress on the job, not to approve quotes. Ben's price is approved in his own
 name and offered at once. An `offered` version replaces nothing until the customer accepts it.
@@ -225,8 +226,9 @@ by the system in the same way, and put to the customer. The job's side, with wha
 see, is `packages/orchestration`.
 
 Answered lines retain their answers and agreed charge, including the paid date-tier discount,
-through the shared version-building boundary. Answered lines cannot be removed or have their
-materials changed; extra work is added as new lines. Declined work stays outside the total,
+through the shared version-building boundary. Answered lines cannot be edited, removed or have their
+materials changed, except that found work may take one off, credited at its agreed charge; extra work
+is added as new lines. Declined work stays outside the total,
 invoice, pay and tasks; only new work is priced. Accepting the offer accepts its new lines.
 Proved by `apps/api/src/quote-choice.test.ts` and `src/decide-quote-lines.test.ts` (PRD 20–21).
 

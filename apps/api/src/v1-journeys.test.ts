@@ -754,7 +754,34 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             break;
           }
           case 'handyman_extra': {
+            // Stand-in bytes under a video's type: the reading of it is proved in apps/worker.
+            const footage = Buffer.from('synthetic video of a hole behind a unit');
+            const video = await prepareJobFile(
+              t.db,
+              business,
+              {
+                jobId: fixture.jobId,
+                byPartyId: handyman,
+                kind: 'extra_work_video',
+                taskId: null,
+                contentType: 'video/mp4',
+                byteLength: footage.byteLength,
+                sha256: createHash('sha256').update(footage).digest('hex'),
+              },
+              store,
+            );
+            if ('durability' in video) throw new Error('the video was already filed');
+            expect(
+              await store.receive(video.url.slice('/object-uploads/'.length), footage, 'video/mp4'),
+            ).toBe(true);
+            await confirmJobFile(
+              t.db,
+              business,
+              { jobId: fixture.jobId, byPartyId: handyman, documentId: video.documentId },
+              store,
+            );
             const found = await ask('jobExtraWork', 'handyman', {
+              videoId: video.documentId,
               description: 'There is a hole behind the unit that needs boarding over',
             });
             expect(found.status, `${journey.id}: ${await found.clone().text()}`).toBe(200);
@@ -780,10 +807,15 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
               },
               NOW,
             );
+            // Captain's ask (video for the record and the customer): nothing is theirs to watch before
+            // they are asked, then the video plays behind their own link, and stays on the record.
+            const watch = `${API}${path('customerMedia').replace(':documentId', video.documentId)}`;
+            expect((await app.request(watch)).status).toBe(404);
             expect((await page()).extraWork).toBeNull();
             const sent = await ask('jobExtraWorkSend', 'handyman', { extraWorkId });
             expect(sent.status, `${journey.id}: ${await sent.clone().text()}`).toBe(200);
-            expect((await page()).extraWork?.extraWorkId).toBe(extraWorkId);
+            expect((await page()).extraWork).toMatchObject({ extraWorkId, videoUrl: watch });
+            expect((await app.request(watch)).status).toBe(302);
             break;
           }
           case 'accept': {
@@ -793,6 +825,10 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             expect(response.status, `${journey.id}: ${await response.clone().text()}`).toBe(200);
             const after = await page();
             expect(after.extraWork).toBeNull();
+            expect(after.extraWorkRecord).toMatchObject([
+              { extraWorkId, outcome: 'accepted', videoUrl: before.extraWork!.videoUrl },
+            ]);
+            expect((await app.request(before.extraWork!.videoUrl!)).status).toBe(302);
             expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);
             expect(after.quote?.totalPence).toBeGreaterThan(before.quote!.totalPence);
             break;

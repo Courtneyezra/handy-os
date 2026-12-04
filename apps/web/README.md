@@ -121,9 +121,9 @@ tracker and the web form:
   no preview before sending. Receipts and extra work open through disclosures.
   It books nothing itself and the customer price is not
   on it; he can accept the open offers on it from there.
-  **Found more work** (`FoundWork.tsx`) takes words and photos, then shows Handy's reading of the
-  work, its time, parts and his pay to send or correct once, and says when Ben has it. It reloads
-  the sheet every five seconds while a find is open.
+  **Extra or changed work** (`FoundWork.tsx`) takes a video, with words and photos if he likes,
+  shows any questions Handy has, then what changes, the time, parts and his pay to send or correct
+  once, and says when Ben has it. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
