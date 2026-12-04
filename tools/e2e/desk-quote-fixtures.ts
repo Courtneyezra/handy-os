@@ -1,12 +1,27 @@
-/** An invented customer with one job still to be quoted, for Ben to quote by hand on the desk. */
+/**
+ * An invented customer with one job still to be quoted, for Ben to quote by hand on the desk, and a
+ * vetted handyman for it: with none the sent quote waits on his queue. The skill is its own, so no
+ * other journey's job reaches this handyman.
+ */
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { seedFixtureCustomer } from '@handy-os/api/testing';
 import { addIdentifier } from '@handy-os/identity';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { vetHandyman } from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 
-export async function seedDeskQuoteJob(db: Database, business: SeededBusiness) {
+const SKILL = 'desk-quote';
+
+export async function seedDeskQuoteJob(db: Database, business: SeededBusiness, now: Date) {
+  const handyman = await addTestHandyman(db, business, { skills: [SKILL], displayName: 'Dana Example', now });
+  await withBusiness(db, business, (scope) =>
+    vetHandyman(
+      scope,
+      { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('fixtures') },
+      now,
+    ),
+  );
   const customerPartyId = await seedFixtureCustomer(db, business, 'Quinn Example');
   await withBusiness(db, business, (scope) =>
     addIdentifier(scope, {
@@ -16,6 +31,6 @@ export async function seedDeskQuoteJob(db: Database, business: SeededBusiness) {
       by: systemActor('fixtures'),
     }),
   );
-  const jobId = await addTestJob(db, business, { customerPartyId, skills: ['general'], postcode: 'NG1 1AA' });
+  const jobId = await addTestJob(db, business, { customerPartyId, skills: [SKILL], postcode: 'NG1 1AA' });
   return { jobId };
 }

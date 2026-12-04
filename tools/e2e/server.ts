@@ -129,7 +129,7 @@ const scoping = {
 };
 // The desk's money and compliance screens: a customer free to erase, and a weekly run that paid
 // the seeded handyman's approved payout.
-await seedDeskQuoteJob(database.db, business);
+await seedDeskQuoteJob(database.db, business, now());
 const erasable = await seedErasableCustomer(database.db, business);
 await seedWeeklyRun(database.db, business);
 const refundHandyman = await seedFixtureHandyman(database.db, business, 'Refund Example', now());
