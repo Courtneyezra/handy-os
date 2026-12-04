@@ -160,6 +160,16 @@ through the `ben_take_thread` and `ben_release_thread` beats. The journey
 [ben-takes-thread-agent-muted-releases](../../packages/evals/v1/ben-takes-thread-agent-muted-releases.json)
 is played by `src/v1-journeys.test.ts` (WP9, PRD.md requirement 11).
 
+## Call summaries
+
+`call.summarise` asks the model layer for one or two sentences about a stored call, one small paid
+request per call, and keeps them beside the words on the call's turn (`turns.call_summary`), so
+retention and erasure remove both. The `turn.call_summarised` event records the model and its cost,
+never the words. A provider failure is retried and then lands on the dead-letter list; an answer
+that cannot be used is dropped. Either way the call and its transcript read as before. Calls stored
+without a summary get one only when someone on the desk opens the transcript. Proved by
+`src/call-summary.test.ts`.
+
 ## The quote agent lane (WP5)
 
 `draftWithQuoteAgent` (`src/quote-agent-lane.ts`) drafts a scoped job's quote with the quote agent.

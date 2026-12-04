@@ -448,6 +448,7 @@ describe('the card stack', () => {
               id: 'turn-worktop',
               at: minutesAgo(40),
               direction: 'inbound',
+              writer: { kind: 'customer', name: 'Test' },
               body: 'The invented worktop has a chip in it.',
             },
           ],

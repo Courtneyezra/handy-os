@@ -8,7 +8,7 @@
  */
 import type { DeskHomeView, ExceptionItem, HandymanProfileGap, HomeHandyman } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Message, OutlineIcon, Photos } from '@handy-os/ui';
+import { OutlineIcon, Photos } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
@@ -18,6 +18,7 @@ import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
 import { chipOf, spansSeveral, stackTitle, tagOf, type CardChip, type Stack } from './deskStacks';
 import { MoveJob } from './MoveJob';
 import { ThreadControl } from './ThreadControl';
+import { ThreadEntry } from './ThreadEntry';
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   weekday: 'short',
@@ -139,10 +140,7 @@ function LastMessages({ jobId, canDecide }: { jobId: string; canDecide: boolean 
         </button>
       )}
       {shown.map((message) => (
-        <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'}>
-          {message.body}
-          {message.button && <small className="dk-quiet">{`Button: ${message.button}`}</small>}
-        </Message>
+        <ThreadEntry key={message.id} conversationId={conversationId} message={message} />
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
       {canDecide && <ThreadControl conversationId={conversationId} compact />}

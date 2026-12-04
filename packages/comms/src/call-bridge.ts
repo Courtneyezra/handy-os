@@ -1821,6 +1821,13 @@ const speakersFor = (row: Pick<Bridge, 'direction' | 'runId' | 'contractorPartyI
       ? ['Ben', 'Customer']
       : ['Handyman', 'Customer'];
 
+const enqueueCallSummary = (scope: BusinessScope, turnId: string, now: Date) =>
+  enqueueJob(
+    scope,
+    { type: 'call.summarise', payload: { turnId }, dedupeKey: `call.summarise:${turnId}` },
+    now,
+  );
+
 async function rememberTranscript(
   scope: BusinessScope,
   row: Bridge,
@@ -1889,6 +1896,7 @@ async function rememberTranscript(
         ...(row.jobId ? { jobId: row.jobId } : {}),
         ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
       });
+      await enqueueCallSummary(scope, turnId, now);
     }
   } else if (!turnId && conversationId) {
     turnId = randomUUID();
@@ -1918,6 +1926,7 @@ async function rememberTranscript(
       ...(row.jobId ? { jobId: row.jobId } : {}),
       ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
     });
+    if (said) await enqueueCallSummary(scope, turnId, now);
   }
   if (row.callId && turnId) await pointCallAtTurn(scope, row, turnId, documentId, now);
   // The handyman's call: what was agreed goes on the job's file, for the desk's next reply to her.

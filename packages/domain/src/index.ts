@@ -11,6 +11,7 @@
  * Imports no workspace package and no node builtin.
  */
 export * from './contribution';
+export * from './call-transcript';
 export {
   allocateBucketsToLines,
   computeStructuralBuckets,
