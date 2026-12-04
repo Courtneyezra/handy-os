@@ -1919,7 +1919,8 @@
 }
 /* The shared surface lets every box shrink below its words (`.hs *`), so these keep their own width. */
 .hs-bens-desk .hq-card .hb-btn,
-.hs-bens-desk .hq-read > li > b {
+.hs-bens-desk .hq-read > li > b,
+.hs-bens-desk .hq-price > span {
   flex: none;
 }
 .hs-bens-desk .hq-card .hb-card-body > * {
@@ -1977,7 +1978,8 @@
 .hs-bens-desk .hq-price {
   display: flex;
   align-items: center;
-  gap: 4px;
+  /* The field's focus ring reaches 4px out, so this keeps it off the pound sign. */
+  gap: 6px;
 }
 .hs-bens-desk .hq-price input {
   width: 100%;
