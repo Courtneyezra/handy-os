@@ -469,8 +469,9 @@ behind a header above the card.
   "Release reply to customer", "Give it to this handyman"). The job and the full card
   (`/desk/item/:exceptionId`) fold away under it, and **Open conversation** shows her thread beside it.
   The arrows go round the pile. A card that arrives while he reads another is marked new and changes
-  nothing under him. **Put aside** moves it out of the pile, on that screen only, until something newer
-  arrives on it; it decides nothing, and its row brings it back.
+  nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
+  card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
+  remembered in that browser, decides nothing, and its row brings it back.
 - **Jobs**: **Waiting on you**, one row per customer in the same order, with the opening invoices and
   any lead with no first human contact and no card. **Moving on its own** (work with a handyman or a
   customer, which the desk chases by itself, with a "Nudge" for a customer kept waiting on a

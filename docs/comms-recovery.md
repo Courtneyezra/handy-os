@@ -107,7 +107,8 @@ intake's last reason; an `already_handled` turn inherits a prior settlement only
 saved burst. Without a settlement the watch reports the queue state. The card uses the general
 recovery disposition above.
 A later sent reply, or another open card taking over the same turn, automatically clears it on
-the next watch pass. Raising a card does not itself send a reply or notify Ben externally.
+the next watch pass. A person's close of a stall card covers every message of the conversation that
+had arrived by then, those that never had a card of their own among them; a later message is new. Raising a card does not itself send a reply or notify Ben externally.
 
 Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pending sends,
 handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,

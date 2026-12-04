@@ -186,7 +186,9 @@ generic held message: `raiseConversationHolds` raises it as `quote_frozen` ("Quo
 waiting to book" on Ben's desk), urgency 80, above ordinary held messages (60) and money to reconcile
 (70 to 75) and below complaints and safety, one open card a job. It is the same recovery card
 underneath, so Ben reads, answers and closes it as any other, and it clears by itself when the item
-is released, which is when the quote opens again. Most such changes never reach him: the worker
+is released. The quote opens again once no change is held. A person's close of the card also releases
+every other change held on the job that never had a card of its own (`changesFrozenWith`), and the
+card lists them first; a complaint, an escalation or a proposal waiting for approval stays held. Most such changes never reach him: the worker
 re-prices them itself ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)).
 `hasPendingQuoteInput` takes the turns the desk is answering now (`answering`) so the desk can read
 where the link will stand once its reply has gone; a held turn still counts. A message no

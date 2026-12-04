@@ -1303,6 +1303,41 @@ it('labels a quote hidden by a change held for a person as frozen, with a custom
   ).toBeVisible();
 });
 
+// Intent: the reported defect that cleared desk cards come back. One close settles every change the
+// card stands for, so Ben reads them all on it first.
+it('shows everything a close of the frozen-quote card settles', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:unresolved_hold:held_00000000-0000-4000-8000-000000000921',
+    reason: 'quote_frozen',
+    urgency: 80,
+    recovery: {
+      sourceId: 'held_00000000-0000-4000-8000-000000000921',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'Could you fit two blinds while you are here',
+      alsoAsked: ['And can the blinds be white, not cream', 'A shelf as well'],
+      originalMessage: 'Could you fit two blinds while you are here',
+      outgoingMessage: null,
+      outgoingStatus: null,
+      reason: null,
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(
+    await screen.findByText('Closing this card also settles what else she said about the work:'),
+  ).toBeVisible();
+  expect(screen.getByText('And can the blinds be white, not cream')).toBeVisible();
+  expect(screen.getByText('A shelf as well')).toBeVisible();
+});
+
 describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
   it('shows an escalation with what the router flagged, and offers no answer of its own', async () => {
     const item: ExceptionItem = {
