@@ -99,6 +99,8 @@ import {
   proposeExtraWork,
   configuredVroom,
   manualQuoteVisit,
+  reviseJobPost,
+  instantPageStart,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
@@ -978,18 +980,37 @@ export function createApp(options: AppOptions): Hono<Env> {
         const visit = await manualQuoteVisit(
           auth.db,
           principal,
-          { jobId, minutes: request.jobs.reduce((sum, job) => sum + job.minutes, 0), days: sending },
+          { jobId, minutes: request.jobs.reduce((sum, job) => sum + job.minutes, 0) },
           { vroom: configuredVroom() },
           now,
         );
         const input = { jobId, byPartyId: principal.partyId, request, visit };
-        const result = sending
-          ? await sendManualQuote(auth.db, principal, {
-              ...input,
-              previewKey,
-              publicSiteOrigin: delivery?.publicSiteOrigin,
-            })
-          : await previewManualQuote(auth.db, principal, input);
+        if (!sending)
+          return c.json(route.response.parse(await previewManualQuote(auth.db, principal, input)));
+        const result = await sendManualQuote(auth.db, principal, {
+          ...input,
+          previewKey,
+          publicSiteOrigin: delivery?.publicSiteOrigin,
+          ...(delivery
+            ? {
+                delivery: {
+                  providers: delivery.providers,
+                  now: delivery.now?.() ?? now,
+                  ...(delivery.compose ? { compose: delivery.compose } : {}),
+                  pageStart: instantPageStart,
+                },
+              }
+            : {}),
+        });
+        // Handymen read a job's post, so it follows the work Ben has just quoted.
+        await withBusiness(auth.db, principal, (scope) =>
+          reviseJobPost(scope, {
+            jobId,
+            versionId: result.versionId,
+            by: partyActor(principal.partyId),
+            now,
+          }),
+        );
         return c.json(route.response.parse(result));
       } catch (error) {
         if (error instanceof QuoteEditRejectedError)

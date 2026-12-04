@@ -15,6 +15,7 @@ import { keepDraft, readDraft, type QuoteDraft } from '../lib/deskQuote';
 import { minutesLabel } from '../lib/format';
 import { ConversationSide } from './DeskCard';
 import { partsWords, QuoteJobRow } from './DeskQuoteParts';
+import { QUOTE_FROZEN_LABEL } from './DeskExceptions';
 
 /** Long enough that a typed title or price is not asked about letter by letter. */
 const PRICING_PAUSE_MS = 300;
@@ -206,6 +207,26 @@ function ReadBack({
 
 const NOBODY = 'No handyman fits this job yet, so the quote waits. It is on your queue.';
 
+/** What became of a quote whose message has not gone, by what the send answered. */
+const NOT_GONE = {
+  retrying: (name: string) => `The message to ${name} has not gone yet. It is tried again by itself.`,
+  undeliverable: (name: string) =>
+    `The message to ${name} could not be delivered. Check how to reach them, then press Send again.`,
+};
+
+/** Why a quote cannot be sent, where it is not its price. */
+const BLOCKED: Record<
+  Exclude<NonNullable<ManualQuotePreview['held']>, 'nobody_to_offer'>,
+  (name: string) => string
+> = {
+  message_waiting: (name) => `Handy is still reading a new message from ${name}, so this cannot go yet.`,
+  change_held: (name) =>
+    `A change ${name} asked for waits for your decision. Settle its card on your queue first: “${QUOTE_FROZEN_LABEL}” if they have been sent a quote, otherwise their held message.`,
+  which_job: (name) =>
+    `A message from ${name} does not say which job it is about. Put it on its job from your queue first.`,
+  no_address: (name) => `There is no phone number or email address for ${name}, so this cannot be sent yet.`,
+};
+
 function Editor({
   start,
   narrow,
@@ -340,6 +361,7 @@ function Editor({
   let card: ReactNode;
   if (sent) {
     const { result, preview: shown } = sent;
+    const unsent = result.delivery === 'sent' ? null : result.delivery;
     card = (
       <QuoteFrame
         about={about}
@@ -364,16 +386,42 @@ function Editor({
             <button type="button" className="hb-btn" onClick={onAgain}>
               Change quote
             </button>
-            <button type="button" className="hb-btn hq-go" onClick={onDone}>
+            <button type="button" className={unsent ? 'hb-btn' : 'hb-btn hq-go'} onClick={onDone}>
               Done
             </button>
+            {unsent && (
+              <button
+                type="button"
+                className="hb-btn hq-go"
+                disabled={send.isPending}
+                onClick={() => send.mutate(shown)}
+              >
+                {send.isPending ? 'Sending' : `Send to ${name}`}
+              </button>
+            )}
           </>
         }
       >
         <p className="hq-said" role="status">
-          {result.held ? 'Saved, not sent' : `Sent to ${name}`}
+          {result.held
+            ? 'Saved, not sent'
+            : unsent === 'retrying'
+              ? 'Not delivered yet'
+              : unsent
+                ? 'Not delivered'
+                : `Sent to ${name}`}
         </p>
         {result.held && <p className="hq-notice">{NOBODY}</p>}
+        {unsent && (
+          <p className="hq-notice" role="alert">
+            {NOT_GONE[unsent](name)}
+          </p>
+        )}
+        {send.isError && (
+          <p className="hq-notice" role="alert">
+            {troubleWords(send.error)}
+          </p>
+        )}
         {copied === 'refused' && (
           <p className="hq-notice">
             The link could not be copied. It is: <span className="hq-link">{result.link}</span>
@@ -384,6 +432,7 @@ function Editor({
     );
   } else if (view === 'check') {
     const ready = preview.current && !preview.isError ? priced : undefined;
+    const blocked = ready?.held === 'nobody_to_offer' ? null : ready?.held;
     card = (
       <QuoteFrame
         about={about}
@@ -436,9 +485,9 @@ function Editor({
             </button>
           </p>
         )}
-        {ready?.held === 'message_waiting' && (
+        {blocked && (
           <p className="hq-notice" role="alert">
-            Handy is still reading a new message from {name}, so this cannot go yet.{' '}
+            {BLOCKED[blocked](name)}{' '}
             <button type="button" className="dk-link" onClick={() => void preview.refetch()}>
               Check again
             </button>
@@ -449,7 +498,7 @@ function Editor({
             No handyman fits this job yet. If you send it, the quote waits on your queue.
           </p>
         )}
-        {ready && !ready.canSend && ready.held !== 'message_waiting' && (
+        {ready && !ready.canSend && !blocked && (
           <p className="hq-notice" role="alert">
             These prices do not cover what the job costs, so it cannot go. Go back and change them.
           </p>

@@ -23,6 +23,9 @@
  *   work is no longer what that price was for. The outcome is recorded once a turn on the decision
  *   log (`quote.reprice_*`), so a retried turn re-prices nothing twice.
  *
+ * A price Ben typed stays on each job the drafter says the change left alone, with that job's time,
+ * parts and words; Handy prices the rest (`bensLine` in @handy-os/quoting).
+ *
  * A price the job's handyman approved while handymen still priced is re-priced the same way
  * (`repriceableVersion`). Where a revision of it was left waiting, the redraft is read from that
  * revision, the later reading of the work, and replaces both.

@@ -132,13 +132,13 @@ export async function suggestTierDays(
 
 /**
  * The visit a hand-made quote is worked out for: the job's handyman, else the one its standing quote
- * was priced for, else the first the matcher would offer it to. Days are suggested only where `days`
- * is asked: they change what the customer may pick, never what a date tier costs.
+ * was priced for, else the first the matcher would offer it to. A check reads the same days a send
+ * does: Pick a Day's route bands come from them, and the profit floor judges each band.
  */
 export async function manualQuoteVisit(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; minutes: number; days: boolean },
+  input: { jobId: string; minutes: number },
   deps: QuoteDayDeps,
   now: Date,
 ): Promise<ManualQuoteVisit> {
@@ -190,7 +190,7 @@ export async function manualQuoteVisit(
       null;
     const travelDistanceMiles = await travelMilesOf(scope, handyman, job);
     const flexDays: FlexDays = {};
-    if (handyman && input.days) {
+    if (handyman) {
       const minutes = await diaryMinutes(scope, input.minutes, []);
       // Priority's days are the diary's when the customer looks, not the route's.
       for (const rule of (await loadFlexConfig(scope)).tiers)

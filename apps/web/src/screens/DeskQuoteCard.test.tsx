@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Intent (the founder, 4 Dec 2026): manual quoting is on the desk. Ben opens the quote card from the
+ * Intent (the founder, 4 Dec 2026): manual quoting is on the desk. A quote that cannot go, or whose
+ * message cannot be delivered, says why and keeps Send. Ben opens the quote card from the
  * top bar, a job's card or All jobs, sets each job's time, parts and price, checks what the customer
  * will read and sends it; a price too low for a profit does not go, and half-made work is kept on
  * that computer.
@@ -227,7 +228,13 @@ describe('making a quote', () => {
       answers: desk(
         answer(
           'deskManualQuoteSend',
-          { versionId: uuid(52), created: true, held: null, link: 'https://quotes.invalid/q/abc' },
+          {
+            versionId: uuid(52),
+            created: true,
+            held: null,
+            delivery: 'sent',
+            link: 'https://quotes.invalid/q/abc',
+          },
           params,
         ),
       ),
@@ -277,7 +284,20 @@ describe('making a quote', () => {
   });
 
   it('asks the server with the typed price, and drops it on going back to Handy’s', async () => {
-    const view = renderApp({ at: quotePath, answers: desk() });
+    const jobs = [
+      {
+        lineKey: 'shelves',
+        title: 'Hang two shelves',
+        minutes: 90,
+        amountPence: 15_050,
+        handyAmountPence: 12_000,
+        typed: true,
+        tooLow: false,
+        steps: [],
+        materials: [],
+      },
+    ];
+    const view = renderApp({ at: quotePath, answers: desk(priced({ jobs })) });
     const price = await screen.findByRole('textbox', { name: 'Price of Hang two shelves, in pounds' });
     await userEvent.clear(price);
     await userEvent.type(price, '150.50');
@@ -286,6 +306,8 @@ describe('making a quote', () => {
         jobs: [{ ...shelves, typedPricePence: 15_050 }],
       }),
     );
+    await userEvent.click(await screen.findByRole('button', { name: /^Use £120/ }));
+    await waitFor(() => expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [shelves] }));
   });
 
   it('puts a removed job back with Undo', async () => {
@@ -346,6 +368,53 @@ describe('checking a quote', () => {
     expect(screen.getByRole('button', { name: 'Send to Taylor' })).toBeDisabled();
   });
 
+  it.each([
+    ['change_held', /A change Taylor asked for waits for your decision. Settle its card on your queue first/],
+    ['which_job', /does not say which job it is about. Put it on its job from your queue first/],
+    ['no_address', /There is no phone number or email address for Taylor/],
+  ] as const)('says why a quote held as %s cannot be sent', async (held, words) => {
+    renderApp({ at: quotePath, answers: desk(priced({ held, canSend: false })) });
+    await checkIt();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/do not cover what the job costs/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Taylor' })).toBeDisabled();
+  });
+
+  it.each([
+    ['undeliverable', 'Not delivered', /could not be delivered. Check how to reach them/],
+    ['retrying', 'Not delivered yet', /has not gone yet. It is tried again by itself/],
+  ] as const)(
+    'does not call a quote sent when its message is %s, and keeps Send',
+    async (delivery, said, why) => {
+      const view = renderApp({
+        at: quotePath,
+        answers: desk(
+          answer(
+            'deskManualQuoteSend',
+            {
+              versionId: uuid(52),
+              created: true,
+              held: null,
+              delivery,
+              link: 'https://quotes.invalid/q/abc',
+            },
+            params,
+          ),
+        ),
+      });
+      await checkIt();
+      const send = await screen.findByRole('button', { name: 'Send to Taylor' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      expect(screen.getByText(why)).toBeInTheDocument();
+      expect(screen.queryByText('Sent to Taylor')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Send to Taylor' }));
+      await waitFor(() => expect(bodies(view.calls, '/send')).toHaveLength(2));
+      expect(bodies(view.calls, '/send')[1]).toEqual(bodies(view.calls, '/send')[0]);
+    },
+  );
+
   it('says a quote nobody fits is saved and waiting, not sent', async () => {
     renderApp({
       at: quotePath,
@@ -353,7 +422,7 @@ describe('checking a quote', () => {
         ...priced({ held: 'nobody_to_offer' }),
         ...answer(
           'deskManualQuoteSend',
-          { versionId: uuid(52), created: true, held: 'nobody_to_offer', link: null },
+          { versionId: uuid(52), created: true, held: 'nobody_to_offer', delivery: null, link: null },
           params,
         ),
       }),

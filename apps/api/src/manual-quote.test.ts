@@ -1,5 +1,6 @@
 // Intent (the founder, 4 Dec 2026): Ben makes and changes a customer's quote from the desk, at Handy's
-// own prices, and a price Ben types never leaves the job below the profit floor.
+// own prices, and a price Ben types never leaves the job below the profit floor. A quote that cannot be
+// delivered says why and can be sent again, and one held for Ben says what holds it.
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -54,7 +55,7 @@ import {
   type AgentDraftInput,
 } from '@handy-os/quoting';
 import { createApp } from './app';
-import { seedFixtureHandyman } from './quote-fixtures';
+import { seedFixtureCustomer, seedFixtureHandyman } from './quote-fixtures';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
 const NOW = new Date('2026-10-09T10:00:00Z');
@@ -131,6 +132,59 @@ function request(
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
+
+/** A job nobody has booked: it has no tasks yet, so its Feed post is made of the quote's lines. */
+const unbookedJob = () =>
+  withBusiness(t.db, seeded.first, async (scope) => {
+    const { businessId } = scope;
+    const objectiveId = randomUUID();
+    const jobId = randomUUID();
+    const customerPartyId = seeded.first.parties.customer;
+    const propertyId = seeded.first.propertyId;
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId,
+      title: 'Test job',
+      requestedByPartyId: customerPartyId,
+      propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: systemActor('test'),
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    await scope.tx
+      .insert(schema.jobs)
+      .values({ id: jobId, businessId, objectiveId, propertyId, customerPartyId, stage: 'scoping' });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+    return jobId;
+  });
+
+/** The job has a handyman: its price is worked out on that handyman's pay. */
+const assignLead = (jobId: string, contractorPartyId: string) =>
+  withBusiness(t.db, seeded.first, async (scope) => {
+    const id = randomUUID();
+    await scope.tx
+      .insert(schema.assignments)
+      .values({ id, businessId: scope.businessId, jobId, contractorPartyId, role: 'lead' });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { jobId, contractorPartyId, role: 'lead' },
+      jobId,
+      idempotencyKey: `test:assignment:${id}`,
+    });
+  });
 
 /** Ben has vetted a general handyman near the job, so a price he sends has someone to go to. */
 async function vettedHandyman(where: { base?: typeof TEST_CENTRE; days?: [] } = { days: [] }) {
@@ -217,6 +271,162 @@ it('previews without writes, rejects a total and money in the words, and sends o
   expect(await startOf(api, jobId)).toMatchObject({ available: true, versionId: created.versionId });
 });
 
+// The floor is a job's own: one price that is too low says nothing against a fair one beside it.
+it('flags only the typed price that is too low, not a fair one typed beside it', async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const api = app();
+  const tap = work('tap', 'Replace a kitchen tap', 'plumbing_minor', 60);
+  const handys = await previewOf(api, jobId, { jobs: [shelves, tap] });
+  const fair = handys.jobs[1]!.amountPence + 500;
+  const priced = await previewOf(api, jobId, {
+    jobs: [
+      { ...shelves, typedPricePence: 100 },
+      { ...tap, typedPricePence: fair },
+    ],
+  });
+  expect(priced.jobs.map((job) => [job.lineKey, job.tooLow])).toEqual([
+    ['shelves', true],
+    ['tap', false],
+  ]);
+});
+
+it('keeps the price Ben typed when the quote is approved again for a handyman placed since', async () => {
+  // A town with no handyman yet.
+  const town = milesNorth(200);
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+    location: town,
+  });
+  const api = app();
+  const handys = await previewOf(api, jobId, inputs);
+  const typedPricePence = handys.jobs[0]!.amountPence + 1700;
+  const typed = { jobs: [{ ...shelves, typedPricePence }] };
+  const priced = await previewOf(api, jobId, typed);
+  const sent = ManualQuoteSent.parse(
+    await (
+      await api.fetch(request('deskManualQuoteSend', jobId, { ...typed, previewKey: priced.previewKey }))
+    ).json(),
+  );
+  expect(sent).toMatchObject({ held: 'nobody_to_offer', delivery: null });
+  await assignLead(jobId, await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW));
+  const approved = await approveOrEditQuote(
+    t.db,
+    seeded.first,
+    { versionId: sent.versionId, byPartyId: seeded.first.parties.operator },
+    NOW,
+  );
+  const version = await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, approved.versionId),
+  );
+  expect(approved.versionId).not.toBe(sent.versionId);
+  expect(version!.lines[0]!.linePence).toBe(typedPricePence);
+});
+
+it('brings a job’s Feed post to the work Ben has just quoted, and back again', async () => {
+  await vettedHandyman();
+  const jobId = await unbookedJob();
+  const api = app();
+  const send = async (jobs: ManualQuoteJob[]) => {
+    const priced = await previewOf(api, jobId, { jobs });
+    const response = await api.fetch(
+      request('deskManualQuoteSend', jobId, { jobs, previewKey: priced.previewKey }),
+    );
+    expect(response.status).toBe(200);
+  };
+  const posted = async () => {
+    const [row] = await t.admin<{ parts: unknown }>('select parts from feed_posts where job_id = $1', [
+      jobId,
+    ]);
+    return JSON.stringify(row!.parts);
+  };
+  const tap = work('tap', 'Replace a kitchen tap', 'plumbing_minor', 60);
+  await send([shelves]);
+  await withBusiness(t.db, seeded.first, (scope) => postJobToFeed(scope, jobId, NOW));
+  expect(await posted()).not.toContain('kitchen tap');
+  await send([shelves, tap]);
+  expect(await posted()).toContain('kitchen tap');
+  await send([shelves]);
+  expect(await posted()).not.toContain('kitchen tap');
+});
+
+it('says whether the message went, and tries it again when the same quote is sent again', async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const providers = createFakeProviders(`${jobId}:delivery`);
+  const api = app(undefined, { delivery: { providers, publicSiteOrigin: ORIGIN, now: () => NOW } });
+  const priced = await previewOf(api, jobId, inputs);
+  const send = async () =>
+    ManualQuoteSent.parse(
+      await (
+        await api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey: priced.previewKey }))
+      ).json(),
+    );
+  for (const channel of ['whatsapp', 'sms'] as const)
+    providers.messaging.failNext(channel, seeded.first.customerPhone, null);
+  const failed = await send();
+  expect(failed.held).toBeNull();
+  expect(failed.delivery).toBe('retrying');
+  // The provider is back.
+  providers.messaging = createFakeProviders(`${jobId}:back`).messaging;
+  const again = await send();
+  expect(again).toMatchObject({ versionId: failed.versionId, created: false, delivery: 'sent' });
+});
+
+it('holds a quote for a customer with no phone number or email address, and says so', async () => {
+  await vettedHandyman();
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: await seedFixtureCustomer(t.db, seeded.first),
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+  });
+  const api = app();
+  const priced = await previewOf(api, jobId, inputs);
+  expect(priced).toMatchObject({ held: 'no_address', canSend: false });
+  const response = await api.fetch(
+    request('deskManualQuoteSend', jobId, { ...inputs, previewKey: priced.previewKey }),
+  );
+  expect(response.status).toBe(409);
+  expect(await sendLinks(jobId)).toBe(0);
+});
+
+it('tells a change held for Ben from a message still being read', async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const customerPartyId = seeded.first.parties.customer;
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const conversationId = randomUUID();
+    const caseFileId = randomUUID();
+    const record = (type: 'conversation.opened' | 'casefile.opened', subjectId: string, payload: object) =>
+      appendEvent(scope, {
+        type,
+        actor: systemActor('test'),
+        subjectId,
+        payload: payload as never,
+        idempotencyKey: `test:${type}:${subjectId}`,
+        jobId,
+      });
+    await scope.tx
+      .insert(schema.conversations)
+      .values({ id: conversationId, businessId: scope.businessId, partyId: customerPartyId, jobId });
+    await record('conversation.opened', conversationId, { partyId: customerPartyId });
+    await scope.tx.insert(schema.caseFiles).values({
+      id: caseFileId,
+      businessId: scope.businessId,
+      conversationId,
+      partyId: customerPartyId,
+      jobId,
+      stage: 'scoping',
+      openedAt: NOW,
+      record: { held: [{ id: 'held_1', reason: `scope_changed:${randomUUID()}: possible amendment` }] },
+    });
+    await record('casefile.opened', caseFileId, { conversationId, partyId: customerPartyId });
+  });
+  expect(await previewOf(app(), jobId, inputs)).toMatchObject({ held: 'change_held', canSend: false });
+});
+
 it("costs the same by hand as in Handy's draft of the same work, time and parts", async () => {
   await vettedHandyman();
   const jobId = await newJob();
@@ -263,18 +473,18 @@ it('refuses a typed price below the profit floor, and keeps one above it when sh
   // A pound under the least is still refused; the least itself is accepted.
   const under = await previewOf(api, jobId, { jobs: [{ ...shelves, typedPricePence: least - 100 }, tap] });
   expect(under.jobs[0]!.tooLow).toBe(true);
-  const typed = { jobs: [{ ...shelves, typedPricePence: least + 1700 }, tap] };
+  const typed = { jobs: [{ ...shelves, typedPricePence: least }, tap] };
   const priced = await previewOf(api, jobId, typed);
   expect(priced.canSend).toBe(true);
-  expect(priced.jobs[0]!.amountPence).toBe(least + 1700);
+  expect(priced.jobs[0]!.amountPence).toBe(least);
   const sent = ManualQuoteSent.parse(
     await (
       await api.fetch(request('deskManualQuoteSend', jobId, { ...typed, previewKey: priced.previewKey }))
     ).json(),
   );
   const version = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, sent.versionId));
-  expect(version!.lines[0]!.linePence).toBe(least + 1700);
-  expect((await startOf(api, jobId)).jobs[0]!.typedPricePence).toBe(least + 1700);
+  expect(version!.lines[0]!.linePence).toBe(least);
+  expect((await startOf(api, jobId)).jobs[0]!.typedPricePence).toBe(least);
   const link = await withBusiness(t.db, seeded.first, (scope) =>
     createQuoteLink(scope, { quoteId: version!.quoteId, by: systemActor('test') }),
   );
@@ -297,7 +507,7 @@ it('refuses a typed price below the profit floor, and keeps one above it when sh
   );
   expect(without.status).toBe(200);
   const crossedOff = QuoteChoicePrice.parse(await without.json());
-  expect(crossedOff.lines).toEqual([{ key: 'shelves', pricePence: least + 1700 }]);
+  expect(crossedOff.lines).toEqual([{ key: 'shelves', pricePence: least }]);
   const day = crossedOff.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.day;
   const dated = await page.fetch(
     new Request(ORIGIN + QUOTE_PAGE_ROUTES.price.replace(':token', link.token), {
@@ -307,9 +517,7 @@ it('refuses a typed price below the profit floor, and keeps one above it when sh
     }),
   );
   expect(dated.status).toBe(200);
-  expect(QuoteChoicePrice.parse(await dated.json()).lines).toEqual([
-    { key: 'shelves', pricePence: least + 1700 },
-  ]);
+  expect(QuoteChoicePrice.parse(await dated.json()).lines).toEqual([{ key: 'shelves', pricePence: least }]);
 });
 
 it("sends Ben's quote over one Handy drafted while Ben worked, once Ben has checked again", async () => {

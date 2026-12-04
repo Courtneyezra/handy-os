@@ -234,6 +234,8 @@ export interface DraftLine {
   replaces?: string;
   /** The keys of the lines folded into this one, so what the intake noted against them is kept. */
   foldedKeys?: string[];
+  /** A line of the prior attempt whose work nothing said since changes. */
+  unchanged?: boolean;
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
   /** Parts no catalogue item matches: an allowance each, at the model's estimate of the trade cost. */
   allowances: DraftAllowance[];
@@ -337,6 +339,11 @@ export const quoteAgentOutputSchema = z.object({
       not_included: z.array(z.string()),
       /** What the work is, step by step, for the customer. Optional so an older recorded answer still reads. */
       scope_steps: z.array(z.string()).optional(),
+      /**
+       * On a line kept from the prior attempt: nothing said since changes its work. Optional so an
+       * older recorded answer still reads.
+       */
+      unchanged: z.boolean().optional(),
       /** On an either-or option, the description or key of the line it is the other way of doing. */
       instead_of: z.string().nullable().optional(),
       /** On found work: the ref of the agreed line this one redoes. */
@@ -399,13 +406,14 @@ export const QUOTE_AGENT_SYSTEM = [
   'We supply: whenever a line, its assumptions or the work the customer described says we supply a material, or says supply and fit, that material is in materials or in no_catalogue_match with its estimated cost. Never say we supply a material you have not listed.',
   'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
+  'unchanged: true on a line kept from the prior attempt when nothing said since changes that work: not its time, its count, its materials or who supplies them. A message about other work, or about nothing in the work, leaves it unchanged. Otherwise false.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
   'scope_steps: for each line, three or four steps the customer will read under "What we\'ll do", in the order the work is done. Each step is a lead of at most three words, a colon, then a short clause of at most fifteen words saying what is done ("Protect floors: dust sheets down before any work starts", "Isolate water: turn off the supply at the valve under the sink", "Fit new tap: connect the mixer and its flexible hoses", "Test and tidy: check for leaks and clear away the old tap"). Plain British English. Only work the line covers: no extra work, no guarantees, no prices, no times or dates, nothing about the customer or the home\'s occupants.',
   'scope_confident: true only when what is to be done, how long it takes and what it needs are all clear from the brief and the photos, so any experienced handyman could turn up and do it at this price; false when the cause is unknown, the work could grow once something is opened up or inspected, or an open question could change the lines or the time. scope_confidence_reason: one short sentence saying why, for the office, not the customer.',
   'survey_needed: true only when someone must see the job on site before anyone could price it or do it safely (sizes the photos cannot give, structure, damp or a hidden fault whose extent is unknown); false for work a handyman can turn up to and do.',
   'headline: at most six words naming the outcome for this customer\'s job ("Kitchen tap swapped, no more drips"). job_top_line: the work of every line in one natural phrase of at most twelve words, without "and more" or "etc" ("Kitchen tap replaced and three shelves put up"). Neither has a price, a date, a discount or a claim about the business.',
   'Use what the photos and videos show to size the time and the materials and to word the assumptions, but a defect seen only in a photo is never a line of its own.',
-  'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
+  'Keep the line_key of the scoped intake line when refining that work, just as for prior attempts; where it is the same work as a prior attempt’s line, give the prior line’s key. Return its category and carry its supported assumptions and notIncluded into assumptions and not_included. New work has its own category.',
   `category: one of ${JSON.stringify(JOB_CATEGORIES)}, or null if unsure.`,
   'A battery-powered device (a smoke alarm, a doorbell) is general_fixing, not electrical_minor. Floorboard work is flooring or carpentry.',
   'Reply with the JSON object only.',
@@ -537,6 +545,7 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
       mount.extraMinutes = (mount.extraMinutes ?? 0) + extra.minutes;
     }
     mount.foldedKeys = [...(mount.foldedKeys ?? []), extra.lineKey];
+    delete mount.unchanged;
     mount.hours = mount.quantity = mount.minutes / 60;
     for (const material of extra.materials) {
       const same = mount.materials.find(
@@ -693,6 +702,7 @@ export function settleDraft(
     return {
       lineKey,
       ...(replaces ? { replaces } : {}),
+      ...(revising && line.unchanged ? { unchanged: true } : {}),
       description,
       hours,
       minutes,

@@ -11,7 +11,16 @@ import {
 import { jobTopic } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { lastSentQuote, publicSiteOriginOf, quoteLink, quoteReadyWords } from './deliver-quote';
+import {
+  deliverQuoteNow,
+  lastSentQuote,
+  publicSiteOriginOf,
+  quoteLink,
+  quoteReadyWords,
+  retryApprovedQuoteLink,
+  type DeliverQuoteInput,
+  type QuoteLinkOutcome,
+} from './deliver-quote';
 import { priceManualQuote, startManualQuote, type ManualQuoteInput } from './price-writer';
 import { createQuoteLink } from './quote-links';
 import { loadQuoteForJob } from './quotes';
@@ -53,13 +62,46 @@ export async function previewManualQuote(
   return { ...priced, message: await withBusiness(db, context, (scope) => messageWords(scope, input.jobId)) };
 }
 
-/** Send Ben's quote once, and say where the customer opens it. */
+const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']>> = {
+  sent: 'sent',
+  retry: 'retrying',
+  not_sendable: 'retrying',
+  refused: 'undeliverable',
+  exhausted: 'undeliverable',
+};
+
+/**
+ * Send Ben's quote once, say whether its message went, and where the customer opens it. Sending the
+ * same quote again tries a message that has not gone.
+ */
 export async function sendManualQuote(
   db: Database,
   context: BusinessContext,
-  input: ManualQuoteInput & { previewKey: string; publicSiteOrigin?: string },
+  input: ManualQuoteInput & {
+    previewKey: string;
+    publicSiteOrigin?: string;
+    /** How the message goes now. Absent, it is left to the queue. */
+    delivery?: Pick<DeliverQuoteInput, 'providers' | 'compose' | 'pageStart' | 'now'>;
+  },
 ): Promise<ManualQuoteSent> {
   const made = await startManualQuote(db, context, input);
+  let delivery: ManualQuoteSent['delivery'] = null;
+  if (!made.held && input.delivery) {
+    const message: DeliverQuoteInput = {
+      ...input.delivery,
+      publicSiteOrigin: input.publicSiteOrigin,
+      jobId: input.jobId,
+      quoteId: made.quoteId,
+      versionId: made.versionId,
+    };
+    // The first try's key answers from the record, so a later press needs the next one.
+    delivery =
+      DELIVERY[
+        made.created
+          ? (await deliverQuoteNow(db, context, message)).outcome
+          : await retryApprovedQuoteLink(db, context, message)
+      ];
+  }
   const link = made.held
     ? null
     : await withBusiness(db, context, async (scope) => {
@@ -68,5 +110,5 @@ export async function sendManualQuote(
         const { token } = await createQuoteLink(scope, { quoteId: made.quoteId, by: systemActor('quote') });
         return quoteLink(token, origin);
       });
-  return { versionId: made.versionId, created: made.created, held: made.held, link };
+  return { versionId: made.versionId, created: made.created, held: made.held, delivery, link };
 }

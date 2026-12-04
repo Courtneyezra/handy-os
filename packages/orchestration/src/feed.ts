@@ -304,7 +304,8 @@ export async function reviseJobPost(
     actor: input.by,
     subjectId: post.id,
     payload: { parts: parts.length },
-    idempotencyKey: `feed_post.revised:${post.id}:${createHash('sha256')
+    // The version is in the key: a post brought back to earlier work is a new change.
+    idempotencyKey: `feed_post.revised:${post.id}:${input.versionId}:${createHash('sha256')
       .update(JSON.stringify([title, parts]))
       .digest('hex')
       .slice(0, 16)}`,

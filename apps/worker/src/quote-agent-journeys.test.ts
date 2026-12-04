@@ -34,6 +34,8 @@ import {
   decideHeldQuote,
   loadQuoteVersion,
   loadPriceFactors,
+  previewManualQuote,
+  startManualQuote,
   setHandymanRateCard,
   setQuotingSetting,
   setCostAssumptions,
@@ -935,6 +937,131 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(call.user).toContain('Pipe replacement');
     }
   });
+  // The founder, 4 Dec 2026: when the customer changes one job, Ben's price stays on the jobs the
+  // change did not touch and Handy prices the rest.
+  it('keeps the price Ben typed on a job a change left alone, through each re-price', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['kept-price'],
+      location: milesNorth(2),
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+        NOW,
+      ),
+    );
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['kept-price'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    const bens = (typedPricePence?: number) => ({
+      jobId,
+      byPartyId: business.parties.operator,
+      request: {
+        jobs: [
+          {
+            lineKey: 'shelves',
+            title: 'Put up two shelves',
+            category: 'carpentry' as const,
+            minutes: 120,
+            materials: [],
+            steps: ['Fix both shelves level'],
+            assumptions: [],
+            notIncluded: [],
+            ...(typedPricePence ? { typedPricePence } : {}),
+          },
+          {
+            lineKey: 'tap',
+            title: 'Replace the kitchen mixer tap cartridge',
+            category: 'plumbing_minor' as const,
+            minutes: 60,
+            materials: [],
+            steps: [],
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+      },
+    });
+    const handys = await previewManualQuote(t.db, business, bens(), NOW);
+    const typedPricePence = handys.jobs[0]!.amountPence + 1700;
+    const checked = await previewManualQuote(t.db, business, bens(typedPricePence), NOW);
+    const sent = await startManualQuote(
+      t.db,
+      business,
+      { ...bens(typedPricePence), previewKey: checked.previewKey },
+      NOW,
+    );
+    // The change is to the tap. Handy's reading of the shelves differs from Ben's time all the same.
+    const redraft = (tapHours: number, shelvesUnchanged: boolean): QuoteAgentOutput => ({
+      lines: [
+        {
+          ...FIRST.lines[0]!,
+          line_key: 'shelves',
+          description: 'Put up two shelves',
+          category: 'carpentry',
+          hours: 3,
+          materials: [],
+          assumptions: [],
+          unchanged: shelvesUnchanged,
+        },
+        { ...FIRST.lines[0]!, line_key: 'tap', hours: tapHours, assumptions: [], unchanged: false },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'Two shelves put up and the tap repaired.',
+    });
+    const reprice = (sourceVersionId: string, output: QuoteAgentOutput) =>
+      draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          lines: [
+            {
+              lineId: 'line_1',
+              title: 'Replace the tap too',
+              category: 'plumbing_minor',
+              assumptions: [],
+              notIncluded: [],
+            },
+          ],
+          reprice: { sourceVersionId },
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client: new FakeModelClient({ specialist: () => output }), now: () => NOW },
+        },
+      );
+    const load = (id: string) => withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, id));
+
+    const changed = await reprice(sent.versionId, redraft(2, true));
+    expect(changed.versionId).not.toBe(sent.versionId);
+    expect((await load(changed.versionId))!.lines).toMatchObject([
+      {
+        lineKey: 'shelves',
+        minutes: 120,
+        linePence: typedPricePence,
+        scopeSteps: ['Fix both shelves level'],
+      },
+      { lineKey: 'tap', minutes: 120 },
+    ]);
+    // Nothing more changes: the quote stands as it is, Ben's price with it.
+    const same = await reprice(changed.versionId, redraft(2, true));
+    expect(same).toMatchObject({ versionId: changed.versionId, unchanged: true });
+    // The shelves themselves change: Handy prices them.
+    const shelves = await reprice(changed.versionId, redraft(2.25, false));
+    const priced = (await load(shelves.versionId))!.lines[0]!;
+    expect(priced.minutes).toBe(180);
+    expect(priced.linePence).not.toBe(typedPricePence);
+  });
+
   const refreshFixture = async (days: number[], inherited: FlexOptions['tiers'][number]['days']) => {
     const handyman = await addTestHandyman(t.db, business, { skills: ['retain-flex'], days, now: NOW });
     const jobId = await addTestJob(t.db, business, {

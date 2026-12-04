@@ -115,8 +115,12 @@ under the current settings and price list; a different price or scope needs a fr
 the job, writes the next version through the one price writer with typed events, supersedes what
 stood, and sends it as Handy's own price at the same quote link, on a job a handyman holds or not
 (under customer picks, below). Sending the same quote again creates nothing. It waits instead of
-going while a message from the customer is still being read (`message_waiting`, which cannot be
-sent) or while no handyman fits the job (`nobody_to_offer`, sent once Ben places it). The headline
+going while no handyman fits the job (`nobody_to_offer`, sent once Ben places it). It cannot be
+sent while a message from the customer is still being read (`message_waiting`), a change of the work
+waits for Ben's decision (`change_held`), a message is not yet put on a job (`which_job`) or the
+customer has no phone number or email address (`no_address`). A send tries the message at once and
+answers whether it went; sending the same quote again tries one that has not. A live Feed post
+follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same.
 
 Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
@@ -596,6 +600,12 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
   next opens it, as a reissue's does (answer 142): a lock holds one version's price, and the work is
   no longer what that price was for. Its message tells it as an update (`QuoteMessageFacts.updated`,
   see [the quote message](#the-quote-message)).
+- **Ben's typed price stays on a job the change did not touch** (the founder, 4 Dec 2026). His own
+  quote goes out as Handy's, so a change re-prices it too. Where the drafter says a line kept from
+  the quote is `unchanged` and Ben typed its price, the writer carries the job over as he quoted it,
+  its time, parts, words and price, and Handy prices the rest. A line whose category or count moved,
+  or that the drafter does not call unchanged, is priced by Handy. Proved by
+  `apps/worker/src/quote-agent-journeys.test.ts` and `apps/api/src/manual-quote.test.ts`.
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is
   frozen (`QUOTE_FROZEN` in @handy-os/desk).
@@ -628,8 +638,8 @@ Contract account rate cards for landlords and agencies remain future work.
   [confirmed commercial adjustments](#confirmed-commercial-pricing-off-by-default).
   `apps/api/src/service-options.test.ts` proves the shared rules for returning and new customers.
 - **Where they are offered.** On an approved version priced at Handy's price card
-  (`pricing.factorBasis`): every quote agent draft and every edit of one. A version priced before
-  the card, an engine draft or Ben's manual quote offers none, because its pay is a share of the
+  (`pricing.factorBasis`): every quote agent draft, Ben's manual quote and every edit of one. A
+  version priced before the card, an engine draft or an emergency quote offers none, because its pay is a share of the
   labour, not the handyman's own card on his time.
 - **Chosen with the booking, then lines of the quote.** The customer's page shows them before
   booking, and the checkout prices the ones chosen again. In the checkout's transaction, after the

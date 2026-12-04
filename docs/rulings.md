@@ -1261,7 +1261,7 @@ the quote allowed is put to the customer before the work continues. Nobody types
 
 Revised 30 Nov 2026 (captain): under customer picks, Handy's own price goes to the customer with no person checking it first. The system approves it as `agent:picks`, and approval mode does not hold it. The captain chose no check over checking unsure scopes or prices above £300 first.
 
-Revised 4 Dec 2026 (founder): on a quote Ben makes by hand on the desk he may type a price on a job, as long as the job still makes a profit. The pricing engine refuses a lower one. A handyman still types no customer price.
+Revised 4 Dec 2026 (founder): on a quote Ben makes by hand on the desk he may type a price on a job, as long as the job still makes a profit. The pricing engine refuses a lower one. When the customer then changes the work, the price he typed stays on each job the change did not touch, and Handy prices the rest. A handyman still types no customer price.
 
 **262. The assigned handyman may message the customer through the business number (supersedes 101 for the new
 system).** Captain, 5 Oct 2026: free messages through the business number, recorded on the job, with the desk's full

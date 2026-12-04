@@ -82,10 +82,11 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { sendStatusesByKey } from '@handy-os/comms';
+import { sendStatusesByKey, whichJobHolds } from '@handy-os/comms';
 import {
   hasPendingQuoteInput,
   openException,
+  quoteHeldForPerson,
   raiseException,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
@@ -99,6 +100,7 @@ import {
   type DiffableLine,
   foldDeltaIntoLines,
   allocateBucketsToLines,
+  lineMaterialsAtMarkup,
   replayPriceFactors,
   withAlternatives,
   flexTierPrices,
@@ -113,7 +115,7 @@ import {
   vatWithin,
   type EnvelopeResult,
 } from '@handy-os/domain';
-import { can, handRepairToLandlord, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { addressesOfParty, can, handRepairToLandlord, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   closeCheckoutsOfVersion,
   noteReplacedPaidVersion,
@@ -1796,6 +1798,8 @@ export interface AgentDraftLine {
    * two. This one is priced as it would be in that line's place and counted in no total until kept.
    */
   insteadOf?: string;
+  /** A redraft's line whose work nothing said since changes: a price Ben typed on it stays (`bensLine`). */
+  unchanged?: boolean;
 }
 
 export interface AgentDraftInput {
@@ -2084,7 +2088,11 @@ async function cardPricer(
       category: line.category,
       minutes: line.minutes,
       ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
-      ...(line.typedPricePence != null ? { typedPricePence: line.typedPricePence } : {}),
+      // A typed price holds only while it covers the parts at this card, so labour is never negative.
+      ...(line.typedPricePence != null &&
+      line.typedPricePence >= lineMaterialsAtMarkup(materials, card.materialsMarkupBps)
+        ? { typedPricePence: line.typedPricePence }
+        : {}),
       materials,
     }));
     const countedKeys = new Set(counted.map(({ line }) => line.lineKey));
@@ -2096,8 +2104,10 @@ async function cardPricer(
       const result = priceLinesAtPriceCard(rateLines, card, { config: factorConfig, inputs: factorInputs });
       const pricing = { factorBasis: result.factorBasis };
       const tierConfig = flexConfigForPricing(neutralFlex, pricing).config;
-      const candidate = flexOptionsFor(tierConfig, result, settings.depositPercent, input.flexDays, 'labour');
-      assertCommercialEnvelope(pricing, candidate, neutralFlex, settings.depositPercent, input.flexDays);
+      // A draft may name no days at all.
+      const days = input.flexDays ?? {};
+      const candidate = flexOptionsFor(tierConfig, result, settings.depositPercent, days, 'labour');
+      assertCommercialEnvelope(pricing, candidate, neutralFlex, settings.depositPercent, days);
       return result;
     };
     // Compute the advertised offer once. All causes share the envelope, including their effects on
@@ -2307,9 +2317,17 @@ export async function draftAgentQuote(
       ? (PricingRecord.parse(sourceVersion.pricing).factorBasis as PriceFactorBasis | undefined)
       : undefined;
 
+    const latest = live.current ?? live.held;
+    // A draft that supersedes nothing by name still replaces the quote Ben made, so it is read too.
+    const quoted = sourceVersion ?? (latest ? await loadQuoteVersion(scope, latest.id) : null);
     const lines: CardLine[] = [];
+    const bens = new Set<string>();
     const skuLookup = await loadSkuLookup(scope);
-    for (const line of input.lines) lines.push({ line, materials: await draftMaterials(line, skuLookup) });
+    for (const line of input.lines) {
+      const kept = bensLine(line, quoted);
+      if (kept) bens.add(line.lineKey);
+      lines.push(kept ?? { line, materials: await draftMaterials(line, skuLookup) });
+    }
     const pricer = await cardPricer(scope, {
       jobId: input.jobId,
       job,
@@ -2360,9 +2378,16 @@ export async function draftAgentQuote(
         },
         messaging: input.headline ? cardMessaging(input.headline, input.explanation, counted.length) : null,
         vatRateBps: await vatRateFor(scope, settings),
-        lines: counted.map((line) => agentLineToWrite(line, priced.get(line.lineKey) as PricedLine)),
+        lines: lines
+          .filter(({ line }) => !line.insteadOf)
+          .map(({ line }) =>
+            (bens.has(line.lineKey) ? manualLineToWrite : agentLineToWrite)(
+              line,
+              priced.get(line.lineKey) as PricedLine,
+            ),
+          ),
         alternatives: alternatives.map(({ option, priced }) => ({
-          ...agentLineToWrite(option, priced),
+          ...(bens.has(option.lineKey) ? manualLineToWrite : agentLineToWrite)(option, priced),
           insteadOf: option.insteadOf!,
           eitherOr: option.insteadOf!,
         })),
@@ -2650,6 +2675,26 @@ function manualLine(
   };
 }
 
+/**
+ * Ben's price stays on a job a change did not touch (the founder, 4 Dec 2026): where Handy redrafts a
+ * quote and says a job's work stands, and Ben typed that job's price, the job is carried over as
+ * quoted, its time, parts, words and price. Handy prices the rest.
+ */
+function bensLine(line: AgentDraftLine, quoted: QuoteVersionView | null): CardLine | null {
+  if (!line.unchanged || !quoted) return null;
+  const was = [...quoted.lines, ...quoted.alternatives].find(
+    (old) =>
+      old.lineKey === line.lineKey &&
+      old.category === line.category &&
+      old.status !== 'declined' &&
+      // A count that moved is changed work, whatever the draft says of it.
+      (old.unitCount == null || line.unitCount == null || old.unitCount === line.unitCount),
+  );
+  const basis = factorBasisOf(quoted);
+  if (!was || basisLineOf(basis, was.lineKey, was.category)?.typedPricePence == null) return null;
+  return { line: manualLine(manualJobOf(was, basis), quoted, line.insteadOf), materials: was.materials };
+}
+
 /** The standing quote's either-or options that still have their pair among Ben's jobs. */
 function keptOptions(standing: QuoteVersionView | null, entries: readonly ManualQuoteJob[]) {
   const basis = factorBasisOf(standing);
@@ -2762,18 +2807,36 @@ async function judgeTypedPrices(
     }
     return true;
   };
-  const readings = new Map<string, TypedReading>();
-  for (const [i, line] of lines.entries()) {
+  const typedLines = asTyped.flatMap((entry, i) => {
+    const typed = entry.line.typedPricePence;
+    return typed == null || entry.line.insteadOf ? [] : [{ line: lines[i]!, typed }];
+  });
+  /** Whether a price may stand on one job of a quote whose other jobs are `among`. */
+  const judge = async (line: CardLine, among: readonly CardLine[]) => {
     const key = line.line.lineKey;
-    const typed = asTyped[i]!.line.typedPricePence;
-    if (typed == null || line.line.insteadOf) continue;
-    const without = await trial(replaced(lines, key, untyped(line)));
+    const without = await trial(replaced(among, key, untyped(line)));
     const handy = amountOf(without.totals.lineItems.find((priced) => priced.lineId === key)!);
     const parts = partsOf.get(key)!;
     const mayBe = async (pence: number) =>
-      (await everyPickPasses(replaced(lines, key, at(line, pence)))) &&
+      pence >= parts &&
+      (await everyPickPasses(replaced(among, key, at(line, pence)))) &&
       (pence >= handy || (await trial([at(line, pence)])).passes);
-    const tooLow = typed < parts || !(await mayBe(typed));
+    return { handy, parts, mayBe };
+  };
+  // The jobs too low beside Handy's prices for the rest. Each other job is judged with these at
+  // Handy's price, so one low price never marks a fair one.
+  const alone = new Set<string>();
+  const handyElsewhere = lines.map((line) => (line.line.insteadOf ? line : untyped(line)));
+  for (const { line, typed } of typedLines)
+    if (!(await (await judge(line, handyElsewhere)).mayBe(typed))) alone.add(line.line.lineKey);
+  const readings = new Map<string, TypedReading>();
+  for (const { line, typed } of typedLines) {
+    const key = line.line.lineKey;
+    const among = lines.map((other) =>
+      other.line.lineKey !== key && alone.has(other.line.lineKey) ? untyped(other) : other,
+    );
+    const { handy, parts, mayBe } = await judge(line, among);
+    const tooLow = !(await mayBe(typed));
     let leastPence: number | undefined;
     if (tooLow) {
       let low = Math.max(1, Math.ceil(parts / 100));
@@ -3000,8 +3063,14 @@ async function manualVersion(
     await assertQuoteScopeCurrent(scope, written);
   } catch (error) {
     if (!(error instanceof StaleQuoteScopeError)) throw error;
-    held = 'message_waiting';
+    held = (await quoteHeldForPerson(scope, job.id))
+      ? 'change_held'
+      : (await whichJobHolds(scope)).some((hold) => hold.jobId === job.id)
+        ? 'which_job'
+        : 'message_waiting';
   }
+  if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
+  const blocked = held !== null;
   if (!held && !underFloor) {
     await priceDraft(scope, job.id, versionId, now);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
@@ -3073,8 +3142,7 @@ async function manualVersion(
       return priced ? [{ tier: id, label, totalPence: priced.totalPence }] : [];
     }),
     held,
-    canSend:
-      !underFloor && held !== 'message_waiting' && ![...readings.values()].some((reading) => reading.tooLow),
+    canSend: !underFloor && !blocked && ![...readings.values()].some((reading) => reading.tooLow),
     replaces: standing
       ? {
           versionId: standing.id,
@@ -3638,16 +3706,23 @@ async function priceEdit(
     ...(recorded?.alternatives ?? []).map((alternative) => alternative.line),
   ];
   const asRateLine = ({ reprice: line }: PlannedLine) => {
+    const was = recordedLines.find(
+      (priced) => priced.key === line.lineId && priced.category === line.category,
+    );
     const extraMinutes =
-      found?.lines.find((added) => added.lineKey === line.lineId)?.extraMinutes ??
-      recordedLines.find((priced) => priced.key === line.lineId && priced.category === line.category)
-        ?.extraMinutes;
+      found?.lines.find((added) => added.lineKey === line.lineId)?.extraMinutes ?? was?.extraMinutes;
+    // A price Ben typed holds for its job, while it still covers the parts the job now carries.
+    const typed = was?.typedPricePence;
+    const card = record.factorBasis?.card;
+    const holds =
+      typed != null && !!card && typed >= lineMaterialsAtMarkup(line.materials, card.materialsMarkupBps);
     return {
       lineId: line.lineId,
       description: line.description,
       category: line.category,
       minutes: line.timeEstimateMinutes,
       ...(extraMinutes ? { extraMinutes } : {}),
+      ...(holds ? { typedPricePence: typed } : {}),
       materials: line.materials,
     };
   };
@@ -5181,7 +5256,7 @@ export class QuoteLinesFixedError extends Error {
  * its adjustment (its labour and materials are its own and do not move). Every line of the version
  * comes back unchanged, in the quote's order, when:
  *   - no job is crossed (the quote prices exactly as it was stored)
- *   - the version has no price factor basis (an engine draft, a manual or imported quote)
+ *   - the version has no price factor basis (an engine draft, an imported quote)
  *   - its stored lines are not what its basis prices (an edit, an own price, an emergency rate):
  *     the record does not explain the price, so it is not repriced from it
  *   - the commercial policy is active on it (its envelope is checked on the stored lines)

@@ -403,6 +403,7 @@ export async function draftWithQuoteAgent(
       lines: draft.lines.map((line) => ({
         lineKey: line.lineKey,
         ...(line.insteadOf ? { insteadOf: line.insteadOf } : {}),
+        ...(line.unchanged ? { unchanged: true } : {}),
         description: line.description,
         category: line.category,
         notIncluded: line.notIncluded,

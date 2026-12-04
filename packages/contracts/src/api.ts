@@ -3312,8 +3312,18 @@ export const EmergencyRate = z.object({
   minimumChargePence: pence,
 });
 export type EmergencyRate = z.infer<typeof EmergencyRate>;
-/** Why a quote Ben sends would wait instead of going to the customer. */
-export const MANUAL_QUOTE_HOLDS = ['nobody_to_offer', 'message_waiting'] as const;
+/**
+ * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until Ben places
+ * the job. The others cannot be sent: a message still being read, a change of the work held for his
+ * decision, a message not yet put on a job, or a customer with no phone number or email address.
+ */
+export const MANUAL_QUOTE_HOLDS = [
+  'nobody_to_offer',
+  'message_waiting',
+  'change_held',
+  'which_job',
+  'no_address',
+] as const;
 
 /** The quote as the customer would read it, priced and written nowhere. */
 export const ManualQuotePreview = z.object({
@@ -3348,7 +3358,7 @@ export const ManualQuotePreview = z.object({
   /** The message that carries the link, in its fixed words, with the link left out. */
   message: z.string(),
   held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
-  /** False where a price is under the contribution floor, or a message from the customer waits. */
+  /** False where a price is under the contribution floor, or `held` is one that cannot be sent. */
   canSend: z.boolean(),
   /** The quote this one replaces, at the same link; null on a job with none. */
   replaces: z.object({ versionId: id, byHandy: z.boolean(), sent: z.boolean() }).nullable(),
@@ -3361,6 +3371,11 @@ export const ManualQuoteSent = z.object({
   created: z.boolean(),
   /** Why it waits instead of going; null once its message is queued. */
   held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
+  /**
+   * Whether its message went: `retrying` is tried again by itself, `undeliverable` is not. Null
+   * while it waits, or where the message is left to the queue.
+   */
+  delivery: z.enum(['sent', 'retrying', 'undeliverable']).nullable(),
   /** The address the customer opens it at; null while it waits, or where no public address is set. */
   link: z.string().nullable(),
 });
