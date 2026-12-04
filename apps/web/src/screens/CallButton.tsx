@@ -4,6 +4,30 @@
 import { Button, OutlineIcon, RoundButton } from '@handy-os/ui';
 import { usePost } from '../api/hooks';
 
+/**
+ * The desk card's own ring, by the job it is about, or by the conversation where there is no job yet
+ * or the card is a new lead's. Answered with one line.
+ */
+export function useRing(
+  { jobId, conversationId }: { jobId?: string | undefined; conversationId?: string | undefined },
+  name: string,
+) {
+  const byJob = usePost('placeCall', { jobId: jobId ?? '' }, []);
+  const byConversation = usePost('deskLeadCall', { conversationId: conversationId ?? '' }, ['deskCalls']);
+  const call = jobId ? byJob : byConversation;
+  return {
+    can: !!(jobId || conversationId),
+    busy: call.isPending,
+    failed: call.isError,
+    ring: () => call.mutate({}),
+    line: call.isError
+      ? `The call did not go through. Try again. ${name} has not been rung.`
+      : call.data
+        ? `Calling ${name} through the Handy number.`
+        : null,
+  };
+}
+
 export function CallButton({
   jobId,
   label = 'Call',

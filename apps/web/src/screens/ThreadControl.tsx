@@ -15,10 +15,12 @@ export function ThreadControl({
   jobId,
   conversationId,
   compact = false,
+  takeLabel = 'Take over',
 }: {
   jobId?: string;
   conversationId?: string;
   compact?: boolean;
+  takeLabel?: string;
 }) {
   const byJob = useRoute('deskJobThread', { jobId: jobId ?? '' }, { enabled: !!jobId && !conversationId });
   const byConversation = useRoute(
@@ -55,7 +57,7 @@ export function ThreadControl({
             change.mutate({}, { onError: () => setFailed(true) });
           }}
         >
-          {thread.held ? 'Release' : 'Take over'}
+          {thread.held ? 'Release' : takeLabel}
         </Button>
         {failed && <span role="alert">That did not go through. Try again.</span>}
       </div>

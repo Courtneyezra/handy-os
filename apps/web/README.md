@@ -254,11 +254,12 @@ tracker and the web form:
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.
-  Exception cards, each row of All jobs and the job page (**The customer**) offer **Take over** and
-  **Release** when a thread is available; see
-  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A held or
+  Full exception cards, each row of All jobs and the job page (**The customer**) offer **Take over**
+  and **Release** when a thread is available; see
+  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A full held or
   escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
-  Ben confirms first; see [the gate](../../packages/desk/README.md) for what the mark does.
+  On `/desk` both sit under **More**, as **Take over the chat** and **Mark ready to price**.
+  Ben confirms the mark first; see [the gate](../../packages/desk/README.md) for what it does.
   `MarkScoped.test.tsx` and the iPhone journey cover both controls.
   The job page of a booked job has **Move this job** (`MoveJob.tsx`, a component that needs only the
   job's id and its booking, so another card can carry it): Ben says why, chooses another handyman on
@@ -467,11 +468,18 @@ behind a header above the card.
   write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
   can take, then everything else. Settings to co-sign come first. One customer's cards fold into one
   card, across her jobs and conversations (a card that names no customer folds by its job, then its
-  conversation), in the place of its most urgent card, newest first, the older ones folded. It says
-  what happened and why it stopped, then buttons that say what they do ("Close, nothing sent",
-  "Release reply to customer", "Give it to this handyman"). The job and the full card
-  (`/desk/item/:exceptionId`) fold away under it, and **Open conversation** shows her thread beside it.
-  The arrows go round the pile. A card that arrives while he reads another is marked new and changes
+  conversation), in the place of its most urgent card, newest first, the older ones folded.
+- **One layout** for every card and opened job, at both widths: a label and the waiting time; the
+  job, customer and area; one line saying what Ben decides; up to three facts; panels holding the
+  thing itself; and its buttons, each press answered with one line. An opened job adds a stage track.
+  `deskFaces.tsx` says what each card shows and `deskJobFace.tsx` what an opened job shows; a reason
+  neither knows reads as a reply, never as its stored word. The quote and money facts on an opened job
+  come from the job sheet and are given to staff only.
+- **The bar** under a card: **Chat** (her thread, to read), **Call**, **Make a quote** where a quote
+  can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price, take
+  over the chat, the full card and job, her history). A card with no customer (a withheld number,
+  money on no job, the desk down) has no bar. A handyman's number is a button on a phone only.
+- The arrows go round the pile. A card that arrives while he reads another is marked new and changes
   nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
   card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
   remembered in that browser, decides nothing, and its row brings it back.
@@ -497,7 +505,8 @@ The other desk pages keep one bar of **Today** and a **More** menu holding the s
 and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part; a card's own behaviour is
-covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
+covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
+layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx).
 
 To look at the desk with a believable morning on it, run the preview API from
 `tools/e2e/morning-server.ts` in place of `tools/e2e/server.ts` (same ports and web harness).
