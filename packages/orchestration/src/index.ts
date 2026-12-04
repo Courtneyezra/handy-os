@@ -2,7 +2,8 @@
  * @handy-os/orchestration
  *
  * Who does the work. Today: customer picks (`./picks`: who is eligible, the Feed's claims and
- * offers, their clocks and alerts), the one writer of a job's lead (`./assignments`), the handymen's
+ * offers, their clocks and alerts), the earlier time a handyman may offer a flexible customer
+ * (`./gaps`), the one writer of a job's lead (`./assignments`), the handymen's
  * Feed, and the suggested day behind the dates a customer is shown. The objective-to-task-graph
  * planner and re-planning are phase 4.
  *
@@ -260,6 +261,7 @@ export {
   type PicksAlertInput,
   type PicksHandyman,
 } from './picks';
+export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
   arrangeTeam,
   confirmTeamMember,

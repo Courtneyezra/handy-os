@@ -1,11 +1,12 @@
 /**
- * A notice to a handyman: an offer, a change to a job he holds, a
- * customer booking and paying for one, or a customer's message waiting for him in the app (her
- * words and her number stay in the app: the notice says only that there is one).
+ * A notice to a handyman: an offer, a change to a job he holds, a customer booking and paying for
+ * one, what became of an earlier time he offered a customer, or a customer's message waiting for him
+ * in the app (her words and her number stay in the app: the notice says only that there is one).
  *
- * `open_days` is the one notice about a job that is not his yet: it fits him, he has opened no
- * working days, and the offer is held unsent until he does. It links to his working days, not the
- * job, and is sent only while that hold stands.
+ * Two kinds of notice may be about a job that is not his. `open_days`: it fits him, he has opened no
+ * working days, and the offer is held unsent until he does; it links to his working days, not the
+ * job, and is sent only while that hold stands. `gap_kept` and `gap_unsent`: he offered its customer
+ * an earlier time and it was not taken; they go while that offer is on record, and link to the Feed.
  *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
@@ -44,6 +45,9 @@ const LEADS = {
   // She did not reach him (he did not take it, or was on another call): the call back is his.
   customer_rang: 'Your customer rang and could not reach you. Ring them back from the app.',
   open_days: 'A job is waiting for you. Open your working days to see it.',
+  gap_booked: 'Your customer took the earlier time.',
+  gap_kept: 'Your customer has not taken the earlier time you offered. Nothing has changed.',
+  gap_unsent: 'We could not ask your customer about the earlier time you offered. Nothing has changed.',
   // The handyman-first nudges (the founder's decision of 18 Nov 2026): the problem is his for two working hours before Ben has it.
   message_waiting: 'Your customer is still waiting for your reply. Read and reply in the app.',
   review_waiting: 'A job you accepted is still waiting for you to review its quote in the app.',
@@ -97,6 +101,10 @@ const MESSAGE_PAGES: ReadonlySet<HandymanNoticeKind> = new Set([
 
 /** His working days screen. */
 const DAYS_PAGE = '/days';
+const FEED_PAGE = '/feed';
+
+/** The notices of an earlier time not taken, which reach a handyman who asked about a job they do not hold. */
+const GAP_UNTAKEN: ReadonlySet<HandymanNoticeKind> = new Set(['gap_kept', 'gap_unsent']);
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
@@ -258,6 +266,26 @@ export async function appLink(scope: BusinessScope, path: string): Promise<strin
   return `${(await originOf(scope)) ?? ''}${path}`;
 }
 
+/** Whether the notice's handyman leads its job. */
+async function leads(
+  scope: BusinessScope,
+  notice: Pick<HandymanNotice, 'jobId' | 'contractorPartyId'>,
+): Promise<boolean> {
+  const [lead] = await scope.tx
+    .select({ id: schema.assignments.id })
+    .from(schema.assignments)
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        eq(schema.assignments.jobId, notice.jobId),
+        eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
+        eq(schema.assignments.role, 'lead'),
+        isNull(schema.assignments.releasedAt),
+      ),
+    );
+  return Boolean(lead);
+}
+
 /**
  * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
  * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
@@ -273,6 +301,7 @@ export async function notifyHandyman(
   const prepared = await withBusiness(db, context, async (scope) => {
     const facts = await factsOf(scope, notice.jobId);
     if (!facts) return { skip: 'no_job' as const };
+    let unled = false;
     if (notice.kind === 'open_days') {
       // Only while the job is still held for his days: once it is sent or has moved on, say nothing.
       const [held] = await scope.tx
@@ -288,28 +317,33 @@ export async function notifyHandyman(
           ),
         );
       if (!held) return { skip: 'no_job' as const };
-    } else if (notice.kind !== 'offer') {
-      const [lead] = await scope.tx
-        .select({ id: schema.assignments.id })
-        .from(schema.assignments)
+    } else if (GAP_UNTAKEN.has(notice.kind as HandymanNoticeKind)) {
+      // They may not hold the job: what makes it theirs to hear of is that they asked.
+      const [asked] = await scope.tx
+        .select({ id: schema.gapOffers.id })
+        .from(schema.gapOffers)
         .where(
           and(
-            eq(schema.assignments.businessId, scope.businessId),
-            eq(schema.assignments.jobId, notice.jobId),
-            eq(schema.assignments.contractorPartyId, notice.contractorPartyId),
-            eq(schema.assignments.role, 'lead'),
-            isNull(schema.assignments.releasedAt),
+            eq(schema.gapOffers.businessId, scope.businessId),
+            eq(schema.gapOffers.jobId, notice.jobId),
+            eq(schema.gapOffers.contractorPartyId, notice.contractorPartyId),
           ),
         );
-      if (!lead) return { skip: 'no_job' as const };
+      if (!asked) return { skip: 'no_job' as const };
+      unled = !(await leads(scope, notice));
+    } else if (notice.kind !== 'offer' && !(await leads(scope, notice))) {
+      return { skip: 'no_job' as const };
     }
     const origin = await originOf(scope);
+    // A job they do not hold has no page of theirs: the Feed is where they saw it.
     const page =
       notice.kind === 'open_days'
         ? DAYS_PAGE
-        : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind)
-          ? `/jobs/${notice.jobId}/messages`
-          : `/jobs/${notice.jobId}`;
+        : unled
+          ? FEED_PAGE
+          : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind)
+            ? `/jobs/${notice.jobId}/messages`
+            : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind as HandymanNoticeKind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)
@@ -319,7 +353,7 @@ export async function notifyHandyman(
       if (missing)
         lead = `Your job could not be signed off yet. Still needed: ${missing}. Add it in the app.`;
     }
-    if (notice.kind === 'date_change' || notice.kind === 'booked') {
+    if (notice.kind === 'date_change' || notice.kind === 'booked' || notice.kind === 'gap_booked') {
       const [booking] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })
         .from(schema.bookings)
@@ -332,10 +366,13 @@ export async function notifyHandyman(
           ),
         );
       if (!booking) return { skip: 'no_job' as const };
+      const when = bookingWords(booking.days, booking.slot);
       lead =
         notice.kind === 'booked'
-          ? `A customer has booked and paid: your job is booked for ${bookingWords(booking.days, booking.slot)}.`
-          : `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
+          ? `A customer has booked and paid: your job is booked for ${when}.`
+          : notice.kind === 'gap_booked'
+            ? `${LEADS.gap_booked} Your job is now booked for ${when}.`
+            : `Your job is now booked for ${when}.`;
       if (notice.kind === 'booked') {
         const until = await openHandBack(scope, notice, (deps.now ?? (() => new Date()))());
         if (until) lead += ` Cannot do it? Hand it back in the app by ${handBackWords(until)}.`;

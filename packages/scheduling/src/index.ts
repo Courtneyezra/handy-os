@@ -12,7 +12,9 @@
  * never moves the visit under way: `placeExtraWork` keeps it there (`rewalkBooking`, which
  * never changes a day or a start) or gives the extra alone a later visit. A customer date change holds a proposed
  * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
- * late fee and the queued handyman notice commit with the move. A cutover booking
+ * late fee and the queued handyman notice commit with the move. An earlier time offered to a flexible
+ * booking's customer is held beside the original too (`holdEarlierTime`) and moved to on their yes,
+ * with no fee (`moveToEarlierTime`). A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
  * (`importStandingDay`) is stored without a vouch until someone gives one.
  *
@@ -216,6 +218,8 @@ export {
   holdDateChange,
   confirmDateChange,
   DateChangeFeeChangedError,
+  holdEarlierTime,
+  moveToEarlierTime,
 } from './date-change';
 
 export { quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';

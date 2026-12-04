@@ -77,6 +77,7 @@ import {
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
+  GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_COMPLEXITIES,
@@ -3082,6 +3083,50 @@ export const jobClaims = pgTable(
       'job_claims_dropped_check',
       sql`(${t.status} = 'dropped') = (${t.droppedAt} is not null) and (${t.barsUntil} is null or ${t.droppedAt} is not null)`,
     ),
+  ],
+);
+
+/**
+ * A free time of a handyman's that starts soon, offered to a flexible booking's customer: asked, and
+ * what became of it. The time is held in his diary while they decide (`hold_booking_id`), and
+ * nothing of their booking changes unless they take it. A job is asked about once a UK day.
+ */
+export const gapOffers = pgTable(
+  'gap_offers',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    claimId: uuid('claim_id').notNull(),
+    contractorPartyId: uuid('contractor_party_id').notNull(),
+    holdBookingId: uuid('hold_booking_id').notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The UK day they were asked on. */
+    askedDay: date('asked_day').notNull(),
+    askedAt: at('asked_at').notNull(),
+    /** The last moment a yes counts. */
+    expiresAt: at('expires_at').notNull(),
+    status: text('status', { enum: GAP_OFFER_STATUSES }).notNull(),
+    closedAt: at('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('gap_offers_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('gap_offers_claim_fk', [t.businessId, t.claimId], [jobClaims.businessId, jobClaims.id]),
+    within('gap_offers_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
+    within('gap_offers_hold_fk', [t.businessId, t.holdBookingId], [bookings.businessId, bookings.id]),
+    // An ask that never reached them does not use up the day.
+    uniqueIndex('gap_offers_once_a_day_key')
+      .on(t.businessId, t.jobId, t.askedDay)
+      .where(sql`${t.status} <> 'unsent'`),
+    uniqueIndex('gap_offers_pending_key')
+      .on(t.businessId, t.jobId)
+      .where(sql`${t.status} = 'pending'`),
+    oneOf('gap_offers_status_check', t.status, GAP_OFFER_STATUSES),
+    oneOf('gap_offers_slot_check', t.slot, DIARY_SLOTS),
+    check('gap_offers_closed_check', sql`(${t.status} = 'pending') = (${t.closedAt} is null)`),
   ],
 );
 

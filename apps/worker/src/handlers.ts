@@ -48,7 +48,9 @@ import {
   choosePicksAlerts,
   closeInstantCheckout,
   instantPageStart,
+  lapseGap,
   lapseOffer,
+  sendGapAsk,
   raiseIfNothingToBook,
 } from '@handy-os/orchestration';
 import {
@@ -504,6 +506,16 @@ export function queueHandlers({
     'picks.offer_lapse': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseOffer(scope, work.payload.offerId, now),
+      ),
+    'picks.gap_ask': (work, now) =>
+      sendGapAsk(db, { businessId: work.businessId }, work.payload.offerId, {
+        providers: providers ?? comms?.providers ?? null,
+        now: () => now,
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+      }),
+    'picks.gap_lapse': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        lapseGap(scope, work.payload.offerId, now),
       ),
     // Who hears of a job on the Feed is chosen and recorded first, then each alert goes through the gate on its own.
     'picks.alert': async (work, now) => {

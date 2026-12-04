@@ -869,6 +869,20 @@
       "when": 1796343755839,
       "tag": "0123_flexible_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1796362042153,
+      "tag": "0124_gap_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1796362046955,
+      "tag": "0125_guard_gap_offers",
+      "breakpoints": true
     }
   ]
 }
