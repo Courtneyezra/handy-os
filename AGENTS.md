@@ -140,9 +140,12 @@ pnpm db:check       # the migrations are what the schema generates
 pnpm web:build      # the web app builds
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on every pull request, and every one is a gate at zero:
-no baseline of known failures, no counted errors. A second CI job runs the iPhone browser journeys
-(`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+CI (`.github/workflows/ci.yml`) runs the same on every pull request and every push to an `inf/` branch,
+and every one is a gate at zero: no baseline of known failures, no counted errors. On pull requests and
+`main`, a second CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+
+A pushed `inf/` branch has checks of its own. Wait for them to pass, and never record the branch as
+having no checks: changes recorded that way can merge before their checks finish.
 
 ## Running the evals
 
