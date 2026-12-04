@@ -1,4 +1,4 @@
-import { deliverApprovedQuote } from '@handy-os/quoting';
+import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
@@ -706,6 +706,15 @@ it.each([
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
     const A = await seedQuoteFixture(t.db, business, { handyman });
     const B = await seedQuoteFixture(t.db, business, { handyman });
+    // A change to Handy's own price is put back to the customer and re-priced. One to a price Ben
+    // typed waits for him, which is what this reading of the owner's turn holds.
+    if (action === 'owner-read')
+      for (const job of [A, B])
+        ({ versionId: job.versionId } = await approveOrEditQuote(t.db, business, {
+          versionId: job.versionId,
+          byPartyId: business.parties.operator,
+          edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
+        }));
     const selected = action === 'promote-a' ? A : B;
     const history = await t.admin('select * from quote_versions where quote_id=any($1)', [
       [A.quoteId, B.quoteId],

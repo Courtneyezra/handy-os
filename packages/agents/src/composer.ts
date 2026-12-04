@@ -369,7 +369,7 @@ export function laneNoteLine(n: LaneNote): string {
     case 'job_list_check':
       return `before the quote is put together, ask once whether that is everything, in these words: "${JOB_LIST_QUESTION}". Nothing about a price or a document; no wrap-up.`;
     case 'quote_unpriced':
-      return `the quote is ${n.drafted ? 'drafted and waiting for handyman review' : 'not drafted yet'}: give no figure and promise no price, document or delivery; describe only the recorded next step`;
+      return `the quote is ${n.drafted ? 'drafted and waiting for a check' : 'not drafted yet'}: give no figure and promise no price, document or delivery; describe only the recorded next step`;
     case 'quote_draft_failed':
       return 'nothing has been built for this job and Ben has the thread now: promise nothing about a price, a document or when anything happens, and give no figure; answer anything else they asked from the facts, and say nothing about the quote: it is held for Ben';
     case 'quote_unreadable':

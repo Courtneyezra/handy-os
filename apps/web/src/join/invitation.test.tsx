@@ -16,7 +16,7 @@ const TOKEN = 'A'.repeat(22) + 'b'.repeat(22);
 const CLAIM = `POST ${INVITATION_CLAIM_PATH}`;
 const handyman = {
   ...answer('me', meAs('contractor', 'Casey Example')),
-  ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
   ...answer('feed', { posts: [], next: null }),
 };
 

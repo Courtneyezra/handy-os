@@ -21,7 +21,6 @@ interface BrowserElement {
 interface Fixture {
   businessId: string;
   quote: { token: string; jobId: string };
-  draft: { jobId: string };
   dashboard: { jobs: { worktop: string; doors: string } };
   choice: { token: string; jobId: string };
   scoping: { takeover: string; marked: string };
@@ -671,104 +670,6 @@ test.fixme('handyman accepts, reviews and sends the same quote through the real 
       .getByRole('link', { name: /Hang three internal doors/ }),
   ).toBeVisible();
   await shot(page, info, 'quote-work-destination');
-});
-
-test('quote job photos, every assumption in reach, and a wrong fix sent back for a redraft', async ({
-  page,
-  request,
-}, info) => {
-  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
-  await person(page, 'handyman');
-  await page.goto(`/jobs/${fixture.draft.jobId}/quote`);
-  await expect(page.getByRole('img', { name: 'Job photo 1', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Full screen: Job photo 1' }).tap();
-  await expect(page.getByRole('dialog', { name: 'Job photo 1' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close', exact: true }).tap();
-  await page.getByRole('button', { name: 'Next job photo' }).tap();
-  await expect(page.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Previous job photo' }).tap();
-  const card = page.locator('.hq-media');
-  const assertHit = async (target: Locator) => {
-    expect(
-      await target.evaluate((element) => {
-        const node = element as unknown as BrowserElement;
-        const box = node.getBoundingClientRect();
-        return node.contains(
-          node.ownerDocument.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2),
-        );
-      }),
-    ).toBe(true);
-  };
-  // At the phone's own height, the photos, the lines, the tape and every control are in reach.
-  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
-  await assertHit(page.getByRole('button', { name: 'More', exact: true }));
-  await assertHit(page.getByRole('slider'));
-  for (const basket of await page.getByRole('button', { name: /^Details and materials for / }).all())
-    await assertHit(basket);
-  await page.setViewportSize({ width: 393, height: 852 });
-  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
-  await card.getByRole('button', { name: 'Next job photo' }).tap();
-  await expect(card.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
-  await assertHit(card.getByRole('button', { name: 'Previous job photo' }));
-  await card.getByRole('button', { name: 'Previous job photo' }).tap();
-  await card.locator('.hq-media-viewport').evaluate((element) => {
-    const viewport = element as unknown as BrowserElement;
-    const video = viewport.ownerDocument.createElement('video');
-    video.className = 'hq-photo';
-    video.controls = true;
-    video.setAttribute('aria-label', 'Playback layout fixture');
-    viewport.append(video);
-  });
-  const playback = card.getByLabel('Playback layout fixture');
-  expect(
-    await playback.evaluate((element) => {
-      const video = element as unknown as BrowserElement;
-      const box = video.getBoundingClientRect();
-      return [0.1, 0.5, 0.9].every(
-        (fraction) =>
-          video.ownerDocument.elementFromPoint(box.x + box.width * fraction, box.bottom - 16) === video,
-      );
-    }),
-  ).toBe(true);
-  await assertHit(card.getByRole('button', { name: 'Next job photo' }));
-  await playback.evaluate((element) => (element as unknown as BrowserElement).remove());
-  await shot(page, info, 'quote-real-job-media');
-  // Every assumption can be reached and read in the line's sheet.
-  await page
-    .getByRole('button', { name: /^Details and materials for / })
-    .first()
-    .tap();
-  const lineSheet = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('region', { name: 'Assumptions' }) });
-  for (const assumption of await lineSheet
-    .getByRole('region', { name: 'Assumptions' })
-    .getByRole('listitem')
-    .all()) {
-    await assumption.scrollIntoViewIfNeeded();
-    await expect(assumption).toBeInViewport();
-  }
-  await shot(page, info, 'quote-assumptions-in-reach');
-  await lineSheet.getByRole('button', { name: 'Done', exact: true }).tap();
-  // Sending back is the quiet More action at the top.
-  await page.getByRole('button', { name: 'More', exact: true }).tap();
-  await page.getByRole('button', { name: 'Send back with a note' }).tap();
-  const sendBack = page.getByRole('dialog', { name: "What's wrong?" });
-  await sendBack.getByRole('button', { name: 'Wrong fix' }).tap();
-  await expect(sendBack.getByRole('button', { name: 'Wrong fix' })).toHaveAttribute('aria-pressed', 'true');
-  await sendBack.getByLabel('Your note').fill('The drip is the connector under the sink, not the cartridge.');
-  await shot(page, info, 'quote-send-back-note');
-  await sendBack.getByRole('button', { name: 'Send back for a redraft' }).tap();
-  await expect(page.getByText('It is being redrafted from your note', { exact: false })).toBeVisible();
-  // A locked quote has nothing to set or send.
-  await expect(page.getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.getByRole('button', { name: 'Send quote' })).toHaveCount(0);
-  await shot(page, info, 'quote-sent-back-for-redraft');
-  await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
-  await expect(page.getByRole('dialog', { name: 'Conversation' })).toBeVisible();
-  await shot(page, info, 'quote-real-conversation');
-  await page.getByRole('button', { name: 'Close', exact: true }).tap();
-  await expect(page.getByRole('button', { name: 'Send quote' })).toHaveCount(0);
 });
 
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {

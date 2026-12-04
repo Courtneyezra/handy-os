@@ -1488,7 +1488,7 @@ const RE_REQUOTE_DONE =
  */
 export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
   if (!quote) return null;
-  // While it is being re-priced, or its revision waits for the handyman, the new price really is to
+  // While it is being re-priced, or its revision waits for a check, the new price really is to
   // come, and may be said so.
   if (
     (quote.status === 'sent' || quote.status === 'accepted') &&

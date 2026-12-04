@@ -1189,7 +1189,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
     const approved = await approveOrEditQuote(isolated.db, seeded, {
       versionId: seeded.quoteVersionId,
-      byPartyId: seeded.parties.contractor,
+      byPartyId: seeded.parties.operator,
     });
     expect(approved.status).toBe('approved');
     expect(await ports.readQuote!(seeded.quoteId)).toBeNull();
@@ -1311,7 +1311,7 @@ it('reads the live refreshed quote and sends its spent refresh to Ben after expi
     const ports = leadAgentFor(isolated.db, seeded, () => visibleAt).ports(held.file, c);
     const approved = await approveOrEditQuote(isolated.db, seeded, {
       versionId: seeded.quoteVersionId,
-      byPartyId: seeded.parties.contractor,
+      byPartyId: seeded.parties.operator,
     });
     if (approved.status !== 'approved') throw new Error('quote was not approved');
     expect(

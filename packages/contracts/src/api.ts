@@ -98,7 +98,6 @@ import {
   SERVICE_OPTIONS,
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
-  TIME_CHANGE_REASONS,
   TURN_STATUSES,
   INSTANT_PRICE_REASONS,
 } from './vocabulary';
@@ -477,15 +476,8 @@ export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
 
 export const AssignedJobCard = JobCard.extend({
   /** Why this quote is with Handy rather than the customer. */
-  quoteAttention: z.enum(['held', 'approved_not_sent']).optional(),
+  quoteAttention: z.enum(['held', 'approved_not_sent', 'pricing']).optional(),
   customerName: z.string(),
-  /**
-   * On a job whose draft quote waits for him: how many lines it has and what it would pay him.
-   * His pay is the only money here.
-   */
-  quoteDraft: z
-    .object({ lineCount: z.number().int().nonnegative(), payPence: z.number().int().nonnegative() })
-    .optional(),
   assignedAt: at,
   pay: JobPayView.optional(),
   /** First day of the confirmed booking, used to order Work cards. */
@@ -504,8 +496,6 @@ export type AssignedJobCard = z.infer<typeof AssignedJobCard>;
 export const HandymanWorkView = z.object({
   /** Offers still open to him: not answered, not timed out. Soonest to run out first. */
   offers: z.array(OfferCard),
-  /** His jobs with a draft quote waiting for him to check. */
-  toApprove: z.array(AssignedJobCard),
   /** His jobs whose quote is with the customer. */
   quoted: z.array(AssignedJobCard),
   /** His jobs the customer has accepted, before completed work enters verification. */
@@ -2782,8 +2772,6 @@ export const HandymanConversation = z.object({
   photoUrl: z.string().nullable(),
   lastMessage: ThreadMessage,
   needsReply: z.boolean(),
-  /** A draft quote for this customer waits for him to check. */
-  quoteToCheck: z.boolean().optional(),
 });
 export type HandymanConversation = z.infer<typeof HandymanConversation>;
 
@@ -3123,75 +3111,6 @@ export const ManualQuoteStartView = z.object({
   emergencyRate: EmergencyRate.nullable(),
 });
 
-/**
- * What the handyman sends to approve or edit a quote, and to preview an edit: the version on his
- * screen and, when he changed anything, the lines he changed. No lines approves it as it stands.
- */
-export const HandymanQuoteDecisionRequest = z.strictObject({
-  versionId: id,
-  lines: QuoteEditRequest.shape.lines.optional(),
-  /**
-   * The lines he sends to Ben instead of approving them himself, by key. Any one of them holds the
-   * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
-   */
-  sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
-  /**
-   * Why a line's time is far from the usual time, by key, as he picked it. Recorded with the time
-   * change for calibration; it never changes a price or where the quote goes.
-   */
-  timeReasons: z
-    .array(z.strictObject({ lineKey: z.string().trim().min(1).max(80), reason: z.enum(TIME_CHANGE_REASONS) }))
-    .min(1)
-    .max(100)
-    .optional(),
-});
-export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
-
-/** What he says is wrong when he sends a draft back to be redrafted. */
-export const QUOTE_SEND_BACK_REASONS = ['wrong_fix', 'missing_work', 'wrong_assumption', 'other'] as const;
-export type QuoteSendBackReason = (typeof QUOTE_SEND_BACK_REASONS)[number];
-
-/**
- * He sends the draft on his screen back to the quote agent: what is wrong, the line it is about (or
- * the whole quote), and his note. The quote agent redrafts from it and the redraft comes back to him.
- */
-export const HandymanQuoteSendBackRequest = z.strictObject({
-  versionId: id,
-  reason: z.enum(QUOTE_SEND_BACK_REASONS),
-  lineKey: z.string().trim().min(1).max(80).optional(),
-  note: z.string().trim().min(1).max(1500),
-});
-export type HandymanQuoteSendBackRequest = z.infer<typeof HandymanQuoteSendBackRequest>;
-export const HandymanQuoteSendBackResult = z.object({ status: z.literal('redrafting') });
-
-/** He must see the job before he can quote it: why, and the line when it is one line. Ben decides. */
-export const HandymanQuoteVisitRequest = z.strictObject({
-  versionId: id,
-  why: z.enum(VISIT_REASONS),
-  lineKey: z.string().trim().min(1).max(80).optional(),
-});
-export const HandymanQuoteVisitResult = z.object({ status: z.literal('with_ben') });
-
-/**
- * What his edit would pay him, priced by the same engine as the decision and written nowhere.
- * `needsBen` is whether deciding it now would be held for Ben; `welcomeGift` says whether the
- * edited quote would offer a gift. Never the customer's price or gift options.
- */
-export const HandymanQuotePreview = z.object({
-  welcomeGift: z.boolean(),
-  payPence: z.number().int().nonnegative(),
-  needsBen: z.boolean(),
-});
-export type HandymanQuotePreview = z.infer<typeof HandymanQuotePreview>;
-
-/** What approving or editing answered: where the quote stands, his pay, and whether the link went. */
-export const QuoteApprovalResult = z.object({
-  status: z.enum(['approved', 'held']),
-  payPence: z.number().int().nonnegative(),
-  sent: z.boolean(),
-});
-export type QuoteApprovalResult = z.infer<typeof QuoteApprovalResult>;
-
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
   readonly path: string;
@@ -3377,37 +3296,6 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/quote',
     anyOf: ['quotes.approve_within_guardrails', 'jobs.view_assigned'],
     response: HandymanQuoteView,
-  },
-  handymanQuoteDecision: {
-    path: '/v1/jobs/:jobId/quote',
-    method: 'POST',
-    anyOf: ['quotes.approve_within_guardrails'],
-    body: HandymanQuoteDecisionRequest,
-    response: QuoteApprovalResult,
-  },
-  /** He sends the draft back with his note; the quote agent redrafts it and it comes back to him. */
-  handymanQuoteSendBack: {
-    path: '/v1/jobs/:jobId/quote/send-back',
-    method: 'POST',
-    anyOf: ['quotes.approve_within_guardrails'],
-    body: HandymanQuoteSendBackRequest,
-    response: HandymanQuoteSendBackResult,
-  },
-  /** He flags that he must see the job before he quotes it; a card goes to Ben, who decides. */
-  handymanQuoteVisit: {
-    path: '/v1/jobs/:jobId/quote/visit',
-    method: 'POST',
-    anyOf: ['quotes.approve_within_guardrails'],
-    body: HandymanQuoteVisitRequest,
-    response: HandymanQuoteVisitResult,
-  },
-  /** What an edit would pay him, before he decides it. Reads and writes nothing else. */
-  handymanQuotePreview: {
-    path: '/v1/jobs/:jobId/quote/preview',
-    method: 'POST',
-    anyOf: ['quotes.approve_within_guardrails'],
-    body: HandymanQuoteDecisionRequest,
-    response: HandymanQuotePreview,
   },
   deskCalls: { path: '/v1/desk/calls', anyOf: ['desk.view_all'], response: BenCallsView },
   /** Whether the job's quote is sold at Handy's price at once, and why. */

@@ -38,10 +38,8 @@ import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
   decideQuoteLines,
-  decideHeldQuote,
   createQuoteLink,
   loadQuoteVersion,
-  previewQuoteEdit,
   loadQuoteForJob,
   previewManualQuote,
   pricingSettingKey,
@@ -99,7 +97,7 @@ function app(handyman?: string, extras: Partial<Parameters<typeof createApp>[0]>
   });
 }
 function request(
-  key: 'deskManualQuote' | 'deskManualQuotePreview' | 'deskManualQuoteSend' | 'handymanQuoteDecision',
+  key: 'deskManualQuote' | 'deskManualQuotePreview' | 'deskManualQuoteSend',
   jobId: string,
   body?: unknown,
   who = 'operator',
@@ -342,7 +340,7 @@ it('refuses unknown or foreign materials and receipts and reprices when pricing 
   ).toBe(409);
 });
 
-it('uses existing job receipts, not foreign or pending ones, and notifies an assigned handyman', async () => {
+it('uses existing job receipts, not foreign or pending ones, and asks an assigned handyman nothing', async () => {
   const jobId = await newJob();
   const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const receiptId = randomUUID();
@@ -399,7 +397,6 @@ it('uses existing job receipts, not foreign or pending ones, and notifies an ass
     request('deskManualQuoteSend', jobId, { ...withReceipt, previewKey: preview.previewKey }),
   );
   expect(sent.status).toBe(200);
-  const result = (await sent.json()) as { versionId: string };
   const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
   expect(quote?.current?.lines[0]).toMatchObject({
     timeSource: 'operator',
@@ -410,22 +407,7 @@ it('uses existing job receipts, not foreign or pending ones, and notifies an ass
     "select count(*)::int as count from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1",
     [jobId],
   );
-  expect(notices[0]?.count).toBe(1);
-  const edit = {
-    versionId: result.versionId,
-    byPartyId: handyman,
-    edit: { lines: [{ lineKey: 'shelves', minutes: 150 }] },
-  };
-  expect(await previewQuoteEdit(t.db, seeded.first, edit)).toMatchObject({ status: 'approved' });
-  // The time is his to set, however far from the estimate. A line he sends to Ben is held.
-  const far = { ...edit, edit: { lines: [{ lineKey: 'shelves', minutes: 240 }] } };
-  expect(await previewQuoteEdit(t.db, seeded.first, far)).toMatchObject({ status: 'approved' });
-  expect(await previewQuoteEdit(t.db, seeded.first, { ...far, sentToOperator: ['shelves'] })).toMatchObject({
-    status: 'held',
-  });
-  expect(
-    await approveOrEditQuote(t.db, seeded.first, { versionId: result.versionId, byPartyId: handyman }),
-  ).toMatchObject({ status: 'approved' });
+  expect(notices[0]?.count).toBe(0);
   const exceptions = await t.admin<{ count: number }>(
     "select count(*)::int as count from exceptions where business_id = $1 and job_id = $2 and kind = 'receipt_to_check'",
     [seeded.first.businessId, jobId],
@@ -702,20 +684,13 @@ it('keeps the emergency minimum once through time edits, added lines and accepte
     edit,
     previewKey: preview.previewKey,
   });
-  const changed = await approveOrEditQuote(t.db, seeded.first, {
+  const approved = await approveOrEditQuote(t.db, seeded.first, {
     versionId: sent.versionId,
-    byPartyId: handyman,
-    edit: { lines: [{ lineKey: 'leak', minutes: 60 }] },
-    sentToOperator: ['leak'],
-  });
-  expect(changed.status).toBe('held');
-  const load = (id: string) => withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, id));
-  expect((await load(changed.versionId))!.totalPence).toBe(9000);
-  const approved = await decideHeldQuote(t.db, seeded.first, {
-    versionId: changed.versionId,
     byPartyId: seeded.first.parties.operator,
-    decision: 'approve',
+    edit: { lines: [{ lineKey: 'leak', minutes: 60 }] },
   });
+  const load = (id: string) => withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, id));
+  expect((await load(approved.versionId))!.totalPence).toBe(9000);
   const short = await approveOrEditQuote(t.db, seeded.first, {
     versionId: approved.versionId,
     byPartyId: seeded.first.parties.operator,
@@ -794,7 +769,6 @@ it.each([false, true, 'extra'] as const)(
       reissue === 'extra' ? [9000] : [4500, 4500],
     );
     const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
-    await approveOrEditQuote(t.db, seeded.first, { versionId: sent.versionId, byPartyId: handyman });
     const link = await withBusiness(t.db, seeded.first, (scope) =>
       createQuoteLink(scope, { quoteId: sent.quoteId, by: systemActor('test') }),
     );

@@ -1,20 +1,14 @@
 /**
  * The handyman's quote.
  *
- * A read, apart from nothing: approving and editing go through the one price writer. What the
- * handyman is shown is his pay, the steps he may take, and, read-only, the rates the quote is priced
- * at (his pay an hour and the materials markup, PRD requirement 17). A customer price is not in this view.
+ * A read: he neither approves nor prices it. What the handyman is shown is the work on it, his pay,
+ * and the rates it is priced at (his pay an hour and the materials markup, PRD requirement 17). A
+ * customer price is not in this view.
  * It says when the customer has sent no photo or video, so he knows he is quoting from her words,
  * how the version is set out for her (the directives kept with it, never why), and whether the
  * welcome gift is on offer with it.
- * A quote that leaves the steps is raised on the exceptions table, which is the one queue.
  */
-import {
-  OPEN_QUESTION_IMPACTS,
-  exceptionKey,
-  type HandymanQuoteView,
-  type QuoteVersionStatus,
-} from '@handy-os/contracts';
+import { OPEN_QUESTION_IMPACTS, exceptionKey, type HandymanQuoteView } from '@handy-os/contracts';
 import { openException } from '@handy-os/desk';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
@@ -30,31 +24,10 @@ import {
   welcomeGiftOffer,
 } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import type { DraftQuoteSource } from './handyman';
 import { mediaAtQuote } from './media';
 import { presentationOfVersion } from './presentation';
 
-const { assignments, documents, jobs, quotes, quoteVersions, skus } = schema;
-
-/** Jobs whose standing quote is still a draft, among the jobs asked about. */
-export const jobsWithDraftQuotes: DraftQuoteSource = async (scope, _partyId, jobIds) => {
-  if (!jobIds.length) return new Set();
-  const rows = await scope.tx
-    .select({ jobId: quotes.jobId })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        eq(quoteVersions.status, 'draft'),
-        inArray(quotes.jobId, [...jobIds]),
-      ),
-    );
-  return new Set(rows.map((row) => row.jobId));
-};
+const { assignments, documents, jobs, skus } = schema;
 
 async function isLead(scope: BusinessScope, jobId: string, partyId: string): Promise<boolean> {
   const [lead] = await scope.tx
@@ -101,7 +74,7 @@ function redraftOf(stored: unknown): { versionNo: number; lineKeys: Set<string> 
   return { versionNo: diff.fromVersionNo, lineKeys: new Set(keys) };
 }
 
-/** The quote the assigned lead may approve. Null when it is not his, or there is nothing to show. */
+/** The quote on the assigned lead's job. Null when it is not his, or there is nothing to show. */
 export async function quoteForHandyman(
   scope: BusinessScope,
   partyId: string,
@@ -112,8 +85,7 @@ export async function quoteForHandyman(
   const quote = await loadQuoteForJob(scope, jobId);
   if (!quote?.current) return null;
   const { settings } = await loadPricingSettings(scope);
-  // A revision waiting beside the version he approved is the one his decision is about.
-  const current = quote.revision ?? quote.current;
+  const current = quote.current;
   const catalogue = await scope.tx
     .select({ skuCode: skus.code, name: skus.name })
     .from(skus)
@@ -262,24 +234,4 @@ export async function quoteForHandyman(
       lines: rates.lines,
     },
   };
-}
-
-/**
- * Whether this version is the one standing on this job, and the caller is its lead. A version of
- * another job, or none, is missing. A version of this job that no longer stands is stale.
- */
-export async function standingForLead(
-  scope: BusinessScope,
-  partyId: string,
-  jobId: string,
-  versionId: string,
-): Promise<{ state: 'ready' } | { state: 'missing' } | { state: 'stale'; status: QuoteVersionStatus }> {
-  if (!(await isLead(scope, jobId, partyId))) return { state: 'missing' };
-  const quote = await loadQuoteForJob(scope, jobId);
-  if (!quote?.current) return { state: 'missing' };
-  // While a revision waits for him, it is the version that stands for his decision.
-  if ((quote.revision ?? quote.current).id === versionId) return { state: 'ready' };
-  const other = await loadQuoteVersion(scope, versionId);
-  if (!other || other.jobId !== jobId) return { state: 'missing' };
-  return { state: 'stale', status: other.status };
 }

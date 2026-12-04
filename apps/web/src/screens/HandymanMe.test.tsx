@@ -61,7 +61,7 @@ const diary: HandymanAvailabilityView = {
 
 const answers = () => ({
   ...answer('me', meAs('contractor')),
-  ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
   ...answer('handymanAvailability', diary, { partyId: ME }),
   ...answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
 });
