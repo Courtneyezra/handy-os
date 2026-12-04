@@ -27,7 +27,7 @@ export const weekdayName = (day: string) => LONG.format(at(day));
 export const chipDay = (day: string) => `${SHORT.format(at(day))} ${at(day).getUTCDate()}`;
 /** The line a day near his other work carries: "Close to your Tuesday job". */
 export const nearWords = (day: FlexibleDay): string | null =>
-  day.jobsThatDay > 0 ? `Close to your ${weekdayName(day.day)} job` : null;
+  day.near ? `Close to your ${weekdayName(day.day)} job` : null;
 
 type Part = FeedPostView['parts'][number];
 

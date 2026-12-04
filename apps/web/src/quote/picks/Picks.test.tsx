@@ -498,6 +498,28 @@ describe('Let us pick on the instant price', () => {
     expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
   });
 
+  it('says no handyman is free when the days she left have none, and nothing about a time taken', async () => {
+    const page = show(offered(FLEXIBLE));
+    page.client.bookInstant = async () => {
+      throw new QuoteFailure(409, 'no_day_left');
+    };
+    await bookable(page);
+    await grow();
+    fireEvent.click(await row());
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
+    const review = await onSheet();
+    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+    if (tick) fireEvent.click(tick);
+    payByCard();
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent(
+        'No handyman is free on the days you left. Keep another day and try again.',
+      ),
+    );
+    expect(document.body).not.toHaveTextContent('That time was just taken');
+  });
+
   it('is no row where the API offers none, though the quote has its tier', async () => {
     const page = show(offered(null));
     await bookable(page);

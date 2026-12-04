@@ -94,7 +94,7 @@ export function PickFoot({
               type="button"
               role="radio"
               aria-checked={day.day === chosen.day}
-              data-near={day.jobsThatDay > 0 || undefined}
+              data-near={day.near || undefined}
               onClick={() => onChoose(day.day)}
             >
               {chipDay(day.day)}

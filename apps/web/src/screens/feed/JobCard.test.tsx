@@ -479,8 +479,8 @@ describe('the job card: a job up for grabs', () => {
       flexible: {
         through: '2026-12-17',
         days: [
-          { day: '2026-12-08', slot: 'am', jobsThatDay: 1, closed: false },
-          { day: '2026-12-11', slot: 'pm', jobsThatDay: 0, closed: true },
+          { day: '2026-12-08', slot: 'am', near: true, closed: false },
+          { day: '2026-12-11', slot: 'pm', near: false, closed: true },
         ],
       },
     });

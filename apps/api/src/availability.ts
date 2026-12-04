@@ -75,18 +75,21 @@ async function diaryOwner(scope: BusinessScope, principal: Principal, partyId: s
   return party ? { partyId, name: party.name } : null;
 }
 
+type Unclaimed = { status: 'to_claim' | 'awaiting_payment'; movable?: true };
+
 /**
  * The jobs among these that a customer has bought for whoever claims them and nobody has claimed:
  * paid and waiting (`to_claim`), or still being paid for. A hold under one is in a diary only to keep
- * the customer's day.
+ * the customer's day. A paid flexible one is `movable`: she was told no day, so its holder may shut
+ * the time and the hold moves.
  */
 async function unclaimedJobs(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, 'to_claim' | 'awaiting_payment'>> {
+): Promise<Map<string, Unclaimed>> {
   if (!jobIds.length) return new Map();
   const claims = await scope.tx
-    .select({ jobId: jobClaims.jobId, status: jobClaims.status })
+    .select({ jobId: jobClaims.jobId, status: jobClaims.status, flexThrough: jobClaims.flexThrough })
     .from(jobClaims)
     .where(
       and(
@@ -96,7 +99,12 @@ async function unclaimedJobs(
       ),
     );
   return new Map(
-    claims.map((claim) => [claim.jobId, claim.status === 'open' ? 'to_claim' : 'awaiting_payment']),
+    claims.map((claim) => [
+      claim.jobId,
+      claim.status !== 'open'
+        ? { status: 'awaiting_payment' }
+        : { status: 'to_claim', ...(claim.flexThrough ? { movable: true } : {}) },
+    ]),
   );
 }
 
@@ -280,8 +288,8 @@ async function bookedDays(
   for (const row of rows) {
     const record = records.get(row.jobId);
     if (!record) continue;
-    const status =
-      row.status !== 'held' ? 'confirmed' : unclaimed.get(row.jobId) === 'to_claim' ? 'to_claim' : 'held';
+    const hold = row.status === 'held' ? unclaimed.get(row.jobId) : undefined;
+    const status = row.status !== 'held' ? 'confirmed' : hold?.status === 'to_claim' ? 'to_claim' : 'held';
     let left = row.minutes;
     row.days.forEach((day, index) => {
       const halves = halvesOn(day);
@@ -304,6 +312,7 @@ async function bookedDays(
         startTime: clockOf(Math.min(start, 23 * 60 + 59)),
         minutes,
         status,
+        ...(hold?.movable ? { movable: true as const } : {}),
       });
     });
   }
@@ -345,8 +354,8 @@ async function unclaimedHolds(scope: BusinessScope, partyId: string, today: stri
     held.map((hold) => hold.jobId),
   );
   return held.flatMap((hold) => {
-    const status = unclaimed.get(hold.jobId);
-    return status ? [{ ...hold, status }] : [];
+    const standing = unclaimed.get(hold.jobId);
+    return standing ? [{ ...hold, ...standing }] : [];
   });
 }
 
@@ -387,7 +396,7 @@ async function halvesClosedUnder(
 async function titled(
   scope: BusinessScope,
   work: readonly WorkOnClosingDay[],
-  unclaimed: ReadonlyMap<string, AvailabilityClash['status']>,
+  unclaimed: ReadonlyMap<string, Unclaimed>,
 ): Promise<AvailabilityClash[]> {
   if (!work.length) return [];
   const rows = await scope.tx
@@ -412,7 +421,8 @@ async function titled(
     title: titles.get(item.jobId) ?? 'A job',
     day: item.day,
     slot: item.slot,
-    status: unclaimed.get(item.bookingId) ?? item.status,
+    status: unclaimed.get(item.bookingId)?.status ?? item.status,
+    ...(unclaimed.get(item.bookingId)?.movable ? { movable: true as const } : {}),
   }));
 }
 
@@ -479,9 +489,9 @@ async function clashesOf(
  * The whole change is written or none of it: a day is named once, and typed days are from today on.
  * A change that would shut a day under Handy work is never silent (captain, 25 Oct 2026): unless it
  * says to keep the work or move it, nothing is written and the answer names the work. Moved, its
- * customer is sent the date picker (`booking.day_move`). Whatever the change says, a handyman can
- * neither shut the day of a job nobody has claimed nor close its held half with a typed day's hours:
- * that is Ben's to decide.
+ * customer is sent the date picker (`booking.day_move`). A handyman can neither shut the day of a job
+ * nobody has claimed nor close its held half with a typed day's hours: that is Ben's to decide. A
+ * flexible job's held place is the exception: he may, saying to move it.
  */
 export async function changeHandymanAvailability(
   scope: BusinessScope,
@@ -514,7 +524,7 @@ export async function changeHandymanAvailability(
   // No hold is given on his diary while it changes, so the work found is all the work there is.
   await lockDiary(scope, partyId);
   const holds = await unclaimedHolds(scope, partyId, today, now);
-  const unclaimed = new Map(holds.map((hold) => [hold.bookingId, hold.status]));
+  const unclaimed = new Map<string, Unclaimed>(holds.map((hold) => [hold.bookingId, hold]));
   const shut = await clashesOf(scope, partyId, change, today, now);
   const decides = can(principal, 'diaries.manage');
   const halved = decides
@@ -528,8 +538,13 @@ export async function changeHandymanAvailability(
       );
   const work = [...shut, ...halved];
   const clashes = await titled(scope, work, unclaimed);
-  const bensToDecide = !decides && work.some((item) => unclaimed.has(item.bookingId));
-  if (bensToDecide || (clashes.length && !change.clashes))
+  const notHis =
+    !decides &&
+    work.some((item) => {
+      const hold = unclaimed.get(item.bookingId);
+      return hold && !(hold.movable && change.clashes === 'move');
+    });
+  if (notHis || (clashes.length && !change.clashes))
     return { saved: false, clashes, diary: await viewOf(scope, owner, now) };
 
   const by: Actor = partyActor(principal.partyId);

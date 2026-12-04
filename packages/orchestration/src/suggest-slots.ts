@@ -25,6 +25,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { insertionScore, postcodeDistrict, type DayStop } from '@handy-os/domain';
 import {
   addDays,
+  bookedStart,
   capacityOverDays,
   dayFits,
   dayHalves,
@@ -69,6 +70,8 @@ export interface SuggestSlotsInput {
   ignoreBookingId?: string;
   /** Days read as if he had opened them (`CapacityQuery.openingDays`). */
   openingDays?: readonly string[];
+  /** Only a part of a day that starts at this instant or later is suggested. */
+  notBefore?: Date;
 }
 
 export interface SuggestedSlot {
@@ -293,6 +296,7 @@ export async function suggestSlots(
     const slots: SuggestedSlot['slot'][] = minutes <= SLOT_CAPACITY_MIN.am ? ['am', 'pm'] : ['full_day'];
     for (const slot of slots) {
       if (slot !== 'full_day' && candidate.capacity.freeMinutes[slot] < minutes) continue;
+      if (input.notBefore && bookedStart(candidate.capacity.day, slot) < input.notBefore) continue;
       const score = insertionScore(
         candidate.stops,
         {

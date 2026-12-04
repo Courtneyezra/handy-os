@@ -7,10 +7,12 @@
 import { FLEXIBLE_DAY_NOTICE_HOURS, FLEXIBLE_PICK_DAYS, type DiarySlot } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { customerWindow } from '@handy-os/domain';
-import { addDays, bookedStart, capacityOverDays, ukDay } from '@handy-os/scheduling';
+import { DEFAULT_FLEX_CONFIG, loadFlexConfig } from '@handy-os/quoting';
+import { addDays, capacityOverDays, loadJobBooking, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { readDayPlanSettings } from './settings';
 import { suggestSlots, type SuggestedSlot } from './suggest-slots';
+import { routingDeadline } from './travel';
 
 const { jobs, properties } = schema;
 
@@ -35,6 +37,8 @@ export function daysFrom(first: string, last: string): string[] {
 export interface FlexibleDay extends Pick<SuggestedSlot, 'slot' | 'jobsThatDay'> {
   partyId: string;
   day: string;
+  /** He has other work that day near enough that Pick a Day would call it nearby. */
+  near: boolean;
   /** He had the day closed: taking it opens it. */
   closed: boolean;
 }
@@ -76,8 +80,13 @@ export async function flexibleDays(
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, search.jobId)));
-  const earliest = now.getTime() + FLEXIBLE_DAY_NOTICE_HOURS * 3_600_000;
+  const earliest = new Date(now.getTime() + FLEXIBLE_DAY_NOTICE_HOURS * 3_600_000);
   const { newDayCostMinutes } = await readDayPlanSettings(scope);
+  const nearbyBands = [await loadFlexConfig(scope), DEFAULT_FLEX_CONFIG].flatMap(
+    (config) => config.tiers.find((rule) => rule.tier === 'pick_a_day')?.routeBands ?? [],
+  )[0]!;
+  // One limit for every diary together: a slow routing service delays the caller once.
+  const deadline = routingDeadline();
   const found: Array<FlexibleDay & { cost: number }> = [];
   for (const partyId of search.partyIds) {
     const diary = {
@@ -104,16 +113,19 @@ export async function flexibleDays(
         excludeJobId: search.jobId,
         ...(search.ignoreBookingId ? { ignoreBookingId: search.ignoreBookingId } : {}),
         ...(closed.size ? { openingDays: [...closed] } : {}),
+        notBefore: earliest,
       },
       now,
+      { deadline },
     );
     for (const day of days) {
-      if (excluded.has(day.date) || bookedStart(day.date, day.slot).getTime() < earliest) continue;
+      if (excluded.has(day.date)) continue;
       found.push({
         partyId,
         day: day.date,
         slot: day.slot as DiarySlot,
         jobsThatDay: day.jobsThatDay,
+        near: day.jobsThatDay > 0 && day.addedDriveMinutes <= nearbyBands.nearbyMaxAddedMinutes,
         closed: closed.has(day.date),
         cost: day.addedDriveMinutes + (day.jobsThatDay ? 0 : newDayCostMinutes),
       });
@@ -128,4 +140,33 @@ export async function flexibleDays(
         a.partyId.localeCompare(b.partyId),
     )
     .map(({ cost: _cost, ...day }) => day);
+}
+
+/**
+ * The days one handyman may take a flexible job on, those near his other work first: from the soonest
+ * she can be told of in time to its last day, past the days she crossed out and the job's held place.
+ * `openClosed`: with the days he has closed, which only his own pick may open.
+ */
+export async function pickableDays(
+  scope: BusinessScope,
+  claim: { jobId: string; minutes: number; flexThrough: string; excludedDays: readonly string[] | null },
+  partyId: string,
+  now: Date,
+  openClosed: boolean,
+): Promise<FlexibleDay[]> {
+  const own = await loadJobBooking(scope, claim.jobId);
+  return flexibleDays(
+    scope,
+    {
+      jobId: claim.jobId,
+      partyIds: [partyId],
+      minutes: claim.minutes,
+      from: addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24),
+      through: claim.flexThrough,
+      excluded: claim.excludedDays ?? [],
+      ...(own?.status === 'held' ? { ignoreBookingId: own.id } : {}),
+      openClosed,
+    },
+    now,
+  );
 }

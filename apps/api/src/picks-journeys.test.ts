@@ -66,7 +66,7 @@ import {
 import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
 import { raiseUnassigned } from '@handy-os/desk';
 import { HANDYMAN_NOTICE_TEMPLATE, notifyHandyman } from '@handy-os/comms';
-import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   CHECKOUT_CLOCK,
@@ -76,6 +76,7 @@ import {
 } from '@handy-os/money';
 import {
   alertUnclaimed,
+  assignByOperator,
   bookUnpickedFlexible,
   barredUntil,
   choosePicksAlerts,
@@ -92,6 +93,8 @@ import {
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
+  DEFAULT_COST_ASSUMPTIONS,
+  setCostAssumptions,
   draftAgentQuote,
   guideRangeOf,
   judgeInstantPrice,
@@ -102,7 +105,13 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { payoutLines, pricedLinesOfQuote } from '@handy-os/money';
-import { holdSlot, retryBookingConfirmation, setStandingDay, ukDay } from '@handy-os/scheduling';
+import {
+  capacityOverDays,
+  holdSlot,
+  retryBookingConfirmation,
+  setStandingDay,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { founderView } from './views/founder';
 import { createApp } from './app';
@@ -223,6 +232,7 @@ type PicksDoor = JourneyDoor & {
  * (`trade`: her shelves are nobody's) or lives in London (`area`: Beeston is outside everyone's radius).
  * `drafted`: the quote agent drafts her price, as it does a job nobody holds: the date tiers from config
  * (Priority among them) and a third line, her sticking back door, which the cast can ease.
+ * `travelPence`: what the business records as each job's other travel cost before her price is drafted.
  */
 function picksDoor(
   options: {
@@ -231,6 +241,7 @@ function picksDoor(
     nobodyVetted?: boolean;
     noneFits?: 'trade' | 'area';
     drafted?: boolean;
+    travelPence?: number;
   } = {},
 ): PicksDoor {
   const providers = createFakeProviders();
@@ -635,6 +646,11 @@ function picksDoor(
       });
       return partyId;
     });
+    const { travelPence } = options;
+    if (travelPence !== undefined)
+      await scoped((scope) =>
+        setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, additionalTravelPence: travelPence }, BY),
+      );
     const fixture = await seedQuoteFixture(t.db, business, {
       handyman: '',
       customer,
@@ -1302,13 +1318,17 @@ describe('a paid instant job keeps its day', () => {
     options: {
       only?: string;
       drafted?: boolean;
+      travelPence?: number;
       /** What happens before she opens her price page, which starts the time her price holds. */
       beforeSheOpens?: (probe: ReturnType<ReturnType<typeof picksDoor>['probe']>) => Promise<void>;
     } = {},
   ) {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
-    const door = picksDoor(options.drafted ? { drafted: true } : {});
+    const door = picksDoor({
+      ...(options.drafted ? { drafted: true } : {}),
+      ...(options.travelPence !== undefined ? { travelPence: options.travelPence } : {}),
+    });
     await door.prepare(journey);
     const probe = door.probe();
     await probe.runQueue();
@@ -2186,11 +2206,6 @@ describe('a paid instant job keeps its day', () => {
     }, 300_000);
   });
 
-  /**
-   * The founder's ruling: Priority on Handy's price names no day. It is the faster price, done within
-   * 48 hours, offered only while an eligible handyman has an open diary day in that time, and the day
-   * the booking holds stays inside it.
-   */
   // The accepted plan for a flexible price: she pays less, a day is held, and suitable handymen pick it.
   describe('a flexible booking, Let us pick', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
@@ -2201,6 +2216,7 @@ describe('a paid instant job keeps its day', () => {
     const FLEXIBLE = { tier: 'relax', notDays: NOT_DAYS, paymentOption: 'deposit_then_balance' };
     /** What the drafted quote's three lines pay a handyman: her saving is never taken from it. */
     const PAY = 146_00;
+    const TRAVEL_THAT_REFUSES_THE_SAVING = 10_00;
     const picksPage = async (job: Job) =>
       QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}`)).json());
     const offeredTo = async (job: Job, name: string) => (await job.feedPost(name)).post!.picks!;
@@ -2279,6 +2295,82 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([]);
     }, 300_000);
 
+    // The captain's answer at review: the handyman whose diary holds a flexible job may shut that
+    // time, and Handy moves the held job elsewhere.
+    it('lets the holder shut the time held for it, moving the hold, and gives Ben the job only when nowhere takes it', async () => {
+      const KEPT = '2026-12-02';
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      await job.pay(
+        await job.book({
+          ...FLEXIBLE,
+          notDays: everyDay('2026-11-25', DONE_BY).filter((day) => day !== KEPT),
+        }),
+      );
+      await job.runQueue();
+      const told = job.toHer().length;
+      const held = async () => (await placesOf(job.jobId)).filter((place) => place.status === 'held');
+      expect(await held()).toEqual([expect.objectContaining({ who: 'Dev', day: KEPT, slot: 'am' })]);
+      expect((await job.ownDiary('Dev')).bookings).toEqual([
+        expect.objectContaining({ day: KEPT, status: 'to_claim', movable: true }),
+      ]);
+
+      const afternoonOnly = { day: KEPT, isAvailable: true, startTime: '12:00', endTime: '17:00' };
+      const asks = {
+        saved: false,
+        clashes: [expect.objectContaining({ day: KEPT, slot: 'am', status: 'to_claim', movable: true })],
+      };
+      expect(await job.changeOwnDiary('Dev', { days: [afternoonOnly] })).toMatchObject(asks);
+      expect(await job.changeOwnDiary('Dev', { days: [afternoonOnly], clashes: 'keep' })).toMatchObject(asks);
+      expect((await job.ownDiary('Dev')).typedDays.filter((typed) => typed.day === KEPT)).toEqual([]);
+
+      expect(await job.changeOwnDiary('Dev', { days: [afternoonOnly], clashes: 'move' })).toMatchObject({
+        saved: true,
+      });
+      await job.runQueue();
+      expect(await held()).toEqual([expect.objectContaining({ who: 'Dev', day: KEPT, slot: 'pm' })]);
+      expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'open' })]);
+      expect(await openCards(job.jobId)).not.toContain('paid_without_date');
+
+      wait(1);
+      const off = { day: KEPT, isAvailable: false };
+      expect(await job.changeOwnDiary('Dev', { days: [off], clashes: 'move' })).toMatchObject({
+        saved: true,
+      });
+      await job.runQueue();
+      expect(await held()).toEqual([]);
+      expect(await openCards(job.jobId)).toContain('paid_without_date');
+      // She was told no day, so a move tells her nothing.
+      expect(job.toHer()).toHaveLength(told);
+    }, 300_000);
+
+    it('says no handyman is free when she crosses out every day he could be held on', async () => {
+      const job = await herJob({ drafted: true });
+      const response = await job.book({ ...FLEXIBLE, notDays: everyDay('2026-11-25', DONE_BY) });
+      expect([response.status, await response.json()]).toEqual([409, { error: 'no_day_left' }]);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+      expect(await placesOf(job.jobId)).toEqual([]);
+    }, 300_000);
+
+    it('is neither offered nor sold when the minimum profit refuses its saving, while her day still is', async () => {
+      // Other travel cost at which her price clears the minimum profit in full, and not 15% off labour.
+      const job = await herJob({ drafted: true, travelPence: TRAVEL_THAT_REFUSES_THE_SAVING });
+      expect(
+        await t.admin(
+          `select tier->>'discountPence' as off from quote_versions v,
+             jsonb_array_elements(v.flex_options->'tiers') tier
+            where v.business_id = $1 and v.status = 'approved' and tier->>'tier' = 'relax'`,
+          [business.businessId],
+        ),
+      ).toEqual([{ off: '0' }]);
+
+      const view = await picksPage(job);
+      expect(view.instant!.days.length).toBeGreaterThan(0);
+      expect(view.instant!.flexible).toBeNull();
+      expect((await job.book(FLEXIBLE)).status).toBe(409);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+      expect(await placesOf(job.jobId)).toEqual([]);
+    }, 300_000);
+
     it('shows each suitable handyman the days that fit, alerts each once and leaves out the days she crossed out', async () => {
       const job = await paidFlexibly();
       const picks = await offeredTo(job, 'Dev');
@@ -2291,6 +2383,70 @@ describe('a paid instant job keeps its day', () => {
       expect(await alertsFor(job.jobId)).toEqual(ELIGIBLE);
       expect(await take(job, 'Dev', NOT_DAYS[0]!)).toBe(422);
       expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'open' })]);
+    }, 300_000);
+
+    it('opens a day a handyman had closed when that is the day he picks', async () => {
+      const job = await paidFlexibly();
+      const [held] = await placesOf(job.jobId);
+      const day = (await offeredTo(job, 'Dev')).flexible!.days.find((d) => d.day !== held!.day)!.day;
+      await takesOff(job, 'Dev', [day]);
+      const onFeed = async () => (await offeredTo(job, 'Dev')).flexible!.days.find((d) => d.day === day);
+      expect(await onFeed()).toMatchObject({ closed: true });
+      wait(1);
+
+      expect(await take(job, 'Dev', day)).toBe(200);
+
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day }),
+      ]);
+      const [diary] = await withBusiness(t.db, business, (scope) =>
+        capacityOverDays(scope, { contractorPartyId: job.handymanId('Dev'), from: day, days: 1 }, new Date()),
+      );
+      expect(diary!.window).not.toBeNull();
+    }, 300_000);
+
+    /** Ben places the open job with a handyman himself. */
+    const places = async (job: Job, name: string) =>
+      withBusiness(t.db, business, async (scope) =>
+        assignByOperator(
+          scope,
+          {
+            jobId: job.jobId,
+            contractorPartyId: job.handymanId(name),
+            by: (await loadPrincipal(scope, business.parties.operator))!,
+          },
+          new Date(),
+        ),
+      );
+
+    it('books another of his days when Ben places it with a handyman who cannot do the held one', async () => {
+      const job = await paidFlexibly();
+      const [held] = await placesOf(job.jobId);
+      const other = ELIGIBLE.find((name) => name !== held!.who)!;
+      await takesOff(job, other, [held!.day]);
+
+      await places(job, other);
+
+      const [place, ...rest] = await placesOf(job.jobId);
+      expect(rest).toEqual([]);
+      expect(place).toMatchObject({ who: other, status: 'confirmed' });
+      expect(place!.day).not.toBe(held!.day);
+      expect(NOT_DAYS).not.toContain(place!.day);
+    }, 300_000);
+
+    it('never books it inside 48 hours when Ben places it the day before the held day', async () => {
+      const job = await paidFlexibly();
+      const [held] = await placesOf(job.jobId);
+      // Ten in the morning the day before: the held day starts within a day of it.
+      wait((Date.parse(`${held!.day}T10:00:00Z`) - DAY - Date.now()) / 60_000);
+
+      await places(job, held!.who);
+
+      const [place] = await placesOf(job.jobId);
+      expect(place).toMatchObject({ who: held!.who, status: 'confirmed' });
+      expect(Date.parse(`${place!.day}T00:00:00Z`)).toBeGreaterThanOrEqual(
+        Date.parse(`${held!.day}T00:00:00Z`) + DAY,
+      );
     }, 300_000);
 
     it('pays a handyman that on the same quote booked for a day', async () => {
@@ -2313,7 +2469,16 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([
         expect.objectContaining({ who: 'Dev', status: 'confirmed', day: picked }),
       ]);
-      expect(job.toHer().slice(told)).toHaveLength(1);
+      const named = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+        .format(Date.parse(picked))
+        .replace(',', '');
+      expect(job.toHer().slice(told)).toEqual([expect.stringContaining(`on ${named},`)]);
       expect((await picksPage(job)).booked).toMatchObject({ day: picked, doneBy: null });
       expect((await offeredTo(job, 'Dev')).handyPayPence).toBe(PAY);
       // The place that was held is another job's to take.
@@ -2416,6 +2581,11 @@ describe('a paid instant job keeps its day', () => {
     }, 300_000);
   });
 
+  /**
+   * The founder's ruling: Priority on Handy's price names no day. It is the faster price, done within
+   * 48 hours, offered only while an eligible handyman has an open diary day in that time, and the day
+   * the booking holds stays inside it.
+   */
   describe('Priority as a faster Handy’s price', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
     /** Booked on Monday at 17:00: the two days that are within 48 hours. */

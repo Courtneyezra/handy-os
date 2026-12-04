@@ -10,11 +10,13 @@
  * changed.
  *
  * A day held for a paid job no handyman has claimed is outlined, not filled, and says it is not his
- * yet. Its half still never closes by tap: the hold is what keeps the customer's paid day.
+ * yet. Its half still never closes by tap, since the hold is what keeps the customer's paid day,
+ * unless the job is flexible (`movable`): she was told no day, so closing that half asks him, and on
+ * his yes Handy moves the hold.
  */
 import { Link } from 'wouter';
-import { OutlineIcon } from '@handy-os/ui';
-import type { HandymanAvailabilityView } from '@handy-os/contracts';
+import { Button, OutlineIcon } from '@handy-os/ui';
+import type { AvailabilityClash, HandymanAvailabilityView } from '@handy-os/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -32,11 +34,19 @@ const NOON = clockOf(MIDDAY);
 /** How long after his last tap the days he changed are saved, so a run of taps is one save. */
 const SAVE_AFTER_MS = 600;
 export const SHUTS_WORK = 'That shuts a day with Handy work on it. Ask Ben to move it.';
+export const SHUTS_HELD = 'Handy is holding that time for a paid job.';
+export const HELD_MOVES = 'If you shut it, Handy moves the job to another day or handyman.';
+export const MOVE_HELD = 'Shut it and move the job';
 export const WEEK_LAPSED =
   'Customers cannot book your usual days until you confirm them. Use Confirm these days in My working days, reply YES to the weekly WhatsApp message, or tap the days you can work.';
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
+/** Days to save that the server wrote none of, as they would shut only holds he may move. */
+interface Asked {
+  days: Record<string, Hours | null>;
+  clashes: AvailabilityClash[];
+}
 
 const kindOf = (hours: Hours | null): DayKind =>
   !hours ? 'off' : hours.startTime >= NOON ? 'pm' : hours.endTime <= NOON ? 'am' : 'full';
@@ -86,28 +96,30 @@ export function MyDiary({ partyId }: { partyId: string }) {
   const [warn, setWarn] = useState<string | null>(null);
   /** What he has tapped and the server has not yet shown back. */
   const [tapped, setTapped] = useState<Readonly<Record<string, DayKind>>>({});
+  const [asked, setAsked] = useState<Asked | null>(null);
   const waiting = useRef<Record<string, Hours | null>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flush = () => {
-    const changed = Object.entries(waiting.current);
-    waiting.current = {};
-    if (!changed.length) {
-      setTapped({});
-      return;
-    }
+  const send = (changed: Record<string, Hours | null>, clashes?: 'move') =>
     void save
       .mutateAsync({
-        days: changed.map(([day, hours]) =>
+        days: Object.entries(changed).map(([day, hours]) =>
           hours ? { day, isAvailable: true, ...hours } : { day, isAvailable: false },
         ),
+        ...(clashes ? { clashes } : {}),
       })
       .then((result) => {
+        setAsked(null);
+        if (!result.saved && result.clashes.every((clash) => clash.movable)) {
+          setAsked({ days: changed, clashes: result.clashes });
+          return;
+        }
         // A change that would shut work he could not see here is not written.
         if (!result.saved) setWarn(SHUTS_WORK);
         setTapped({});
       })
       .catch((error: unknown) => {
+        setAsked(null);
         setTapped({});
         setWarn(
           refusalOf(error) === 'past_day'
@@ -115,6 +127,11 @@ export function MyDiary({ partyId }: { partyId: string }) {
             : 'That was not saved. Try again.',
         );
       });
+  const flush = () => {
+    const changed = waiting.current;
+    waiting.current = {};
+    if (Object.keys(changed).length) send(changed);
+    else setTapped({});
   };
   // Leaving the screen before the pause is up still saves what he tapped.
   const latestFlush = useRef(flush);
@@ -173,7 +190,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
       return;
     }
     setPicked(day);
-    const busy = workHalves(work);
+    const busy = workHalves(work.filter((job) => !job.movable));
     const allowed = (['full', 'am', 'pm', 'off'] as const).filter(
       (kind) =>
         !((busy.am && (kind === 'pm' || kind === 'off')) || (busy.pm && (kind === 'am' || kind === 'off'))),
@@ -184,6 +201,11 @@ export function MyDiary({ partyId }: { partyId: string }) {
     if (allowed.length < 2 || next === current) {
       setWarn(SHUTS_WORK);
       return;
+    }
+    // A tap in place of an answer puts the question's days back with the ones waiting to be saved.
+    if (asked) {
+      waiting.current = { ...asked.days, ...waiting.current };
+      setAsked(null);
     }
     // Back where it was saved: nothing to write for that day.
     const others = Object.fromEntries(Object.entries(waiting.current).filter(([key]) => key !== day));
@@ -282,6 +304,34 @@ export function MyDiary({ partyId }: { partyId: string }) {
               </span>
             </div>
           ))}
+        </div>
+      )}
+      {asked && (
+        <div className="hs-card hs-stack hs-clash-sheet" role="group" aria-label="Handy work on those days">
+          <p>
+            <b>{SHUTS_HELD}</b>
+          </p>
+          <ul className="hs-stack">
+            {asked.clashes.map((clash) => (
+              <li key={`${clash.jobId}:${clash.day}`}>{`${LONG.format(noon(clash.day))}: ${clash.title}`}</li>
+            ))}
+          </ul>
+          <p>{HELD_MOVES}</p>
+          <div className="hs-row">
+            <Button variant="amber" disabled={save.isPending} onClick={() => send(asked.days, 'move')}>
+              {MOVE_HELD}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={save.isPending}
+              onClick={() => {
+                setAsked(null);
+                setTapped({});
+              }}
+            >
+              Change nothing
+            </Button>
+          </div>
         </div>
       )}
       {warn && (

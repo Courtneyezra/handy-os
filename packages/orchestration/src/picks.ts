@@ -106,7 +106,7 @@ import {
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
-import { daysFrom, flexibleDays, flexibleThrough } from './flexible';
+import { daysFrom, flexibleDays, flexibleThrough, pickableDays } from './flexible';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
 
@@ -140,7 +140,7 @@ export class PicksRefusal extends Error {
 
 /** A customer's booking refused with a word the page says. */
 export class PicksBookRefusal extends Error {
-  constructor(readonly refusal: 'slot_unavailable' | 'not_instant' | 'already_accepted') {
+  constructor(readonly refusal: 'slot_unavailable' | 'no_day_left' | 'not_instant' | 'already_accepted') {
     super(`picks booking refused: ${refusal}`);
     this.name = 'PicksBookRefusal';
   }
@@ -877,7 +877,7 @@ export async function startInstantBooking(
     ))
   )
     place = null;
-  if (!place) throw new PicksBookRefusal('slot_unavailable');
+  if (!place) throw new PicksBookRefusal(flex ? 'no_day_left' : 'slot_unavailable');
   if (live) await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
   const claimId = randomUUID();
   await scope.tx.insert(jobClaims).values({
@@ -1249,25 +1249,6 @@ export async function bookUnpickedFlexible(
   return 'ben';
 }
 
-/** The days he may take a flexible job on, those near his other work first. */
-async function pickableDays(scope: BusinessScope, claim: ClaimRow, partyId: string, now: Date) {
-  const own = await loadJobBooking(scope, claim.jobId);
-  return flexibleDays(
-    scope,
-    {
-      jobId: claim.jobId,
-      partyIds: [partyId],
-      minutes: claim.minutes,
-      from: addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24),
-      through: claim.flexThrough!,
-      excluded: claim.excludedDays ?? [],
-      ...(own?.status === 'held' ? { ignoreBookingId: own.id } : {}),
-      openClosed: true,
-    },
-    now,
-  );
-}
-
 /**
  * He claims a paid job: the first eligible handyman whose diary takes its day gets it. He is its
  * lead, booked on that day with its work as his tasks; the customer is told his name. A flexible job
@@ -1295,9 +1276,15 @@ export async function claimJob(
   if (claim.flexThrough) {
     // His diary first: what it offers him must still stand when his day is booked.
     await lockDiary(scope, input.contractorPartyId);
-    const choice = (await pickableDays(scope, claim, input.contractorPartyId, now)).find(
-      (offered) => offered.day === input.day,
-    );
+    const choice = (
+      await pickableDays(
+        scope,
+        { ...claim, flexThrough: claim.flexThrough },
+        input.contractorPartyId,
+        now,
+        true,
+      )
+    ).find((offered) => offered.day === input.day);
     if (!choice) throw new PicksRefusal('day_unavailable');
     picked = { day: choice.day, slot: choice.slot };
     if (choice.closed)
@@ -1583,8 +1570,9 @@ export async function feedPicksOf(
       state = 'unavailable';
       why = 'barred';
     } else if (claim.flexThrough) {
-      const days = (await pickableDays(scope, claim, reader.partyId, now)).map(
-        ({ partyId: _, ...offered }) => offered,
+      const terms = { ...claim, flexThrough: claim.flexThrough };
+      const days = (await pickableDays(scope, terms, reader.partyId, now, true)).map(
+        ({ partyId: _, jobsThatDay: __, ...offered }) => offered,
       );
       if (days.length) {
         action = 'pick';

@@ -103,7 +103,8 @@ tracker and the web form:
   ask Ben.
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
-  never closes by tap. My pay sits under the diary.
+  never closes by tap, unless the job is flexible: closing that half asks first, and **Shut it and
+  move the job** saves it. My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
@@ -201,9 +202,11 @@ tracker and the web form:
   moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
   handyman's own change that would close a day, or the half held, for a job nobody has claimed
   (paid, or still being paid for) is not saved: the panel lists that job as not theirs yet, says to
-  ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
-  such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
-  no date.
+  ask Ben and offers only **Change nothing**. A paid flexible job nobody has picked is the exception
+  (`movable`): the panel says Handy moves the job to another day or handyman and offers **Shut it
+  and move the job** or **Change nothing**. Ben's panel keeps every choice and says what happens to
+  such a job instead: its day, or a flexible job's held place, moves where it can, or Ben has it as
+  paid with no date.
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
   them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
   the days that are on, as they stand, in the name of whoever presses it. A day typed in by date

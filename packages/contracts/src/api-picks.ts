@@ -127,7 +127,7 @@ export const FeedPicksView = z.object({
   handyPayPence: pence,
   /**
    * The customer's booked day on a job to claim, or that he holds; null while it is not booked, and
-   * on a flexible job nobody has taken, whose held day is not hers or his to see.
+   * on a flexible job nobody has taken, which has no day to show yet: its held place is not one.
    */
   day: day.nullable(),
   slot: slot.nullable(),
@@ -142,8 +142,8 @@ export const FeedPicksView = z.object({
         z.object({
           day,
           slot,
-          /** The jobs he already has that day. */
-          jobsThatDay: z.number().int().nonnegative(),
+          /** He has other work that day near this job. */
+          near: z.boolean(),
           /** He had the day closed: taking it opens it. */
           closed: z.boolean(),
         }),
@@ -271,6 +271,7 @@ export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
  * Why a booking from the price page was refused:
  *
  *   slot_unavailable     no eligible handyman can start it then: pick another day
+ *   no_day_left          a flexible booking: no eligible handyman is free on any day she left
  *   not_instant          the job has no price to book yet (guide range)
  *   already_accepted     it is already paid for
  *   payment_in_progress  a payment is already under way
@@ -278,6 +279,7 @@ export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
  */
 export const PICKS_BOOK_REFUSALS = [
   'slot_unavailable',
+  'no_day_left',
   'not_instant',
   'already_accepted',
   'payment_in_progress',

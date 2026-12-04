@@ -581,7 +581,8 @@ export async function resolveChoice(
     return { ...resolved, places: reach.places, priorityThrough: reach.through, flexible: null };
   }
   if (instant && rule?.chooser === 'business_picks') {
-    if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
+    // The page offers it only with a saving (`flexibleSaleAllowed`): none is sold at the full price.
+    if (request.day || request.days || !charged.discountPence) throw new ChoiceRefused('tier_unavailable');
     return { ...resolved, places: [], priorityThrough: null, flexible: { notDays: instant.notDays ?? [] } };
   }
 
