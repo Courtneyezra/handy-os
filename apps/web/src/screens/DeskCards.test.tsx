@@ -393,7 +393,7 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Call Priya', 'Done, I told Priya']);
   });
 
-  it('something good to know: one Got it that clears it and says so, with no words asked for', async () => {
+  it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
     const { calls } = open(
       [held('lead_flag', { leadFlagNotes: ['They asked whether we paint fences.'] })],
       answer(
@@ -402,6 +402,9 @@ describe('the cards that need Ben, one layout each', () => {
         { exceptionId: 'held:lead_flag' },
       ),
     );
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: 'Good to know' })).getByRole('button'),
+    );
     const card = await settled(['Waiting: 1h', 'Handyman: Ravi Example']);
     expect(label(card)).toBe('Question for you');
     expect(card).toHaveTextContent('They asked whether we paint fences.');
@@ -409,10 +412,7 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Got it']);
     await userEvent.click(within(card).getByRole('button', { name: 'Got it' }));
     expect(await within(card).findByText('Cleared.')).toBeVisible();
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
-      resolution: 'cleared',
-      note: 'Got it.',
-    });
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ resolution: 'cleared' });
   });
 
   it('a reason nobody has named reads as a reply, and the stored word is never shown', async () => {
@@ -493,8 +493,8 @@ describe('an opened job, in the same layout', () => {
   });
   const openJob = async (over: Partial<JobSheet>) => {
     open([], sheetOf(over), nudges);
-    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
-    await userEvent.click(screen.getByRole('button', { name: /^Repair the garden fence/ }));
+    const waiting = await screen.findByRole('list', { name: 'Waiting on a handyman' });
+    await userEvent.click(within(waiting).getByRole('button', { name: /^Repair the garden fence/ }));
     return screen.findByRole('region', { name: 'Job' });
   };
   const stageOf = (card: HTMLElement) =>

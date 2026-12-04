@@ -1249,7 +1249,10 @@ const DONE_WORDS: Partial<Record<ExceptionKind, string>> = {
   unassigned: 'Close, nothing sent',
 };
 
-/** A watch or a note asks Ben for nothing but to have seen it, so it asks him for no words either. */
+/**
+ * A watch asks Ben for nothing but to have seen it, so the words its closing needs are sent for him. A
+ * note needs none, and keeps its own button (`choicesFor`).
+ */
 const GOT_IT: Action = {
   label: 'Got it',
   key: 'resolveException',
@@ -1331,7 +1334,7 @@ export function ExceptionCard({
   // The desk's own layout leads with the reply where there is one.
   const actions = !face
     ? stored
-    : face.gotIt && stored.length && item.assignee !== 'founder'
+    : face.gotIt && stored.length && !isNoteItem(item) && item.assignee !== 'founder'
       ? [GOT_IT]
       : [...stored].sort((a, b) => Number('reply' in b.body) - Number('reply' in a.body));
   const way = face?.way;
