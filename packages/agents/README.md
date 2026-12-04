@@ -815,7 +815,9 @@ back to the frozen link.
   the router reads a customer's message as a change to the work of a quote she already has, and her
   own words are not a restricted matter (`restrictedScopeReview`: an outright "remove", "replace",
   "not X but Y" is still held for a person), the desk runs the quoting lane again before it replies
-  (`QuotingDeps.reprice`): the intake rereads the thread for the work as it now stands, and the host
+  (`QuotingDeps.reprice`): the intake rereads the thread for the work as it now stands, told the
+  jobs on her quote so that one the thread never mentions (one Ben added) stays unless she took it
+  off, and the host
   redrafts from Handy's standing price through the one price writer. The price writer keeps the
   standing version when the charge is the same and replaces it otherwise
   ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). Nothing is held

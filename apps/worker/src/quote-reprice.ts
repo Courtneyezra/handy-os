@@ -13,8 +13,9 @@
  *
  * - `repricesItself`: would the desk re-price a change on this job itself? Only then is she asked.
  * - `begin`: is there a price of Handy's own to re-price, on one job? It records the router's
- *   reading of the change (`recordScopeAmendment`), and answers with the standing version, with what
- *   an earlier attempt of the same turn already settled, or with null (a person reviews it).
+ *   reading of the change (`recordScopeAmendment`), and answers with the standing version and the
+ *   jobs on it, with what an earlier attempt of the same turn already settled, or with null (a
+ *   person reviews it).
  * - `settle`: what the price writer did. Charging the same (`sameCharge` in @handy-os/quoting), the
  *   standing version was kept: nothing was written, her price lock stands, nothing is frozen and
  *   nothing reaches Ben. Charging differently, the new version superseded the old: the
@@ -39,7 +40,7 @@ import { loadCaseFile, recordAgentDecision, recordScopeAmendment } from '@handy-
 import { holdForWhichJob } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reviseJobPost } from '@handy-os/orchestration';
-import { loadQuoteVersion, repriceableVersion, waitingRevision } from '@handy-os/quoting';
+import { loadQuoteVersion, priorAttempt, repriceableVersion, waitingRevision } from '@handy-os/quoting';
 import type { RepriceOutcome } from '@handy-os/agents';
 import { and, eq } from 'drizzle-orm';
 
@@ -199,7 +200,13 @@ export function scopeReprice(
               now(),
             ),
           };
-        return { sourceVersionId: waiting ?? standing.versionId };
+        const sourceVersionId = waiting ?? standing.versionId;
+        const source = await priorAttempt(scope, jobId, sourceVersionId);
+        return {
+          sourceVersionId,
+          // An either-or option is not a job of its own: the line it may replace stands for the pair.
+          standing: (source?.lines ?? []).filter((line) => !line.insteadOf).map((line) => line.description),
+        };
       }),
     settle: (
       file: CaseFile,

@@ -49,6 +49,7 @@ import { queueHandlers } from './handlers';
 import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
+import { scopeReprice } from './quote-reprice';
 import type { QueueWork } from './queue';
 
 /** A draft that waits: Handy's price goes as its draft lands unless it is over the line Ben checks first. */
@@ -1116,6 +1117,53 @@ describe('the WP5 journeys on the quote agent door', () => {
       { ...bens(typed), previewKey: checked.previewKey },
       NOW,
     );
+    const { file, turn } = openConversation(
+      { personId: business.parties.customer, text: 'The tap needs more doing to it', at: NOW.toISOString() },
+      { newId: () => randomUUID() },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: business.conversationId,
+        partyId: business.parties.customer,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.turns).values({
+        id: turn.id,
+        businessId: scope.businessId,
+        conversationId: business.conversationId,
+        direction: 'inbound',
+        channel: 'whatsapp',
+        partyIdentifierId: business.customerPhoneIdentifierId,
+        status: 'received',
+        body: turn.body,
+        retentionClass: 'conversation',
+        jobId,
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: systemActor('test'),
+        subjectId: turn.id,
+        payload: {
+          conversationId: business.conversationId,
+          direction: 'inbound',
+          channel: 'whatsapp',
+          jobId,
+        },
+        idempotencyKey: turn.id,
+        jobId,
+      });
+    });
+    // A re-price is told every job on the quote: the thread here names only the tap.
+    expect(
+      await scopeReprice(t.db, business, { now: () => NOW, amendable: async () => true }).begin(file, turn),
+    ).toEqual({
+      sourceVersionId: sent.versionId,
+      standing: added.map(([, title]) => title),
+    });
     const redraft: QuoteAgentOutput = {
       lines: added.map(([key, description, category, minutes]) => ({
         ...FIRST.lines[0]!,
