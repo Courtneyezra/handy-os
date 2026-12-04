@@ -228,6 +228,7 @@ export {
   scheduleWaitingNotices,
   sendWaitingNotice,
   setWaitingNoticeSetting,
+  unreachableNotices,
   waitingNoticeKey,
   alertApprover,
   type WaitingNoticeResult,
