@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `41a3deec064bd39fb365f251005a48bfc8f9260360e9dcced8d8f112f498b908`          |
+| sha256 of `docs/rulings.md` | `cf492263cec0e82a5bcda38f61985f480ca38ceb08c5d1dc77abc6dc0f59a095`          |
 
 ## Is the copy current?
 

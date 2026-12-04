@@ -184,7 +184,7 @@ function VisitList({ title, visits }: { title: string; visits: readonly Handyman
                 </span>
                 <div className="hs-work-main">
                   <h3 className="hs-work-title">Home visit</h3>
-                  <p className="hs-tiny hs-mut">
+                  <p className="hs-tiny hs-mut hs-balance">
                     {visit.slot === 'am' ? 'Morning' : 'Afternoon'} · {visit.address}
                   </p>
                 </div>
@@ -306,13 +306,16 @@ export function HandymanWork() {
           {tab === 'booked' && (
             <>
               {toDo.length > 0 && <VisitList title="Home visits" visits={toDo} />}
-              <AssignedList
-                title="Booked"
-                about="Accepted by the customer"
-                none="Nothing booked yet."
-                jobs={sortedBooked}
-                state="booked"
-              />
+              {/* A visit is booked work too: "nothing booked" under one would contradict the tab's count. */}
+              {(sortedBooked.length > 0 || toDo.length === 0) && (
+                <AssignedList
+                  title="Booked"
+                  about="Accepted by the customer"
+                  none="Nothing booked yet."
+                  jobs={sortedBooked}
+                  state="booked"
+                />
+              )}
               {completed.length > 0 && (
                 <AssignedList
                   title="Finished work"

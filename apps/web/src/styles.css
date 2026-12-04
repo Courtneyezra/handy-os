@@ -154,6 +154,17 @@ textarea.hs-field {
   bottom: auto;
 }
 
+/* The stack's gap spaces these; their own margins would double it. */
+.hs-home-visits p,
+.hs-home-visits h3 {
+  margin: 0;
+}
+
+/* Even lines, so a wrapped address does not leave half a postcode on its own. */
+.hs-balance {
+  text-wrap: balance;
+}
+
 .hs-visit-states {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -136,7 +136,7 @@ export function DeskHomeVisits({
 }) {
   if (!visits.open && !visits.done.length) return null;
   return (
-    <section aria-label={`Home visits at ${address}`} className="hs-stack">
+    <section aria-label={`Home visits at ${address}`} className="hs-stack hs-home-visits">
       <h3 className="hs-ey">Home visits</h3>
       {visits.open && <OpenRow open={visits.open} address={address} canManage={canManage} />}
       {visits.done.length > 0 && (

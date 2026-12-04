@@ -1,5 +1,5 @@
 /** How a home visit's days and halves read, on every surface that shows one. */
-import type { HandymanVisitView, VisitDay } from '@handy-os/contracts';
+import type { HandymanVisitView, VisitCheck, VisitDay } from '@handy-os/contracts';
 
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -22,6 +22,14 @@ export const monthWords = (day: string): string => MONTH.format(noon(day));
 
 export const HOME_VISIT_ON_DAY =
   'A home visit is booked on that day. Move the visit, or hand it back, before you shut the day.';
+
+/** One colour for each answer, so the checklist and the landlord's report never disagree. */
+export const STATE_TONE: Readonly<Record<NonNullable<VisitCheck['state']>, 'g' | 'a' | 's'>> = {
+  good: 'g',
+  fixed: 'g',
+  needs_work: 'a',
+  not_here: 's',
+};
 
 export const SLOT_WORDS: Readonly<Record<HandymanVisitView['slot'], string>> = {
   am: 'morning',

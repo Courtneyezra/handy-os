@@ -7,7 +7,7 @@ import { Body, Button, Card, Chip, Screen, TopBar } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
-import { dateWords, monthWords } from './words';
+import { dateWords, monthWords, STATE_TONE } from './words';
 
 export interface VisitReportAppProps {
   token: string;
@@ -26,13 +26,6 @@ function stateWords({ kind, state }: Line): string {
   return kind === 'damp' ? 'No signs' : 'Good';
 }
 
-const TONE: Readonly<Record<Line['state'], 'g' | 'a' | 's'>> = {
-  good: 'g',
-  fixed: 'g',
-  needs_work: 'a',
-  not_here: 's',
-};
-
 const PHOTO_WORDS = { photo: 'Photo', before: 'Before', after: 'After' } as const;
 
 function Row({ line }: { line: Line }) {
@@ -41,7 +34,7 @@ function Row({ line }: { line: Line }) {
       <Card className="hs-stack">
         <div className="hs-report-head">
           <h2>{line.name}</h2>
-          <Chip tone={TONE[line.state]}>{stateWords(line)}</Chip>
+          <Chip tone={STATE_TONE[line.state]}>{stateWords(line)}</Chip>
         </div>
         {line.note && <p>{line.note}</p>}
         {line.photos.length > 0 && (
@@ -113,7 +106,7 @@ function VisitReport({ token, api }: VisitReportAppProps) {
         <p>
           <Chip tone="a">Visited {dateWords(view.visitedOn)}</Chip>
         </p>
-        <h1>{view.address}</h1>
+        <h1 className="hs-balance">{view.address}</h1>
         <p>
           Checked by {view.business}.{view.nextVisitDue && ` Next visit: ${monthWords(view.nextVisitDue)}.`}
         </p>

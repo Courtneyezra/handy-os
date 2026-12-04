@@ -17,7 +17,7 @@ import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { uploadVisitPhoto } from '../lib/files';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
-import { SLOT_WORDS, visitDayWords } from '../visits/words';
+import { SLOT_WORDS, STATE_TONE, visitDayWords } from '../visits/words';
 
 const CHANGES = ['handymanVisit', 'handymanWork'] as const;
 
@@ -258,7 +258,7 @@ function Checklist({ view }: { view: HandymanVisitView }) {
               onClick={() => setOpen(open === check.checkId ? null : check.checkId)}
             >
               <b>{check.name}</b>
-              <Chip tone={!check.state ? 's' : gaps.has(check.checkId) ? 'a' : 'g'}>
+              <Chip tone={!check.state ? 's' : gaps.has(check.checkId) ? 'a' : STATE_TONE[check.state]}>
                 {check.state ? stateWords(check.kind, check.state) : 'To check'}
               </Chip>
             </button>
@@ -360,7 +360,7 @@ function Finished({ view }: { view: HandymanVisitView }) {
           <li key={check.checkId} className="hs-card hs-stack">
             <span className="hs-visit-line">
               <b>{check.name}</b>
-              <Chip tone={check.state === 'needs_work' ? 'a' : 'g'}>
+              <Chip tone={check.state ? STATE_TONE[check.state] : 's'}>
                 {check.state && stateWords(check.kind, check.state)}
               </Chip>
             </span>

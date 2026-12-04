@@ -103,6 +103,30 @@ describe('the handyman’s work', () => {
     expect(card).toHaveTextContent('Afternoon');
   });
 
+  // Bug fix: a booked home visit sat above "Nothing booked yet." while the tab counted it.
+  it('does not say nothing is booked under a booked home visit', async () => {
+    renderApp({
+      at: '/work',
+      answers: {
+        ...ME,
+        ...work({
+          visits: [
+            {
+              visitId: '00000000-0000-4000-8000-000000000001',
+              day: '2026-10-09',
+              slot: 'am',
+              address: '14 Test Road, Beeston, NG9 2AB',
+              finished: false,
+            },
+          ],
+        }),
+      },
+    });
+    await screen.findByRole('tablist', { name: 'My work' });
+    expect(screen.getByRole('link', { name: /14 Test Road/ })).toBeInTheDocument();
+    expect(screen.queryByText('Nothing booked yet.')).not.toBeInTheDocument();
+  });
+
   it('shows his week at the top: what it is worth to him, and which halves of its days are booked', async () => {
     // The Monday and Tuesday of this week, so the test reads the same on any day it runs.
     const [monday, tuesday, , thursday] = weekDays(ukDayOf(new Date())) as [string, string, string, string];
