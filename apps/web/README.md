@@ -231,7 +231,8 @@ tracker and the web form:
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
   from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
   The 8am brief (`/desk/brief`) is that morning's
-  lines; before 8am it has not opened, and it sends nothing. After its first four lines it says that
+  lines; before 8am it has not opened, and it sends nothing. After its first four lines it says
+  when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
   no handyman can take work, or whose insurance runs out within 30 days, when either is so, then how
   many quotes sent since the last brief are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).

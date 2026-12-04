@@ -521,6 +521,8 @@ templates `desk_approver_chase_v1` and `desk_owner_escalation_v1`, with his firs
 none outside contact hours. It needs `call.ben_e164` and `app.public_origin`; switch it off with
 `comms.senders.system.staff_notice.enabled false`. The number is attached to the one operator (or
 owner) the business has; with two operators, the notice goes only once one of them holds that number.
+With no number, or nobody to hold it, the notice is skipped, and Ben's 8am brief says whose phone is
+not set up.
 
 VAT has an order. A new business is not registered and charges no VAT. For the Flat Rate Scheme set
 `vat.flat_rate_bps`, then `vat.scheme`, then run `vat-registration --number`: registered on the Flat
