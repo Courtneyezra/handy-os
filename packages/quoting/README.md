@@ -65,13 +65,13 @@ booking capability.
 
 ## From a scoped job to an approved quote
 
-The flow below describes human price checks. The [catalogue auto-send guide](../../docs/sku-auto-send.md)
+Only Handy's AI or Ben prices a quote. The flow below describes the operator's price checks. The [catalogue auto-send guide](../../docs/sku-auto-send.md)
 owns the gated alternative, its fixed offers, delivery rechecks and review evidence.
 
 ```
 draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
-approveOrEditQuote        the assigned handyman approves it, or changes the inputs
-decideHeldQuote           the operator approves or declines a quote the handyman passed over
+approveOrEditQuote        the operator approves it or changes the inputs; the handyman adds only extra work
+decideHeldQuote           the operator approves or declines a held version
 acceptOfferedQuote        the customer accepts extra work found on site; it replaces the quote that stood
 declineOfferedQuote       the customer declines extra work; the quote that stood is untouched
 withdrawOfferWithin       extra work nobody answered is closed when the job is finished
@@ -94,8 +94,8 @@ From All jobs, Ben can build a quote for an existing customer/job while it is in
 and has no quote and is not closed. Choose **Build a quote**, add custom work with its category and
 time in minutes, or price-list work with its units or service size where needed. Add materials to
 each work line; for a stored receipt, enter the material name, quantity and unit cost from the receipt.
-Choose **Preview engine price** to review the lines, customer total and deposit, then **Send for
-handyman review**. **Back to editing** lets Ben revise the inputs before sending. Handymen cannot
+Choose **Preview engine price** to review the lines, customer total and deposit, then **Send to
+customer**. **Back to editing** lets Ben revise the inputs before sending. Handymen cannot
 start a blank quote in V1.
 
 `previewManualQuote` validates added lines through the existing edit planner and
@@ -105,12 +105,11 @@ called and the preview writes no rows or events.
 
 `startManualQuote` requires operator authority and the reviewed preview key. It recalculates under
 the current settings and catalogue; a changed price or scope requires a fresh review. It locks the
-job, writes version 1 through the one price writer with typed events, and queues the existing offer
-chain or the assigned handyman's approval notice. Retrying the same submission creates nothing
+job, writes version 1 through the one price writer with typed events, and sends it as Handy's own
+price, on a job a handyman holds or not (under customer picks, below). Retrying the same submission creates nothing
 again. The operator's entered minutes form the reviewed baseline for the existing time steps, with
-`timeSource: operator` preserving their provenance. The handyman reviews first; their approved quote
-is delivered through the outbound gate to
-the existing customer quote page, diary and deposit flow. This path creates no customer or enquiry.
+`timeSource: operator` preserving their provenance. The price is delivered through the outbound gate
+to the existing customer quote page, diary and deposit flow; no handyman reviews it. This path creates no customer or enquiry.
 Photo-backed costs still require an existing uploaded receipt or price photo and are flagged for Ben when approved.
 
 Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
@@ -191,68 +190,34 @@ and the preview/checkout cost-change regression in `apps/api/src/quote-choice.te
 
 ## The handyman's envelope
 
-The assigned handyman may change, on his own job's quote, two things only (PRD requirement 17):
+No handyman approves, edits, sends back or previews a quote. `approveOrEditQuote` takes the
+operator, and from the assigned handyman only [extra work found on site](#extra-work-found-on-site);
+anything else of his is refused. Rates are never in an edit: a body with a price in it is refused
+before anything else is read. Approval records `approved_by`; the database refuses an approved version
+without one. The job's lead reads the work, his pay and the rates it is priced at
+(`HandymanQuoteView.rates`, read by `profileRates`), and no customer price. Versions with
+`pricing.payRateCard` show his recorded hourly pay rate and the materials markup from the recorded
+price card. Older versions use their recorded rate card, or the reference engine and business
+settings, with VAT and the applicable labour share converted through `handymanPayOf`. A £42 customer
+hourly rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`).
 
-- a line's **time**
-- a line's **materials**, as items of the price list and quantities, or photo-backed costs
-
-The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
-what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
-or a redraft. His labour rate and the materials markup are shown read-only on the quote check
-(`HandymanQuoteView.rates`, read by `profileRates`). Versions with `pricing.payRateCard` show
-his recorded hourly pay rate and the materials markup from the recorded price card. Older versions
-use their recorded rate card, or the reference engine and business settings, with VAT and the
-applicable labour share converted through `handymanPayOf`. Approved legacy versions use their
-recorded labour share; unapproved legacy versions use the current setting. Fixed-price legacy
-lines convert whole-line pay to an hourly figure using their actual duration. A £42 customer hourly
-rate at 20% VAT and 70% share shows £25.00 pay (proved by `rates.test.ts`). Rates are never in an edit: a body with a price in it is
-refused before anything else is read. Approval records `approved_by` in his name; the database refuses an approved
-version without one. Proved by `price-writer.test.ts` ("the handyman changes times and materials
-only").
-
-The engine recalculates. The result is **inside the envelope**, and approved in his name, when every
-line's time is within `handymanMaxSteps`
-steps either way (the default is one). The step table is `timeSteps`: 15 minutes under 2 hours, 30
-minutes from 2 hours through 6 hours, and 1 hour above that. A line the estimator could not measure
-has no estimate and is outside. One step is his even when it moves a short line by more than the
-old 25% band. Times between the allowed endpoints are inside.
-
-He may also send a line to the operator instead of standing behind it (`sentToOperator`, the quote
-check's **Send to Ben**). Any such line puts the result outside, whatever its time, with the breach
-`sent_to_operator`; from the operator the list is ignored. A key that is not a line of the quote is
-refused. The operator's card (`outside_guardrails`) carries every line that left the envelope
-(`lineKeys`), so it names the line stepped too far and the line sent over alike. Proved by
-`price-writer.test.ts` ("holds a quote for the operator when the handyman sends a line over") and
-`routes.test.ts`.
-
-The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
-catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
+The operator's edit may change a line's time and materials, add a piece of work or a service from the
+catalogue, remove a line, and reword assumptions and what is not included. What the operator approves
 is approved wherever it sits within the time envelope, subject to the
-[final contribution floor](#final-contribution-floor).
-
-He may also add or remove price-list materials, and add an off-list material with a receipt or price
-photo already stored on the job and its entered unit cost. It is flagged for the operator to check
-afterwards and does not hold the quote. On the quote check he has usually not bought it yet, so the photo is a
-`price_photo` document (the shelf price or the web page) and he keys the price it shows; it is
-flagged the same way, Ben's card says it was priced from a price photo, and the receipt is owed once
-he buys it.
-
-Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
-while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
-operator approves it, declines it, or edits the quote, and what the operator approves is approved
-wherever it sits within the time envelope, subject to the
-[final contribution floor](#final-contribution-floor) and extra-work rules below.
-
-`previewQuoteEdit` uses the decision's validation, edit plan, engine and envelope to return pay and
-whether the edit would be approved, held or offered. It writes no version, row or event. An unchanged
-approval previews the stored prices; a changed edit previews the repriced lines. The API exposes this
-through `handymanQuotePreview`, with the same standing-version and receipt-upload checks as the decision;
-its request shape is owned by `HandymanQuoteDecisionRequest` in `@handy-os/contracts`.
+[final contribution floor](#final-contribution-floor). A `held` version is one nothing sends, with the
+reasons on it, while the version that stood goes on standing. `listHeldQuoteVersions` is the
+operator's list.
 
 ## Extra work found on site
 
-An edit with `extra_work` is a line the handyman found on site. A new line is measured from the
-minutes he stepped, and an existing line he changes is judged by the same steps. There is no
+An edit with `extra_work` is a line the handyman found on site, the one thing he may price. A new
+line is measured from the minutes he stepped, and an existing line he changes is judged by the same
+steps: a time is inside when it is within `handymanMaxSteps` steps either way (the default is one) of
+the step table `timeSteps` (15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, 1 hour
+above that), and a line nothing estimated is outside. He may send a line to the operator instead
+(`sentToOperator`), which holds the result with the breach `sent_to_operator`. He may add or remove
+price-list materials, and add an off-list one with a receipt or price photo stored on the job; it is
+flagged for the operator and does not hold the offer. There is no
 job-total envelope. Inside his time steps the result is an `offered` version; outside them it is
 `held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
 until the customer accepts it. The job's side is `packages/orchestration`.
@@ -274,10 +239,10 @@ matches by), so no customer is sent a page nobody can be booked from, and Ben as
 from it sends the draft. A draft still unsent after two days reaches his queue, and
 `declineUnsentQuote` is how he closes one
 ([a quote never sent](../orchestration/README.md#a-quote-never-sent)). A draft on a job a handyman
-already holds (a requote of his booked job) is sent to him to approve instead. Proved by
+already holds goes out the same way; nobody asks him. Proved by
 `src/picks.test.ts` and `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits).
 
-On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
+On approval, by Handy, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
 `quoteLinkWasSent` reads the gate's `sent` or `delivered` record for that version's link;
 approval alone is not evidence of a send. For the resulting review messages and Work groups, see
@@ -339,18 +304,7 @@ This package prices them and stores them; no model is in the price.
 
 ```
 draftAgentQuote           the agent's lines -> Handy's price card and the price factors -> a draft version, or a redraft that supersedes
-recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
-sendQuoteBack             his reason, the line (or the whole quote) and his note, as that answer (POST /quote/send-back)
-flagVisitNeeded           he must see the job first: a held visit_needed card for Ben
 ```
-
-`flagVisitNeeded` accepts an assigned handyman's draft that is not awaiting a redraft, with a
-reason and optionally a line on that version. It takes the same job lock as quote decisions and
-clarification, then reloads the version before validating it. One open `visit_needed` card per job
-holds handyman approval, edits and edit previews until Ben closes it; Ben may still decide the
-draft himself. Flagging books no visit and sends nothing to the customer. Proved by
-`src/agent-quote.test.ts`; the controls and status are described in the
-[web app guide](../../apps/web/README.md).
 
 - **Priced at Handy's price card, through the price factors.** The customer's price is the same
   whoever does the work (call C5a). Each line costs its minutes at the card's rate for its category,
@@ -402,14 +356,13 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   version's `messaging`, for the quote page. Proved by `src/price-factors.test.ts`.
 - **Scoped metadata stays with each line.** Category, assumptions and exclusions reach generation and stored facts on first drafts and redrafts. Proved by `apps/worker/src/quote-agent-journeys.test.ts`.
 - **A draft awaiting customer answers stays with the desk.** With `awaitingAnswers`,
-  `draftAgentQuote` stores the version without queuing an offer or a handyman approval notice.
+  `draftAgentQuote` stores the version without sending it.
   The replacement draft after the answers can proceed through the usual notification path.
   The [worker lane](../../apps/worker/README.md#the-quote-agent-lane-wp5) owns the drafting and replay contract.
 - **Nothing off the price list.** A material is cited as `sku:<code>`, and one that is not on the
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
-  with the version, whether he approves it as it stands, edits it, or the operator approves it from
-  his queue. Each human approval writes a `quote.line_status_set` event. Auto-authorized versions
+  (a stored name) when the operator approves the version. Each human approval writes a `quote.line_status_set` event. Auto-authorized versions
   retain proposed lines until the customer answers; see the [auto-send guide](../../docs/sku-auto-send.md).
   Proved by `src/agent-quote.test.ts`.
 - **The customer answers each line once (WP7).** `decideQuoteLines` takes the approved version's
@@ -438,13 +391,11 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     keeps the other, whose row is then counted, and records `quote.version_option_kept`; declining
     both is refused.
   - Every pick is priced from the version's basis and held to the contribution floor. A pick below it
-    raises an alert for Ben but does not itself hold the draft for him. The handyman's approval is
-    refused, and so is Ben's of a held version with such a pick, so it needs an edit that makes the
+    raises an alert for Ben but does not itself hold the draft for him. Ben's approval of a held
+    version with such a pick is refused, so it needs an edit that makes the
     pick pass, or a redraft. Under customer picks the draft goes out as priced, as one with a counted
     price below the floor does.
-  - The handyman times and approves an option like any line: it is in his view, his edit reprices and
-    floor-checks it, and its changed time, its missing estimate or his passing it to Ben count as a
-    line's do. No total and none of the pay he is shown adds it. On the Feed it is a part after the
+  - An option is in the handyman's view of the quote, and no total or pay he is shown adds it. On the Feed it is a part after the
     line it would replace, until the customer keeps one of the two (`packages/orchestration/README.md`).
   - Where Ben's card names a line (out of bounds, a visit needed, a quote never sent) an option reads
     "Or: …". The unsent quote's card and the held price's card list each open one after the lines,
@@ -465,12 +416,10 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
 - **A new version says what changed.** Every version that supersedes another stores a `diff` against
   it, line by line (`diffQuoteVersions` in `@handy-os/domain`): lines added, removed and changed,
   with time, labour, materials and total.
-  - A redraft after the handyman's answer supersedes the draft, so version 2 carries that diff
-    (PRD requirement 14).
+  - A redraft that supersedes a draft carries that diff in version 2.
   - Queue retries name that source version, return the same successor, and cannot replace another predecessor.
-  - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
-    While it awaits a redraft, the price writer refuses handyman approval, edits and edit previews;
-    these checks and recording the answer serialize on the job row. Proved by `src/agent-quote.test.ts`.
+  - A draft a handyman once sent back keeps his words (`quote_versions.clarification`), never in the
+    event record.
   - Proved by `src/agent-quote.test.ts`.
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:

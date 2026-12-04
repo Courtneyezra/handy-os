@@ -258,7 +258,14 @@ describe('the booked screen asks where we are coming', () => {
           view={api.page}
           client={api.client}
           onChanged={() => undefined}
-          booked={{ kind: 'instant', day: '2026-10-09', slot: 'am', priority: false, handyman: null }}
+          booked={{
+            kind: 'instant',
+            day: '2026-10-09',
+            slot: 'am',
+            doneBy: null,
+            priority: false,
+            handyman: null,
+          }}
         />
       </Holder>,
     );

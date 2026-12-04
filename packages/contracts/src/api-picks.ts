@@ -26,7 +26,8 @@ const pence = z.number().int().nonnegative();
  * What a handyman sees a job as, on the Feed:
  *
  *   open         not booked yet: nothing for him to do
- *   claimable    paid at Handy's price: the first eligible handyman to claim it gets it
+ *   claimable    paid at Handy's price: the first eligible handyman to claim it, or for a flexible
+ *                booking to pick its day, gets it
  *   claimed      he holds it, from a claim or booked straight to him
  *   taken        someone else holds it, or it is Ben's now
  *   unavailable  he may not claim it (`why`)
@@ -43,6 +44,8 @@ export const PICKS_UNAVAILABLE_WHY = [
   'held_by_you',
   /** Paid, and waiting for the customer's full address before anyone can claim it (23 Nov 2026). */
   'awaiting_address',
+  /** A flexible job none of whose days he could take it on. */
+  'no_day',
 ] as const;
 
 /**
@@ -111,8 +114,11 @@ export type FeedMaterialSearchView = z.infer<typeof FeedMaterialSearchView>;
 export const FeedPicksView = z.object({
   jobId: id,
   state: z.enum(PICKS_FEED_STATES),
-  /** `hand_back`: a payment has just booked him the job, and he may still hand it back with no bar. */
-  action: z.enum(['claim', 'hand_back', 'none']),
+  /**
+   * `pick`: a flexible job he may take on a day of his choosing (`flexible`). `hand_back`: a payment
+   * has just booked him the job, and he may still hand it back with no bar.
+   */
+  action: z.enum(['claim', 'pick', 'hand_back', 'none']),
   why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
   /** A dropped claim put back up: show it as urgent. */
   urgent: z.boolean(),
@@ -123,9 +129,31 @@ export const FeedPicksView = z.object({
    * the price the customer pays (the founder's decision, 21 Nov 2026).
    */
   handyPayPence: pence,
-  /** The customer's booked day on a job to claim, or that he holds; null while it is not booked. */
+  /**
+   * The customer's booked day on a job to claim, or that he holds; null while it is not booked, and
+   * on a flexible job nobody has taken, which has no day to show yet: its held place is not one.
+   */
   day: day.nullable(),
   slot: slot.nullable(),
+  /**
+   * A flexible job up for grabs, as this handyman may take it: the last day it is to be done by, and
+   * the days that fit his diary, those near his other work first. Null on any other post.
+   */
+  flexible: z
+    .object({
+      through: day,
+      days: z.array(
+        z.object({
+          day,
+          slot,
+          /** He has other work that day near this job. */
+          near: z.boolean(),
+          /** He had the day closed: taking it opens it. */
+          closed: z.boolean(),
+        }),
+      ),
+    })
+    .nullable(),
   /** The materials the job allows for, at cost: what he buys and is repaid for by receipt. */
   materials: PicksMaterials,
   yourClaim: z
@@ -188,6 +216,14 @@ export const QuotePicksView = z.object({
       priority: z
         .object({ totalPence: pence, depositPence: pence, premiumPence: pence, through: day })
         .nullable(),
+      /**
+       * Flexible ("Let us pick"): a lower price with no day picked, done by `through`. What booking it
+       * so charges on the lines she keeps, and the days she may cross out. Null while no eligible
+       * handyman has a place to hold, the saving is refused, or the quote offers none.
+       */
+      flexible: z
+        .object({ totalPence: pence, depositPence: pence, through: day, days: z.array(day) })
+        .nullable(),
     })
     .nullable(),
   guide: z.object({ lowPence: pence, highPence: pence }).nullable(),
@@ -195,8 +231,11 @@ export const QuotePicksView = z.object({
     .object({
       /** `offer`: booked on a handyman's own price, before those were retired. */
       kind: z.enum(['instant', 'offer']),
-      day,
-      slot,
+      /** Null on a flexible booking nobody has taken: `doneBy` is what she is told. */
+      day: day.nullable(),
+      slot: slot.nullable(),
+      /** The last day a flexible booking waiting for its day will be done by; null on any other. */
+      doneBy: day.nullable(),
       /** Booked as Priority with no day picked: `day` is the one held for it, inside its promise. */
       priority: z.boolean(),
       /** Null on an instant booking no handyman holds. */
@@ -210,8 +249,9 @@ export type QuotePicksView = z.infer<typeof QuotePicksView>;
  * Book Handy's price as the first available handyman. The customer's quote page abilities stay: the
  * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
  * (`tier`, with `days` for one that offers up to some days) is priced and taken as on any checkout.
- * A day and a part of the day, or a tier. Priority names no day: one sent is refused, and the first
- * open one inside its promise is held.
+ * A day and a part of the day, or a tier. Priority and Relax ("Let us pick") name no day: one sent is
+ * refused. Priority holds the first open one inside its promise; Relax is the flexible booking, and
+ * `notDays` are the days she crossed out.
  */
 export const QuoteBookInstantRequest = z
   .strictObject({
@@ -220,6 +260,7 @@ export const QuoteBookInstantRequest = z
     paymentOption: z.enum(PAYMENT_OPTIONS),
     tier: z.enum(FLEX_TIERS).optional(),
     days: z.array(day).min(1).max(14).optional(),
+    notDays: z.array(day).max(14).optional(),
     declined: z.array(z.string().min(1).max(80)).max(50).optional(),
     /** The customer ticked the early-start request: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
@@ -234,6 +275,7 @@ export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
  * Why a booking from the price page was refused:
  *
  *   slot_unavailable     no eligible handyman can start it then: pick another day
+ *   no_day_left          a flexible booking: no eligible handyman is free on any day she left
  *   not_instant          the job has no price to book yet (guide range)
  *   already_accepted     it is already paid for
  *   payment_in_progress  a payment is already under way
@@ -241,6 +283,7 @@ export type QuoteBookInstantRequest = z.infer<typeof QuoteBookInstantRequest>;
  */
 export const PICKS_BOOK_REFUSALS = [
   'slot_unavailable',
+  'no_day_left',
   'not_instant',
   'already_accepted',
   'payment_in_progress',

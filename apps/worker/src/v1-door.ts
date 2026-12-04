@@ -116,12 +116,7 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
-import {
-  approveOrEditQuote,
-  loadQuoteVersion,
-  recordQuoteOpened,
-  setQuotingSetting,
-} from '@handy-os/quoting';
+import { loadQuoteVersion, recordQuoteOpened, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -1699,12 +1694,6 @@ export function createV1Door(
       });
     });
     await prepareDraft(play.jobId!);
-    await approveOrEditQuote(
-      db,
-      business,
-      { versionId: play.versionId!, byPartyId: business.parties.contractor },
-      now(),
-    );
     await withBusiness(db, business, async (scope) => {
       for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
         await setStandingDay(

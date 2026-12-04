@@ -1,16 +1,17 @@
 /**
  * The page once the instant price is paid for and no handyman holds the job yet, in the dark booked
  * screen: the tick, what she paid, the day she booked (or Priority's 48 hours), the handyman
- * confirming it within two hours, and what happens next. It names no handyman until one has taken
- * the job.
+ * confirming it within two hours, and what happens next. Booked with Let us pick, it shows the last
+ * day it will be done by and no day. It names no handyman until one has taken the job.
  *
  * Paid before the address (the founder's decision of 23 Nov 2026): it asks where we are coming
  * first thing, and no handyman can take the job until she has said. Beneath, her portal.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import { FLEXIBLE_DAY_NOTICE_HOURS, type QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check, MessageCircle } from 'lucide-react';
 import type { QuoteClient } from '../api';
+import { longDay } from '../express/choice';
 import type { Track } from '../express/track';
 import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
 import { Portal, Where } from '../portal/Portal';
@@ -41,9 +42,12 @@ export function PicksBooked({
   const paid = view.booking?.paidPence ?? 0;
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
-  const day = bookingLabel([booked.day], booked.slot);
-  // Priority was sold as its 48 hours, with no day picked.
-  const when = booked.priority ? 'Done within 48 hours' : day;
+  const day = booked.day && booked.slot ? bookingLabel([booked.day], booked.slot) : null;
+  // Let us pick was sold as its last day, and Priority as its 48 hours, with no day picked.
+  const undated = day === null && booked.doneBy !== null;
+  const when = booked.priority
+    ? 'Done within 48 hours'
+    : (day ?? (booked.doneBy ? `Done by ${longDay(booked.doneBy)}` : 'Your visit'));
   const queries = useQueryClient();
   const needsAddress = Boolean(view.visitAddress && !view.visitAddress.address);
   return (
@@ -102,6 +106,15 @@ export function PicksBooked({
                 </span>
               </li>
             )}
+            {undated && (
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>We tell you the day</b>
+                  <span>At least {FLEXIBLE_DAY_NOTICE_HOURS} hours before, by message and on this link.</span>
+                </span>
+              </li>
+            )}
             {checkFirst && !handyman && (
               <li>
                 <span className="ex-step-mark" aria-hidden="true" />
@@ -111,19 +124,21 @@ export function PicksBooked({
                 </span>
               </li>
             )}
-            <li>
-              <span className="ex-step-mark" data-done={handyman ? 'true' : undefined} aria-hidden="true">
-                {handyman && <Check size={15} strokeWidth={3.2} />}
-              </span>
-              <span>
-                <b>{handyman ? `${handyman} confirmed for ${day}` : 'We confirm your handyman'}</b>
-                <span>
-                  {handyman
-                    ? 'Move it free up to 24 hours before.'
-                    : 'Within 2 hours, by message and on this link.'}
+            {!undated && (
+              <li>
+                <span className="ex-step-mark" data-done={handyman ? 'true' : undefined} aria-hidden="true">
+                  {handyman && <Check size={15} strokeWidth={3.2} />}
                 </span>
-              </span>
-            </li>
+                <span>
+                  <b>{handyman ? `${handyman} confirmed for ${day}` : 'We confirm your handyman'}</b>
+                  <span>
+                    {handyman
+                      ? 'Move it free up to 24 hours before.'
+                      : 'Within 2 hours, by message and on this link.'}
+                  </span>
+                </span>
+              </li>
+            )}
             <li>
               <span className="ex-step-mark" aria-hidden="true" />
               <span>

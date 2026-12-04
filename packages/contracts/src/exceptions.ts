@@ -507,8 +507,8 @@ export type ExceptionContext<K extends ExceptionKind = ExceptionKind> = z.infer<
 
 /**
  * How long a draft quote may stand unsent before the desk puts it to Ben (`quote_not_sent`). A draft
- * is normally sent as it is written; this leaves one that waits on a handyman or on the customer's
- * answers time to move.
+ * is normally sent as it is written; this leaves one that waits on the customer's answers time to
+ * move.
  */
 export const QUOTE_UNSENT_AFTER_HOURS = 48;
 

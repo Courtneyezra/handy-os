@@ -402,6 +402,36 @@ describe('the business’s example work', () => {
     ]).toHaveLength(marks);
   });
 
+  // The founder's approved preview: "£2M public liability · underwritten by AXA" under the price and
+  // "£2M public liability, underwritten by AXA." on the cover card. The trust is the live site's: a
+  // recorded policy and no insured line.
+  it('names the policy’s cover on the pill and card when the business set no insured line', async () => {
+    show(
+      expressView({
+        trust: {
+          insurance: {
+            insurer: 'AXA',
+            validFrom: '2026-01-04',
+            validUntil: '2027-12-04',
+            limits: ['£2M public liability'],
+          },
+        },
+      }),
+    );
+    await ready();
+    const price = screen.getByRole('region', { name: 'Your price' });
+    expect(within(price).getByText('· underwritten by AXA').parentElement).toHaveTextContent(
+      /^£2M public liability · underwritten by AXA$/,
+    );
+    expect(screen.getByText('You’re covered').parentElement).toHaveTextContent(
+      /^You’re covered£2M public liability, underwritten by AXA\.$/,
+    );
+    // The guarantee section's cover uses the same words, and says the limit once.
+    const details = screen.getByRole('region', { name: 'Insurance details' });
+    expect(details).toHaveTextContent('£2M public liability, underwritten by AXA');
+    expect(details.textContent?.match(/£2M public liability/g)).toHaveLength(1);
+  });
+
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
     show();
     await ready();

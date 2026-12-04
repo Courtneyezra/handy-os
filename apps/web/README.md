@@ -1,7 +1,7 @@
 # @handy-os/web
 
 The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
-the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
+the handyman answers offers and works his day, and the customer has the quote page, the
 tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
@@ -29,107 +29,35 @@ tracker and the web form:
   hand-back sheet and the materials at cost): while his time to hand a booked job back runs, the
   control says Hand it back, names the time and carries no penalty; after it, or on a claimed job, it
   is Drop this job with its warning. A sheet left open past the time sends nothing until he has seen
-  the warning.
+  the warning. A flexible job up for grabs is a **Pick your day** card: the days that fit as chips,
+  the best chosen first, and a button that takes it for that day
+  ([the job card's test](src/screens/feed/JobCard.test.tsx)).
 - **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
   after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
-- **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
-  check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
-  and finished work. Approved current quotes appear **With the customer** only after a recorded outbound
-  send, even while the job remains in scoping. Held changes and approved quotes whose link has not
-  been sent appear **With Handy**, open quote review, and do not count as needing the handyman.
-  The glance line combines the open-offer and quote-check count with a job booked today, when present,
-  even when nothing needs his response. Today uses actual booked days in UK time, including later days
-  of a multi-day booking without treating gaps as booked days, and the later visit extra work was
-  given. Booked cards are ordered by the visit they show (today's, else the next one ahead) and show
-  its date badge, arrival slot and area; missing booking times say they are to be confirmed.
-  Other cards show a customer-photo thumbnail when readable.
-  A quote to check is a yellow-edged card, **Your quote to {customer} is drafted**, with the job, how
-  many jobs it has, the area and what he would earn; it opens the quote check, and a confirmed send
-  returns him here (`HandymanWork.test.tsx`).
+- **The handyman's work** (`/work`), for a phone. Two tabs: **Booked** (booked jobs, done work
+  being checked before payment, and finished work), where he lands, and **Waiting** (jobs with the
+  customer, and quotes with Handy). He neither prices nor approves a quote. Approved current quotes
+  appear **With the customer** only after a recorded outbound send, even while the job remains in
+  scoping. A quote still being priced, a held change and an approved quote whose link has not been
+  sent appear **With Handy**, and open the job page (`HandymanWork.test.tsx`).
+  The glance line names a job booked today, when there is one. Today uses actual booked days in UK
+  time, including later days of a multi-day booking without treating gaps as booked days, and the
+  later visit extra work was given. Booked cards are ordered by the visit they show (today's, else
+  the next one ahead) and show its date badge, arrival slot and area; missing booking times say they
+  are to be confirmed. Other cards show a customer-photo thumbnail when readable.
   Offer cards show his pay and the priced quote's on-site time (including allowances, falling back
   to the job estimate when no priced time is available), the customer's timeframe when known,
   and the time left in words (or when the paused clock resumes). Assigned cards identify returned
   material costs separately; customer-waiting and booked cards show approved pay when available,
   and booked, verifying and finished cards show owed and paid amounts. No customer price or drive-time
-  estimate is shown on Work cards. Other cards open the **job page**
-  (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
-  quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
-  available. Acceptance succeeds before the success animation and transition to quote check.
-  The offer leads with a glance card: guide pay, the same on-site time used on the Work card,
-  pay per hour on site rounded to the nearest pound, the clock, area and distance, the best suggested
-  day with its route reason, and the customer’s timeframe when known. An offer beyond his usual
-  radius says how far past it the job is. Customer media and task titles follow; task rows show no
-  separate time estimates. Ben’s call summary, draft time and materials, and suggested days with route
-  reasons follow when available; these days do not book the job. Accept stays docked at the bottom.
-  Decline opens an optional reason choice (Too far, Busy that day, Not my trade, Pay too low),
-  with actions to decline without a reason or keep the offer. For how reasons are recorded and used,
-  see [the offer-chain rules](../../packages/orchestration/README.md#the-rules-and-what-proves-each).
-  A refused answer explains whether the job was taken, the offer expired or it closed. Accept plays the
-  2.6-second confirmation before the existing quote check on the same job route.
-  On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
-  unit cost and line total when the quantity is known; materials without a cost have no money figure.
-  The quote check is one screen: the job's photos on top (whole-photo framing over blurred fill,
-  full screen on request; job media, with no line association), the job title and who and where,
-  the lines as a plain list, and a tape measure under them. Back is top left; Conversation, Call
-  and a quiet **More** (send back with a note, or need to see it first) are top right. There is no
-  photo control: with no customer photo or video he can open, the media area says he is quoting
-  from the description, and he asks by message or call. He sets each line's time by dragging the
-  tape (quarter hours to four hours, then half days; arrow keys step it). Every line he can time
-  starts blind, with no time and no range; once he lets go, the usual range shows on the tape and
-  on the line's small rail, the tape resists dragging away from the usual time, and the next unset
-  line comes up. A time outside the range and at least an hour (or half the usual time) from it asks
-  **What's different?** from six icons; the answer is sent as a closed-list reason on the decision
-  and recorded on the time-change event, and **Usual** puts the line back. Each row's basket opens
-  the line's sheet: materials first, then assumptions, what we'll do, not included, and passing the
-  line to Ben. A line with no estimate has no tape and goes to Ben. When every line has a time,
-  **You earn** (his pay from the server preview, the only money on the screen) and **Send quote**
-  appear; that opens **Before it goes** (the ticks below, the customer's version and the welcome
-  gift state, not included) whose button, **Send to {her first name}** or **Send to Ben** when any
-  line is Ben's or the preview says so, is the only thing that sends. Times are kept on the device
-  per identity and version until it goes. With no photos he ticks every assumption, or the line
-  itself where it states none, before that button is active; the ticks are not saved. Animations
-  are short and stop when the device asks for reduced motion. The edit limits and read-only rates
-  are owned by [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope). Proved
-  by `QuoteApproval.test.tsx` and the iPhone journeys. An either-or option is a line under the one it
-  would replace, named "Or: …", which he times, ticks and passes to Ben like any other; a one-line
-  note says the pay shown leaves it out, and its sheets and the line pickers name it the same way.
-  On quote check, returned receipt costs appear wherever materials
-  are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
-  material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
-  the job is booked) and the price it shows; the line reads "price photo · receipt owed", and Ben's
-  receipt card says the receipt is still owed. The receipt bought on the day still goes on the job sheet. Changes outside his steps go to Ben first. If an edited
-  draft's pay preview fails, current
-  pay is shown as unavailable and not final. Unfinished edits, verdicts and
-  review position persist in local storage on this device, scoped to business, authenticated contractor,
-  job and quote version. They restore only while the quote is editable; confirmed decisions clear
-  the saved review, and becoming noneditable clears rendered edits even without a version change.
-  These local checks make no commercial changes until the existing decision command succeeds.
-  **Other fix** and an assumption he says is wrong open **What's wrong?**: the reason (wrong fix, missing work, an assumption, something else), the
-  line or the whole quote, and his note. **Send back for a redraft** keeps the note on the draft and
-  queues the quote agent's redraft (PRD requirement 14); until the redraft stands the draft is locked
-  and says so, and the screen reads the quote again every few seconds. The redraft says which version
-  it came from and marks the lines it added or changed. Lines and their wording change only this way.
-  The draft's open questions, with how much each could move the quote, are one tap from a banner and
-  listed on the review page; a line the draft was unsure or only fairly sure of says so on its card.
-  On a short phone the line scrolls rather than clip the card, so every assumption can be read.
-  From **What's wrong?**, **I need to see it first** asks why (how big the job is, how to get at it,
-  measuring, possibly structural or unsafe, something else) and the line or the whole job, and
-  **Tell Ben** puts a `visit_needed` card on Ben's queue. The draft shows a waiting banner and locks
-  the handyman's review controls, refreshing until the hold clears. Ben's card shows the reason and
-  affected line (or the whole job), suggests arranging a visit or asking for a quote or photos, and
-  asks him to mark it done with his decision. The
-  [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns the visit hold rules.
-  Send locks controls while pending and animates only after a successful decision. Held, sent,
-  approved-but-unsent and unconfirmed outcomes have distinct messages; an unconfirmed outcome can
-  reload actual quote status. Confirmed send returns to Work. Reduced motion skips the animation.
-  The immersive review hides bottom tabs; its conversation modal returns to the same draft.
-  The job sheet shows returned intake assumptions and exclusions under
-  **Check before sending**, grouped by scope line. Lines without either are omitted; when no
-  notes are returned, the section is hidden. These are notes to verify, with no recorded acknowledgement.
-  The quote-check header shows the customer from the job visit or thread and the area when known,
-  with call and conversation controls. Call uses the existing assigned-handyman route.
-  Offer photos swipe full width and open into a larger viewer. Customer videos on the job
-  sheet open from thumbnails into a larger viewer.
+  estimate is shown on Work cards. Cards open the **job page**
+  (`/jobs/:jobId`), the job sheet. Offer photos swipe full width and open into a larger viewer.
+  Customer videos on the job sheet open from thumbnails into a larger viewer. On the job sheet,
+  returned material costs appear as a unit cost and line total when the quantity is known; materials
+  without a cost have no money figure. The sheet shows returned intake assumptions and exclusions
+  under **Check before sending**, grouped by scope line. Lines without either are omitted; when no
+  notes are returned, the section is hidden. These are notes to verify, with no recorded
+  acknowledgement.
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through his masked number (see the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)) and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
@@ -144,10 +72,9 @@ tracker and the web form:
   assignment, and the job is still open. Pending sends and opening the conversation do not clear
   that hint. Everything else
   follows by newest message. There are no per-handyman read receipts, so no unread badge.
-  The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
+  The Messages tab counts conversations needing a reply; the Work tab counts open offers.
   Missing or failed data and zero counts have no badges. Team conversations and held-message previews
-  stay hidden until their backend exists. A customer whose draft quote is waiting for him carries
-  **Open quote** under her row, which opens the same quote check (`HandymanMessages.test.tsx`).
+  stay hidden until their backend exists.
 - **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread under the [comms contact rules](../../packages/comms/README.md#masked-numbers-wp6),
   with quick messages and visible labels for unsupported customer attachments. Messages and
   job event rows appear together in time order. Existing event records show customer photos and
@@ -176,7 +103,8 @@ tracker and the web form:
   ask Ben.
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
-  never closes by tap. My pay sits under the diary.
+  never closes by tap, unless the job is flexible: closing that half asks first, and **Shut it and
+  move the job** saves it. My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
@@ -200,7 +128,9 @@ tracker and the web form:
   held because she has more than one live job and it names none, or asks to book again while her desk
   file is open on work still going (`which_job`), shows her words and the jobs on its card.
   When the desk has asked which job, the card waits up to 24 hours from the held message
-  for her answer before appearing here; an escalated message appears immediately.
+  for her answer before appearing here; an escalated message appears immediately, as does one
+  that needs a scope review, including one Ben has already put on a job whose change was read
+  afterwards, since it closes quotes until he deals with it.
   Ben puts it on one still live from there, or enters **How you settled it** and marks it
   **Done, I have answered her** after answering it himself. Closing an unassigned message leaves
   it on no job. Routing a material message leaves a review for its current human owner;
@@ -272,9 +202,12 @@ tracker and the web form:
   moves the work through the `booking.day_move` queue. **Change nothing** cancels the change. A
   handyman's own change that would close a day, or the half held, for a job nobody has claimed
   (paid, or still being paid for) is not saved: the panel lists that job as not theirs yet, says to
-  ask Ben and offers only **Change nothing**. Ben's panel keeps every choice and says what happens to
-  such a job instead: its day passes to another handyman who can take it, or Ben has it as paid with
-  no date.
+  ask Ben and offers only **Change nothing**. A paid flexible job nobody has picked is the exception
+  (`movable`): the panel says Handy moves the job to another day or handyman and offers **Shut it and
+  move the job** or **Change nothing**. Where that change also shuts booked work, it offers **Keep my
+  booked work** or **Ask the customer to pick a day** for that work, and says the held job moves
+  either way. Ben's panel keeps every choice and says what happens to such a job instead: its day, or
+  a flexible job's held place, moves where it can, or Ben has it as paid with no date.
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
   them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
   the days that are on, as they stand, in the name of whoever presses it. A day typed in by date
@@ -338,7 +271,7 @@ tracker and the web form:
   The parity checklist, the screenshot pairs and every unavoidable difference are in
   [the port record](../../docs/quote-page-port/README.md).
   - The page does not ask the customer for photos. A quote priced before any photo or video arrived
-    reads as any other; the handyman checks its assumptions before he sends it.
+    reads as any other.
   - In this arm a first visit opens with the loading animation, then an eligible welcome gift offer
     before the quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.
@@ -410,7 +343,8 @@ tracker and the web form:
   month against the one before. The week's funnel, and the same one for each channel, runs Enquiries,
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
   it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
-  there, is listed there; paying it stays with the provider.
+  there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
+  booked with Let us pick and the days handymen picked.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
@@ -426,24 +360,25 @@ The page decides nothing about money. Every amount on it is one the API answered
 holds the total, the deposit, the balance and the checkout request identical under every
 presentation and variation.
 
-| What                          | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Loading                       | The Handy mark waving in a turning ring over the outline of the quote, which builds line by line (`Skeleton.tsx`). Nothing is written on the screen; a screen reader is told the quote is opening. It leaves the moment the quote and the customer-picks read (`usePicks`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash), and the quote then fades in. It never stays for a set time. With reduced motion nothing moves and the outline is drawn whole                                                                                                                                                                                                                                                                                            |
-| Job detail                    | The job list sits straight under the insurance badge, which sits under the price. Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the 12-month guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                          |
-| Defaults                      | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                                 |
-| Welcome gift card             | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Sticky bar                    | `ExpressBar.tsx`: what is paid today, the day, **Change**, and the one yellow Book button, for every customer whether or not the phone has a wallet. Book opens Review and pay (a repair is not an impulse buy). Under the price, the cards and wallets taken are shown as acceptance marks, never as buttons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Change                        | The bar grows over the dimmed quote: Priority (booked only with the ticked `EARLY_START_REQUEST`; at the instant price it names no day: the row below), a calendar of whole weeks with the API's price on each day and nearby days in green (up to the tier's number may be offered), morning or afternoon for an exact day, "let us pick", the priced add-ons the API offers, and deposit or pay in full                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Wallet                        | `wallet.ts` is the seam and `stripeWallet.ts` is Stripe's Express Checkout Element behind it, loaded only when the API offers a wallet (`express.wallet`): Apple Pay and Google Pay, cards only. Its button is on Review and pay, above the card. It charges exactly what the sheet shows: the sheet opens on rows the page already holds, the API holds the date and creates the payment from the choice captured when the sheet opened, and the page refuses to confirm an amount different from the sheet's. The wallet asks for no address: its visit-day options (`walletSheet.ts`) need its shipping address, so they are off whatever `walletVisitDays` says. Priority is never offered there as another visit, and a Priority with no day picked shows the wallet's button only once its early-start request is ticked |
-| Priority at the instant price | While the API gives `instant.priority` and the page's quote has a Priority tier to price it by, the grown bar has one **Priority · within 48 hours** row with its price and no day to pick. The bar and Review and pay read "Within 48 hours", Book waits for the `EARLY_START_REQUEST` tick, and the booking sends the tier alone. When the offer goes (the jobs kept leave no place inside it), the choice returns to the page's own default. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                               |
-| Card path                     | `ReviewSheet.tsx`, Review and pay, for everyone. It slides up while the page behind shrinks and dims (`sheetMotion.ts`, `express.css`); its ×, Escape, Change or a tap on the page showing above it closes it, the same way back. On it: the visit, the jobs, the price read back row by row, deposit or in full; then the wallet's button where the phone has one, and the hosted card page the app has always used. No address is asked before payment (the founder's decision of 23 Nov 2026); a job with no postcode from scoping is refused `postcode_required`                                                                                                                                                                                                                                                           |
-| Booked                        | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`. While payment is awaited it says it is confirming, and says so plainly after two minutes. An instant price paid for and not yet taken by a handyman shows `picks/PicksBooked.tsx`: the day booked (or Priority's 48 hours) and that the handyman is confirmed within 2 hours. Once booked, both ask "Where are we coming?" first thing while the job has no full address (`visitAddress.address` null; `AddressForm.tsx`: line 1, optional line 2, town, full postcode filled in from scoping, and one optional box for parking, access or pets)                                                                                                    |
-| Portal                        | `portal/Portal.tsx`, her paid link as her portal, in the quote page's dark design: her booking at a glance, where we're coming with her notes (editable until he sets off, `visitAddress.editable`), moving the day (the page's own date picker), adding photos or videos for the handyman (`uploadMedia`), messaging the team, and cancelling on the terms shown before she confirms (`cancellation`)                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Presentation                  | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Customer picks                | An instant price is the same page as any quote: its price, the day strip over the eligible handymen's days, the bar and Review and pay, with no card about who or what priced it and no handyman named. It books through the picks route (`picks/usePicks.ts`). A job kept to a guide shows the range once, with nothing to book                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| A/B tests                     | `QuoteRouter.tsx` reads `express.variation`: the Express page or the page that was live before it, a day chosen on arrival or one the customer must pick, the dark bar or the light one, the gift card or no gift. Every test defaults to the baseline; the [API guide](../api/README.md#the-express-pages-server-side) says how a link is assigned                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Interactions                  | `track.ts` reports what the customer does (the handover's section 6) to the API's own record and nowhere else: no vendor script and no cookie. It also reports each step from Book to payment, on every page a quote link can show, and the failures the API cannot see (no answer, or one not the API's). A report is never awaited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Colours and motion            | `express.css` takes every colour from the `@handy-os/ui` tokens. Under `prefers-reduced-motion` nothing shimmers, sweeps, pulses or slides, and Review and pay fades in and out briefly                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| What                             | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Loading                          | The Handy mark waving in a turning ring over the outline of the quote, which builds line by line (`Skeleton.tsx`). Nothing is written on the screen; a screen reader is told the quote is opening. It leaves the moment the quote and the customer-picks read (`usePicks`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash), and the quote then fades in. It never stays for a set time. With reduced motion nothing moves and the outline is drawn whole                                                                                                                                                                                                                                                                                            |
+| Job detail                       | The job list sits straight under the insurance badge, which sits under the price. Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the 12-month guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                          |
+| Defaults                         | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                                 |
+| Welcome gift card                | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Sticky bar                       | `ExpressBar.tsx`: what is paid today, the day, **Change**, and the one yellow Book button, for every customer whether or not the phone has a wallet. Book opens Review and pay (a repair is not an impulse buy). Under the price, the cards and wallets taken are shown as acceptance marks, never as buttons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Change                           | The bar grows over the dimmed quote: Priority (booked only with the ticked `EARLY_START_REQUEST`; at the instant price it names no day: the row below), a calendar of whole weeks with the API's price on each day and nearby days in green (up to the tier's number may be offered), morning or afternoon for an exact day, "let us pick", the priced add-ons the API offers, and deposit or pay in full                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Wallet                           | `wallet.ts` is the seam and `stripeWallet.ts` is Stripe's Express Checkout Element behind it, loaded only when the API offers a wallet (`express.wallet`): Apple Pay and Google Pay, cards only. Its button is on Review and pay, above the card. It charges exactly what the sheet shows: the sheet opens on rows the page already holds, the API holds the date and creates the payment from the choice captured when the sheet opened, and the page refuses to confirm an amount different from the sheet's. The wallet asks for no address: its visit-day options (`walletSheet.ts`) need its shipping address, so they are off whatever `walletVisitDays` says. Priority is never offered there as another visit, and a Priority with no day picked shows the wallet's button only once its early-start request is ticked |
+| Priority at the instant price    | While the API gives `instant.priority` and the page's quote has a Priority tier to price it by, the grown bar has one **Priority · within 48 hours** row with its price and no day to pick. The bar and Review and pay read "Within 48 hours", Book waits for the `EARLY_START_REQUEST` tick, and the booking sends the tier alone. When the offer goes (the jobs kept leave no place inside it), the choice returns to the page's own default. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                               |
+| Let us pick at the instant price | While the API gives `instant.flexible` and the page's quote has a Relax tier, the grown bar has one **Let us pick** row with its price and last day, in place of the tier's own. Chosen, it lists the days to cross out, leaving at least one, and the booking sends the tier with those days. Paid, `picks/PicksBooked.tsx` says the last day and that the day follows at least 48 hours before. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                                                                             |
+| Card path                        | `ReviewSheet.tsx`, Review and pay, for everyone. It slides up while the page behind shrinks and dims (`sheetMotion.ts`, `express.css`); its ×, Escape, Change or a tap on the page showing above it closes it, the same way back. On it: the visit, the jobs, the price read back row by row, deposit or in full; then the wallet's button where the phone has one, and the hosted card page the app has always used. No address is asked before payment (the founder's decision of 23 Nov 2026); a job with no postcode from scoping is refused `postcode_required`                                                                                                                                                                                                                                                           |
+| Booked                           | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`. While payment is awaited it says it is confirming, and says so plainly after two minutes. An instant price paid for and not yet taken by a handyman shows `picks/PicksBooked.tsx`: the day booked (or Priority's 48 hours) and that the handyman is confirmed within 2 hours. Once booked, both ask "Where are we coming?" first thing while the job has no full address (`visitAddress.address` null; `AddressForm.tsx`: line 1, optional line 2, town, full postcode filled in from scoping, and one optional box for parking, access or pets)                                                                                                    |
+| Portal                           | `portal/Portal.tsx`, her paid link as her portal, in the quote page's dark design: her booking at a glance, where we're coming with her notes (editable until he sets off, `visitAddress.editable`), moving the day (the page's own date picker), adding photos or videos for the handyman (`uploadMedia`), messaging the team, and cancelling on the terms shown before she confirms (`cancellation`)                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Presentation                     | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Customer picks                   | An instant price is the same page as any quote: its price, the day strip over the eligible handymen's days, the bar and Review and pay, with no card about who or what priced it and no handyman named. It books through the picks route (`picks/usePicks.ts`). A job kept to a guide shows the range once, with nothing to book                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| A/B tests                        | `QuoteRouter.tsx` reads `express.variation`: the Express page or the page that was live before it, a day chosen on arrival or one the customer must pick, the dark bar or the light one, the gift card or no gift. Every test defaults to the baseline; the [API guide](../api/README.md#the-express-pages-server-side) says how a link is assigned                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Interactions                     | `track.ts` reports what the customer does (the handover's section 6) to the API's own record and nowhere else: no vendor script and no cookie. It also reports each step from Book to payment, on every page a quote link can show, and the failures the API cannot see (no answer, or one not the API's). A report is never awaited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Colours and motion               | `express.css` takes every colour from the `@handy-os/ui` tokens. Under `prefers-reduced-motion` nothing shimmers, sweeps, pulses or slides, and Review and pay fades in and out briefly                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 After an uncertain wallet confirmation failure, the page asks the API to cancel once and reads the
 quote again, polling for up to two minutes. The latest successful read determines the message:
@@ -601,8 +536,8 @@ them.
 
 - **Matching**: the offer screen answers through `offerRespond`. The exceptions queue's `unassigned`
   items already read the offer chain.
-- **Pricing**: draft quotes feed the quotes-to-check group and the job page's quote check. The
-  pricing and approval rules belong to [the quoting package](../../packages/quoting/README.md).
+- **Pricing**: only Handy's AI or Ben prices a quote. The pricing and approval rules belong to
+  [the quoting package](../../packages/quoting/README.md).
 - **Exceptions**: a lane puts a card on Ben's queue by raising it (`raiseException` in
   `@handy-os/desk`); the screen reads the open rows and needs no change for a new one.
 - **Scoping**: `jobs.scope` is read for `summary` and `materials` (`readScope` in `apps/api`). Replace
@@ -691,4 +626,4 @@ reasons no longer retained are labelled explicitly. Raw model prompts and tool i
 of this view; synthetic execution evidence belongs in the [journey inspector](../../tools/bench/README.md).
 `ConversationWhy.test.tsx` and the API's `ops/threads.test.ts` cover the projection and access boundary.
 
-Work acts as Home for quote check; the new Handy OS shell is later work.
+Work acts as the handyman's home; the new Handy OS shell is later work.

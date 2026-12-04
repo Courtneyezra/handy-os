@@ -109,9 +109,9 @@ export interface LeadQuoteRef {
    */
   change?: 'unchanged' | 'updated' | 'confirm';
   /**
-   * A revision of her quote, for a change she asked for, waits for her handyman to approve it (the
-   * captain, 30 Nov 2026). Her link stays open for the quote as it was, and the revised quote's link
-   * is sent to her here once he has approved it, so it may be said to be coming.
+   * A revision of her quote, for a change she asked for, waits for a person's check (one left from
+   * when handymen priced). Her link stays open for the quote as it was, and the revised quote's link
+   * is sent to her here once it passes, so it may be said to be coming.
    */
   revising?: boolean;
 }
@@ -272,8 +272,8 @@ export interface QuoteSummary {
 
 /**
  * The quote page as the customer sees it. `instant`: Handy's fixed price, booked now from the first day
- * it offers (`firstDay`), and with no day at all, none to book online; its one date option
- * is Priority, a faster Handy's price, while the page offers it. `guide`: Handy's
+ * it offers (`firstDay`), and with no day at all, none to book online; its date options are
+ * Priority, a faster Handy's price, and `relax`, the page's Let us pick, each while the page offers it. `guide`: Handy's
  * guide range, with nothing to book. `full`: the quote page with its own dates,
  * and the date options it offers (`dateOptions`, the tiers in `FLEX_TIERS`: Flex and Relax only
  * where the quote carries them).

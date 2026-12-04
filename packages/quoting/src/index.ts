@@ -9,8 +9,8 @@
  *   runEstimate              the estimator: it measures, and its belt refuses a price
  *   priceEstimate            an estimate, priced by the engine
  *   draftQuoteFromIntake     scoped job -> estimate -> engine -> the draft quote
- *   approveOrEditQuote       the assigned handyman approves, or changes time, materials and lines;
- *                            the engine recalculates; outside the envelope it is held for the operator
+ *   approveOrEditQuote       the operator approves, or changes time, materials and lines; the engine
+ *                            recalculates. The assigned handyman only adds extra work found on site
  *   decideHeldQuote          the operator approves or declines what was held
  *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
  *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
@@ -165,7 +165,6 @@ export {
   startManualQuote,
   ManualQuoteConflictError,
   JobNotFoundError,
-  previewQuoteEdit,
   PRICING_ENGINE,
   QuoteAlreadyAcceptedError,
   QuoteEditRejectedError,
@@ -187,7 +186,6 @@ export {
   type OfferedDecision,
   type OfferedDecisionInput,
   type QuoteDecision,
-  type QuoteEditPreview,
   type ImportedQuote,
   type ImportedQuoteLine,
   type ReissuedQuote,
@@ -334,7 +332,7 @@ export {
   draftAgentQuote,
   sameCharge,
   repriceableVersion,
-  revisableVersion,
+  waitingRevision,
   withdrawRevision,
   storedAgentDraft,
   decideQuoteLines,
@@ -349,10 +347,6 @@ export {
   renewQuoteFlexDays,
   retainQuoteFlexDays,
   QUOTE_AGENT,
-  recordQuoteClarification,
-  sendQuoteBack,
-  flagVisitNeeded,
-  type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,
 } from './price-writer';
@@ -386,6 +380,13 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
+export {
+  chargeQuoteChoice,
+  DayUnpricedError,
+  TierUnavailableError,
+  type ChargedChoice,
+} from './choice-charge';
+export { flexibleSaleAllowed } from './flexible-sale';
 export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,

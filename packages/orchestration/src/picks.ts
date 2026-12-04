@@ -14,6 +14,14 @@
  *                 (`picks.unclaimed`). A checkout that closes unpaid cancels its claim and frees
  *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
  *                 paid with no date (`paid_without_date`), and nothing goes up to claim.
+ *   FLEXIBLE      ("Let us pick") a booking at a lower price with no day picked, done by a date she
+ *                 is told. One eligible diary holds a place `FLEXIBLE_HELD_FROM_DAYS` or more days
+ *                 out, the least driving first (`./flexible`). Paying puts the job up for grabs at
+ *                 once: an eligible handyman takes it by picking his day, `FLEXIBLE_DAY_NOTICE_HOURS`
+ *                 or more away, one he had closed opening with it, and the held place is released.
+ *                 If nobody has `FLEXIBLE_BOOK_HOLDER_DAYS` before the held day (`picks.flex_due`),
+ *                 the holder is booked for it with his time to hand it back. From the day it has,
+ *                 it is an ordinary booked job: a drop reposts it on that day.
  *   DROPS         a job handed back in his time goes back up with no bar. Otherwise a job given back
  *                 inside 48 hours of its start bars him from claiming for a week; it goes back up
  *                 as urgent and Ben is alerted.
@@ -39,6 +47,9 @@ import { randomUUID } from 'node:crypto';
 import {
   CLAIM_DROP_BAR_DAYS,
   CLAIM_DROP_BAR_WITHIN_HOURS,
+  FLEXIBLE_BOOK_HOLDER_DAYS,
+  FLEXIBLE_DAY_NOTICE_HOURS,
+  FLEXIBLE_HELD_FROM_DAYS,
   greetingFirstName,
   isUuid,
   JOB_UNCLAIMED_ALERT_MINUTES,
@@ -60,6 +71,7 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import {
+  flexibleSaleAllowed,
   flexOptionsOf,
   guideRangeOf,
   instantFastTrackPrice,
@@ -90,6 +102,7 @@ import {
   MULTI_DAY_SLACK_DAYS,
   requestBookingMove,
   releaseBooking,
+  setTypedDay,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
@@ -99,6 +112,7 @@ import {
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
+import { daysFrom, flexibleDays, flexibleThrough, pickableDays } from './flexible';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
 
@@ -132,7 +146,7 @@ export class PicksRefusal extends Error {
 
 /** A customer's booking refused with a word the page says. */
 export class PicksBookRefusal extends Error {
-  constructor(readonly refusal: 'slot_unavailable' | 'not_instant' | 'already_accepted') {
+  constructor(readonly refusal: 'slot_unavailable' | 'no_day_left' | 'not_instant' | 'already_accepted') {
     super(`picks booking refused: ${refusal}`);
     this.name = 'PicksBookRefusal';
   }
@@ -501,6 +515,34 @@ export async function instantPagePriority(
 }
 
 /**
+ * What Handy's price's page may offer as a flexible booking now: its last day, and the days she may
+ * cross out. Null when the quote does not sell it on these lines (`flexibleSaleAllowed`) or no
+ * eligible handyman has a place to hold.
+ */
+export async function instantPageFlexible(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  /** The keys of the lines she keeps; every line not declined when not given. */
+  accepted: readonly string[] | null,
+  now: Date,
+): Promise<{ through: string; days: string[] } | null> {
+  const keys = accepted ?? version.lines.filter((l) => l.status !== 'declined').map((l) => l.lineKey);
+  if (!(await flexibleSaleAllowed(scope, version, keys))) return null;
+  const kept = version.lines.filter((line) => keys.includes(line.lineKey));
+  const minutes = Math.max(await diaryMinutes(scope, onSiteMinutes(kept), kept), 1);
+  const through = await flexibleThrough(scope, jobId, now);
+  const places = await flexiblePlaces(
+    scope,
+    { jobId, minutes, flexThrough: through, excludedDays: null },
+    await eligibleHandymen(scope, jobId, now),
+    now,
+  );
+  if (!places.length) return null;
+  return { through, days: daysFrom(addDays(ukDay(now), FLEXIBLE_DAY_NOTICE_HOURS / 24), through) };
+}
+
+/**
  * When the instant price's page can start the job: the first day it offers to book; null when it
  * offers no day. The page's days are its calendar's: the eligible handymen's days for the lines she
  * keeps, kept to her window, and where the version carries date tiers, only the days Flex and Pick a
@@ -537,7 +579,7 @@ const paidHoldEnds = ({ day, minutes }: ClaimDay): Date =>
  * Hold a claim's day in the diary of one eligible handyman who can claim it, until `until`: those
  * free to claim now before any still barred, then the one already holding it, then the nearest.
  * Null, with nothing changed, when no such diary can take the day. `paid`: the days the job already
- * holds are sold, so its holder's lapsed week keeps them.
+ * holds are sold, so its holder's lapsed week keeps them. `only`: his diary and no other.
  */
 async function holdClaimDay(
   scope: BusinessScope,
@@ -546,13 +588,16 @@ async function holdClaimDay(
   until: Date,
   now: Date,
   paid = false,
+  only?: string,
 ) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
   const own = await loadJobBooking(scope, jobId);
   if (own?.status === 'confirmed') return null;
   const first = (h: PicksHandyman) => Number(h.partyId === own?.contractorPartyId);
-  const eligible = await eligibleHandymen(scope, jobId, now);
+  const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
+    (h) => only === undefined || h.partyId === only,
+  );
   const bars = new Map<string, Date | null>();
   for (const { partyId } of eligible) bars.set(partyId, await barredUntil(scope, partyId, now));
   const barred = (h: PicksHandyman) => Number(!!bars.get(h.partyId));
@@ -611,11 +656,78 @@ async function holdClaimDay(
   return null;
 }
 
+/** What a flexible claim's place is found from: the job, its work, and the days it may fall on. */
+type FlexTerms = Pick<ClaimRow, 'jobId' | 'minutes' | 'excludedDays'> & { flexThrough: string };
+
+/**
+ * The places the eligible handymen could hold a flexible job on, best first: from
+ * `FLEXIBLE_HELD_FROM_DAYS` after today up to its last day, past the days she crossed out.
+ * `soonest`: a paid job whose place is gone takes any day still far enough off to tell her.
+ */
+async function flexiblePlaces(
+  scope: BusinessScope,
+  terms: FlexTerms,
+  handymen: readonly PicksHandyman[],
+  now: Date,
+  soonest = false,
+) {
+  const own = await loadJobBooking(scope, terms.jobId);
+  const search = {
+    jobId: terms.jobId,
+    partyIds: handymen.map((h) => h.partyId),
+    minutes: terms.minutes,
+    through: terms.flexThrough,
+    excluded: terms.excludedDays ?? [],
+    ...(own?.status === 'held' ? { ignoreBookingId: own.id } : {}),
+  };
+  const from = (days: number) => ({ ...search, from: addDays(ukDay(now), days) });
+  const places = await flexibleDays(scope, from(FLEXIBLE_HELD_FROM_DAYS), now);
+  if (places.length || !soonest) return places;
+  return flexibleDays(scope, from(FLEXIBLE_DAY_NOTICE_HOURS / 24), now);
+}
+
+/**
+ * Hold a place for a flexible job in the best eligible diary that can take it, those free to claim
+ * before any still barred. The day and part of it, or null, with nothing changed, when none can.
+ */
+async function holdFlexiblePlace(
+  scope: BusinessScope,
+  terms: FlexTerms & Pick<ClaimRow, 'earlyStartRequest'>,
+  by: Actor,
+  until: (place: ClaimDay) => Date,
+  now: Date,
+  paid = false,
+): Promise<{ day: string; slot: DiarySlot } | null> {
+  const handymen = await eligibleHandymen(scope, terms.jobId, now);
+  // Locked in one order before any diary is read, so two bookings cannot wait on each other.
+  for (const partyId of handymen.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
+  const bars = new Map<string, Date | null>();
+  for (const { partyId } of handymen) bars.set(partyId, await barredUntil(scope, partyId, now));
+  const places = await flexiblePlaces(scope, terms, handymen, now, paid);
+  places.sort((a, b) => Number(!!bars.get(a.partyId)) - Number(!!bars.get(b.partyId)));
+  for (const { partyId, day, slot } of places) {
+    const place = {
+      jobId: terms.jobId,
+      day,
+      slot,
+      minutes: terms.minutes,
+      earlyStartRequest: terms.earlyStartRequest,
+    };
+    if (await holdClaimDay(scope, place, by, until(place), now, paid, partyId)) return { day, slot };
+  }
+  return null;
+}
+
+/** Whether a day is still far enough off to tell her of it in time. */
+const inTimeToTell = ({ day, slot }: Pick<ClaimRow, 'day' | 'slot'>, now: Date) =>
+  bookedStart(day, slot).getTime() - now.getTime() >= FLEXIBLE_DAY_NOTICE_HOURS * HOUR;
+
 /**
  * Hold a paid claim's day until somebody has the job: its own day first, in whichever diary can take
- * it. She picked no day for Priority, so where its own is gone the claim moves to the soonest other
- * open day up to the last one promised. The claim as it now stands, or null, with nothing changed,
- * when no diary can keep her to it.
+ * it. She picked no day for Priority or a flexible booking, so where its own is gone the claim moves:
+ * Priority to the soonest other open day up to the last one promised, a flexible one to the best other
+ * place by its last day (`holdFlexiblePlace`). The claim as it now stands, or null, with nothing
+ * changed, when no diary can keep her to it.
  */
 async function holdPaidDay(
   scope: BusinessScope,
@@ -623,8 +735,20 @@ async function holdPaidDay(
   by: Actor,
   now: Date,
 ): Promise<ClaimRow | null> {
-  if (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true)) return claim;
-  const { priorityThrough } = claim;
+  const { priorityThrough, flexThrough } = claim;
+  // A flexible place too near to tell her of is no place at all.
+  if (
+    (!flexThrough || inTimeToTell(claim, now)) &&
+    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true))
+  )
+    return claim;
+  if (flexThrough) {
+    const place = await holdFlexiblePlace(scope, { ...claim, flexThrough }, by, paidHoldEnds, now, true);
+    if (!place) return null;
+    const moved = await setClaim(scope, claim, place, by, now);
+    if (moved.status === 'open') await queueFlexDue(scope, moved, now);
+    return moved;
+  }
   if (!priorityThrough) return null;
   const { dates } = await picksDiary(scope, claim.jobId, claim.minutes, now);
   for (const { day, slots } of dates.filter((date) => date.day <= priorityThrough))
@@ -677,10 +801,15 @@ export async function rehomeClaimHold(
   const claim = await liveClaimOf(scope, jobId);
   if (claim?.status !== 'open') return 'not_claim';
   if (await holdPaidDay(scope, claim, PICKS, now)) return 'moved';
-  await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
-  await releaseClaimDay(scope, jobId, 'slot_taken', PICKS, now);
-  await raisePaidWithoutDate(scope, { jobId, by: PICKS, at: now });
+  await undate(scope, claim, now);
   return 'undated';
+}
+
+/** No diary can keep a paid, unclaimed job's day: nothing is left to claim, and the job is Ben's. */
+async function undate(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<void> {
+  await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
+  await releaseClaimDay(scope, claim.jobId, 'slot_taken', PICKS, now);
+  await raisePaidWithoutDate(scope, { jobId: claim.jobId, by: PICKS, at: now });
 }
 
 /**
@@ -696,11 +825,14 @@ export async function startInstantBooking(
    * `earlyStartRequest`: Priority's express request to start inside the cancellation period, which
    * the claim keeps for whichever handyman's place it holds or books.
    * `priorityThrough`: Priority with no day picked: the last day it promises, which the claim keeps.
+   * `flexible`: no day picked at all, `notDays` the ones she crossed out. A booking names this, or a
+   * `day` and its `slot`.
    */
   input: {
     jobId: string;
-    day: string;
-    slot: DiarySlot;
+    day?: string;
+    slot?: DiarySlot;
+    flexible?: { notDays: readonly string[] };
     by: Actor;
     minutes?: number;
     holdMinutes?: number;
@@ -714,24 +846,44 @@ export async function startInstantBooking(
   if (await leadOf(scope, input.jobId)) throw new PicksBookRefusal('already_accepted');
   if (!(await instantPriceOf(scope, input.jobId)).instant) throw new PicksBookRefusal('not_instant');
   const minutes = Math.max(input.minutes ?? (await jobNeeds(scope, input.jobId)).minutes, 1);
-  const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
-  const slot = slotFor(input.slot, minutes);
-  if (!days.some((d) => d.day === input.day && d.slots.includes(slot)))
-    throw new PicksBookRefusal('slot_unavailable');
   const live = await liveClaimOf(scope, input.jobId);
-  if (live && live.status !== 'awaiting_payment') throw new PicksBookRefusal('already_accepted');
   const until = new Date(now.getTime() + (input.holdMinutes ?? SLOT_HOLD_MINUTES) * MINUTE);
   const earlyStartRequest = input.earlyStartRequest
     ? { ...input.earlyStartRequest, requestedAt: now.toISOString() }
     : null;
-  const held = await holdClaimDay(
-    scope,
-    { jobId: input.jobId, day: input.day, slot, minutes, earlyStartRequest },
-    input.by,
-    until,
-    now,
-  );
-  if (!held) throw new PicksBookRefusal('slot_unavailable');
+  const flex = input.flexible
+    ? {
+        flexThrough: await flexibleThrough(scope, input.jobId, now),
+        excludedDays: [...new Set(input.flexible.notDays)].sort(),
+      }
+    : null;
+  let place: { day: string; slot: DiarySlot } | null = null;
+  if (!flex) {
+    const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
+    const slot = slotFor(input.slot!, minutes);
+    if (days.some((d) => d.day === input.day && d.slots.includes(slot))) place = { day: input.day!, slot };
+    if (!place) throw new PicksBookRefusal('slot_unavailable');
+  }
+  if (live && live.status !== 'awaiting_payment') throw new PicksBookRefusal('already_accepted');
+  if (flex)
+    place = await holdFlexiblePlace(
+      scope,
+      { jobId: input.jobId, minutes, earlyStartRequest, ...flex },
+      input.by,
+      () => until,
+      now,
+    );
+  else if (
+    !(await holdClaimDay(
+      scope,
+      { jobId: input.jobId, ...place!, minutes, earlyStartRequest },
+      input.by,
+      until,
+      now,
+    ))
+  )
+    place = null;
+  if (!place) throw new PicksBookRefusal(flex ? 'no_day_left' : 'slot_unavailable');
   if (live) await setClaim(scope, live, { status: 'cancelled', closedAt: now }, input.by, now);
   const claimId = randomUUID();
   await scope.tx.insert(jobClaims).values({
@@ -739,11 +891,11 @@ export async function startInstantBooking(
     businessId: scope.businessId,
     jobId: input.jobId,
     status: 'awaiting_payment',
-    day: input.day,
-    slot,
+    ...place,
     minutes,
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
+    ...flex,
     createdAt: now,
   });
   await appendEvent(scope, {
@@ -805,15 +957,25 @@ async function setClaim(
 }
 
 /**
- * Whether the claim waiting on this checkout is for one of these places: the same choice pressed
- * again is the same payment.
+ * Whether the claim waiting on this checkout is for one of these places, or for a flexible booking
+ * with the same days crossed out: the same choice pressed again is the same payment.
  */
 export async function instantCheckoutTakes(
   scope: BusinessScope,
-  input: { checkoutId: string; places: ReadonlyArray<{ day: string; slot: DiarySlot }>; minutes: number },
+  input: {
+    checkoutId: string;
+    places: ReadonlyArray<{ day: string; slot: DiarySlot }>;
+    flexible?: { notDays: readonly string[] };
+    minutes: number;
+  },
 ): Promise<boolean> {
   const [claim] = await scope.tx
-    .select({ day: jobClaims.day, slot: jobClaims.slot })
+    .select({
+      day: jobClaims.day,
+      slot: jobClaims.slot,
+      flexThrough: jobClaims.flexThrough,
+      excludedDays: jobClaims.excludedDays,
+    })
     .from(jobClaims)
     .where(
       and(
@@ -822,8 +984,14 @@ export async function instantCheckoutTakes(
         eq(jobClaims.status, 'awaiting_payment'),
       ),
     );
+  if (!claim) return false;
+  if (input.flexible)
+    return (
+      claim.flexThrough !== null &&
+      (claim.excludedDays ?? []).join() === [...new Set(input.flexible.notDays)].sort().join()
+    );
   return (
-    !!claim &&
+    claim.flexThrough === null &&
     input.places.some((place) => place.day === claim.day && slotFor(place.slot, input.minutes) === claim.slot)
   );
 }
@@ -857,9 +1025,10 @@ export async function closeInstantCheckout(
  * confirmation names him. Where only a barred man's diary can take it, it goes up on the Feed to
  * claim instead, the customer is told they are booked (no name yet), and Ben's clock starts. A payment
  * that lands after its checkout closed is treated the same way. Where Ben has placed the job while
- * she paid, the day is booked for his handyman and its dated confirmation is her one message. When no
- * diary can take the day, nothing goes up: the job is Ben's as paid with no date (`dated` false).
- * Null when no claim waits for this payment.
+ * she paid, the day is booked for his handyman and its dated confirmation is her one message. A
+ * flexible booking goes up for grabs with its place held, and she is told the day it will be done by.
+ * When no diary can take the day, nothing goes up: the job is Ben's as paid with no date (`dated`
+ * false). Null when no claim waits for this payment.
  */
 export async function instantBookingPaid(
   scope: BusinessScope,
@@ -892,14 +1061,22 @@ export async function instantBookingPaid(
   let dated = false;
   if (!lead) {
     const held = await holdPaidDay(scope, claim, PICKS, now);
-    if (held) dated = await bookForHolder(scope, held, now);
+    if (held)
+      dated = held.flexThrough ? await openFlexible(scope, held, now) : await bookForHolder(scope, held, now);
   } else if (claim.status === 'awaiting_payment') {
     // Booking the day sends her its dated confirmation, so no booked message goes besides.
     dated = (await bookForLead(scope, claim, lead, now)) !== null;
   }
   if (!dated) {
     if (claim.status === 'awaiting_payment')
-      await setClaim(scope, claim, { status: 'cancelled', closedAt: now }, PICKS, now);
+      await setClaim(
+        scope,
+        claim,
+        // A paid flexible booking stays counted as one.
+        { status: 'cancelled', closedAt: now, ...(claim.flexThrough ? { openedAt: now } : {}) },
+        PICKS,
+        now,
+      );
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
     await raisePaidWithoutDate(scope, { jobId: input.jobId, by: PICKS, at: now });
   }
@@ -907,6 +1084,31 @@ export async function instantBookingPaid(
   if ((await instantPriceOf(scope, input.jobId)).checkFirst)
     await raiseCheckFirst(scope, { jobId: input.jobId, by: PICKS, at: now });
   return { claimId: claim.id, dated };
+}
+
+/** A paid claim goes up for grabs, and she is told she is booked, with no name yet. */
+async function openPaid(
+  scope: BusinessScope,
+  claim: ClaimRow,
+  kind: 'booked_instant' | 'booked_flexible',
+  now: Date,
+): Promise<void> {
+  const open = await setClaim(scope, claim, { status: 'open', openedAt: now, closedAt: null }, PICKS, now);
+  await afterOpened(scope, open, now);
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.tell_customer',
+      payload: { jobId: claim.jobId, kind, subjectId: claim.id },
+      dedupeKey: `picks.tell_customer:${kind}:${claim.id}`,
+    },
+    now,
+  );
+}
+
+async function openFlexible(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<true> {
+  await openPaid(scope, claim, 'booked_flexible', now);
+  return true;
 }
 
 /**
@@ -918,17 +1120,7 @@ async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: Date): 
   const { jobId } = claim;
   const contractorPartyId = (await loadJobBooking(scope, jobId))!.contractorPartyId;
   if (await barredUntil(scope, contractorPartyId, now)) {
-    await setClaim(scope, claim, { status: 'open', openedAt: now, closedAt: null }, PICKS, now);
-    await afterOpened(scope, jobId, claim.id, now);
-    await enqueueJob(
-      scope,
-      {
-        type: 'picks.tell_customer',
-        payload: { jobId, kind: 'booked_instant', subjectId: claim.id },
-        dedupeKey: `picks.tell_customer:booked_instant:${claim.id}`,
-      },
-      now,
-    );
+    await openPaid(scope, claim, 'booked_instant', now);
     return true;
   }
   const handBackUntil = new Date(now.getTime() + (await readHandBackMinutes(scope)) * MINUTE);
@@ -978,7 +1170,15 @@ async function bookForLead(
   await setClaim(
     scope,
     claim,
-    { status: 'claimed', openedAt: now, contractorPartyId, claimedAt: now, bookingId, handBackUntil },
+    // A claim already up for grabs keeps when it was paid for.
+    {
+      status: 'claimed',
+      openedAt: claim.openedAt ?? now,
+      contractorPartyId,
+      claimedAt: now,
+      bookingId,
+      handBackUntil,
+    },
     PICKS,
     now,
   );
@@ -992,18 +1192,38 @@ async function bookForLead(
   return bookingId;
 }
 
-async function afterOpened(scope: BusinessScope, jobId: string, claimId: string, now: Date) {
+/** When a flexible job nobody has picked is booked to the handyman holding its place. */
+const flexDueAt = (day: string): Date => ukInstant(addDays(day, -FLEXIBLE_BOOK_HOLDER_DAYS), '09:00');
+
+async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | 'day'>, now: Date) {
+  await enqueueJob(
+    scope,
+    {
+      type: 'picks.flex_due',
+      payload: { claimId: claim.id },
+      // A place that moves is due afresh; the run for the place it left finds itself early.
+      dedupeKey: `picks.flex_due:${claim.id}:${claim.day}:${now.toISOString()}`,
+      runAt: flexDueAt(claim.day),
+    },
+    now,
+  );
+}
+
+async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date) {
   // Paid before the address (23 Nov 2026): nobody is alerted to a job they cannot claim yet. The
-  // alert and Ben's clock start when she gives it (`releaseClaimAfterAddress`).
-  if (!(await serviceAddressOf(scope, jobId))) return;
+  // alert and Ben's clock (or a flexible job's due day) start when she gives it
+  // (`releaseClaimAfterAddress`).
+  if (!(await serviceAddressOf(scope, claim.jobId))) return;
   // A paid job to claim always alerts every eligible handyman, whether first posted or reposted.
-  await enqueueAlert(scope, { jobId, kind: 'claimable', subjectId: claimId }, now);
+  await enqueueAlert(scope, { jobId: claim.jobId, kind: 'claimable', subjectId: claim.id }, now);
+  // A flexible job has days to be picked in; Ben hears of it only if its place cannot be booked.
+  if (claim.flexThrough) return queueFlexDue(scope, claim, now);
   await enqueueJob(
     scope,
     {
       type: 'picks.unclaimed',
-      payload: { claimId },
-      dedupeKey: `picks.unclaimed:${claimId}`,
+      payload: { claimId: claim.id },
+      dedupeKey: `picks.unclaimed:${claim.id}`,
       runAt: new Date(now.getTime() + JOB_UNCLAIMED_ALERT_MINUTES * MINUTE),
     },
     now,
@@ -1020,7 +1240,7 @@ export async function releaseClaimAfterAddress(
   now: Date,
 ): Promise<void> {
   const claim = await liveClaimOf(scope, jobId);
-  if (claim?.status === 'open') await afterOpened(scope, jobId, claim.id, now);
+  if (claim?.status === 'open') await afterOpened(scope, claim, now);
 }
 
 /**
@@ -1036,12 +1256,46 @@ export async function restartHandBack(scope: BusinessScope, jobId: string, now: 
 }
 
 /**
+ * Nobody has picked a flexible job's day and its held day is near: it is booked for the handyman
+ * holding it, who has his time to hand it back. A place no longer holdable moves to another first.
+ * `ben` when only a barred man's diary has room, or its booking is refused: it stays up for grabs and
+ * Ben is alerted. `undated` when no diary can do it in time: it is Ben's as paid with no date.
+ */
+export async function bookUnpickedFlexible(
+  scope: BusinessScope,
+  claimId: string,
+  now: Date,
+): Promise<'booked' | 'ben' | 'undated' | 'skipped'> {
+  if (!isUuid(claimId)) return 'skipped';
+  const named = and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId));
+  const [found] = await scope.tx.select({ jobId: jobClaims.jobId }).from(jobClaims).where(named);
+  if (!found) return 'skipped';
+  const job = await lockJob(scope, found.jobId);
+  const [claim] = await scope.tx.select().from(jobClaims).where(named);
+  if (!job || job.closedAt || !claim?.flexThrough || claim.status !== 'open') return 'skipped';
+  if (now < flexDueAt(claim.day) || (await leadOf(scope, claim.jobId))) return 'skipped';
+  const held = await holdPaidDay(scope, claim, PICKS, now);
+  if (!held) {
+    await undate(scope, claim, now);
+    return 'undated';
+  }
+  // A place moved far enough out is not due yet: its own run books it.
+  if (held.day !== claim.day && now < flexDueAt(held.day)) return 'skipped';
+  const holder = (await loadJobBooking(scope, held.jobId))!.contractorPartyId;
+  if (!(await barredUntil(scope, holder, now)) && (await bookForHolder(scope, held, now))) return 'booked';
+  await raiseUnassigned(scope, { jobId: held.jobId, reason: 'unclaimed', by: PICKS, at: now });
+  return 'ben';
+}
+
+/**
  * He claims a paid job: the first eligible handyman whose diary takes its day gets it. He is its
- * lead, booked on that day with its work as his tasks; the customer is told his name.
+ * lead, booked on that day with its work as his tasks; the customer is told his name. A flexible job
+ * is claimed with the `day` he picks, one of those the Feed offers him: a day he had closed is opened,
+ * and the place held for the job is released.
  */
 export async function claimJob(
   scope: BusinessScope,
-  input: { jobId: string; contractorPartyId: string },
+  input: { jobId: string; contractorPartyId: string; day?: string },
   now: Date,
 ): Promise<{ claimId: string; bookingId: string }> {
   const job = await lockJob(scope, input.jobId);
@@ -1058,11 +1312,39 @@ export async function claimJob(
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
+  let picked: { day: string; slot: DiarySlot } | null = null;
+  if (claim.flexThrough) {
+    // His diary first: what it offers him must still stand when his day is booked.
+    await lockDiary(scope, input.contractorPartyId);
+    const choice = (
+      await pickableDays(
+        scope,
+        { ...claim, flexThrough: claim.flexThrough },
+        input.contractorPartyId,
+        now,
+        true,
+      )
+    ).find((offered) => offered.day === input.day);
+    if (!choice) throw new PicksRefusal('day_unavailable');
+    picked = { day: choice.day, slot: choice.slot };
+    if (choice.closed)
+      await setTypedDay(
+        scope,
+        { partyId: input.contractorPartyId, day: choice.day, isAvailable: true, by },
+        now,
+      );
+  } else if (input.day !== undefined && input.day !== claim.day) {
+    throw new PicksRefusal('day_unavailable');
+  }
   let bookingId: string;
   // A paid job dropped by the handyman before keeps its place: it passes to him as it stands.
   const standing = await loadJobBooking(scope, input.jobId);
   try {
-    bookingId = await bookPaidDay(scope, { claim, contractorPartyId: input.contractorPartyId, by }, now);
+    bookingId = await bookPaidDay(
+      scope,
+      { claim: { ...claim, ...picked }, contractorPartyId: input.contractorPartyId, by },
+      now,
+    );
   } catch (error) {
     if (error instanceof SlotUnavailableError) throw new PicksRefusal('day_unavailable');
     throw error;
@@ -1075,7 +1357,13 @@ export async function claimJob(
   await setClaim(
     scope,
     claim,
-    { status: 'claimed', contractorPartyId: input.contractorPartyId, claimedAt: now, bookingId },
+    {
+      status: 'claimed',
+      contractorPartyId: input.contractorPartyId,
+      claimedAt: now,
+      bookingId,
+      ...(picked ? { ...picked, pickedAt: now } : {}),
+    },
     by,
     now,
   );
@@ -1155,7 +1443,9 @@ export async function dropClaim(
     by,
     now,
   );
-  const repostId = await repost(scope, claim, by, now, handedBack ? 'handed_back' : 'dropped_claim');
+  // The day it has is now hers: a flexible job goes back up on it, with no day left to pick.
+  const booked = { ...claim, flexThrough: null, excludedDays: null };
+  const repostId = await repost(scope, booked, by, now, handedBack ? 'handed_back' : 'dropped_claim');
   return { barredUntil: bars, claimId: repostId };
 }
 
@@ -1165,28 +1455,33 @@ export async function dropClaim(
  */
 async function repost(
   scope: BusinessScope,
-  input: ClaimTerms & Pick<ClaimRow, 'checkoutId'>,
+  input: ClaimTerms & Pick<ClaimRow, 'checkoutId'> & Partial<Pick<ClaimRow, 'flexThrough' | 'excludedDays'>>,
   by: Actor,
   now: Date,
   reason: 'handed_back' | 'dropped_claim' | 'unclaimed',
 ): Promise<string> {
   const urgent = reason !== 'handed_back';
   const repostId = randomUUID();
-  await scope.tx.insert(jobClaims).values({
-    id: repostId,
-    businessId: scope.businessId,
-    jobId: input.jobId,
-    status: 'open',
-    day: input.day,
-    slot: input.slot,
-    minutes: input.minutes,
-    checkoutId: input.checkoutId,
-    earlyStartRequest: input.earlyStartRequest,
-    priorityThrough: input.priorityThrough,
-    urgent,
-    openedAt: now,
-    createdAt: now,
-  });
+  const [reposted] = await scope.tx
+    .insert(jobClaims)
+    .values({
+      id: repostId,
+      businessId: scope.businessId,
+      jobId: input.jobId,
+      status: 'open',
+      day: input.day,
+      slot: input.slot,
+      minutes: input.minutes,
+      checkoutId: input.checkoutId,
+      earlyStartRequest: input.earlyStartRequest,
+      priorityThrough: input.priorityThrough,
+      flexThrough: input.flexThrough ?? null,
+      excludedDays: input.excludedDays ?? null,
+      urgent,
+      openedAt: now,
+      createdAt: now,
+    })
+    .returning();
   await appendEvent(scope, {
     type: 'job_claim.opened',
     actor: by,
@@ -1196,7 +1491,7 @@ async function repost(
     occurredAt: now,
     jobId: input.jobId,
   });
-  await afterOpened(scope, input.jobId, repostId, now);
+  await afterOpened(scope, reposted!, now);
   if (reason === 'handed_back') return repostId;
   await raiseUnassigned(scope, {
     jobId: input.jobId,
@@ -1303,6 +1598,7 @@ export async function feedPicksOf(
   let state: FeedPicksView['state'];
   let action: FeedPicksView['action'] = 'none';
   let why: FeedPicksView['why'] = null;
+  let flexible: FeedPicksView['flexible'] = null;
   if (yourClaim) {
     state = 'claimed';
     why = 'held_by_you';
@@ -1318,6 +1614,18 @@ export async function feedPicksOf(
     } else if (awaiting) {
       state = 'unavailable';
       why = 'awaiting_address';
+    } else if (claim.flexThrough) {
+      const terms = { ...claim, flexThrough: claim.flexThrough };
+      const days = (await pickableDays(scope, terms, reader.partyId, now, true)).map(
+        ({ partyId: _, jobsThatDay: __, ...offered }) => offered,
+      );
+      if (days.length) {
+        action = 'pick';
+        flexible = { through: claim.flexThrough, days };
+      } else {
+        state = 'unavailable';
+        why = 'no_day';
+      }
     } else action = 'claim';
   } else if (open) {
     state = 'open';
@@ -1331,6 +1639,8 @@ export async function feedPicksOf(
   }
 
   const paid = !!claim && claim.status !== 'awaiting_payment';
+  // A flexible job nobody has taken has no day yet, only a place held for it.
+  const dated = paid && !(claim.flexThrough && claim.status === 'open');
   return {
     jobId,
     state,
@@ -1339,8 +1649,9 @@ export async function feedPicksOf(
     urgent: !!claim?.urgent && claim.status === 'open',
     priority: paid && !!claim.priorityThrough,
     handyPayPence: guide.handyPayPence,
-    day: paid ? claim.day : null,
-    slot: paid ? claim.slot : null,
+    day: dated ? claim.day : null,
+    slot: dated ? claim.slot : null,
+    flexible,
     // At cost, whatever the job's state: never what the customer pays for them.
     materials: {
       lines: guide.materials,
@@ -1424,10 +1735,12 @@ export async function quotePicksView(
           .from(parties)
           .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, claim.contractorPartyId)))
       : [];
+    const waiting = claim.flexThrough !== null && claim.status === 'open';
     booked = {
       kind: 'instant',
-      day: claim.day,
-      slot: claim.slot,
+      day: waiting ? null : claim.day,
+      slot: waiting ? null : claim.slot,
+      doneBy: waiting ? claim.flexThrough : null,
       priority: claim.priorityThrough !== null,
       handyman: holder[0] ? { firstName: greetingFirstName(holder[0].name) ?? 'Your handyman' } : null,
     };
@@ -1451,6 +1764,7 @@ export async function quotePicksView(
         kind: 'offer',
         day: won.day,
         slot: won.slot,
+        doneBy: null,
         priority: false,
         handyman: { firstName: greetingFirstName(won.name) ?? 'Your handyman' },
       };
@@ -1483,8 +1797,9 @@ export async function quotePicksView(
             fastTrack: instantPrice?.premiumPence ? { premiumPence: instantPrice.premiumPence } : null,
             checkFirst: sale.checkFirst,
             days: await instantDays(scope, jobId, now),
-            // The price page prices it on the lines she keeps (apps/api).
+            // The price page prices these on the lines she keeps (apps/api).
             priority: null,
+            flexible: null,
           }
         : null,
     guide: instant ? null : { lowPence: guide.lowPence, highPence: guide.highPence },

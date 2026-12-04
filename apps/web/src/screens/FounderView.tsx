@@ -163,6 +163,23 @@ function WeekPanel({
           })}
         </section>
       )}
+      <section aria-label="Flexible bookings" className="hs-card hs-stack">
+        <b>Flexible bookings</b>
+        <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
+        <Trace
+          noun={week.flexible.booked.count === 1 ? 'flexible booking' : 'flexible bookings'}
+          jobs={week.flexible.booked.jobs}
+          open={open === 'flexible'}
+          onToggle={() => onToggle('flexible')}
+        />
+        <KeyValue rows={[['Days handymen picked', String(week.flexible.picked.count)]]} />
+        <Trace
+          noun={week.flexible.picked.count === 1 ? 'day a handyman picked' : 'days handymen picked'}
+          jobs={week.flexible.picked.jobs}
+          open={open === 'picked-days'}
+          onToggle={() => onToggle('picked-days')}
+        />
+      </section>
       <section aria-label="Handymen" className="hs-card hs-stack">
         <b>Handymen</b>
         <div>

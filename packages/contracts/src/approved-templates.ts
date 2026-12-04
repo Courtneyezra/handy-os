@@ -196,7 +196,7 @@ export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
-export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v2';
+export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 
 /** Retired: the copy of a handyman's price arriving (`PROPOSED_TEMPLATES`). */
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
@@ -254,7 +254,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
  *                            the fixed copy the same invitation goes as by text
  *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
- *   quote_ready_picks_v2     the customer's quote is ready, with the instant price
+ *   quote_ready_picks_v3     the customer's quote with an instant price is ready, in service words:
+ *                            Meta filed the copy that offered the price as marketing (4 Dec 2026)
  *   handyman_price_arrived_v1 retired: nothing sends it, since no handyman prices a job
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
@@ -359,7 +360,7 @@ export const PROPOSED_TEMPLATES: Readonly<
    * takes a new name: Meta approves the words, and the old approval must not send the new ones.
    */
   [QUOTE_READY_TEMPLATE]: {
-    body: 'Hi {{1}}, your quote for {{2}} is ready. It has an instant fixed price you can book now.',
+    body: 'Hi {{1}}, your quote for {{2}} is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job', '3': 'link' },
     buttons: [{ type: 'url', text: 'See your quote', url: '{origin}/q/{{3}}' }],

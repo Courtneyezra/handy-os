@@ -61,7 +61,7 @@ const diary: HandymanAvailabilityView = {
 
 const answers = () => ({
   ...answer('me', meAs('contractor')),
-  ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+  ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
   ...answer('handymanAvailability', diary, { partyId: ME }),
   ...answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
 });
@@ -156,7 +156,7 @@ describe('Me', () => {
   });
 
   // The ruling on the diary: a day held for a paid job nobody has claimed is marked as waiting for a
-  // claim and not the holder's own, and only Ben moves it.
+  // claim and not the holder's own, and only Ben moves it unless it is a flexible job's (below).
   it('marks a day held for an unclaimed paid job as waiting for a claim, not his work', async () => {
     const held = { ...diary, bookings: [{ ...diary.bookings[0]!, status: 'to_claim' as const }] };
     const { calls } = renderApp({
@@ -180,6 +180,55 @@ describe('Me', () => {
       expect(posts(calls)).toEqual([
         { days: [{ day: '2026-10-08', isAvailable: true, startTime: '08:00', endTime: '12:00' }] },
       ]),
+    );
+  });
+
+  // The captain's answer at review: a handyman may shut a day held for a flexible job, and Handy
+  // moves the held job.
+  it('closes a half held for a flexible job once he says to move it, and not before', async () => {
+    const hold = { ...diary.bookings[0]!, status: 'to_claim' as const, movable: true as const };
+    const view = { ...diary, bookings: [hold] };
+    const asks = {
+      saved: false,
+      clashes: [
+        {
+          jobId: WORKTOP,
+          title: 'Fit a worktop',
+          day: '2026-10-08',
+          slot: 'am' as const,
+          status: 'to_claim' as const,
+          movable: true as const,
+        },
+      ],
+      diary: view,
+    };
+    const live = {
+      ...answers(),
+      ...answer('handymanAvailability', view, { partyId: ME }),
+      ...answer('setHandymanAvailability', asks, { partyId: ME }),
+    };
+    const { calls } = renderApp({ at: '/me', answers: live });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const thursday = within(panel).getByRole('button', {
+      name: 'Thursday 8: 1 waiting for a claim, all day',
+    });
+    // The work first, then morning, afternoon and off.
+    for (let taps = 0; taps < 4; taps++) await userEvent.click(thursday);
+    expect(thursday).toHaveAccessibleName('Thursday 8: 1 waiting for a claim, off');
+    const question = await screen.findByRole('group', { name: 'Handy work on those days' });
+    expect(question).toHaveTextContent('Handy is holding that time for a paid job.');
+    expect(question).toHaveTextContent('Thursday 8 October: Fit a worktop');
+    const off = { day: '2026-10-08', isAvailable: false };
+    expect(posts(calls)).toEqual([{ days: [off] }]);
+
+    Object.assign(
+      live,
+      answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: ME }),
+    );
+    await userEvent.click(within(question).getByRole('button', { name: 'Shut it and move the job' }));
+    await waitFor(() => expect(posts(calls)).toEqual([{ days: [off] }, { days: [off], clashes: 'move' }]));
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Handy work on those days' })).not.toBeInTheDocument(),
     );
   });
 });

@@ -1,17 +1,27 @@
 /**
  * What the job card says about the job as his: his pay and the customer's booked day on page one, and
  * on the last slide (the founder, 24 Nov 2026) the job as Handy hands it over, with a slide to claim
- * one up for grabs or the way to hand back one just booked to him. Never the price she paid.
+ * one up for grabs, the days to pick from for one with no day yet, or the way to hand back one just
+ * booked to him. Never the price she paid.
  */
 import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRoute } from '../../api/hooks';
 import handyMark from '../../assets/handy-mark.png';
 import { HandBackNote, MaterialsBlock, SLOT_WORDS, dayOf, pounds, useHandBack } from '../FeedPicks';
-import { CARD_LABELS, partName, type FeedCardKind } from './shared';
+import {
+  CARD_LABELS,
+  chipDay,
+  nearWords,
+  partName,
+  weekdayName,
+  type FeedCardKind,
+  type FlexibleDay,
+} from './shared';
 
 /** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
 export function PayWords({ picks }: { picks: FeedPicksView }) {
+  const flexible = picks.action === 'pick' ? picks.flexible : null;
   return (
     <p className="fj-pay">
       {picks.urgent && <span className="hp-paid">Urgent</span>}
@@ -21,6 +31,12 @@ export function PayWords({ picks }: { picks: FeedPicksView }) {
         <span className="fj-payday">
           {dayOf(picks.day)}
           {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
+        </span>
+      )}
+      {/* The days come best first, so the first says whether any is near his other work. */}
+      {flexible && (
+        <span className="fj-payday">
+          {(flexible.days[0] && nearWords(flexible.days[0])) ?? `Any day to ${dayOf(flexible.through)}`}
         </span>
       )}
     </p>
@@ -46,6 +62,59 @@ export function ClaimFoot({
             ? 'Somebody was first.'
             : refused === 'awaiting_address'
               ? 'Waiting for the customer’s address.'
+              : 'That did not go through.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The days he may take a job with none yet: the one chosen, and the button that takes the job on it. */
+export function PickFoot({
+  days,
+  chosen,
+  busy,
+  refused,
+  onChoose,
+  onTake,
+}: {
+  days: readonly FlexibleDay[];
+  chosen: FlexibleDay;
+  busy: boolean;
+  refused: string | null;
+  onChoose: (day: string) => void;
+  onTake: () => void;
+}) {
+  const near = nearWords(chosen);
+  return (
+    <div className="fj-foot">
+      {near && <p className="hp-note">{near}</p>}
+      <div className="fj-days" role="radiogroup" aria-label="Days you can take it">
+        {[...days]
+          .sort((a, b) => a.day.localeCompare(b.day))
+          .map((day) => (
+            <button
+              key={day.day}
+              type="button"
+              role="radio"
+              aria-checked={day.day === chosen.day}
+              data-near={day.near || undefined}
+              onClick={() => onChoose(day.day)}
+            >
+              {chipDay(day.day)}
+            </button>
+          ))}
+      </div>
+      {chosen.closed && <p className="hp-note">You have this day closed. Taking it opens it.</p>}
+      <button type="button" className="fj-take" disabled={busy} onClick={onTake}>
+        Take it for {weekdayName(chosen.day)}
+      </button>
+      {refused && (
+        <p className="hp-err" role="alert">
+          {refused === 'taken'
+            ? 'Somebody was first.'
+            : refused === 'day_unavailable'
+              ? 'That day has gone. Pick another.'
               : 'That did not go through.'}
         </p>
       )}
@@ -197,14 +266,19 @@ export function JobSlide({
   post,
   picks,
   kind,
+  chosen = null,
 }: {
   post: FeedPostView;
   picks: FeedPicksView;
   kind: FeedCardKind;
+  /** The day chosen on a job with none yet. */
+  chosen?: FlexibleDay | null;
 }) {
   const me = useRoute('me');
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
   const { materials } = picks;
+  const day = chosen?.day ?? picks.day;
+  const slot = chosen?.slot ?? picks.slot;
   return (
     <div className="fj-body">
       <div className="fj-quote" role="group" aria-label="Your job">
@@ -236,11 +310,11 @@ export function JobSlide({
           </i>
           <p className="fj-quote-sum-cap">You earn</p>
           <p className="fj-quote-sum-pay">{pounds(picks.handyPayPence)}</p>
-          {picks.day && (
+          {day && (
             <p className="fj-quote-sum-time">
               <b>
-                {dayOf(picks.day)}
-                {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
+                {dayOf(day)}
+                {slot ? `, ${SLOT_WORDS[slot]}` : ''}
               </b>
             </p>
           )}

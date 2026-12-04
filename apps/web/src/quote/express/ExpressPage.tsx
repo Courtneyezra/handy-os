@@ -209,15 +209,23 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'priority') &&
       (declined.length > 0 ? kept.data?.instant?.priority : picks?.instant?.priority)) ||
     null;
+  // Let us pick on Handy's price, the same way: only as the API offers it for the jobs she keeps.
+  const flexibleOffer =
+    (tierNamed(quote.dateTiers, 'relax') &&
+      (declined.length > 0 ? kept.data?.instant?.flexible : picks?.instant?.flexible)) ||
+    null;
+  const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
+  const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
   const priorityGone = Boolean(picks) && !priorityOffer && (declined.length === 0 || Boolean(kept.data));
   // Only a priced visit has a standard choice to go back to.
   const standardKnown = state.availability !== null;
   const { choose, standard } = state;
   useEffect(() => {
-    // The last open place inside the 48 hours went while she was choosing.
-    if (priorityChosen && priorityGone && standardKnown) choose(standard);
-  }, [priorityChosen, priorityGone, standardKnown, standard, choose]);
+    // The last open place for it went while she was choosing.
+    if (((priorityChosen && priorityGone) || (flexibleChosen && flexibleGone)) && standardKnown)
+      choose(standard);
+  }, [priorityChosen, priorityGone, flexibleChosen, flexibleGone, standardKnown, standard, choose]);
   // Every day the first available handyman can come, as the API offers them: the strip shows the
   // first few. Each is a day the checkout accepts.
   const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
@@ -512,9 +520,14 @@ export function ExpressPage({
   useTrackedFailure(track, 'price', state.priceError);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
-  // At the instant price Priority is named only where the API offers it for the jobs she keeps.
-  const leadTiers = instantOn && !priorityOffer ? tiers.filter((tier) => tier.tier !== 'priority') : tiers;
-  const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
+  // At the instant price Priority and Let us pick are named only where the API offers them for the
+  // jobs she keeps.
+  const leadTiers = instantOn
+    ? tiers.filter(
+        (tier) => (tier.tier !== 'priority' || priorityOffer) && (tier.tier !== 'relax' || flexibleOffer),
+      )
+    : tiers;
+  const cheapest = Math.min(...leadTiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
   const strip = bookable.slice(0, STRIP_DAYS);
   const onVisit = visitLines(quote.lines, declined);
   const facts = presentationFacts(onVisit, state.availability);
@@ -837,7 +850,11 @@ export function ExpressPage({
               onChoose={(next) => chooseFrom('panel', next)}
               onPayOption={payOption}
               onBook={book}
-              handyPrice={instantOn ? { priorityPence: priorityOffer?.totalPence ?? null } : null}
+              handyPrice={
+                instantOn
+                  ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
+                  : null
+              }
               busy={pay.isPending}
               toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
               nudge={

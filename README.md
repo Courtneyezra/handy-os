@@ -24,6 +24,10 @@ current target of those views.
 
 ## 1. Product summary and V1 scope
 
+Only Handy's AI or Ben prices a quote (December 2026). No handyman approves, edits, sends back or
+previews one. Passages below that describe his price check (screen S4 and milestone 1) are the
+earlier design.
+
 The captain's words for V1, 5 October 2026:
 
 > The v1 we had in mind is incoming leads, comms scoping, handyman notified, all visible in dash,
@@ -344,7 +348,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
-- **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
+- **Waiting.** The holding line, until the price goes. No second chase. If she goes
   quiet on her own, the lead agent follows the state's configured nudge schedule; a reply cancels
   the remaining nudges. The [worker guide](apps/worker/README.md#the-lead-agents-nudge-schedule-wp3)
   owns durable scheduling and recovery. Once her quote link has gone, the quoted stage has no nudge:
@@ -1081,8 +1085,8 @@ including its variables, retain their punctuation.
 - A complaint about work done goes to the handyman who did the job: her message is put on that job's thread in his app, he is told with a link and not her words, and Ben is told on a card that holds nothing. The desk replies warmly in its own words that the handyman who did the job (by his first name, ruling 276) has it and will be in touch. Finished work is a job he signed off, done or paid for. With no handyman on a finished job of hers, a later job of hers booked or under way with a handyman (the complaint may be about that one), or a complaint about us such as slow replies, Ben has it and the reply says we are looking into it. No time, refund, redo or price is promised in the desk's words, and the rest of the conversation continues (ruling 247; the founder, 26 Nov 2026).
 - A discount ask gets a polite reply holding the price, naming only a saving her own quote page
   shows, with no invented figure or discount and no hold for Ben (ruling 277). The multi-quote page
-  (Handy's one price) has no Flex or Relax, so its saving is paying in full;
-  Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
+  (Handy's one price) has no Flex dates; its savings are paying in full and, only while that page
+  offers it, Let us pick. Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
   deposits, still go to Ben.
@@ -1240,7 +1244,7 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
 `emergency-any-hour`, `complaint` (with the handyman who did the job), and the customer picks journeys
-(`instant-booking-claimed`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
+(`instant-booking-claimed`, `flexible-job-picked`, `named-offers-and-pick`, `unclear-job-no-offers`, `offer-lapses-after-a-day`,
 `dropped-claim`).
 
 ### Phase 1, milestone 2 — Booking, the day, the balance

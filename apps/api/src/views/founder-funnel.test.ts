@@ -27,7 +27,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { approveOrEditQuote, deliverApprovedQuote } from '@handy-os/quoting';
+import { deliverApprovedQuote } from '@handy-os/quoting';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from '../quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from '../quote-page';
 import { founderView } from './founder';
@@ -151,7 +151,6 @@ describe('the founder’s funnel', () => {
       const quote = await seedQuoteFixture(t.db, seeded.first, {
         handyman,
         title,
-        approve: false,
         ...(stage ? { stage } : {}),
         ...(message ? { customer: message.partyId } : {}),
       });
@@ -159,7 +158,6 @@ describe('the founder’s funnel', () => {
         await withBusiness(t.db, seeded.first, (scope) =>
           attributeTurnToJob(scope, { turnId: message.turnId, jobId: quote.jobId, by: systemActor('test') }),
         );
-      await approveOrEditQuote(t.db, seeded.first, { versionId: quote.versionId, byPartyId: handyman });
       ours.add(quote.jobId);
       return quote;
     };

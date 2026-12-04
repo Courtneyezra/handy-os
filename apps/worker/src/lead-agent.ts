@@ -71,6 +71,7 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import {
+  instantPageFlexible,
   instantPagePriority,
   instantPageStart,
   nobodyEligible,
@@ -88,7 +89,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
-  revisableVersion,
+  waitingRevision,
   quoteLink,
   quoteLinkStandingOf,
   type QuoteVersionView,
@@ -289,8 +290,8 @@ async function readQuote(
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
  * Handy's fixed price, from its first day or with no day to book online
- * (`instantPageStart`, the page's own days), with Priority while it offers that
- * (`instantPagePriority`); Handy's guide, with nothing to book; or the quote
+ * (`instantPageStart`, the page's own days), with Priority and Let us pick while it offers them
+ * (`instantPagePriority`, `instantPageFlexible`); Handy's guide, with nothing to book; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -308,10 +309,12 @@ async function quotePageFacts(
   if (picks && !picks.held) {
     const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
     const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
+    const flexible =
+      picks.mode === 'instant' && Boolean(await instantPageFlexible(scope, jobId, version, null, now));
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       firstDay: start?.day ?? null,
-      dateOptions: priority ? ['priority'] : [],
+      dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
@@ -586,9 +589,9 @@ export function leadAgentFor(
                 : sent
                   ? 'quoted'
                   : leadCase.state;
-        // A revision waiting for her handyman is read past the pending-input fence `loadQuoteForJob`
+        // A revision still waiting for a person is read past the pending-input fence `loadQuoteForJob`
         // keeps: her message being answered does not hide that the new link is still to come.
-        const revising = !!(await revisableVersion(scope, jobId))?.revisionId;
+        const revising = !!(await waitingRevision(scope, jobId));
         // Only an accepted job carries a handyman's name into the case (ruling 276).
         const accepted = (await handymenOf(scope, jobId)).accepted;
         // Where her link stands, as her page would answer her once this turn's reply has gone: the

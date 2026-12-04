@@ -60,7 +60,7 @@
       "horizonDays": 14,
       "chooser": "business_picks",
       "maxDates": 1,
-      "confirmNoticeHours": 24,
+      "confirmNoticeHours": 48,
       "popular": false
     }
   ]

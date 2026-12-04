@@ -34,7 +34,7 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   const enabled =
     location === '/' ||
     items.some((item) => item.href === location) ||
-    /^\/jobs\/[^/]+(?:\/(?:quote|messages))?$/.test(location);
+    /^\/jobs\/[^/]+(?:\/messages)?$/.test(location);
   const work = useRoute('handymanWork', undefined, {
     enabled: enabled && items.some((item) => item.route === 'handymanWork'),
     refetchInterval: LIVE_REFRESH_MS,
@@ -46,8 +46,7 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
   const now = useNow(1_000);
   const workCount =
     work.data && !work.isError
-      ? work.data.offers.filter((offer) => Date.parse(offer.expiresAt) > now.getTime()).length +
-        work.data.toApprove.length
+      ? work.data.offers.filter((offer) => Date.parse(offer.expiresAt) > now.getTime()).length
       : undefined;
   const replyCount =
     inbox.data && !inbox.isError

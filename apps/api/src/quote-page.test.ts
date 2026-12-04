@@ -73,7 +73,6 @@ import {
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
-  previewQuoteEdit,
   newQuoteLinkToken,
   reissueQuote,
   reviewQuoteScope,
@@ -163,7 +162,7 @@ const minutesOn = (minutes: number, from: Date = NOW) => new Date(from.getTime()
 const hoursOn = (hours: number) => minutesOn(hours * 60);
 
 /** A fresh handyman with a clear diary, and a quoted job of his with its link. */
-async function quoted(options: { approve?: boolean } = {}): Promise<QuoteFixture & { handyman: string }> {
+async function quoted(options: { heldForBen?: boolean } = {}): Promise<QuoteFixture & { handyman: string }> {
   const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   return { handyman, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, ...options })) };
 }
@@ -1154,8 +1153,8 @@ describe('the quote behind a link', () => {
     ];
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const choice = { explanation: 'The tap, the shelves and the door', now: NOW, steps };
-    // A draft he has not approved shows the customer nothing, its steps included.
-    const draft = await seedQuoteFixture(t.db, seeded.first, { handyman, choice, approve: false });
+    // A draft nobody has approved shows the customer nothing, its steps included.
+    const draft = await seedQuoteFixture(t.db, seeded.first, { handyman, choice, heldForBen: true });
     expect((await page(draft.token)).quote).toBeNull();
     const { token } = await seedQuoteFixture(t.db, seeded.first, { handyman, choice });
     const lines = (await page(token)).quote!.lines;
@@ -1167,7 +1166,7 @@ describe('the quote behind a link', () => {
   });
 
   it('says so when there is no approved quote to show', async () => {
-    const { token } = await quoted({ approve: false });
+    const { token } = await quoted({ heldForBen: true });
     expect(await page(token, 'open')).toMatchObject({
       state: 'unavailable',
       quote: null,
@@ -1282,7 +1281,7 @@ describe('the price lock', () => {
 
 describe('book and pay in one step', () => {
   it('holds the date and starts one payment for the deposit', async () => {
-    const { token, jobId, handyman } = await quoted();
+    const { handyman, token, jobId } = await quoted();
     const started = await checkout(token, DEPOSIT);
     expect(started).toEqual({
       payUrl: expect.stringMatching(/^https:\/\/pay\.example\.invalid\/fake_pay_\d+$/) as string,
@@ -2107,13 +2106,17 @@ describe('the payment provider’s webhook', () => {
     expect(await page(token)).toMatchObject({ state: 'expired', booking: null });
   });
 
-  it('books nothing for a payment on a quote the handyman changed meanwhile: the money is held for the desk', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+  it('books nothing for a payment on a quote Ben changed meanwhile: the money is held for the desk', async () => {
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(2),
     );
     // The old price cannot be paid any more: closed, and withdrawn at the provider by the queue.
@@ -2142,14 +2145,18 @@ describe('the payment provider’s webhook', () => {
   });
 
   it('books a payment made before the handyman changed the quote at the price paid, and raises the difference', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     payments.settlePayment(reference, minutesOn(1));
     // The edit is approved before the provider's news of the payment arrives.
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(2),
     );
     expect(edited.status).toBe('approved');
@@ -2174,7 +2181,7 @@ describe('the payment provider’s webhook', () => {
   });
 
   it('raises the difference when the handyman changes a quote already paid for, without the customer', async () => {
-    const { token, jobId, versionId, handyman } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
     payments.settlePayment(reference, minutesOn(1));
     now = minutesOn(2);
@@ -2185,7 +2192,11 @@ describe('the payment provider’s webhook', () => {
     const edited = await approveOrEditQuote(
       t.db,
       seeded.first,
-      { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] } },
+      {
+        versionId,
+        byPartyId: seeded.first.parties.operator,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
       minutesOn(3),
     );
     expect(edited.status).toBe('approved');
@@ -2726,7 +2737,7 @@ describe('extra work found on site, answered on the quote page', () => {
     );
     const edited = await approveOrEditQuote(t.db, seeded.first, {
       versionId: current!.id,
-      byPartyId: handyman,
+      byPartyId: seeded.first.parties.operator,
       edit: { lines: [{ lineKey: 'line_1', minutes: current!.minutes + 15 }] },
     });
     expect(edited.status).toBe('approved');
@@ -3306,20 +3317,17 @@ describe('the welcome gift', () => {
     });
   });
 
-  it.each([75, 105])('previews gift eligibility for an edit to %i minutes', async (minutes) => {
-    const { versionId, handyman, token } = await newcomer();
+  it.each([75, 105])('decides gift eligibility again after an edit to %i minutes', async (minutes) => {
+    const { versionId, token } = await newcomer();
     const original = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
     const minQuotePence = original.totalPence + (minutes > 90 ? 1 : 0);
     await giftSetting({ minQuotePence });
     try {
       expect(Boolean((await page(token)).welcomeGift)).toBe(minutes < 90);
-      const input = { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes }] } };
-      const preview = await previewQuoteEdit(t.db, seeded.first, input);
-      expect(preview.welcomeGift).toBe(minutes > 90);
-      expect(preview).not.toHaveProperty('totalPence');
-      expect(preview).not.toHaveProperty('options');
+      const byPartyId = seeded.first.parties.operator;
+      const input = { versionId, byPartyId, edit: { lines: [{ lineKey: 'line_2', minutes }] } };
       await approveOrEditQuote(t.db, seeded.first, input, now);
-      expect(Boolean((await page(token)).welcomeGift)).toBe(preview.welcomeGift);
+      expect(Boolean((await page(token)).welcomeGift)).toBe(minutes > 90);
     } finally {
       await giftSetting({});
     }
@@ -3573,7 +3581,7 @@ describe('the welcome gift', () => {
         });
         const revision = await approveOrEditQuote(t.db, seeded.first, {
           versionId,
-          byPartyId: handyman,
+          byPartyId: seeded.first.parties.operator,
           edit: { lines: [{ lineKey: stored.lines[0]!.lineKey, minutes: stored.lines[0]!.minutes + 15 }] },
         });
         const revised = (await withBusiness(t.db, seeded.first, (scope) =>

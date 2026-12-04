@@ -12,6 +12,7 @@
  *
  * Pure: the page's facts in, the sentences out.
  */
+import { FLEXIBLE_DAY_NOTICE_HOURS } from '@handy-os/contracts';
 import type { QuotePageFacts } from './types';
 
 /** The sentences a reply may say of the page, by what each is about. */
@@ -26,6 +27,8 @@ export interface QuotePageSentences {
   payInFull?: string;
   /** Priority on Handy's price, only while the page offers it: the room ruling 284 asks for. */
   priority?: string;
+  /** Let us pick on Handy's price, only while the page offers it. */
+  flexible?: string;
 }
 
 /** A day as the page writes it: "Wed 14 Oct" (apps/web's express/choice.ts). */
@@ -77,6 +80,12 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
       ? {
           priority:
             'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
+        }
+      : {}),
+    // ExpressBar.tsx: "Let us pick", "We tell you the day at least 48 hours before."
+    ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('relax')
+      ? {
+          flexible: `Your link also has Let us pick, at the lower price shown there: you cross out any days that do not suit, we tell you the last day it will be done by, and the day itself at least ${FLEXIBLE_DAY_NOTICE_HOURS} hours before.`,
         }
       : {}),
   };

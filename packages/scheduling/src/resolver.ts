@@ -93,6 +93,11 @@ export interface CapacityQuery {
   ignoreExtraWorkId?: string;
   /** Today's cut-offs do not apply: the question is about a visit already given. */
   visitUnderWay?: boolean;
+  /**
+   * Days he is asking to open: one nothing opens, or that he typed shut, is read as a day typed open.
+   * A blocked date, a day gone and a day already open keep what they have.
+   */
+  openingDays?: readonly string[];
 }
 
 export interface TakenDay {
@@ -217,6 +222,7 @@ export async function capacityOverDays(
   const week = readStandingWeek(rows, { engaged }, { now, vouchDays });
   const asVouched = readStandingWeek(rows, { engaged }, { now, vouchDays: null });
   const sold = new Set(query.soldDays);
+  const opening = new Set(query.openingDays);
   const kept = new Set(query.keptDays);
   const blocked = new Set(
     (
@@ -270,19 +276,19 @@ export async function capacityOverDays(
 
   return Array.from({ length: days }, (_, i) => {
     const day = addDays(from, i);
-    return resolveDay(
-      {
-        day,
-        engaged,
-        blocked: blocked.has(day),
-        typed: typed.get(day) ?? null,
-        standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
-        taken: taken.get(day)?.taken ?? null,
-        between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
-        visitUnderWay: query.visitUnderWay,
-      },
-      now,
-    );
+    const facts = {
+      day,
+      engaged,
+      blocked: blocked.has(day),
+      typed: typed.get(day) ?? null,
+      standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
+      taken: taken.get(day)?.taken ?? null,
+      between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
+      visitUnderWay: query.visitUnderWay,
+    };
+    const capacity = resolveDay(facts, now);
+    if (!opening.has(day) || capacity.window) return capacity;
+    return resolveDay({ ...facts, typed: { isAvailable: true, startTime: null, endTime: null } }, now);
   });
 }
 
