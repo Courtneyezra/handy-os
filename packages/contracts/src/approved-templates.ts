@@ -207,6 +207,8 @@ export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 /** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
 export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 export const VISIT_RUNNING_LATE_TEMPLATE = 'visit_running_late_v1';
+/** The proposed utility copy asking a customer to answer a change to their booked job (`PROPOSED_TEMPLATES`). */
+export const EXTRA_WORK_ASK_TEMPLATE = 'extra_work_ask_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -260,13 +262,14 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
+ *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
- * quick reply). The two booking messages also go by text, in the same words, until their template is
- * configured. The marketing reminder is only ever a template.
+ * quick reply). The two booking messages and the ask about a change to a job also go by text, in the
+ * same words, until their template is configured. The marketing reminder is only ever a template.
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -386,6 +389,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: 'Hi {{1}}, thanks for calling. To price your *{{2}}* without a visit, could you send us a quick video of it? Show us the area and talk us through what needs doing.',
     category: 'utility',
     variables: { '1': 'name', '2': 'job' },
+  },
+  /**
+   * A change or extra work on the booked job waits for the customer's answer, for a window that has
+   * shut. {{1}} their first name, {{2}} the handyman's; the button's {{3}} is the quote link's token.
+   * Never a price: the video, the price and the answer are on the link. Inside the window, and by
+   * text, the longer words naming the change and the new total go instead. Needs Meta's approval.
+   */
+  [EXTRA_WORK_ASK_TEMPLATE]: {
+    body: 'Hi {{1}}, {{2}} has suggested a change to your booked job. Nothing changes until you say yes. The details and your answer are on the link. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'link' },
+    buttons: [{ type: 'url', text: 'See the change', url: '{origin}/q/{{3}}' }],
   },
   /**
    * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote

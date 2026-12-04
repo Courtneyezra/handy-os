@@ -2178,10 +2178,11 @@ export const jobCompletions = pgTable(
 );
 
 /**
- * Extra work the handyman found on site. He describes it, and it has no quote version until it is
- * priced. The price is a quote version (`held` while it waits for him to send it or for the operator,
+ * Extra work the handyman found on site, or agreed work he found must change or come off. He films
+ * it, and it has no quote version until it is priced. The price is a quote version (`held` while it waits for him to send it or for the operator,
  * `offered` while it waits for the customer). Accepting it is what replaces the quote that stands, and
- * only then is the task created. Extra materials raised from a receipt carry no description.
+ * only then are its tasks created and those of work taken off cancelled. Extra materials raised from
+ * a receipt carry no description.
  */
 export const extraWork = pgTable(
   'extra_work',
@@ -2191,14 +2192,35 @@ export const extraWork = pgTable(
     jobId: uuid('job_id').notNull(),
     quoteVersionId: uuid('quote_version_id'),
     status: text('status', { enum: EXTRA_WORK_STATUSES }).notNull(),
-    /** The line key of the extra's first line on that quote version. */
+    /** The line key of the find's first new line on that quote version, else of the first it takes off. */
     lineKey: text('line_key'),
     /** The minutes the extra's own lines were priced at; 0 before it is priced. */
     minutes: integer('minutes').notNull().default(0),
-    /** What the handyman said the extra work is. */
+    /** What the handyman typed about it; empty when he sent only his video. */
     description: text('description'),
+    /** The document of his video of it. */
+    videoId: uuid('video_id'),
+    /** What Handy heard said and saw on that video: the record of what was priced from. */
+    videoWords: text('video_words'),
+    /** What Handy asked him about the work, and what he answered. */
+    questions: jsonb('questions')
+      .$type<{ question: string; answer: string | null }[]>()
+      .notNull()
+      .default([]),
+    /** The priced lines that redo agreed ones: new line key to the key it replaces. */
+    replacedLines: jsonb('replaced_lines').$type<Record<string, string>>().notNull().default({}),
     /** The documents of the photos he sent with it. */
     photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
+    /**
+     * What the customer was shown when they answered, kept for their record: the version it changed
+     * has been replaced by then, so it cannot be worked out again. Null until they answer.
+     */
+    answer: jsonb('answer').$type<{
+      at: string;
+      title: string;
+      pricePence: number;
+      changes: { change: 'added' | 'changed' | 'removed'; title: string; was?: string; pricePence: number }[];
+    }>(),
     foundBy: uuid('found_by'),
     /** How many times he has said Handy's reading was not right. */
     corrections: integer('corrections').notNull().default(0),
@@ -2236,23 +2258,24 @@ export const extraWork = pgTable(
     within('extra_work_found_by_fk', [t.businessId, t.foundBy], [parties.businessId, parties.id]),
     uniqueIndex('extra_work_open_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('pricing', 'checking', 'proposed', 'held')`),
+      .where(sql`${t.status} in ('pricing', 'asking', 'checking', 'proposed', 'held')`),
     oneOf('extra_work_status_check', t.status, EXTRA_WORK_STATUSES),
     oneOf('extra_work_ben_reason_check', t.benReason, FOUND_WORK_BEN_REASONS),
     // Only work somebody described may be without a price, and only before it reaches the customer.
     check(
       'extra_work_priced_check',
-      sql`(${t.quoteVersionId} is null) = (${t.lineKey} is null) and (${t.quoteVersionId} is not null or (${t.description} is not null and ${t.status} in ('pricing', 'held', 'declined', 'withdrawn')))`,
+      sql`(${t.quoteVersionId} is null) = (${t.lineKey} is null) and (${t.quoteVersionId} is not null or (${t.description} is not null and ${t.status} in ('pricing', 'asking', 'held', 'declined', 'withdrawn')))`,
     ),
     check(
       'extra_work_found_check',
-      sql`(${t.description} is null) = (${t.foundBy} is null) and (${t.description} is not null or ${t.status} not in ('pricing', 'checking')) and ${t.corrections} between 0 and 1`,
+      sql`(${t.description} is null) = (${t.foundBy} is null) and (${t.description} is not null or ${t.status} not in ('pricing', 'asking', 'checking')) and (${t.description} is not null or ${t.videoId} is null) and ${t.corrections} between 0 and 1`,
     ),
     // No minutes at all only on extra work that is materials alone: a receipt above what the quote allowed.
     check('extra_work_minutes_check', sql`${t.minutes} >= 0 and ${t.bookedMinutes} > 0`),
     check(
       'extra_work_accepted_check',
-      sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null and ${t.taskId} is not null)`,
+      // Work that only comes off makes no task.
+      sql`(${t.status} = 'accepted') = (${t.acceptedBy} is not null) and (${t.taskId} is null or ${t.status} = 'accepted')`,
     ),
   ],
 );

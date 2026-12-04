@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { STAND_IN_CAMERA } from './camera';
 import { deskCard, openDeskCard } from './desk';
 import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
@@ -200,20 +201,30 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '05-handyman-on-way');
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
-  await page.getByText('Found more work', { exact: true }).tap();
-  await page.getByLabel('What else is needed').fill('Fit an extra shelf');
+  await page.evaluate(STAND_IN_CAMERA);
+  await page.getByText('Extra or changed work', { exact: true }).tap();
+  await page.getByRole('button', { name: 'Record video' }).tap();
+  await page.getByRole('button', { name: 'Stop recording' }).tap();
+  await expect(page.getByText('Video added', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
   await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
-  const priced = await request.post('/__e2e/extra/price').then((response) => response.json());
-  expect(priced).toEqual({ standings: ['checking'] });
+  const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
+  expect(await door()).toEqual({ standings: ['asking'] });
+  await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');
+  await page.getByRole('button', { name: 'Get the price' }).tap();
+  await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
+  expect(await door()).toEqual({ standings: ['checking'] });
   await page.getByRole('button', { name: 'Send to customer' }).tap();
   await expect(page.getByText('Sent. She has a fixed price to accept.')).toBeVisible();
   await shot(page, info, '07-handyman-extra-work');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByText('At yours', { exact: true })).toBeVisible();
   await shot(page, info, 'customer-track-arrival');
+  await expect(page.getByLabel(/video of the work$/)).toBeVisible();
   await page.getByRole('button', { name: /Yes, do the extra/ }).tap();
   await expect(page.getByRole('region', { name: 'Extra work' })).toHaveCount(0);
+  // The record of the answer stays on the page, with its video.
+  await expect(page.getByRole('region', { name: 'Changes to your job' })).toContainText('You said yes');
   await shot(page, info, '08-customer-extra-work-accepted');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   // Generated single-pixel PNG: no customer photograph or external image host.
@@ -241,6 +252,14 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   const after = page.getByLabel(/^After photo for/);
   await expect(after.first()).toBeVisible();
   for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
+  // Each stored photo is drawn above the confirmation and pushes it down, so the tap waits for them all.
+  const drawn = page.getByRole('img', { name: /^(Before|After) / });
+  await expect(drawn).toHaveCount((await before.count()) + (await after.count()));
+  await expect
+    .poll(() =>
+      drawn.evaluateAll((all) => all.every((one) => (one as unknown as { complete: boolean }).complete)),
+    )
+    .toBe(true);
   const confirmation = page.getByLabel('I confirm the work is complete');
   const confirmationLabel = confirmation.locator('..');
   const confirmationBox = (await confirmationLabel.boundingBox())!;

@@ -38,7 +38,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom, watchUnsentQuotes } from '@handy-os/orchestration';
+import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -156,6 +156,7 @@ export function workerComposition(
   };
   const describe = createMediaDescriber({
     read: (path) => objects.get(path),
+    shrinkVideo: videoForReading,
     env: {
       OPENROUTER_API_KEY: config.openRouterApiKey,
       GEMINI_API_KEY: config.geminiApiKey,

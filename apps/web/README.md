@@ -121,9 +121,10 @@ tracker and the web form:
   no preview before sending. Receipts and extra work open through disclosures.
   It books nothing itself and the customer price is not
   on it; he can accept the open offers on it from there.
-  **Found more work** (`FoundWork.tsx`) takes words and photos, then shows Handy's reading of the
-  work, its time, parts and his pay to send or correct once, and says when Ben has it. It reloads
-  the sheet every five seconds while a find is open.
+  **Extra or changed work** (`FoundWork.tsx`) records a video in the page (`VideoRecorder.tsx`; no file
+  is picked from the phone, and one that did not upload is kept to send again), with words and photos
+  if he likes, shows any questions Handy has, then what changes, the time, parts and his pay to send
+  or correct once, and says when Ben has it. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -331,9 +332,10 @@ tracker and the web form:
     actions, described in [the port record](../../docs/quote-page-port/README.md#accepted-differences).
   - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are
     in [the API guide](../api/README.md#the-customers-choices-wp7). Any remaining balance is said under the button. There is no pay-later option. Once booked, the
-    same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
-    work is accepted or declined (its scope list omits declined lines), then the finished work and
-    the balance. Beside the price and on the finished job, one short note explains what booking
+    same link is the tracker (who is coming, when, and how far the visit has got), with extra or changed
+    work waiting for an answer at its top, drawn as the quote is (the new total, the video, the job's
+    lines tagged new or changed, yes or no; declined lines are left out), then the finished work and the
+    balance. Beside the price and on the finished job, one short note explains what booking
     through the business means: the job and payment
     on one record, the no-charge put-right within 12 months, a revised quote accepted before extra work,
     and legal rights still applying. A trust line is shown only when the business has set one, and

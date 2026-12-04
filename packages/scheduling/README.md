@@ -133,6 +133,9 @@ Each booked day of a longer job has its own reminder, and none goes on any day b
 A later visit for extra work has its own too, by SMS: the booking templates would call it the
 booking.
 
+The ask about extra or changed work waiting for the customer goes through `sendJobAsk`: WhatsApp,
+with `extra_work_ask_v1` once their window has shut, and SMS while that cannot go.
+
 Proved by `apps/worker/src/booking-messages.test.ts`; the one message at a claim by
 `apps/api/src/picks-journeys.test.ts`.
 The channel rule and the templates are in the [deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not).

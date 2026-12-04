@@ -7,7 +7,7 @@
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
-const { documents } = schema;
+const { documents, extraWork } = schema;
 
 /** The documents that are the customer's own pictures of the job. */
 export const CUSTOMER_MEDIA_KINDS = ['customer_photo', 'customer_video'] as const;
@@ -94,4 +94,33 @@ export async function customerMediaOfJob(
     storageKey: row.storageKey,
     durability: row.durability,
   }));
+}
+
+/**
+ * The handyman's videos of extra work on this job that the customer may watch: only of a change they
+ * have been asked about or have answered, never one still being priced, and never an erased one.
+ */
+export async function extraWorkVideosOfJob(
+  scope: BusinessScope,
+  jobId: string,
+  documentId?: string,
+): Promise<{ documentId: string; storageKey: string; durability: string }[]> {
+  return scope.tx
+    .select({ documentId: documents.id, storageKey: documents.storageKey, durability: documents.durability })
+    .from(extraWork)
+    .innerJoin(
+      documents,
+      and(eq(documents.businessId, extraWork.businessId), eq(documents.id, extraWork.videoId)),
+    )
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.jobId, jobId),
+        inArray(extraWork.status, ['proposed', 'accepted', 'declined']),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'extra_work_video'),
+        isNull(documents.erasedAt),
+        ...(documentId ? [eq(documents.id, documentId)] : []),
+      ),
+    );
 }

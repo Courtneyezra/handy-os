@@ -646,12 +646,17 @@ const server = serve({
       }
       return Response.json({ refreshed, tried });
     }
-    // Test-only door for the unhosted worker: the extra work waiting for Handy's price is priced as
-    // one fixed drafted line, standing in for the quote agent. The real price writer prices it.
+    // Test-only door for the unhosted worker: for the extra work waiting on Handy it asks one fixed
+    // question the first time, then prices one fixed drafted line, standing in for the video reading
+    // and the quote agent. The real price writer prices it.
     if (url.pathname === '/__e2e/extra/price' && request.method === 'POST') {
       const waiting = await withBusiness(database.db, business, (scope) =>
         scope.tx
-          .select({ id: schema.extraWork.id, round: schema.extraWork.corrections })
+          .select({
+            id: schema.extraWork.id,
+            corrections: schema.extraWork.corrections,
+            questions: schema.extraWork.questions,
+          })
           .from(schema.extraWork)
           .where(
             and(
@@ -669,7 +674,8 @@ const server = serve({
             business,
             {
               extraWorkId: find.id,
-              round: find.round,
+              round: find.corrections + (find.questions.some((q) => q.answer !== null) ? 2 : 0),
+              questions: ['Which wall is the shelf to go on?'],
               lines: [
                 {
                   lineKey: 'shelf',

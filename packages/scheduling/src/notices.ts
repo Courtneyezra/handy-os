@@ -6,7 +6,8 @@
  * A shut window does not fall back to SMS by itself, so while the template is not configured, or the
  * business has no WhatsApp number, the same words are sent as SMS directly.
  *
- * Every other job notice goes on SMS (`sendJobNotice`): there is no WhatsApp template for them.
+ * The ask about a change to a booked job goes the same way (`sendJobAsk`). Every other job notice goes
+ * on SMS (`sendJobNotice`): there is no WhatsApp template for them.
  *
  * `sendMessage` opens its own transaction. Call these after the caller's transaction has committed.
  */
@@ -72,6 +73,29 @@ export async function sendJobNotice(
     deps,
   );
 }
+
+/**
+ * A question about the job only the customer can answer: the words as free text inside their WhatsApp
+ * window, the template once it has shut, and the same words by SMS while that cannot go.
+ */
+export async function sendJobAsk(
+  db: Database,
+  context: BusinessContext,
+  notice: JobNotice,
+  closedWindowTemplate: { id: string; variables: Record<string, string> },
+  deps: GateDeps,
+): Promise<SendResult> {
+  return whatsappElseText(db, context, aboutJob(notice), closedWindowTemplate, notice.idempotencyKey, deps);
+}
+
+const aboutJob = (notice: Omit<JobNotice, 'idempotencyKey'>) => ({
+  sender: 'system.notification' as const,
+  preparedThrough: notice.preparedThrough,
+  approver: NOTIFIER,
+  toPartyId: notice.toPartyId,
+  jobId: notice.jobId,
+  body: notice.body,
+});
 
 /** "9am", "1pm", "9.30am": a slot's 'HH:MM' as a customer reads it. */
 function clockWords(time: string): string {
@@ -244,14 +268,13 @@ export async function sendVisitWords(
   return whatsappElseText(db, context, aboutVisit(visit, body), undefined, idempotencyKey, deps);
 }
 
-const aboutVisit = (visit: Visit, body: string) => ({
-  sender: 'system.notification' as const,
-  preparedThrough: visit.preparedThrough,
-  approver: NOTIFIER,
-  toPartyId: visit.customerPartyId,
-  jobId: visit.jobId,
-  body,
-});
+const aboutVisit = (visit: Visit, body: string) =>
+  aboutJob({
+    preparedThrough: visit.preparedThrough,
+    toPartyId: visit.customerPartyId,
+    jobId: visit.jobId,
+    body,
+  });
 
 async function sendTemplated(
   db: Database,
@@ -279,7 +302,7 @@ async function sendTemplated(
 async function whatsappElseText(
   db: Database,
   context: BusinessContext,
-  message: ReturnType<typeof aboutVisit>,
+  message: ReturnType<typeof aboutJob>,
   closedWindowTemplate: { id: string; variables: Record<string, string> } | undefined,
   idempotencyKey: string,
   deps: GateDeps,

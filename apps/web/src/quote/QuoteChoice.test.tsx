@@ -809,6 +809,8 @@ describe('the job status page', () => {
           extraWorkId: '00000000-0000-4000-8000-000000000003',
           title: 'Paint a patch',
           pricePence: 3_000,
+          videoUrl: null,
+          changes: [{ change: 'added', title: 'Paint a patch', pricePence: 3_000 }],
           totalPence: 21_400,
           otherWorkChanged: false,
           later: null,

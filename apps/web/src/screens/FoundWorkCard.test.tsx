@@ -2,7 +2,8 @@
 /**
  * Ben's card for extra work Handy could not settle. The accepted plan: "Ben's card shows the words,
  * photos and Handy's estimate, and allows setting the time and parts. Ben's price goes straight to
- * the customer."
+ * the customer." The captain, on it: "Video with spoken description for price generation maybe after
+ * clarifying questions", and agreed work may "change or remove".
  */
 import type { ExceptionItem } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -29,6 +30,17 @@ const found: Extract<ExceptionItem, { kind: 'found_work' }> = {
   assignee: 'desk',
   handymanName: 'Test Handyman',
   description: 'Two more curtain rails are loose, in the back bedroom and the landing',
+  video: {
+    documentId: '00000000-0000-4000-8000-000000000893',
+    url: 'https://files.example.invalid/rail.mp4',
+  },
+  videoWords: 'Said: both rails need refixing. Shown: two rails hanging loose.',
+  questions: [{ question: 'Are the rails metal or wooden?', answer: 'Wooden' }],
+  agreed: [
+    { lineKey: 'line_1', title: 'Fix the dripping kitchen tap', pricePence: 9300 },
+    { lineKey: 'line_2', title: 'Put up three shelves', pricePence: 11100 },
+  ],
+  removeLineKeys: [],
   photos: [
     { documentId: '00000000-0000-4000-8000-000000000891', url: 'https://files.example.invalid/rail.jpg' },
   ],
@@ -58,7 +70,7 @@ const open = async (item: ExceptionItem = found) => {
     '/v1/handyman/materials?q=tap': SEARCH,
   };
   const rendered = renderApp({ at: atFor(answers), answers });
-  await userEvent.click(await screen.findByText('Set the time and parts'));
+  await userEvent.click(await screen.findByText('Set the time, parts and changes'));
   return rendered;
 };
 
@@ -67,8 +79,11 @@ const sent = (calls: { path: string; body?: unknown }[]) =>
 const send = () => screen.getByRole('button', { name: 'Send my price to the customer' });
 
 describe('extra work for Ben', () => {
-  it('shows the handyman’s words and photo, and Handy’s estimate', async () => {
+  it('shows the handyman’s video, words, answers and photo, and Handy’s estimate', async () => {
     await open();
+    expect(screen.getByRole('button', { name: /video of the work/i })).toBeInTheDocument();
+    expect(screen.getByText(found.videoWords!)).toBeVisible();
+    expect(screen.getByText('Are the rails metal or wooden?').nextElementSibling).toHaveTextContent('Wooden');
     expect(screen.getByText(found.description)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Enlarge photo 1 of 1' })).toBeVisible();
     expect(screen.getByRole('list', { name: 'Handy’s estimate' })).toHaveTextContent(
@@ -121,6 +136,30 @@ describe('extra work for Ben', () => {
     await userEvent.click(send());
     await waitFor(() => expect(sent(calls)).toBeDefined());
     expect(sent(calls)).toMatchObject({ lines: [{ parts: [] }] });
+  });
+
+  it('sends a line that redoes agreed work, and the agreed work to take off', async () => {
+    const { calls } = await open({ ...found, removeLineKeys: ['line_2'] });
+    expect(screen.getByRole('list', { name: 'Handy’s estimate' })).toHaveTextContent(
+      'Take off: Put up three shelves',
+    );
+    expect(screen.getByRole('checkbox', { name: 'Put up three shelves, £111.00' })).toBeChecked();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What it replaces' }), 'line_1');
+    expect(screen.getByRole('checkbox', { name: 'Fix the dripping kitchen tap, £93.00' })).toBeDisabled();
+    await userEvent.click(send());
+    await waitFor(() => expect(sent(calls)).toBeDefined());
+    expect(sent(calls)).toMatchObject({
+      lines: [{ lineKey: 'extra-1-0-0', replaces: 'line_1' }],
+      removeLineKeys: ['line_2'],
+    });
+  });
+
+  it('takes agreed work off with no new line', async () => {
+    const { calls } = await open({ ...found, estimate: [], removeLineKeys: ['line_2'] });
+    expect(screen.queryByRole('group', { name: 'Work' })).toBeNull();
+    await userEvent.click(send());
+    await waitFor(() => expect(sent(calls)).toBeDefined());
+    expect(sent(calls)).toEqual({ lines: [], removeLineKeys: ['line_2'] });
   });
 
   it('asks him for the work, its kind and its time when Handy has none', async () => {

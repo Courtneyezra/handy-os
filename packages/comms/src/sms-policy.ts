@@ -81,11 +81,11 @@ export const APPROVED_SMS_TEMPLATES = {
   finished: fixedSms('system.notification', /^.+ has finished the work\.$/),
   extra_work_link: fixedSms(
     'system.notification',
-    /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\.(?: It does not fit the visit already booked, so only the extra work would be done on [^\n]+\.| There is no free day for it in the next four weeks yet\.)? Accept or decline it here: https?:\/\/\S+$/,
+    /^.+ (?:has found extra work: .+, £[\d,.]+|suggests a change to the agreed work: .+; the price (?:stays the same|goes (?:up|down) by £[\d,.]+))(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\.(?: It does not fit the visit already booked, so only the extra work would be done on [^\n]+\.| There is no free day for it in the next four weeks yet\.)? Accept or decline it here: https?:\/\/\S+$/,
   ),
   extra_work_approved: fixedSms(
     'system.notification',
-    /^.+ will do the extra work \(.+\)(?: on a later visit, [^\n]+\. The visit already booked stays as it is)?\.$/,
+    /^(?:.+ will do the (?:extra|changed) work \(.+\)(?: on a later visit, [^\n]+\. The visit already booked stays as it is)?|Your change to the agreed work is made: .+)\.$/,
   ),
   extra_visit_reminder: fixedSms(
     'system.notification',
@@ -122,7 +122,7 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   extra_work_declined: fixedSms(
     'system.notification',
-    /^The extra work was not added\. Your booking with .+ still stands\.$/,
+    /^(?:The extra work was not added|The change to the agreed work was not made)\. Your booking with .+ still stands\.$/,
   ),
   balance_invoice: fixedSms(
     'system.invoice',
