@@ -374,6 +374,48 @@ it('asks the handyman to put an unhappy job right, and raises the card again onl
   expect(await invoicePdfs(f)).toHaveLength(0);
 });
 
+// Plan change 5: the handyman is told the fix is free and sent to the job, where the words are.
+it('tells the handyman that putting it right is free and links the job, not its messages', async () => {
+  const f = await fixture();
+  const phone = '+447700900616';
+  await withBusiness(t.db, f.business, (scope) =>
+    addIdentifier(scope, {
+      partyId: f.handyman,
+      address: { kind: 'phone_e164', value: phone },
+      source: 'staff',
+      by: TEST,
+    }),
+  );
+  await receiveMessage(
+    t.db,
+    f.business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${f.business.businessPhone}`,
+      body: 'Ready for job updates.',
+      providerMessageId: `SMputright-${f.jobId}`,
+    },
+    { now: () => NOW },
+  );
+  await notifyHandyman(
+    t.db,
+    f.business,
+    {
+      jobId: f.jobId,
+      contractorPartyId: f.handyman,
+      kind: 'complaint',
+      about: 'completion',
+      idempotencyKey: `handyman.complaint:${f.jobId}`,
+    },
+    f.notices,
+  );
+  const [message] = f.providers.messaging.sent.filter((one) => one.to === phone);
+  expect(message?.body).toContain('Putting it right is free to them.');
+  expect(message?.body).toContain(`/jobs/${f.jobId}`);
+  expect(message?.body).not.toContain(`/jobs/${f.jobId}/messages`);
+});
+
 // The bug: the check counted its own card, so confirming corrected work still failed.
 it('sends one invoice when the customer confirms corrected work with the card still open', async () => {
   const f = await fixture();
