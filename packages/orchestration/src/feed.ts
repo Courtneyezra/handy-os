@@ -1,34 +1,32 @@
 /**
- * The handyman Feed: Handy's own handymen guess how long a past job took, blind, on a tape measure,
- * then see where everyone else's guesses landed, and the real time once the job is done, then react and comment.
+ * The handyman Feed: where a handyman sees a job a payment has just booked to him and the jobs up
+ * for grabs, and where each job's post, with the times, reactions and comments kept on it, is held.
  *
  * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
  * the job's first quote version and run by the worker; a quote carried over from the old app waits
- * for its next version): its customer's photos and videos, its
- * title, its lines (one part each to guess) and its postcode district. Handymen time it while it is
- * live; the real time, from his `arrived` tap to his `complete` tap, is added when its handyman
- * marks it complete (`feed.post_job` again, queued with the completion). Never the street, the customer's name, a price, or anything the customer wrote
- * beyond the title and lines. Ben posts Handy's own: a tip (words, optional media) or a staged job
- * (media, a title and the time Handy timed on camera). A past job from before Handy OS is brought
- * in by the operator program (`importPastJob`). Ben takes any post down; a customer's
- * erasure takes theirs down (@handy-os/compliance, `erasure.ts`).
+ * for its next version): its customer's photos and videos, its title, its lines (one part each) and
+ * its postcode district. The real time, from its handyman's `arrived` tap to his `complete` tap, is
+ * added when he marks it complete (`feed.post_job` again, queued with the completion). Never the
+ * street, the customer's name, a price, or anything the customer wrote beyond the title and lines.
+ * Ben posts Handy's own: a tip (words, optional media) or a staged job (media, a title and the time
+ * Handy timed on camera). A past job from before Handy OS is brought in by the operator program
+ * (`importPastJob`). Ben takes any post down; a customer's erasure takes theirs down
+ * (@handy-os/compliance, `erasure.ts`).
  *
  * A customer's photos and videos are sent only to the desk and to a handyman who holds the job or may
- * take it now; anyone else's post comes without them.
+ * claim it now; anyone else's post comes without them.
  *
  * An either-or option is a part of its own, left out of every total; once the customer keeps one of
  * the pair the post shows that one alone (./feed-kept).
  *
- * A guess is one per handyman per part, locked once set, and kept for estimates later: nothing
- * prices from it. Once he has a time on every part the post is revealed to him: the real time
- * against the total of his parts, everyone's guesses, reactions (one of three per handyman, only
- * now) and comments (only now). The handyman who did the job cannot guess it and sees it revealed.
- * There are no points.
+ * No handyman is asked for a time (the captain, December 2026), and no route sets one. The times,
+ * reactions and comments already made are kept, still read with their post, and kept for estimates:
+ * nothing prices from them. The writers here are what the operator program and the fixtures use.
  *
- * A job's post also says what the job knows about each part, so a handyman can price it from the
- * post: its sizes, what it involves, who brings the materials, what is and is not included, what
- * is still to check on arrival, and a caption on each picture. These are read from the job when the
- * post is shown and never stored on it (./feed-job).
+ * A job's post also says what the job knows about each part: its sizes, what it involves, who brings
+ * the materials, what is and is not included, what is still to check on arrival, and a caption on
+ * each picture. These are read from the job when the post is shown and never stored on it
+ * (./feed-job).
  *
  * Proved by the journey `handyman-feed` (packages/evals/journeys/handyman-feed.json), played by
  * apps/api/src/feed-journey.test.ts.
@@ -42,7 +40,6 @@ import {
   systemActor,
   type Actor,
   type DeskFeedPostRequest,
-  type FeedCommentView,
   type FeedPostView,
   type FeedReaction,
   type FeedView,
@@ -51,10 +48,10 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
-import { and, asc, count, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
-import { feedPicksOf, holdsOrMayTake } from './picks';
+import { feedPicksOf, holdsOrMayTake, jobsToHandBack } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
 import { uploadedWorkExample, WorkGalleryError } from './work-gallery';
@@ -431,8 +428,8 @@ export interface PastJob {
 
 /**
  * Put a past job in the Feed: a `past` post with its title, parts, district and the customer's
- * media, stored as documents of no job. There is no job row and no real time: handymen time it
- * against each other. Imported once per reference; a second import of the same reference is skipped.
+ * media, stored as documents of no job. There is no job row and no real time. Imported once per
+ * reference; a second import of the same reference is skipped.
  */
 export async function importPastJob(
   scope: BusinessScope,
@@ -841,7 +838,7 @@ async function mediaOf(
 
 /**
  * Whether this reader is sent the post's pictures. Handy's own are everyone's. A customer's go to the
- * desk, and to a handyman who holds the job or may take it: a past job is nobody's to take.
+ * desk, and to a handyman who holds the job or may claim it: a past job is nobody's to claim.
  */
 async function seesPictures(scope: BusinessScope, post: PostRow, reader: FeedReader): Promise<boolean> {
   if (!reader.plays || post.kind === 'tip' || post.kind === 'staged') return true;
@@ -1003,7 +1000,11 @@ function parseCursor(cursor: string | undefined): { at: Date; id: string } | nul
   return { at, id };
 }
 
-/** The Feed, newest first, a page at a time. Taken-down posts are in no one's Feed. */
+/**
+ * The Feed, newest first, a page at a time. Taken-down posts are in no one's Feed. A job a payment has
+ * just booked to the handyman reading leads his first page however old its post is: he has only until
+ * his hand-back time ends to see it.
+ */
 export async function readFeed(
   scope: BusinessScope,
   reader: FeedReader,
@@ -1012,6 +1013,21 @@ export async function readFeed(
 ): Promise<FeedView> {
   const limit = Math.min(Math.max(page.limit ?? PAGE, 1), PAGE_MAX);
   const before = parseCursor(page.before);
+  const booked = reader.plays ? await jobsToHandBack(scope, reader.partyId, new Date()) : [];
+  const leading =
+    booked.length > 0 && !before
+      ? await scope.tx
+          .select()
+          .from(feedPosts)
+          .where(
+            and(
+              eq(feedPosts.businessId, scope.businessId),
+              eq(feedPosts.status, 'live'),
+              inArray(feedPosts.jobId, booked),
+            ),
+          )
+          .orderBy(desc(feedPosts.postedAt), desc(feedPosts.id))
+      : [];
   const rows = await scope.tx
     .select()
     .from(feedPosts)
@@ -1019,6 +1035,8 @@ export async function readFeed(
       and(
         eq(feedPosts.businessId, scope.businessId),
         eq(feedPosts.status, 'live'),
+        // Not twice: a post of no job has no job id, which `NOT IN` alone would drop.
+        booked.length > 0 ? or(isNull(feedPosts.jobId), notInArray(feedPosts.jobId, booked)) : undefined,
         before
           ? or(
               lt(feedPosts.postedAt, before.at),
@@ -1031,51 +1049,6 @@ export async function readFeed(
     .limit(limit + 1);
   const shown = rows.slice(0, limit);
   const posts = [];
-  for (const post of shown) posts.push(await viewOf(scope, post, reader, files));
+  for (const post of [...leading, ...shown]) posts.push(await viewOf(scope, post, reader, files));
   return { posts, next: rows.length > limit ? cursorOf(shown.at(-1)!) : null };
-}
-
-/** The post's comments, oldest first, once it is revealed to him. */
-export async function listFeedComments(
-  scope: BusinessScope,
-  postId: string,
-  reader: FeedReader,
-  files: FeedFiles,
-): Promise<FeedCommentView[]> {
-  const post = await livePost(scope, postId);
-  if (!(await revealedTo(scope, post, reader))) throw new FeedError('guess_first');
-  const rows = await scope.tx
-    .select({
-      id: feedComments.id,
-      partyId: feedComments.partyId,
-      body: feedComments.body,
-      createdAt: feedComments.createdAt,
-    })
-    .from(feedComments)
-    .where(and(eq(feedComments.businessId, scope.businessId), eq(feedComments.postId, post.id)))
-    .orderBy(asc(feedComments.createdAt), asc(feedComments.id));
-  const people = await peopleOf(
-    scope,
-    rows.map((row) => row.partyId),
-    reader,
-    files,
-  );
-  const guesses = await scope.tx
-    .select({ part: feedGuesses.part, partyId: feedGuesses.partyId, minutes: feedGuesses.minutes })
-    .from(feedGuesses)
-    .where(and(eq(feedGuesses.businessId, scope.businessId), eq(feedGuesses.postId, post.id)));
-  const byParty = new Map<string, Map<number, number>>();
-  for (const g of guesses) {
-    const held = byParty.get(g.partyId) ?? new Map<number, number>();
-    held.set(g.part, g.minutes);
-    byParty.set(g.partyId, held);
-  }
-  const { parts } = await shownPost(scope, post);
-  return rows.map((row) => ({
-    id: row.id,
-    by: people.person(row.partyId),
-    saidMinutes: totalOf(byParty.get(row.partyId), parts),
-    body: row.body,
-    at: row.createdAt.toISOString(),
-  }));
 }

@@ -816,19 +816,6 @@ img.hq-drafted-badge {
   transform-origin: left;
   animation: hq-band 0.3s ease-out both;
 }
-/* Something marked on the tape at its time: the Feed's real time. */
-.hq-tape-flag {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  margin-left: -2px;
-  border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--slate-900);
-}
-.hq-tape-flag.real {
-  background: #4ade80;
-}
 .hq-pointer {
   position: absolute;
   top: 0;

@@ -2,7 +2,7 @@
  * The journey `handyman-feed` on its door (fixture `feed`): a quoted job of two lines with the
  * customer's photo, any of the handymen's to take until Callum is booked on it, and finished through
  * the real taps and the completion route; the worker's posting
- * run as the queue runs it; then every handyman's and Ben's step through the Feed's own routes.
+ * run as the queue runs it; then every handyman's look and Ben's step through the Feed's own routes.
  * Fakes only: the memory object store and the fake channel providers, no model call.
  *
  * After each Feed beat the door reads the beat's handyman's Feed, as his screen would, and reports
@@ -134,28 +134,15 @@ function feedDoor(): JourneyDoor {
     const post =
       which === 'job' ? posts.find((p) => p.kind === 'job') : posts.find((p) => p.id === handyPostId);
     if (!post) return null;
-    const shown = [
-      post.title,
-      post.body,
-      post.district,
-      ...post.parts.map((p) => p.title),
-      ...post.parts.flatMap((p) => p.guesses.map((g) => g.firstName)),
-      post.latestComment?.body,
-      post.latestComment?.by.firstName,
-    ]
+    const shown = [post.title, post.body, post.district, ...post.parts.map((p) => p.title)]
       .filter((line): line is string => typeof line === 'string')
       .join('\n');
     return {
       shown,
       media: post.media.length,
       parts: post.parts.length,
-      revealed: post.revealed,
       realMinutes: post.actualMinutes,
-      guessesSeen: post.parts.reduce((n, p) => n + p.guesses.length, 0),
-      reactions: post.reactions
-        ? post.reactions.counts.laugh + post.reactions.counts.cowboy + post.reactions.counts.bullseye
-        : 0,
-      comments: post.commentCount,
+      action: post.picks?.action ?? 'none',
     };
   }
 
@@ -300,14 +287,6 @@ function feedDoor(): JourneyDoor {
     recordedOnJob: false,
   });
 
-  /** A handyman's request: refused with a reason (a 409 or 422 naming it), or done. */
-  async function attempt(response: Response): Promise<boolean> {
-    if (response.ok) return false;
-    expect([409, 422]).toContain(response.status);
-    expect((await response.json()) as { error: string }).toMatchObject({ error: expect.any(String) });
-    return true;
-  }
-
   return {
     async prepare(journey) {
       expect(journey.fixture).toBe('feed');
@@ -421,40 +400,6 @@ function feedDoor(): JourneyDoor {
         }
         case 'handyman_feed':
           return { ...observed, feed: await seen(as!, which) };
-        case 'handyman_guess': {
-          const response = await call(
-            'feedGuess',
-            as!,
-            { postId: await postIdFor(as!, which) },
-            {
-              part: beat.part,
-              minutes: beat.minutes,
-            },
-          );
-          return { ...observed, refusedWithReason: await attempt(response), feed: await seen(as!, which) };
-        }
-        case 'handyman_react': {
-          const response = await call(
-            'feedReact',
-            as!,
-            { postId: await postIdFor(as!, which) },
-            {
-              kind: beat.reaction,
-            },
-          );
-          return { ...observed, refusedWithReason: await attempt(response), feed: await seen(as!, which) };
-        }
-        case 'handyman_comment': {
-          const response = await call(
-            'feedComment',
-            as!,
-            { postId: await postIdFor(as!, which) },
-            {
-              body: beat.text,
-            },
-          );
-          return { ...observed, refusedWithReason: await attempt(response), feed: await seen(as!, which) };
-        }
         case 'ben_feed_post': {
           const media = [];
           for (const file of beat.media ?? []) media.push(await uploadExample(file));
@@ -507,18 +452,13 @@ it('plays the handyman Feed journey through the completion, the worker and the F
   const report = await playJourney(feedDoor(), journey!);
   expect(report.failures).toEqual([]);
 
-  // The guesses are kept, one row per handyman per part, and nothing priced from them.
-  const guesses = await t.admin<{ n: number }>(
-    'select count(*)::int as n from feed_guesses g join feed_posts p on p.id = g.post_id where p.job_id is not null and p.business_id = $1',
-    [business.businessId],
-  );
-  expect(guesses[0]!.n).toBe(6);
-  // The event record names posts, parts and minutes, never a comment's or a tip's words.
+  // The event record names posts and parts, never a post's words.
   const events = await t.admin<{ payload: unknown }>(
     "select payload from events where business_id = $1 and type like 'feed_%'",
     [business.businessId],
   );
-  expect(JSON.stringify(events)).not.toMatch(/crumbly|hinge recesses|Old door frames/);
+  expect(events).not.toHaveLength(0);
+  expect(JSON.stringify(events)).not.toMatch(/fist-sized|dripping|shelves/);
   // The erased customer's post kept nothing of theirs.
   const [post] = await t.admin<{ title: string; media: unknown[]; status: string }>(
     'select title, media, status from feed_posts where business_id = $1 and job_id is not null',

@@ -212,7 +212,6 @@ export {
   addFeedComment,
   feedPostView,
   FeedError,
-  listFeedComments,
   importPastJob,
   tidyJobPost,
   reviseJobPost,

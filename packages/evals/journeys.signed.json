@@ -15,23 +15,23 @@
     "dropped-claim.json": "fbe06fbc75891f3238b6237aa6e2cee50662bd23338256f1ce91fd82db6d55bb",
     "emergency-any-hour.json": "8466846dc3db4546f40796749e034c9b7a823d53ef3fa178fd0ace57b697b00c",
     "goes-quiet-then-returns.json": "527a60bf0d4065e68086559f78e63d8c95be0f2fb501f715105e091fb934324c",
-    "handyman-feed.json": "3e7152d806f8bda909fa48b38bd8d062b865ad4f2c41f1a0313d9d3e01eeef3b",
-    "instant-booking-claimed.json": "9f66ed993d2950778a77c94cab39d0608c7a01660522cd924f8c322fa720af55",
+    "handyman-feed.json": "f01db38dfdfb359a3128ba212a712c1da9746da73233cf77ef683bd6562114e3",
+    "instant-booking-claimed.json": "d4582d0af1263d0d39bb7f424c9aca09a26a8a05d953dd2ad17c91db2e041ce2",
     "knowledge-base-question.json": "9ce0a77fc4e3d77edfc0f26175e5ef19234b5eebb179fc9dabaaf04a1a36ae6f",
     "landlord-several-properties.json": "96d07e4183f0d9d93eac2365c7e679cb1ec209b5aa28004f8638bebcaf54d647",
     "media/README.md": "eb952a77910e21da91fb0817753dd499c0c329721283c1ef3bed35adf29bd497",
     "media/dripping-tap.jpg": "f604fa76941e63744976dd32a8426ca2a9b59c7faf141452b859e31e6adf448b",
     "media/hole-in-wall.png": "853c49bb67e9b36198bdcbdb1ab2e05322b2ee245974db87686e129e50fef0ba",
     "media/mould-on-grout.jpg": "58f6e0600ec0b23653e6a534a15e45fcebb13df960ade95d8d23c1bcaa567503",
-    "named-offers-and-pick.json": "5ec08f4171c54ee84f2aacc5ff0c43ecf95329904eb743262ddbf246db9596ed",
-    "offer-lapses-after-a-day.json": "db8db3957880d88b894f92abfcf9837f29dd7bdfc5b8bd20a4e6092dc2666fe3",
+    "named-offers-and-pick.json": "bf849b105ac2ef1a6cabd7990d32d0eb7833d5f6710f10a4aa51b3293218e93f",
+    "offer-lapses-after-a-day.json": "65e1b3520d6576659d8918abb2fea6f0f419f21fe3c56d773f5f835a7ccdf00c",
     "old-stop-new-enquiry.json": "c03ceca21e6e071c28959548c00b504067f9e33b08af96d82d47adb45bce52b6",
     "price-haggle.json": "1644b7e697966a65418cf9330ca2391113b9a75d09ef210d4b76204d678b8188",
     "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
-    "quote-to-booking.json": "3b4c5f0785c8d1a9291a5bbd841ddc99c148d1975cf6becbcc39c6af43bacb03",
+    "quote-to-booking.json": "4b8761a34572a039a73d6d5f3bf043470ca8b2ff529eb21306405afb222e9d06",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
     "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
-    "unclear-job-no-offers.json": "961c05e0e4eaf17cca27b203f20c320d83c4cc096005ab1fbaaa1d290e689c36",
+    "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
     "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
   "revisions": [
@@ -135,6 +135,18 @@
         "offer-lapses-after-a-day.json",
         "quote-to-booking.json",
         "unclear-job-no-offers.json"
+      ]
+    },
+    {
+      "date": "2026-12-03",
+      "decision": "The captain approved a plan in which handymen no longer guess times: their Feed carries a job a payment has just booked to them and the paid jobs up for grabs, and nothing to price or time; tips are parked. handyman-feed is rewritten without timing, reveals, reactions, comments or tips; instant-booking-claimed shows the booked job on its handyman's Feed and drops the timing checkpoint; named-offers-and-pick expects the job a payment booked to show its handyman a hand-back; named-offers-and-pick, offer-lapses-after-a-day, unclear-job-no-offers and quote-to-booking no longer expect an unbooked job to be timed. The desk's checks on prices, pay, suitability and handing back are unchanged.",
+      "files": [
+        "handyman-feed.json",
+        "instant-booking-claimed.json",
+        "named-offers-and-pick.json",
+        "offer-lapses-after-a-day.json",
+        "unclear-job-no-offers.json",
+        "quote-to-booking.json"
       ]
     }
   ]

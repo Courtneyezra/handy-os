@@ -41,7 +41,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   made its lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number, the day is booked in his diary and its dated confirmation names him. His notice
   says until when he may hand it back (`picks.hand_back_minutes`, 60 by default, fixed on the claim
-  as the payment lands). Handed back in time (`dropClaim`), it goes up on the Feed to claim with no
+  as the payment lands). Until then their Feed leads with it, to them alone, as theirs to hand back
+  (`readFeed` and `jobsToHandBack`; proved by `apps/api/src/feed-pictures.test.ts`). Handed back in time (`dropClaim`), it goes up on the Feed to claim with no
   bar and every other eligible handyman alerted; after that, giving it back is a dropped claim.
   No job is booked straight to a barred handyman: other diaries are tried first, and where only his
   has room the job goes up to claim. `instant-booking-claimed`.
@@ -79,14 +80,13 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 
 A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) brings the job's live Feed post to the new version's lines, each either-or option after the line it
 would replace (`reviseJobPost`, `feed_post.revised`):
-the one case a post's parts change. A guess already set stays where it is, by position. A re-price
-that charges the same touches neither.
+the one case a post's parts change. A guess made before handymen stopped timing jobs stays
+where it is, by position. A re-price that charges the same touches neither.
 
 ### Once the customer keeps one of an either-or pair
 
 The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the other is not sent, the
-kept one is named plainly, totals and a title made from the parts follow it, and only the parts
-shown need a time. The stored parts do not change; the pick is read from the quote's lines each time.
+kept one is named plainly, and totals and a title made from the parts follow it. The stored parts do not change; the pick is read from the quote's lines each time.
 Proved by `apps/api/src/picks-kept-lines.test.ts`.
 
 ## Matching, and what proves each
