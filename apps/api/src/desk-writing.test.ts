@@ -30,7 +30,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { addIdentifier, createStubAuthProvider } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
@@ -53,6 +53,8 @@ const SECRET = 'whsec_first_business_test_only';
 const WED = '2026-10-07';
 const THU = '2026-10-08';
 const TEST = systemActor('desk-writing-test');
+/** The sign-in of the invented handyman who holds a job. */
+const HANDYMAN_LOGIN = 'desk-writing-handyman';
 /** The invented customer's number. */
 const HER_PHONE = '+447700900641';
 
@@ -84,6 +86,11 @@ beforeEach(async () => {
         ben: {
           provider: 'clerk',
           subject: seeded.first.operatorLogin.subject,
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
+        },
+        sam: {
+          provider: 'clerk',
+          subject: HANDYMAN_LOGIN,
           expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
         },
       }),
@@ -236,12 +243,15 @@ describe('Ben’s own words', () => {
   it('are refused to someone who may not reply from the desk', async () => {
     const job = await quoted();
     const conversationId = await customerWrites(job.customer);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      linkLogin(scope, { partyId: job.handyman, provider: 'clerk', subject: HANDYMAN_LOGIN, by: TEST }),
+    );
     const refused = await desk(
       sendPath(conversationId),
       { words: 'Hello', requestId: randomUUID() },
-      { 'content-type': 'application/json' },
+      { authorization: 'Bearer sam', 'content-type': 'application/json' },
     );
-    expect(refused.status).toBe(401);
+    expect(refused.status).toBe(403);
     expect(toHer()).not.toContain('Hello');
   });
 });
