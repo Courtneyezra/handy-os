@@ -11,6 +11,7 @@ import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, phonesOfParties, type Principal } from '@handy-os/identity';
 import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
@@ -156,6 +157,7 @@ export async function jobSheet(
         eq(bookings.status, 'confirmed'),
       ),
     );
+  const extraVisits = viewer !== 'offered' && booked ? await extraVisitsOfJob(scope, jobId) : [];
   const showDoor =
     viewer === 'desk' || (viewer === 'assigned' && record.open && DOOR_STAGES.has(record.card.stage));
   // The customer's own number is the desk's alone, and only for staff who may see it.
@@ -190,6 +192,7 @@ export async function jobSheet(
       }),
     ),
     ...(progress ? { progress } : {}),
+    ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
     visit: showDoor
       ? {
           customerName: record.customerName,

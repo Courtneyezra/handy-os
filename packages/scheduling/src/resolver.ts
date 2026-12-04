@@ -12,14 +12,14 @@
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
-import { and, eq, gt, gte, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, eq, gt, gte, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
 import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
-const { availabilityExceptions, availabilityPatterns, blockedDates, bookings } = schema;
+const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, jobs } = schema;
 
 /** The longest run of days one read answers for. */
 export const MAX_CAPACITY_DAYS = 92;
@@ -89,6 +89,10 @@ export interface CapacityQuery {
    * them, so a place made before that room was kept, or under a smaller setting, stays where it is.
    */
   keptDays?: readonly string[];
+  /** A later extra-work visit to read past, as `ignoreBookingId` reads past a booking. */
+  ignoreExtraWorkId?: string;
+  /** Today's cut-offs do not apply: the question is about a visit already given. */
+  visitUnderWay?: boolean;
 }
 
 export interface TakenDay {
@@ -99,8 +103,9 @@ export interface TakenDay {
 }
 
 /**
- * What is taken of each half of each day: by confirmed bookings, and by holds that have not run
- * out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
+ * What is taken of each half of each day: by confirmed bookings, by the later visits accepted extra
+ * work was given, and by holds that have not run out. A hold that has run out takes nothing, whether
+ * or not anyone has tidied it away.
  */
 export async function takenMinutes(
   scope: BusinessScope,
@@ -109,11 +114,12 @@ export async function takenMinutes(
     from: string;
     to: string;
     ignoreBookingId?: string;
+    ignoreExtraWorkId?: string;
     bookedOnly?: boolean;
   },
   now: Date,
 ): Promise<Map<string, TakenDay>> {
-  const rows = await scope.tx
+  const booked = await scope.tx
     .select({ slot: bookings.slot, days: bookings.days, minutes: bookings.minutes })
     .from(bookings)
     .where(
@@ -136,9 +142,12 @@ export async function takenMinutes(
           : []),
       ),
     );
+  const later = (await heldExtraVisits(scope, query.contractorPartyId)).filter(
+    (visit) => visit.extraWorkId !== query.ignoreExtraWorkId,
+  );
   const gap = await betweenJobsMinutes(scope);
   const taken = new Map<string, TakenDay>();
-  for (const row of rows)
+  for (const row of [...booked, ...later])
     for (const day of row.days) {
       const on = taken.get(day) ?? { taken: { am: 0, pm: 0 }, between: { am: 0, pm: 0 } };
       for (const half of row.slot === 'full_day' ? HALF_DAYS : [row.slot]) {
@@ -148,6 +157,44 @@ export async function takenMinutes(
       taken.set(day, on);
     }
   return taken;
+}
+
+/**
+ * The later extra-work visits that stand in a handyman's diary. One stands while its job's booking
+ * is confirmed with him and the work is not reported done, so a cancelled, finished or reassigned
+ * job frees or moves its days with nothing else to write.
+ * Left without a handyman, every diary's.
+ */
+export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: string) {
+  const rows = await scope.tx
+    .select({
+      extraWorkId: extraWork.id,
+      jobId: extraWork.jobId,
+      bookingId: bookings.id,
+      days: extraWork.visitDays,
+      slot: extraWork.visitSlot,
+      minutes: extraWork.visitMinutes,
+    })
+    .from(extraWork)
+    .innerJoin(
+      bookings,
+      and(
+        eq(bookings.businessId, extraWork.businessId),
+        eq(bookings.jobId, extraWork.jobId),
+        eq(bookings.status, 'confirmed'),
+        isNull(bookings.changeOfBookingId),
+      ),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, extraWork.businessId), eq(jobs.id, extraWork.jobId)))
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        contractorPartyId ? eq(bookings.contractorPartyId, contractorPartyId) : undefined,
+        isNotNull(extraWork.visitDays),
+        notInArray(jobs.stage, ['verifying', 'done', 'closed', 'cancelled']),
+      ),
+    );
+  return rows.map((row) => ({ ...row, days: row.days!, slot: row.slot!, minutes: row.minutes! }));
 }
 
 /** What a handyman's diary can take on each of a run of consecutive days. */
@@ -210,7 +257,14 @@ export async function capacityOverDays(
 
   const taken = await takenMinutes(
     scope,
-    { contractorPartyId, from, to, ignoreBookingId: query.ignoreBookingId, bookedOnly: query.bookedOnly },
+    {
+      contractorPartyId,
+      from,
+      to,
+      ignoreBookingId: query.ignoreBookingId,
+      ignoreExtraWorkId: query.ignoreExtraWorkId,
+      bookedOnly: query.bookedOnly,
+    },
     now,
   );
 
@@ -225,6 +279,7 @@ export async function capacityOverDays(
         standing: (sold.has(day) ? asVouched : week).publishableDays.get(weekdayOf(day)) ?? null,
         taken: taken.get(day)?.taken ?? null,
         between: kept.has(day) ? null : (taken.get(day)?.between ?? null),
+        visitUnderWay: query.visitUnderWay,
       },
       now,
     );

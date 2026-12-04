@@ -977,6 +977,24 @@ export const raiseDateClash = (
   });
 
 /**
+ * A late handyman cannot fit a visit today and the customer has no date picker to move it with: Ben
+ * agrees another time (`held`, reason `late_no_day`).
+ */
+export const raiseLateNoDay = (
+  scope: BusinessScope,
+  input: { jobId: string; bookingId: string; day: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'late_no_day',
+    context: {},
+    key: exceptionKey.lateNoDay(input.bookingId, input.day),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
  * out or moves the job (`held`, reason `no_bookable_dates`).
  */

@@ -672,6 +672,20 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Or confirm with the handyman that he will do it after all',
           ],
         };
+      if (item.reason === 'late_no_day')
+        return {
+          happened: (
+            <p>
+              The handyman is running late and can no longer fit this visit into today. The customer has been
+              told, but has no date picker for it.
+            </p>
+          ),
+          stopped: 'The booking stands until you agree another time with them.',
+          options: [
+            'Call the customer and agree another time',
+            'Or confirm with the handyman that he will still get there today',
+          ],
+        };
       if (item.reason === 'late_start')
         return {
           happened: <p>The booked start has passed and the handyman has not set off.</p>,

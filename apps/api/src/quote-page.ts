@@ -236,6 +236,7 @@ import {
 } from '@handy-os/quoting';
 import {
   dateChangePicker,
+  extraVisitsOfJob,
   holdDateChange,
   confirmDateChange,
   DateChangeFeeChangedError,
@@ -525,8 +526,9 @@ async function extraWorkOnPage(
   scope: BusinessScope,
   jobId: string,
   choices: QuoteChoices,
+  now: Date,
 ): Promise<QuotePageView['extraWork']> {
-  const offer = await pendingExtraWork(scope, jobId);
+  const offer = await pendingExtraWork(scope, jobId, now);
   return offer
     ? {
         extraWorkId: offer.extraWorkId,
@@ -535,6 +537,8 @@ async function extraWorkOnPage(
         otherWorkChanged: offer.otherWorkChanged,
         lines: linesOnPage(offer.version, await choices.lineAnswersOf(scope, offer.version)),
         totalPence: offer.totalPence,
+        later: offer.later,
+        noDay: offer.noDay,
       }
     : null;
 }
@@ -1153,6 +1157,7 @@ async function pageBody(
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
     const fees = await invoiceFeePence(scope, standing.jobId);
+    const extraVisits = kept ? await extraVisitsOfJob(scope, standing.jobId) : [];
     const balancePence = extended
       ? Math.max(0, extended.totalPence + fees - balance.paidPence)
       : balance.outstandingPence;
@@ -1180,12 +1185,13 @@ async function pageBody(
       booking: {
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
+        ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
         paidPence: balance.paidPence,
         balancePence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
         balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
-      extraWork: await extraWorkOnPage(scope, standing.jobId, choices),
+      extraWork: await extraWorkOnPage(scope, standing.jobId, choices, now),
       visit: visit.visit,
       photos: visit.photos,
       completion: visit.completion,
@@ -2955,7 +2961,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       await answer(
         deps.db,
         { businessId },
-        { jobId: standing.jobId, byPartyId: standing.customerPartyId, extraWorkId: parsed.data.extraWorkId },
+        {
+          jobId: standing.jobId,
+          byPartyId: standing.customerPartyId,
+          extraWorkId: parsed.data.extraWorkId,
+          ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
+        },
         deps.notices,
       );
     } catch (error) {

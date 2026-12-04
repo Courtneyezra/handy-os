@@ -146,6 +146,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   by SMS to a customer outside her window.
 - `week_confirm_v1` (the weekly question to a handyman about his usual days, with a **Yes** button) is
   **approved by Meta as utility**. A map without it asks only the handymen whose window is open.
+- `visit_running_late_v1` (a handyman running late) is **not yet approved**. Leave it out until it is;
+  the same words go by SMS outside her window.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default

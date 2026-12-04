@@ -2191,14 +2191,27 @@ export const extraWork = pgTable(
     lineKey: text('line_key').notNull(),
     /** The minutes the handyman stepped for the extra. */
     minutes: integer('minutes').notNull(),
-    /** The booking's minutes when this was proposed, so accepting sizes the diary once. */
+    /** The booking's minutes when this was proposed. */
     bookedMinutes: integer('booked_minutes').notNull(),
     taskId: uuid('task_id'),
     acceptedBy: uuid('accepted_by'),
+    /**
+     * The later visit accepted extra work was given because the visit under way could not take it:
+     * the job's own handyman, these days. All three are null when it stays with an earlier visit.
+     * It counts against his diary only while the job's own booking stands.
+     */
+    visitDays: date('visit_days').array(),
+    visitSlot: text('visit_slot', { enum: DIARY_SLOTS }),
+    visitMinutes: integer('visit_minutes'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('extra_work_visit_slot_check', t.visitSlot, DIARY_SLOTS),
+    check(
+      'extra_work_visit_check',
+      sql`(${t.visitDays} is null) = (${t.visitSlot} is null) and (${t.visitDays} is null) = (${t.visitMinutes} is null) and (${t.visitDays} is null or (${t.status} = 'accepted' and cardinality(${t.visitDays}) >= 1 and ${t.visitMinutes} > 0))`,
+    ),
     within('extra_work_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     within(
       'extra_work_quote_version_fk',

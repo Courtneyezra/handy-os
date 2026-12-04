@@ -8,7 +8,7 @@
  *
  * It sends nothing itself: notices leave through the one gate in @handy-os/comms, from queue work
  * apps/worker runs. It reads a diary only through @handy-os/scheduling's resolver. From booked to
- * done is `reportProgress`.
+ * done is `reportProgress`; a late day is `reportRunningLate`.
  */
 export {
   offerDays,
@@ -69,6 +69,7 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
+export { reportRunningLate, sendLateNotice, type LateNoticeOutcome } from './running-late';
 export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
   confirmProfilePhoto,

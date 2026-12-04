@@ -98,9 +98,38 @@ describe('the handyman’s work', () => {
     },
   );
 
+  // The accepted plan: only the extra work gets a later day, so that day is a visit of his too.
+  it('shows today’s later visit for extra work on the card and in the glance, past the booked day', async () => {
+    const today = ukDayOf(new Date());
+    const before = new Date(`${today}T12:00:00Z`);
+    before.setUTCDate(before.getUTCDate() - 7);
+    const firstDay = ukDayOf(before);
+    renderApp({
+      at: '/work',
+      answers: {
+        ...ME,
+        ...work({
+          booked: [
+            assigned(4, {
+              title: 'Fit a worktop',
+              bookingDay: firstDay,
+              bookingDays: [firstDay],
+              bookingSlot: 'am',
+              extraVisits: [{ days: [today], slot: 'pm' }],
+            }),
+          ],
+        }),
+      },
+    });
+    expect(await screen.findByText('Nothing needs you. · today, fit a worktop')).toBeInTheDocument();
+    const card = within(section('Booked')).getByRole('link');
+    expect(within(card).getByLabelText(today)).toHaveTextContent('Today');
+    expect(card).toHaveTextContent('Afternoon');
+  });
+
   it('shows his week at the top: what it is worth to him, and which halves of its days are booked', async () => {
     // The Monday and Tuesday of this week, so the test reads the same on any day it runs.
-    const [monday, tuesday] = weekDays(ukDayOf(new Date())) as [string, string];
+    const [monday, tuesday, , thursday] = weekDays(ukDayOf(new Date())) as [string, string, string, string];
     const pay = {
       approvedPayPence: 9000,
       materialsPence: 0,
@@ -114,7 +143,16 @@ describe('the handyman’s work', () => {
       answers: {
         ...ME,
         ...work({
-          booked: [assigned(4, { bookingDay: monday, bookingDays: [monday], bookingSlot: 'am', pay })],
+          booked: [
+            assigned(4, {
+              bookingDay: monday,
+              bookingDays: [monday],
+              bookingSlot: 'am',
+              // The later visit extra work was given fills its own half.
+              extraVisits: [{ days: [thursday], slot: 'pm' }],
+              pay,
+            }),
+          ],
           completed: [
             assigned(5, {
               bookingDay: tuesday,
@@ -136,7 +174,7 @@ describe('the handyman’s work', () => {
       'Monday: morning booked',
       'Tuesday: booked',
       'Wednesday: free',
-      'Thursday: free',
+      'Thursday: afternoon booked',
       'Friday: free',
     ]);
     expect(days[0]).toHaveClass('t-booked');
