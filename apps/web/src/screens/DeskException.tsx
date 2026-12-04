@@ -11,6 +11,7 @@ import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { minutesLabel } from '../lib/format';
 import { Empty, Failed, Loading } from '../ui/states';
+import { isCompletionCheck } from './CompletionCheck';
 import { ExceptionCard } from './DeskExceptions';
 
 /** The allowed time nearest what he asks, on the side of the estimate he asked for. */
@@ -80,7 +81,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
         now={now}
         canManage={canManage}
         refundLimitPence={queue.data.refundLimitPence}
-        onSaid={(words) => setSaid({ exceptionId, words })}
+        {...(isCompletionCheck(item) ? { onSaid: (words: string) => setSaid({ exceptionId, words }) } : {})}
       />
     </div>
   );

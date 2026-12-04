@@ -16,7 +16,8 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost } from '../api/hooks';
 import { pastDayWords, poundsToPence, wordsOf } from '../lib/format';
-import { CallButton } from './CallButton';
+import { CallButton, useRing } from './CallButton';
+import { Lines, Panel, Said, usePhoneWidth, type Fact } from './deskPanels';
 import { RefundReasonPicker } from './PayoutReversal';
 
 type Face = 'unhappy' | 'held' | 'unchecked';
@@ -31,6 +32,10 @@ function faceOf(item: HeldException): Face {
   if (item.completionFailures?.includes('customer_not_happy')) return 'unhappy';
   return item.completion?.otherCard ? 'held' : 'unchecked';
 }
+
+/** The card, where its refund is Ben's to give: an unhappy check that is not with the founder. */
+export const unhappyCheckOf = (item: ExceptionItem): HeldException | undefined =>
+  isCompletionCheck(item) && faceOf(item) === 'unhappy' && item.assignee !== 'founder' ? item : undefined;
 
 const FACE_LABELS: Record<Face, string> = {
   unhappy: 'Not happy with the work',
@@ -84,73 +89,164 @@ const WhatHappens = ({ children }: { children: ReactNode }) => (
 const otherWords = (other: NonNullable<CompletionCard['otherCard']>) =>
   wordsOf(other.kind === 'held' ? other.reason : other.kind);
 
-/** The card's facts and what happens to the invoice. */
-export function CompletionCheckFacts({ item, now }: { item: HeldException; now: Date }) {
+/** What the card says, once, for its own screen and for the Today screen's layout. */
+function saidBy(item: HeldException, now: Date) {
   const face = faceOf(item);
   const card = item.completion;
   const { customer, handyman } = namesOf(item);
   const due = card?.invoiceDuePence;
-  const invoice: [string, ReactNode] = [
-    'Invoice',
-    due === null || due === undefined ? 'On hold' : `${formatPence(due)}, on hold`,
-  ];
-  const doneBy: [string, ReactNode] = [
-    'Done by',
-    card?.doneBy
+  const invoice: Fact = {
+    label: 'Invoice',
+    value: due === null || due === undefined ? 'On hold' : `${formatPence(due)}, on hold`,
+  };
+  const doneBy: Fact = {
+    label: 'Done by',
+    value: card?.doneBy
       ? `${firstName(card.doneBy.name)}, ${pastDayWords(new Date(card.doneBy.at), now)}`
       : 'Not recorded',
-  ];
-  const missing = missingWords(item.completionFailures ?? []);
+  };
   if (face === 'unhappy')
-    return (
-      <div className="hs-stack">
-        <h3>Put this right with {customer}</h3>
-        <KeyValue rows={[invoice, doneBy, ['To put right', `Free for ${customer}`]]} />
-        {item.completionReason && (
-          <div>
-            <p className="hs-tiny hs-mut">{customer} wrote</p>
-            <blockquote>{item.completionReason}</blockquote>
-          </div>
-        )}
-        <div>
-          <p className="hs-tiny hs-mut">What happens to the invoice</p>
-          <KeyValue
-            rows={[
-              [handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman', 'It waits'],
-              [`${customer} confirms`, 'It goes by itself'],
-              ['Refund', 'It stays the same and waits'],
-            ]}
-          />
-        </div>
-      </div>
-    );
+    return {
+      face,
+      heading: `Put this right with ${customer}`,
+      facts: [invoice, doneBy, { label: 'To put right', value: `Free for ${customer}` }],
+      wrote: item.completionReason ? { title: `${customer} wrote`, words: item.completionReason } : null,
+      steps: [
+        { label: handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman', value: 'It waits' },
+        { label: `${customer} confirms`, value: 'It goes by itself' },
+        { label: 'Refund', value: 'It stays the same and waits' },
+      ],
+    };
   if (face === 'held')
-    return (
-      <div className="hs-stack">
-        <h3>Settle {customer}’s other card first</h3>
-        <KeyValue
-          rows={[
-            doneBy,
-            [customer, 'Happy with it'],
-            invoice,
-            ...(card?.otherCard ? [['Other card', otherWords(card.otherCard)] as [string, ReactNode]] : []),
-          ]}
-        />
-        <WhatHappens>It goes by itself once the other card is settled.</WhatHappens>
-      </div>
-    );
+    return {
+      face,
+      heading: `Settle ${customer}’s other card first`,
+      facts: [doneBy, { label: customer, value: 'Happy with it' }, invoice],
+      other: card?.otherCard ? otherWords(card.otherCard) : null,
+      happens: 'It goes by itself once the other card is settled.',
+    };
+  const missing = missingWords(item.completionFailures ?? []);
   const photosOnly = missing.length > 0 && missing.every((word) => /photo/i.test(word));
+  return {
+    face,
+    heading: 'This job can’t be invoiced yet',
+    facts: [doneBy, { label: 'Missing', value: missing.join(', ') || 'Nothing now' }, invoice],
+    happens: photosOnly
+      ? 'It goes by itself once the photos are in.'
+      : missing.length
+        ? 'Check it again once these are in.'
+        : 'Check it again to send the invoice.',
+  };
+}
+
+const rowsOf = (facts: readonly Fact[]) => facts.map((fact): [string, ReactNode] => [fact.label, fact.value]);
+
+/** The facts and what happens to the invoice, on the card's own screen. */
+export function CompletionCheckFacts({ item, now }: { item: HeldException; now: Date }) {
+  const said = saidBy(item, now);
   return (
     <div className="hs-stack">
-      <h3>This job can’t be invoiced yet</h3>
-      <KeyValue rows={[doneBy, ['Missing', missing.join(', ') || 'Nothing now'], invoice]} />
-      <WhatHappens>
-        {photosOnly
-          ? 'It goes by itself once the photos are in.'
-          : missing.length
-            ? 'Check it again once these are in.'
-            : 'Check it again to send the invoice.'}
-      </WhatHappens>
+      <h3>{said.heading}</h3>
+      <KeyValue
+        rows={[...rowsOf(said.facts), ...(said.other ? [['Other card', said.other] as [string, ReactNode]] : [])]}
+      />
+      {said.wrote && (
+        <div>
+          <p className="hs-tiny hs-mut">{said.wrote.title}</p>
+          <blockquote>{said.wrote.words}</blockquote>
+        </div>
+      )}
+      {said.steps && (
+        <div>
+          <p className="hs-tiny hs-mut">What happens to the invoice</p>
+          <KeyValue rows={said.steps.map((step): [string, ReactNode] => [step.label, step.value])} />
+        </div>
+      )}
+      {said.happens && <WhatHappens>{said.happens}</WhatHappens>}
+    </div>
+  );
+}
+
+/** The same card in the Today screen's layout: what Ben decides, three facts and the panels. */
+export function completionCheckFace(item: HeldException, now: Date) {
+  const said = saidBy(item, now);
+  return {
+    decision: said.heading,
+    facts: said.facts,
+    panels: (
+      <>
+        {said.wrote && <Said title={said.wrote.title} words={said.wrote.words} />}
+        {said.steps && <Lines title="What happens to the invoice" lines={said.steps} />}
+        {said.other && <Lines title="Other card" lines={[{ label: said.other }]} />}
+        {said.happens && (
+          <Panel title="What happens to the invoice">
+            <p>{said.happens}</p>
+          </Panel>
+        )}
+      </>
+    ),
+  };
+}
+
+const refusedWords = (error: unknown) =>
+  refusalOf(error) === 'refund_failed'
+    ? 'The refund did not go through. It is on your list to try again.'
+    : 'It did not save.';
+
+/** Money already paid, given back from the unhappy card. The invoice does not change. */
+export function CompletionRefund({ item }: { item: HeldException }) {
+  const act = usePost('deskCompletionAction', { exceptionId: item.id }, ['deskExceptions']);
+  const [pounds, setPounds] = useState('');
+  const [reason, setReason] = useState<RefundReason | ''>('');
+  const [said, setSaid] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const amount = poundsToPence(pounds);
+  const refundable = item.completion?.refundablePence ?? 0;
+  if (refundable <= 0) return <p className="hs-mut">Nothing has been received that could be refunded.</p>;
+  const refund = (body: CompletionAction) => {
+    setSaid(null);
+    setFailed(null);
+    void act
+      .mutateAsync(body)
+      .then((answer) =>
+        setSaid(
+          (answer as { outcome: string }).outcome === 'with_founder'
+            ? 'The refund is with the founder. Nothing has gone back yet.'
+            : 'Refunded. The invoice stays the same and waits.',
+        ),
+      )
+      .catch((error: unknown) => setFailed(refusedWords(error)));
+  };
+  return (
+    <div className="hs-stack">
+      <label className="hs-stack">
+        Refund, in pounds (up to {formatPence(refundable)})
+        <input
+          value={pounds}
+          inputMode="decimal"
+          onChange={(event) => setPounds(event.target.value)}
+          className="hs-field"
+        />
+      </label>
+      <RefundReasonPicker value={reason} onChange={setReason} />
+      <div>
+        <Button
+          variant="ghost"
+          block={false}
+          disabled={act.isPending || !amount || amount > refundable || !reason}
+          onClick={() => {
+            if (amount && reason) refund({ action: 'refund', amountPence: amount, reason });
+          }}
+        >
+          Refund
+        </Button>
+      </div>
+      {said && <p role="status">{said}</p>}
+      {failed && (
+        <p role="alert" className="hs-alert">
+          {failed}
+        </p>
+      )}
     </div>
   );
 }
@@ -158,11 +254,14 @@ export function CompletionCheckFacts({ item, now }: { item: HeldException; now: 
 /** The card's buttons. */
 export function CompletionCheckActions({
   item,
-  size,
+  slim,
+  older,
   onSaid,
 }: {
   item: HeldException;
-  size?: 'sm';
+  /** In the Today screen's layout, where the top card's refund sits under the card's More. */
+  slim: boolean;
+  older: boolean;
   /** What a step that takes the card away did, for a screen that outlives it. */
   onSaid?: (words: string) => void;
 }) {
@@ -170,13 +269,11 @@ export function CompletionCheckActions({
   const card = item.completion;
   const { customer, handyman } = namesOf(item);
   const act = usePost('deskCompletionAction', { exceptionId: item.id }, ['deskExceptions']);
+  const phone = usePhoneWidth();
+  const ring = useRing({ jobId: item.job?.jobId }, customer);
   const [chosen, setChosen] = useState('');
-  const [pounds, setPounds] = useState('');
-  const [reason, setReason] = useState<RefundReason | ''>('');
   const [said, setSaid] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const amount = poundsToPence(pounds);
-  const refundable = card?.refundablePence ?? 0;
   const picked = item.handymen?.find((person) => person.partyId === chosen);
 
   const send = (body: CompletionAction) => {
@@ -189,24 +286,15 @@ export function CompletionCheckActions({
         const words =
           result.outcome === 'asked'
             ? `${handyman ?? (picked ? firstName(picked.name) : 'The handyman')} has been told. The invoice waits until ${customer} confirms.`
-            : result.outcome === 'refunded'
-              ? 'Refunded. The invoice stays the same and waits.'
-              : result.outcome === 'with_founder'
-                ? 'The refund is with the founder. Nothing has gone back yet.'
-                : result.failures?.length
-                  ? `Checked. ${stillHolds(result.failures)}, so the invoice waits.`
-                  : 'Checked. The invoice is on its way.';
-        setSaid(words);
-        if (result.outcome === 'asked' || (result.outcome === 'checked' && !result.failures?.length))
-          onSaid?.(words);
+            : result.failures?.length
+              ? `Checked. ${stillHolds(result.failures)}, so the invoice waits.`
+              : 'Checked. The invoice is on its way.';
+        const takesCard = result.outcome === 'asked' || !result.failures?.length;
+        if (takesCard) onSaid?.(words);
+        // The Today screen says that line at the top of its card, so it is not said twice.
+        if (!(slim && takesCard)) setSaid(words);
       })
-      .catch((error: unknown) =>
-        setFailed(
-          refusalOf(error) === 'refund_failed'
-            ? 'The refund did not go through. It is on your list to try again.'
-            : 'It did not save.',
-        ),
-      );
+      .catch((error: unknown) => setFailed(refusedWords(error)));
   };
 
   return (
@@ -224,12 +312,11 @@ export function CompletionCheckActions({
           </select>
         </label>
       )}
-      <div className="hs-row">
+      <div className="hs-row dp-buttons">
         {face === 'unhappy' && (
           <>
             <Button
               variant="dark"
-              size={size}
               block={false}
               disabled={act.isPending || (!card?.handyman && !chosen)}
               onClick={() =>
@@ -238,30 +325,30 @@ export function CompletionCheckActions({
             >
               {handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman'}
             </Button>
-            {item.job && <CallButton jobId={item.job.jobId} label={`Call ${customer}`} hint={false} />}
+            {item.job &&
+              (slim ? (
+                <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
+                  Call {customer}
+                </Button>
+              ) : (
+                <CallButton jobId={item.job.jobId} label={`Call ${customer}`} hint={false} />
+              ))}
           </>
         )}
         {face === 'held' && card?.otherCard && (
-          <Link
-            href={`/desk/item/${encodeURIComponent(card.otherCard.id)}`}
-            className={`hs-btn hs-btn-dark${size ? ' hs-btn-sm' : ''}`}
-          >
+          <Link href={`/desk/item/${encodeURIComponent(card.otherCard.id)}`} className="hs-btn hs-btn-dark">
             Open that card
           </Link>
         )}
         {face === 'unchecked' && (
           <>
-            {card?.handyman?.mobile && (
-              <a
-                href={`tel:${card.handyman.mobile}`}
-                className={`hs-btn hs-btn-ghost${size ? ' hs-btn-sm' : ''}`}
-              >
+            {card?.handyman?.mobile && (!slim || phone) && (
+              <a href={`tel:${card.handyman.mobile}`} className="hs-btn hs-btn-ghost">
                 Call {handyman}
               </a>
             )}
             <Button
               variant="dark"
-              size={size}
               block={false}
               disabled={act.isPending}
               onClick={() => send({ action: 'check' })}
@@ -271,38 +358,11 @@ export function CompletionCheckActions({
           </>
         )}
       </div>
-      {face === 'unhappy' && (
+      {slim && ring.line && <p role={ring.failed ? 'alert' : 'status'}>{ring.line}</p>}
+      {face === 'unhappy' && (!slim || older) && (
         <details>
-          <summary>More</summary>
-          {refundable > 0 ? (
-            <div className="hs-stack">
-              <label className="hs-stack">
-                Refund, in pounds (up to {formatPence(refundable)})
-                <input
-                  value={pounds}
-                  inputMode="decimal"
-                  onChange={(event) => setPounds(event.target.value)}
-                  className="hs-field"
-                />
-              </label>
-              <RefundReasonPicker value={reason} onChange={setReason} />
-              <div>
-                <Button
-                  variant="ghost"
-                  size={size}
-                  block={false}
-                  disabled={act.isPending || !amount || amount > refundable || !reason}
-                  onClick={() => {
-                    if (amount && reason) send({ action: 'refund', amountPence: amount, reason });
-                  }}
-                >
-                  Refund
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <p className="hs-mut">Nothing has been received that could be refunded.</p>
-          )}
+          <summary>{slim ? 'Refund money already paid' : 'More'}</summary>
+          <CompletionRefund item={item} />
         </details>
       )}
       {said && <p role="status">{said}</p>}

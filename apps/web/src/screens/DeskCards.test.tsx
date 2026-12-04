@@ -287,6 +287,74 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Give it to this handyman', 'Offer it round again']);
   });
 
+  // The approved plan's unhappy finish card, in this layout: no close, and its refund under More.
+  it('an unhappy finish: the invoice on hold, their words, ask the handyman or ring, refund under More', async () => {
+    const item = held('completion_validation_failed', {
+      completionFailures: ['customer_not_happy'],
+      completionReason: 'The new panel is loose.',
+      completion: {
+        invoiceDuePence: 37_100,
+        refundablePence: 4900,
+        doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+        handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+      },
+    });
+    const answers: Answers = answer('deskCompletionAction', { outcome: 'asked' }, { exceptionId: item.id });
+    const { calls } = open([item], answers);
+    const card = await settled([
+      'Invoice: £371.00, on hold',
+      'Done by: Ravi, yesterday',
+      'To put right: Free for Priya',
+    ]);
+    expect(label(card)).toBe('Not happy with the work');
+    expect(decision(card)).toBe('Put this right with Priya');
+    expect(within(card).getByRole('region', { name: 'Priya wrote' })).toHaveTextContent(
+      'The new panel is loose.',
+    );
+    expect(within(card).getByRole('region', { name: 'What happens to the invoice' })).toHaveTextContent(
+      'Ask Ravi to fix itIt waitsPriya confirmsIt goes by itselfRefundIt stays the same and waits',
+    );
+    expect(buttons(card)).toEqual(['Ask Ravi to fix it', 'Call Priya']);
+    await userEvent.click(within(card).getByRole('button', { name: 'More' }));
+    expect(within(card).getByText('Open a complaint', { selector: 'summary' })).toBeVisible();
+    expect(within(card).queryByText('Ask for a refund')).toBeNull();
+    await userEvent.click(within(card).getByText('Refund money already paid'));
+    expect(within(card).getByLabelText('Refund, in pounds (up to £49.00)')).toBeVisible();
+    await userEvent.click(within(card).getByRole('button', { name: 'Ask Ravi to fix it' }));
+    expect(
+      await within(card).findByText('Ravi has been told. The invoice waits until Priya confirms.'),
+    ).toBeVisible();
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { action: 'ask_handyman' },
+    ]);
+  });
+
+  // A handyman is rung from a phone only in this layout, so at a computer the check is the one button.
+  it('an unchecked finish: what is missing and check it again', async () => {
+    open([
+      held('completion_validation_failed', {
+        completionFailures: ['photo_after:panel'],
+        completion: {
+          invoiceDuePence: 37_100,
+          refundablePence: 4900,
+          doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+          handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+        },
+      }),
+    ]);
+    const card = await settled([
+      'Done by: Ravi, yesterday',
+      'Missing: After photos',
+      'Invoice: £371.00, on hold',
+    ]);
+    expect(label(card)).toBe('Finish not checked');
+    expect(decision(card)).toBe('This job can’t be invoiced yet');
+    expect(within(card).getByRole('region', { name: 'What happens to the invoice' })).toHaveTextContent(
+      'It goes by itself once the photos are in.',
+    );
+    expect(buttons(card)).toEqual(['Check it again']);
+  });
+
   it('a booked day now shut: the booking and with whom, move it or he still goes', async () => {
     open([held('date_clash')]);
     const card = await settled(['Booked: Tue 10 Nov, morning', 'With: Ravi Example']);

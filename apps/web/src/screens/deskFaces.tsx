@@ -18,6 +18,7 @@ import {
 import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
+import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
 import { bookedWords } from './MoveJob';
@@ -159,9 +160,6 @@ const NOTES: Record<string, { label: string; decision: (first: string, handyman:
 const FOLLOW_UPS = ['post_call_follow_up_waiting', 'call_handoff_failed', 'call_template_unconfigured'];
 const CALL_BACKS = ['call_back_now', 'callback_booked'];
 
-const noCompletionYet = (item: Held) =>
-  (item.completionFailures ?? []).every((failure) => failure === 'open_exceptions');
-
 function heldLabel(item: Held): string {
   const review = item.recovery?.communicationReview;
   if (review?.requiresConfirmation)
@@ -173,12 +171,7 @@ function heldLabel(item: Held): string {
     if (item.recovery.failureKind.startsWith('delivery_')) return 'Not delivered';
     return 'No reply went';
   }
-  if (item.reason === 'completion_validation_failed') {
-    if (item.completionFailures?.includes('customer_not_happy')) return 'Not happy with the work';
-    return item.completionFailures?.length && noCompletionYet(item)
-      ? 'Held by another card'
-      : 'Finish not checked';
-  }
+  if (isCompletionCheck(item)) return completionCheckLabel(item);
   if (FOLLOW_UPS.includes(item.reason)) return 'Follow-up did not go';
   return (
     NOTES[item.reason]?.label ??
@@ -990,49 +983,8 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         way: callThem,
         rename: done('Close, it is settled'),
       };
-    case 'completion_validation_failed': {
-      const failures = item.completionFailures ?? [];
-      const unhappy = failures.includes('customer_not_happy');
-      const doneBy: Fact = { label: 'Done by', value: lead?.name ?? 'Nobody yet' };
-      const invoice: Fact = { label: 'Invoice', value: 'On hold' };
-      if (unhappy)
-        return {
-          ...base,
-          decision: `Put this right with ${first}`,
-          facts: [invoice, doneBy, { label: 'To put right', value: `Free for ${first}` }],
-          panels: item.completionReason ? (
-            <Said title={`${first} said`} words={item.completionReason} />
-          ) : (
-            <Latest title={`${first} said`} turn={data.said} />
-          ),
-          way: callThem,
-        };
-      if (failures.length && noCompletionYet(item))
-        return {
-          ...base,
-          decision: 'Another card holds this invoice',
-          facts: [doneBy, invoice],
-          panels: (
-            <Said title="What happens" words="Clear the other card on this job, then check it again." />
-          ),
-          rename: done('Check it again'),
-        };
-      const missing = failures.filter((failure) => failure.startsWith('photo_')).length;
-      return {
-        ...base,
-        decision: 'The finish could not be checked',
-        facts: [
-          doneBy,
-          { label: 'Missing', value: missing ? plural(missing, 'photo check') : 'See below' },
-          invoice,
-        ],
-        panels: (
-          <Said title="Why" words={item.completionReason ?? 'The completion evidence is not enough yet.'} />
-        ),
-        way: callHandyman,
-        rename: done('Check it again'),
-      };
-    }
+    case 'completion_validation_failed':
+      return { ...base, ...completionCheckFace(item, now) };
     case 'desk_model_unavailable':
       return {
         ...base,
