@@ -137,7 +137,41 @@ function LastMessages({ jobId }: { jobId: string }) {
         <ThreadEntry key={message.id} conversationId={conversationId} message={message} />
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
+      <NewestInView count={messages.length} />
     </div>
+  );
+}
+
+/**
+ * Put after a chat's messages: it brings the newest into view as the chat opens and as one arrives.
+ * A card scrolls as one, so the words just sent would otherwise stay below its fold.
+ */
+function NewestInView({ count }: { count: number }) {
+  const end = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const mark = end.current;
+    if (!count || !mark) return;
+    // Optional: the test DOM has no scrolling, and no size observer.
+    const show = () => mark.scrollIntoView?.({ block: 'nearest' });
+    show();
+    // The writing box under the card grows after a message lands, as its "Sent" line appears.
+    const card = mark.closest('.hb-card-body');
+    if (!card || typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(show);
+    sizes.observe(card);
+    return () => sizes.disconnect();
+  }, [count]);
+  return <span ref={end} />;
+}
+
+/** A conversation with no job, shown inside a card. */
+function CardThread({ conversationId }: { conversationId: string }) {
+  const thread = useRoute('deskThread', { conversationId });
+  return (
+    <>
+      <ConversationThread conversationId={conversationId} />
+      <NewestInView count={thread.data?.messages.length ?? 0} />
+    </>
   );
 }
 
@@ -821,7 +855,7 @@ function CustomerCard({
           <LastMessages jobId={target.jobId} />
         </Part>
       )}
-      {writing && !target.jobId && conversationId && <ConversationThread conversationId={conversationId} />}
+      {writing && !target.jobId && conversationId && <CardThread conversationId={conversationId} />}
       {!customer ? (
         <p className="dk-quiet">
           {found.isError ? 'This customer could not be loaded.' : 'Loading the customer'}
