@@ -39,6 +39,7 @@ import {
   type View,
 } from './fixtures';
 import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
+import { SHEET_LEAVE_MS } from './sheetMotion';
 import { insuredWords } from '../Protection';
 
 const NOW = new Date('2026-10-06T10:00:00.000Z');
@@ -1607,6 +1608,77 @@ describe('the card path', () => {
       }
     },
   );
+});
+
+// Intent: the approved preview, "Book: the booking screen slides up while the page steps
+// back", and its way out. The movement itself is held in the iPhone journeys (tools/e2e).
+describe('how Review and pay comes and goes', () => {
+  const sheet = () => document.querySelector('.ex-sheet');
+  const behind = () => document.querySelector('.ex-page')!.getAttribute('data-behind');
+  const held = () => document.documentElement.style.overflow;
+  const review = () => screen.queryByRole('dialog', { name: 'Review and pay' });
+
+  it('holds the page behind it, and lets it go only once the closed sheet has left', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    expect(behind()).toBe('open');
+    expect(held()).toBe('hidden');
+
+    await user.click(screen.getByRole('button', { name: 'Close and go back to your quote' }));
+    // Still drawn so that it can slide away, but no longer there to use; the bar is back under it.
+    expect(sheet()).toHaveAttribute('inert');
+    expect(review()).toBeNull();
+    expect(bar()).toBeInTheDocument();
+    expect(behind()).toBe('leaving');
+    expect(held()).toBe('hidden');
+
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(behind()).toBeNull();
+    expect(held()).toBe('');
+  });
+
+  it('closes on a tap on the page showing above it, and on nothing inside it', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('heading', { name: 'Review and pay' }));
+    expect(review()).toBeInTheDocument();
+
+    await user.click(sheet()!);
+    expect(review()).toBeNull();
+    await waitFor(() =>
+      expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
+        expect.objectContaining({ name: 'review_left', via: 'close' }),
+      ]),
+    );
+  });
+
+  // The ask: tracking stays as it is. A sheet left by Change is not also recorded as closed.
+  it('records no close for Escape pressed while it is still leaving after Change', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(within(review()!).getByRole('button', { name: 'Change' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(api.interactions.filter((event) => event.name === 'review_left')).toEqual([
+      expect.objectContaining({ name: 'review_left', via: 'change' }),
+    ]);
+  });
+
+  it('stays open when Book is tapped again while it is still leaving', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.keyboard('{Escape}');
+    await user.click(bookButton());
+    // Longer than the closed sheet was to stay: its leaving must not take the new one with it.
+    await act(() => new Promise((resolve) => setTimeout(resolve, SHEET_LEAVE_MS + 100)));
+    expect(review()).toBeInTheDocument();
+    expect(sheet()).not.toHaveAttribute('inert');
+    expect(behind()).toBe('open');
+  });
 });
 
 describe('the service address on Review and pay', () => {
