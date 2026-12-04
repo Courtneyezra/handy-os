@@ -481,6 +481,14 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
 
   // A tap on that strip closes it.
   await page.touchscreen.tap(60, 30);
+  // Read the moment the sheet has gone: the quote is simply back, with its fade in from the loading
+  // screen not playing a second time.
+  const playing = await page.waitForFunction(`(() => {
+    if (document.querySelector('.ex-sheet')) return null;
+    const running = document.querySelector('.ex-page').getAnimations().filter((a) => a.playState === 'running');
+    return running.map((a) => a.animationName);
+  })()`);
+  expect(await playing.jsonValue()).toEqual([]);
   await expect(page.getByRole('dialog', { name: 'Review and pay' })).toHaveCount(0);
   await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await expect(behind).toHaveCSS('transform', 'none');
