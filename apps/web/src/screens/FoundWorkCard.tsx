@@ -47,7 +47,7 @@ export function FoundWorkFacts({ item }: { item: FoundWork }) {
       />
       {item.videoWords && <p className="hs-found-heard">{item.videoWords}</p>}
       {item.questions.length > 0 && (
-        <dl aria-label="Handy’s questions">
+        <dl aria-label="Handy’s questions" className="hs-found-asked">
           {item.questions.map(({ question, answer }, index) => (
             <div key={index}>
               <dt>{question}</dt>

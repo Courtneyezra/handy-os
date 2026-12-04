@@ -75,6 +75,15 @@ textarea.hs-field {
   white-space: pre-line;
 }
 
+/* The card spaces its own parts: a list's built-in margins would double the gaps around it. */
+.hs-found-asked {
+  margin: 0;
+}
+
+.hs-found-asked dd {
+  margin: 0 0 0.5em 1em;
+}
+
 /* A signed amount never breaks between its sign and its figure. */
 .hs-amount {
   white-space: nowrap;
