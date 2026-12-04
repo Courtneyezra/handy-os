@@ -121,7 +121,7 @@ describe('at the gate', () => {
     expect(await send('system.quote')).toMatchObject({ outcome: 'sent' });
     expect(providers.messaging.sent.at(-1)).toMatchObject({
       template: { id: QUOTE_SID, variables: { '1': 'Priya', '2': 'kitchen tap', '3': 'tok123' } },
-      body: 'Hi Priya, your quote for kitchen tap is ready. It has an instant fixed price you can book now.',
+      body: 'Hi Priya, your quote for kitchen tap is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
     });
     await approve({});
   });

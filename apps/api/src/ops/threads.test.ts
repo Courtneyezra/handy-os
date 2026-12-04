@@ -361,7 +361,7 @@ it("shows the quote link's button on the turn that sent it as a template", async
   };
   const withButton = await sent(
     QUOTE_READY_TEMPLATE,
-    'Hi Imogen, your quote for the shed is ready. It has an instant fixed price you can book now.',
+    'Hi Imogen, your quote for the shed is ready. Everything is on the link, the itemised price and the booking. Any questions, just reply here.',
   );
   const plain = await sent(null, 'Your quote is ready.');
   const thread = API_ROUTES.deskThread.response.parse(

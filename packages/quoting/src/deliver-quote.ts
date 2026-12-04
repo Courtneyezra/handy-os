@@ -18,7 +18,7 @@ import { instantPriceOf } from './picks';
  * job is done within, since the page asks her to pick one. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
- * (`quote_ready_picks_v2`, for a quote with an instant price) once it is approved and configured;
+ * (`quote_ready_picks_v3`, for a quote with an instant price) once it is approved and configured;
  * until then, or for a quote without one, the approved `quote_ready_link` template goes (Meta
  * requires a template there).
  *
