@@ -685,7 +685,7 @@ export function scriptedClient(scenario?: Scenario): {
           : { statements: [], fields: [], flags: [], counts: [], terms: [] };
       if (call.system === CALL_READING_SYSTEM) return callReading(call.user);
       if (call.system === CALL_CHANGE_SYSTEM)
-        return { changesWork: !!expect?.checks.some((c) => c.kind === 'requote_asked') };
+        return { work: expect?.checks.some((c) => c.kind === 'requote_asked') ? 'changed' : 'same' };
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
       // A turn that expects the Fixed-price guarantee line on the quote drafts an unsure scope.
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM))

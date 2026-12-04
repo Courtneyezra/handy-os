@@ -356,6 +356,6 @@ is held with the `quote_frozen` card).
 A change asked for on a call, before the quote is accepted, is settled the same way
 (`src/call-change.ts`): the desk asks once on WhatsApp whether to update the quote, and the yes
 re-prices it from the call's words. It is held with the `quote_frozen` card where it cannot be asked
-about: a price that is not Handy's own, a transcript the reader could not read, a WhatsApp window
+about: a price that is not Handy's own, a transcript the reader could not read, a customer who no longer wants the job, a WhatsApp window
 that is shut, a person holding the thread, or a newer message from the customer. Such a call gets no
 video request. Proved by `src/post-call.test.ts` and golden conversation 268.

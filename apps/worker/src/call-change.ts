@@ -5,7 +5,8 @@
  * held, which keeps the quote closed until Ben rules on it.
  *
  * The question is our own words, so it goes only inside the customer's WhatsApp window. A change
- * that cannot be asked about, or that the reader could not read, is held.
+ * that cannot be asked about, a call the reader could not read and one that withdraws the whole job
+ * are held.
  */
 import { readCallChange, type ModelClient } from '@handy-os/agents';
 import { sendMessage, type Providers } from '@handy-os/comms';
@@ -61,10 +62,10 @@ export async function settleCallChange(
     };
   });
   if (!quoted) return { settled: false, calls: [] };
-  const { changesWork, calls } = quoted.known
-    ? { changesWork: true, calls: [] }
+  const { work, calls } = quoted.known
+    ? { work: 'changed' as const, calls: [] }
     : await readCallChange(deps.client, turn.body, quoted.work);
-  if (changesWork === false) return { settled: false, calls };
+  if (work === 'same') return { settled: false, calls };
 
   const sendId = `${runId}:change`;
   const settle = async (scope: BusinessScope, held: StoredCaseFile) => {
@@ -74,7 +75,7 @@ export async function settleCallChange(
   };
   const left = await inFile(async (scope, held) => {
     await recordScopeAmendment(scope, [turn.id]);
-    const askable = changesWork === true && (quoted.standing === 'open' || quoted.standing === 'expired');
+    const askable = work === 'changed' && (quoted.standing === 'open' || quoted.standing === 'expired');
     const left = await reviewHandoff(scope, turn, jobId, held.file, deps.now(), askable);
     if (calls.length)
       recordRun(held.file, {

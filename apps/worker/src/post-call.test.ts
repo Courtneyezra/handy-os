@@ -1212,7 +1212,7 @@ describe('an answered call whose words never arrive, and the reminders after the
         router: () => routerReading({ turnKind: 'answer' }),
         specialist: (call) =>
           call.system === CALL_CHANGE_SYSTEM
-            ? { changesWork: call.user.includes('bathroom tap') }
+            ? { work: 'changed' }
             : scopingReading({ facts: [], answeredSubjects: [] }),
         composer: () => composerWrites('You are welcome.'),
       });
