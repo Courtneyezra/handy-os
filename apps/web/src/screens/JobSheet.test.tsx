@@ -323,15 +323,6 @@ describe('the job sheet', () => {
           { step: 'complete', words: 'Test Handyman has finished the work.' },
           { jobId: JOB_ID },
         ),
-        ...answer(
-          'jobExtraWork',
-          {
-            extraWorkId: '00000000-0000-4000-8000-000000000880',
-            status: 'proposed',
-            lineKey: 'line_extra',
-          },
-          { jobId: JOB_ID },
-        ),
         ...answer('jobRunningLate', { told: 2, toMove: 1 }, { jobId: JOB_ID }),
       },
     });
@@ -370,15 +361,8 @@ describe('the job sheet', () => {
       ),
     ).toBeInTheDocument();
 
-    await userEvent.click(within(day).getByText('Found more work', { exact: true }));
+    await userEvent.click(within(day).getByText('Extra or changed work', { exact: true }));
     await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'What else is needed' }), 'An extra shelf');
-    await userEvent.click(screen.getByRole('button', { name: 'Send the extra work' }));
-    expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
-      title: 'An extra shelf',
-      category: 'general_fixing',
-      minutes: 30,
-    });
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: /paid|pounds|price/i })).toHaveAccessibleName(
       'What you paid for each, in pounds',

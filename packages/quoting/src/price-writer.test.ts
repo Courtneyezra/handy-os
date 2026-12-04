@@ -1144,6 +1144,8 @@ describe('extra work found on site', () => {
     },
   );
 
+  // The accepted plan for extra work: "The one price writer prices the result with the system as
+  // approver, never the handyman."
   it('offers a new line inside his time steps and leaves the quote that stands', async () => {
     const { versionId, jobId } = await standingQuote();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
@@ -1160,7 +1162,7 @@ describe('extra work found on site', () => {
     });
     expect(await version(seeded.first, decision.versionId)).toMatchObject({
       status: 'offered',
-      approvedBy: partyActor(handyman()),
+      approvedBy: 'agent:extra-work',
     });
     expect((await eventsAbout(decision.versionId)).map((event) => event.type)).toContain(
       'quote.version_offered',
@@ -1206,7 +1208,7 @@ describe('extra work found on site', () => {
     });
   });
 
-  it('lets the customer accept it, once: the handyman stays the approver and the old quote is superseded', async () => {
+  it('lets the customer accept it, once: the system stays the approver and the old quote is superseded', async () => {
     const { versionId, jobId } = await standingQuote();
     const offered = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
@@ -1227,7 +1229,7 @@ describe('extra work found on site', () => {
     expect(accepted).toMatchObject({ versionId: offered.versionId, status: 'approved' });
     expect(await version(seeded.first, offered.versionId)).toMatchObject({
       status: 'approved',
-      approvedBy: partyActor(handyman()),
+      approvedBy: 'agent:extra-work',
     });
     expect(await jobQuote(seeded.first, jobId)).toMatchObject({
       current: { id: offered.versionId, status: 'approved' },

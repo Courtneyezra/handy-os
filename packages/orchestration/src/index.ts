@@ -29,6 +29,7 @@ export {
   declineExtraWork,
   hasAcceptedExtraWork,
   pendingExtraWork,
+  answeredExtraWork,
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
@@ -70,6 +71,24 @@ export {
   type JobBookingState,
   type JobMoveStep,
 } from './job-move';
+export {
+  answerFoundQuestions,
+  chaseFoundWork,
+  correctFoundWork,
+  declineFoundWork,
+  extraWorkForHandyman,
+  foundWorkForOperator,
+  foundWorkToPrice,
+  priceFoundWork,
+  recordFoundPrice,
+  recordVideoWords,
+  reportFoundWork,
+  sendFoundWork,
+  type FoundWorkForOperator,
+  type FoundWorkResult,
+  type FoundWorkStanding,
+  type FoundWorkToPrice,
+} from './found-work';
 export { reportRunningLate, sendLateNotice, type LateNoticeOutcome } from './running-late';
 export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
@@ -283,3 +302,4 @@ export {
   teamPhotoStorageKey,
   type TeamRefusal,
 } from './team';
+export { videoForReading } from './video-poster';

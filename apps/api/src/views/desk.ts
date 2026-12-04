@@ -8,6 +8,7 @@
  */
 import { inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
+  type FoundWorkBenReason,
   ENVELOPE_BREACH_KINDS,
   EXCEPTION_URGENCY,
   exceptionKey,
@@ -52,8 +53,14 @@ import {
   loadCurrentQuoteVersions,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { readUnsentQuotes, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
+import {
+  foundWorkForOperator,
+  readUnsentQuotes,
+  signDocumentRead,
+  type FoundWorkForOperator,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { openQuestionsOf } from './quotes';
 import { speedToLead } from './speed-to-lead';
@@ -388,12 +395,20 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         .where(and(eq(payouts.businessId, scope.businessId), inArray(payouts.id, failedPayoutIds)))
     : [];
   const payoutById = new Map(failedPayouts.map((row) => [row.id, row]));
+  const found = new Map<string, FoundWorkForOperator>();
+  for (const row of open) {
+    if (row.kind !== 'found_work') continue;
+    const work = await foundWorkForOperator(scope, row.context.extraWorkId);
+    if (work) found.set(row.key, work);
+  }
   const handymanIds = open.flatMap((row) =>
-    row.kind === 'outside_guardrails'
-      ? [row.context.handymanPartyId]
-      : row.kind === 'payout_failed'
-        ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
-        : [],
+    row.kind === 'found_work'
+      ? [found.get(row.key)?.foundBy ?? row.context.extraWorkId]
+      : row.kind === 'outside_guardrails'
+        ? [row.context.handymanPartyId]
+        : row.kind === 'payout_failed'
+          ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
+          : [],
   );
   const handymen = open.some((row) => row.kind === 'unassigned') ? await loadHandymen(scope) : [];
   const names = new Map<string, string>();
@@ -460,11 +475,26 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
-        : item.kind === 'outside_guardrails' && markedLines.has(item.id)
-          ? { ...item, lines: markedLines.get(item.id) }
-          : item,
+        : item.kind === 'found_work'
+          ? { ...item, ...foundCard(found.get(item.id), names) }
+          : item.kind === 'outside_guardrails' && markedLines.has(item.id)
+            ? { ...item, lines: markedLines.get(item.id) }
+            : item,
     );
 };
+
+/** What a `found_work` card shows of the find. Its photos are signed when read (`withReceiptPhotos`). */
+const foundCard = (work: FoundWorkForOperator | undefined, names: ReadonlyMap<string, string>) => ({
+  handymanName: (work && names.get(work.foundBy)) ?? 'A handyman',
+  description: work?.description ?? '',
+  video: work?.videoId ? { documentId: work.videoId, url: null } : null,
+  videoWords: work?.videoWords ?? null,
+  questions: work?.questions ?? [],
+  photos: (work?.photoIds ?? []).map((documentId) => ({ documentId, url: null })),
+  agreed: work?.agreed ?? [],
+  removeLineKeys: work?.removeLineKeys ?? [],
+  estimate: work?.estimate ?? [],
+});
 
 function toItem(
   row: OpenException,
@@ -507,6 +537,13 @@ function toItem(
         proposedMinutes: row.context.proposedMinutes,
         stepMinutes: row.context.stepMinutes,
         maxSteps: row.context.maxSteps,
+      };
+    case 'found_work':
+      return {
+        ...shared,
+        kind: 'found_work',
+        reason: row.reason as FoundWorkBenReason,
+        ...foundCard(undefined, names),
       };
     case 'complaint':
       return {
@@ -772,6 +809,33 @@ export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [
   lateStarts,
 ];
 
+/** Each card with when its customer last wrote or rang in, read once for the whole queue. */
+async function withLastHeard(scope: BusinessScope, items: ExceptionItem[]): Promise<ExceptionItem[]> {
+  const asked = [...new Set(items.flatMap((item) => item.customerPartyId ?? []))];
+  if (!asked.length) return items;
+  const { conversations, turns } = schema;
+  const rows = await scope.tx
+    .select({ partyId: conversations.partyId, at: max(turns.occurredAt) })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.direction, 'inbound'),
+        inArray(conversations.partyId, asked),
+      ),
+    )
+    .groupBy(conversations.partyId);
+  const heard = new Map(rows.map((row) => [row.partyId, row.at]));
+  return items.map((item) => {
+    const at = item.customerPartyId ? heard.get(item.customerPartyId) : undefined;
+    return at ? { ...item, customerHeardAt: at.toISOString() } : item;
+  });
+}
+
 /**
  * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
  * equal on both keep a stable order, by id. `extras` are read after the table and ranked with it.
@@ -786,7 +850,7 @@ export async function exceptionsQueue(
     items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
-    items,
+    items: await withLastHeard(scope, items),
     refundLimitPence: await readRefundLimit(scope),
     leads: await speedToLead(scope, now),
     runningFine: await runningFine(
@@ -810,6 +874,8 @@ export async function withReceiptPhotos(
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
     if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
+    if (item.kind === 'found_work')
+      return [...item.photos, ...(item.video ? [item.video] : [])].map((file) => file.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
@@ -843,6 +909,18 @@ export async function withReceiptPhotos(
             ),
           },
         };
+      if (item.kind === 'found_work') {
+        const signedFile = async ({ documentId }: { documentId: string }) => {
+          const document = keys.get(documentId);
+          const signed = document ? await signDocumentRead(store, document) : null;
+          return { documentId, url: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+        };
+        return {
+          ...item,
+          photos: await Promise.all(item.photos.map(signedFile)),
+          video: item.video ? await signedFile(item.video) : null,
+        };
+      }
       if (item.kind !== 'receipt_to_check') return item;
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
       const document = isUuid(id) ? keys.get(id) : undefined;

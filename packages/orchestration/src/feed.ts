@@ -48,7 +48,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
-import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
 import { jobsWithGap } from './gap-offers';
@@ -190,7 +190,7 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
   const booked = await scope.tx
     .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
     .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
   if (booked.length)
     return booked.map((task, index) =>

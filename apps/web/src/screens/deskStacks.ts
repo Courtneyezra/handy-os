@@ -98,6 +98,18 @@ export function orderedStacks(items: readonly ExceptionItem[]): LanedStack[] {
   return GROUP_ORDER.flatMap((group) => stacks[group].map((stack) => ({ ...stack, group })));
 }
 
+/**
+ * When each thing on a stack arrived: each of its cards, and the last time its customer was heard
+ * from, since a message can land on a card already there without raising another.
+ */
+export function arrivalsOf(items: readonly ExceptionItem[]): Record<string, number> {
+  const heard = items.flatMap((item) => (item.customerHeardAt ? [Date.parse(item.customerHeardAt)] : []));
+  return {
+    ...Object.fromEntries(items.map((item) => [item.id, Date.parse(item.since)])),
+    ...(heard.length ? { heard: Math.max(...heard) } : {}),
+  };
+}
+
 /** What a stack's row and card are headed: the job, or the customer when the cards are about several. */
 export function stackTitle(items: readonly ExceptionItem[]): string {
   const [first] = items;

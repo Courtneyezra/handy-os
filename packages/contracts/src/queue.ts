@@ -213,6 +213,23 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
   },
   /**
+   * Handy prices extra work a handyman showed: the video and photos are read, the quote agent drafts
+   * what is added, changed or taken off and the price writer stores it. `round` moves on with each
+   * correction and with his answers to Handy's questions; an older round does nothing.
+   */
+  'extra.price': {
+    payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
+    maxAttempts: 3,
+  },
+  /** `FOUND_WORK_PRICE_WAIT_MS` after Handy was asked to price it: with no price yet, the operator is. */
+  'extra.chase': {
+    payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
+  },
+  /** Message the operator at once about extra work waiting on them: the approver's waiting notice. */
+  'extra.alert': {
+    payload: z.strictObject({ exceptionId: id }),
+  },
+  /**
    * Tell the handyman that a job of his has changed, that a customer has booked and paid for one, or (`open_days`) that a job is waiting until he opens his working
    * days. The handler reads the rows and sends through the outbound gate; the payload
    * is ids only, never a price or an address.

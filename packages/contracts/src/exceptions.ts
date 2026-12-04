@@ -18,6 +18,7 @@ import { URGENCY_LEVELS } from './agent-tools';
  *
  *   unassigned           the offer chain ran out, and nobody holds the job
  *   outside_guardrails   a handyman changed a quote beyond the steps he may take himself
+ *   found_work           extra work a handyman found on site is the operator's to price
  *   complaint            a customer complained
  *   refund               a refund was asked for; above £250 it is the founder's
  *   unallocated_payment  money arrived and is not on a job yet (the checkout lane raises it)
@@ -36,6 +37,7 @@ import { URGENCY_LEVELS } from './agent-tools';
 export const EXCEPTION_KINDS = [
   'unassigned',
   'outside_guardrails',
+  'found_work',
   'complaint',
   'refund',
   'unallocated_payment',
@@ -126,6 +128,8 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   anomaly: 70,
   unassigned: 60,
   outside_guardrails: 50,
+  // The handyman is on site and the customer has no price yet.
+  found_work: 75,
   message_unsent: 40,
   call_to_reconcile: 40,
   held: 30,
@@ -320,6 +324,7 @@ export type CommunicationRecovery = z.infer<typeof CommunicationRecovery>;
  */
 export const EXCEPTION_CONTEXT = {
   unassigned: z.strictObject({}),
+  found_work: z.strictObject({ extraWorkId: id }),
   outside_guardrails: z.strictObject({
     versionId: id,
     handymanPartyId: id,
@@ -474,6 +479,8 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
+    /** On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed it. */
+    daysReturned: z.literal(true).optional(),
     /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
     review: z
       .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
@@ -543,6 +550,7 @@ export const exceptionKey = {
   deskModelUnavailable: () => 'desk_model_unavailable',
   unassigned: (jobId: string) => `unassigned:${jobId}`,
   outsideGuardrails: (versionId: string) => `outside_guardrails:${versionId}`,
+  foundWork: (extraWorkId: string) => `found_work:${extraWorkId}`,
   unallocatedPayment: (paymentKey: string) => `unallocated_payment:${paymentKey}`,
   paidWithoutDate: (jobId: string) => `paid_without_date:${jobId}`,
   complaint: (subjectId: string) => `complaint:${subjectId}`,

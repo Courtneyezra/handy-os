@@ -41,6 +41,7 @@ import {
   prepareProfilePhoto,
   prepareWorkExample,
   prepareTeamPhoto,
+  recordFoundPrice,
   confirmTeamMember,
   setQuoteVideos,
   setBusinessReviews,
@@ -644,6 +645,53 @@ const server = serve({
         if (done) refreshed++;
       }
       return Response.json({ refreshed, tried });
+    }
+    // Test-only door for the unhosted worker: for the extra work waiting on Handy it asks one fixed
+    // question the first time, then prices one fixed drafted line, standing in for the video reading
+    // and the quote agent. The real price writer prices it.
+    if (url.pathname === '/__e2e/extra/price' && request.method === 'POST') {
+      const waiting = await withBusiness(database.db, business, (scope) =>
+        scope.tx
+          .select({
+            id: schema.extraWork.id,
+            corrections: schema.extraWork.corrections,
+            questions: schema.extraWork.questions,
+          })
+          .from(schema.extraWork)
+          .where(
+            and(
+              eq(schema.extraWork.businessId, scope.businessId),
+              eq(schema.extraWork.jobId, quote.jobId),
+              eq(schema.extraWork.status, 'pricing'),
+            ),
+          ),
+      );
+      const standings = [];
+      for (const find of waiting)
+        standings.push(
+          await recordFoundPrice(
+            database.db,
+            business,
+            {
+              extraWorkId: find.id,
+              round: find.corrections + (find.questions.some((q) => q.answer !== null) ? 2 : 0),
+              questions: ['Which wall is the shelf to go on?'],
+              lines: [
+                {
+                  lineKey: 'shelf',
+                  description: 'Fit an extra shelf',
+                  category: 'general_fixing',
+                  minutes: 30,
+                  materials: [],
+                  confidence: 0.85,
+                  assumptions: [],
+                },
+              ],
+            },
+            now(),
+          ),
+        );
+      return Response.json({ standings });
     }
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {

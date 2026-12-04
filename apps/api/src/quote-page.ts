@@ -132,6 +132,7 @@ import {
   clearPaymentFailed,
   readCancellationPolicy,
   raiseComplaint,
+  noteBookableDates,
   raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
@@ -164,6 +165,7 @@ import {
   hasAcceptedExtraWork,
   declineExtraWork,
   pendingExtraWork,
+  answeredExtraWork,
   attachClaimCheckout,
   instantBookingPaid,
   addressGiven,
@@ -299,7 +301,7 @@ import {
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
-import { customerMediaOfJob } from './views/media';
+import { customerMediaOfJob, extraWorkVideosOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -540,19 +542,23 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
 
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
-/** Extra work waiting for the customer's answer: the new lines' price and the job as it would stand. */
+/** Extra work waiting for the customer's answer: what it changes and the job as it would stand. */
 async function extraWorkOnPage(
   scope: BusinessScope,
-  jobId: string,
+  standing: Standing,
+  apiBase: string,
   choices: QuoteChoices,
   now: Date,
 ): Promise<QuotePageView['extraWork']> {
-  const offer = await pendingExtraWork(scope, jobId, now);
+  const offer = await pendingExtraWork(scope, standing.jobId, now);
+  const videos = offer?.videoId ? await extraWorkVideosOfJob(scope, standing.jobId) : [];
   return offer
     ? {
         extraWorkId: offer.extraWorkId,
         title: offer.title,
         pricePence: offer.pricePence,
+        videoUrl: videoLink(standing, apiBase, videos, offer.videoId),
+        changes: offer.changes,
         otherWorkChanged: offer.otherWorkChanged,
         lines: linesOnPage(offer.version, await choices.lineAnswersOf(scope, offer.version)),
         totalPence: offer.totalPence,
@@ -560,6 +566,35 @@ async function extraWorkOnPage(
         noDay: offer.noDay,
       }
     : null;
+}
+
+/** This link's address for a video of extra work, or null when there is none to watch. */
+function videoLink(
+  standing: Standing,
+  apiBase: string,
+  videos: readonly { documentId: string }[],
+  videoId: string | null,
+): string | null {
+  return videoId && videos.some((video) => video.documentId === videoId)
+    ? `${apiBase}${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', standing.token).replace(':documentId', videoId)}`
+    : null;
+}
+
+/** The changes to the work the customer has already answered, with the video of each. Absent when none. */
+async function extraWorkRecordOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  apiBase: string,
+): Promise<Pick<QuotePageView, 'extraWorkRecord'>> {
+  const answered = await answeredExtraWork(scope, standing.jobId);
+  if (!answered.length) return {};
+  const videos = await extraWorkVideosOfJob(scope, standing.jobId);
+  return {
+    extraWorkRecord: answered.map(({ videoId, ...answer }) => ({
+      ...answer,
+      videoUrl: videoLink(standing, apiBase, videos, videoId),
+    })),
+  };
 }
 
 /** Display only the typed public projection, never evidence, cohort or internal policy inputs. */
@@ -1218,7 +1253,8 @@ async function pageBody(
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
         balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
-      extraWork: await extraWorkOnPage(scope, standing.jobId, choices, now),
+      extraWork: await extraWorkOnPage(scope, standing, apiBase, choices, now),
+      ...(await extraWorkRecordOnPage(scope, standing, apiBase)),
       ...(await portalOnPage(scope, standing, visit.visit, balance.paidPence, now)),
       visit: visit.visit,
       photos: visit.photos,
@@ -1476,17 +1512,12 @@ const windowOnPage = (window: CustomerWindow & { byDate: string | null }, diary:
 
 /**
  * A customer with a quote to book and no day to book it on is Ben's (gap 9): the card is raised the
- * first time the page has no day, and cleared once it has one again.
+ * first time the page has no day, and cleared once it has one again. Reading the page again does not
+ * raise a card Ben closed.
  */
 async function keepBen(scope: BusinessScope, jobId: string, versionId: string, hasDates: boolean, now: Date) {
   if (!hasDates) await raiseNoBookableDates(scope, { jobId, versionId, by: QUOTE_PAGE, at: now });
-  else
-    await resolveException(scope, {
-      key: exceptionKey.noBookableDates(versionId),
-      resolution: 'cleared',
-      by: QUOTE_PAGE,
-      at: now,
-    });
+  else await noteBookableDates(scope, { versionId, by: QUOTE_PAGE, at: now });
 }
 
 /** Whether the version's Pick a Day is priced by route bands: it then offers only the days stored with one. */
@@ -3485,8 +3516,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * One of her own photos or videos of this link's job: a redirect to a short-lived signed read. Only
-   * a file that is hers and this job's is served; any other id is 404, whatever business it is in.
+   * One of her own photos or videos of this link's job, or a video of extra work on it: a redirect to
+   * a short-lived signed read. Any other id is 404, whatever business it is in.
    */
   async function customerMedia(token: string, documentId: string): Promise<Response> {
     const store = deps.photos;
@@ -3494,8 +3525,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       store && isUuid(documentId)
         ? await inBusinessOf(token, async (scope) => {
             const standing = await standingOf(scope, token);
-            const [file] = standing ? await customerMediaOfJob(scope, standing, documentId) : [];
-            return file ? signDocumentRead(store, file) : null;
+            if (!standing) return null;
+            const [file] = await customerMediaOfJob(scope, standing, documentId);
+            const [video] = file ? [] : await extraWorkVideosOfJob(scope, standing.jobId, documentId);
+            const found = file ?? video;
+            return found ? signDocumentRead(store, found) : null;
           })
         : null;
     if (!signed)

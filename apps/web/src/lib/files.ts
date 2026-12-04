@@ -7,7 +7,8 @@ import type { HandymanPictureSlot, TeamPhotoUploadRequest } from '@handy-os/cont
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
-export type UploadKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
+export type UploadKind =
+  'before' | 'after' | 'receipt' | 'signature' | 'price_photo' | 'extra_work_photo' | 'extra_work_video';
 
 export async function uploadJobFile(
   client: ApiClient,

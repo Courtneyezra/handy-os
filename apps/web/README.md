@@ -66,7 +66,7 @@ tracker and the web form:
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through his masked number (see the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)) and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
-  work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
+  work found on site, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
@@ -121,6 +121,10 @@ tracker and the web form:
   no preview before sending. Receipts and extra work open through disclosures.
   It books nothing itself and the customer price is not
   on it; he can accept the open offers on it from there.
+  **Extra or changed work** (`FoundWork.tsx`) records a video in the page (`VideoRecorder.tsx`; no file
+  is picked from the phone, and one that did not upload is kept to send again), with words and photos
+  if he likes, shows any questions Handy has, then what changes, the time, parts and his pay to send
+  or correct once, and says when Ben has it. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -159,7 +163,9 @@ tracker and the web form:
   a card on the queue showing why, the figure and each line's time (an either-or option follows as
   an “Or:” line, which the figure leaves out, and where keeping it costs more the card says up to how
   much): Ben sends it as it stands, or
-  changes a line's time or removes a line and reads the new price before sending. All jobs and the job page
+  changes a line's time or removes a line and reads the new price before sending. An **Extra on site** card shows the
+  handyman's words, photos and Handy's estimate, with the time and parts Ben may set and send to the
+  customer (`FoundWorkCard.tsx`). All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
@@ -326,9 +332,10 @@ tracker and the web form:
     actions, described in [the port record](../../docs/quote-page-port/README.md#accepted-differences).
   - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are
     in [the API guide](../api/README.md#the-customers-choices-wp7). Any remaining balance is said under the button. There is no pay-later option. Once booked, the
-    same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
-    work is accepted or declined (its scope list omits declined lines), then the finished work and
-    the balance. Beside the price and on the finished job, one short note explains what booking
+    same link is the tracker (who is coming, when, and how far the visit has got), with extra or changed
+    work waiting for an answer at its top, drawn as the quote is (the new total, the video, the job's
+    lines tagged new or changed, yes or no; declined lines are left out), then the finished work and the
+    balance. Beside the price and on the finished job, one short note explains what booking
     through the business means: the job and payment
     on one record, the no-charge put-right within 12 months, a revised quote accepted before extra work,
     and legal rights still applying. A trust line is shown only when the business has set one, and
@@ -465,8 +472,9 @@ behind a header above the card.
   "Release reply to customer", "Give it to this handyman"). The job and the full card
   (`/desk/item/:exceptionId`) fold away under it, and **Open conversation** shows her thread beside it.
   The arrows go round the pile. A card that arrives while he reads another is marked new and changes
-  nothing under him. **Put aside** moves it out of the pile, on that screen only, until something newer
-  arrives on it; it decides nothing, and its row brings it back.
+  nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
+  card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
+  remembered in that browser, decides nothing, and its row brings it back.
 - **Jobs**: **Waiting on you**, one row per customer in the same order, with the opening invoices and
   any lead with no first human contact and no card. **Moving on its own** (work with a handyman or a
   customer, which the desk chases by itself, with a "Nudge" for a customer kept waiting on a

@@ -70,7 +70,8 @@ owns the gated alternative, its fixed offers, delivery rechecks and review evide
 
 ```
 draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
-approveOrEditQuote        the operator approves it or changes the inputs; the handyman adds only extra work
+approveOrEditQuote        the operator approves it or changes the inputs; the handyman approves nothing
+priceFoundWorkWithin      extra work found on site: Handy's or Ben's price, held to be checked or sent
 decideHeldQuote           the operator approves or declines a held version
 acceptOfferedQuote        the customer accepts extra work found on site; it replaces the quote that stood
 declineOfferedQuote       the customer declines extra work; the quote that stood is untouched
@@ -190,9 +191,9 @@ and the preview/checkout cost-change regression in `apps/api/src/quote-choice.te
 
 ## The handyman's envelope
 
-No handyman approves, edits, sends back or previews a quote. `approveOrEditQuote` takes the
-operator, and from the assigned handyman only [extra work found on site](#extra-work-found-on-site);
-anything else of his is refused. Rates are never in an edit: a body with a price in it is refused
+No handyman approves, edits, sends back or previews a quote: `approveOrEditQuote` takes the
+operator, and refuses him. What he does with [extra work found on site](#extra-work-found-on-site)
+is describe it and send on Handy's price. Rates are never in an edit: a body with a price in it is refused
 before anything else is read. Approval records `approved_by`; the database refuses an approved version
 without one. The job's lead reads the work, his pay and the rates it is priced at
 (`HandymanQuoteView.rates`, read by `profileRates`), and no customer price. Versions with
@@ -210,21 +211,24 @@ operator's list.
 
 ## Extra work found on site
 
-An edit with `extra_work` is a line the handyman found on site, the one thing he may price. A new
-line is measured from the minutes he stepped, and an existing line he changes is judged by the same
-steps: a time is inside when it is within `handymanMaxSteps` steps either way (the default is one) of
-the step table `timeSteps` (15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, 1 hour
-above that), and a line nothing estimated is outside. He may send a line to the operator instead
-(`sentToOperator`), which holds the result with the breach `sent_to_operator`. He may add or remove
-price-list materials, and add an off-list one with a receipt or price photo stored on the job; it is
-flagged for the operator and does not hold the offer. There is no
-job-total envelope. Inside his time steps the result is an `offered` version; outside them it is
-`held`, and an operator's approval makes it `offered` rather than `approved`. It replaces nothing
-until the customer accepts it. The job's side is `packages/orchestration`.
+The handyman gives no time, parts or price: `priceFoundWorkWithin` (`src/price-writer.ts`) takes new
+lines and the keys of agreed lines to take off, from Handy's quote agent or from Ben, and prices them
+on the quote that stands, with the quote's other lines untouched. A changed line is a new one beside
+the removal of the one it redoes, and a job keeps at least one line. Handy's price is approved by the system
+(`agent:extra-work`); `offerFoundWorkWithin` offers it when the handyman sends it on, which needs
+permission to report progress on the job, not to approve quotes. Ben's price is approved in his own
+name and offered at once. An `offered` version replaces nothing until the customer accepts it.
+
+`foundWorkReviewReasons` (`src/review.ts`) reads the [checks every quote gets](#a-price-checked-before-it-goes)
+on the extra's own lines. A price they hold, or one below the profit floor, is `held` and goes to Ben.
+[A receipt above the quoted parts](#the-quote-agents-draft-wp5) is priced from the receipt, approved
+by the system in the same way, and put to the customer. The job's side, with what the handyman and Ben
+see, is `packages/orchestration`.
 
 Answered lines retain their answers and agreed charge, including the paid date-tier discount,
-through the shared version-building boundary. Answered lines cannot be removed or have their
-materials changed; extra work is added as new lines. Declined work stays outside the total,
+through the shared version-building boundary. Answered lines cannot be edited, removed or have their
+materials changed, except that found work may take one off, credited at its agreed charge; extra work
+is added as new lines. Declined work stays outside the total,
 invoice, pay and tasks; only new work is priced. Accepting the offer accepts its new lines.
 Proved by `apps/api/src/quote-choice.test.ts` and `src/decide-quote-lines.test.ts` (PRD 20–21).
 

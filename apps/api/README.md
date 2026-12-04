@@ -217,7 +217,8 @@ dropped), recorded on the document row with a `document.variants_made` event. A 
 its first frame as that poster and, beside it, a preview clip (`VIDEO_CLIP`: its first five seconds,
 480 pixels wide at most, no sound), both made with ffmpeg inside the confirm. A file the encoder
 cannot read keeps no copy, and its confirm still succeeds. The customer's own photos of their job are
-served as they sent them.
+served as they sent them. So is a handyman's video of extra or changed work, through the same route,
+only once they have been asked about it or have answered (`extraWorkVideosOfJob`, `src/views/media.ts`).
 
 The page points at a copy by an address that carries the copy's own sha256,
 `/public/v1/quotes/:token/images/:documentId/:sha256.webp`, so that address names one set of bytes

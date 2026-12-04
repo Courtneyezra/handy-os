@@ -236,6 +236,7 @@ export {
   sendWaitingNotice,
   setWaitingNoticeSetting,
   waitingNoticeKey,
+  alertApprover,
   type WaitingNoticeResult,
   type WaitingNoticeSkipped,
 } from './waiting-notice';

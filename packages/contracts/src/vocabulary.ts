@@ -72,13 +72,54 @@ export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'complete'] as const;
 export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
 /**
- * Extra work found on site. `proposed` is inside the handyman's time steps and waiting for the
- * customer; `held` is outside those steps and waiting for the operator, who passes it on to the
- * customer or declines it. The customer accepts or declines a proposal before that work is done.
+ * Extra work found on site, or a change to work already agreed. `pricing` waits for Handy's price of
+ * what the handyman showed; `asking` waits for him to answer Handy's questions about it;
+ * `checking` is priced and waits for him to send it; `held` waits for the operator, who prices or
+ * decides it; `proposed` waits for the customer, who accepts or declines it before that work is done.
  * `withdrawn` was closed without their answer: a later version replaced it, or the job was finished.
  */
-export const EXTRA_WORK_STATUSES = ['proposed', 'held', 'accepted', 'declined', 'withdrawn'] as const;
+export const EXTRA_WORK_STATUSES = [
+  'pricing',
+  'asking',
+  'checking',
+  'proposed',
+  'held',
+  'accepted',
+  'declined',
+  'withdrawn',
+] as const;
 export type ExtraWorkStatus = (typeof EXTRA_WORK_STATUSES)[number];
+
+/** The statuses of extra work nobody has answered yet: a job has at most one such. */
+export const OPEN_EXTRA_WORK_STATUSES = ['pricing', 'asking', 'checking', 'proposed', 'held'] as const;
+
+/**
+ * Why extra work the handyman described is Ben's to price. `no_price`: Handy had none in time.
+ * `checks`: a check every quote gets holds it. `margin`: it does not cover its costs. `corrected`:
+ * the handyman said twice that Handy's reading was not right. Only `no_price` leaves Handy's later
+ * price the handyman's to send.
+ */
+export const FOUND_WORK_BEN_REASONS = ['no_price', 'checks', 'margin', 'corrected'] as const;
+export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
+
+/** How long Handy has to price extra work before the operator is asked to. */
+export const FOUND_WORK_PRICE_WAIT_MS = 2 * 60_000;
+
+/** The most photos one description of extra work carries. */
+export const FOUND_WORK_MAX_PHOTOS = 6;
+
+/** The most questions Handy asks the handyman about extra work, in its one round of asking. */
+export const FOUND_WORK_MAX_QUESTIONS = 3;
+
+/** The largest video of extra work taken, as a phone records it. */
+export const FOUND_WORK_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+
+/** The longest video of extra work: recording stops here, and Handy reads no further. */
+export const FOUND_WORK_VIDEO_MAX_SECONDS = 180;
+
+/** What a find does to the job: adds a line, redoes an agreed one, or takes an agreed one off. */
+export const FOUND_WORK_CHANGES = ['added', 'changed', 'removed'] as const;
+export type FoundWorkChangeKind = (typeof FOUND_WORK_CHANGES)[number];
 
 /**
  * The customer's word on finished work. `not_happy` still completes the job; the reason stays on the
@@ -164,6 +205,10 @@ export const DOCUMENT_KINDS = [
    * after purchase.
    */
   'price_photo',
+  /** A handyman's photo of extra work he found on a job, sent with his video of it. */
+  'extra_work_photo',
+  /** His video showing and saying what extra work is needed, or how agreed work changes. */
+  'extra_work_video',
   /**
    * A handyman's own photo, the face the customer's quote page shows for him once he holds the job.
    * Ben uploads it; it belongs to the handyman's party, not to a job.

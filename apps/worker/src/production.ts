@@ -38,7 +38,7 @@ import {
   type BridgeDeps,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom, watchUnsentQuotes } from '@handy-os/orchestration';
+import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -154,6 +154,23 @@ export function workerComposition(
     onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
       reportFailure({ about: 'voice note transcription', ...about }, new Error('voice note not transcribed')),
   };
+  const describe = createMediaDescriber({
+    read: (path) => objects.get(path),
+    shrinkVideo: videoForReading,
+    env: {
+      OPENROUTER_API_KEY: config.openRouterApiKey,
+      GEMINI_API_KEY: config.geminiApiKey,
+      [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
+      [DIRECT_MEDIA_CONFIRMED_ENV]: env[DIRECT_MEDIA_CONFIRMED_ENV],
+      [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
+    },
+    ...fetched,
+    onFailure: (about) =>
+      reportFailure(
+        { about: 'customer media description', ...about },
+        new Error('customer media description unavailable'),
+      ),
+  });
   return {
     providers,
     bridge,
@@ -162,22 +179,7 @@ export function workerComposition(
     /** Where a retention pass deletes aged-out files from. */
     files: objects,
     scoping: {
-      describe: createMediaDescriber({
-        read: (path) => objects.get(path),
-        env: {
-          OPENROUTER_API_KEY: config.openRouterApiKey,
-          GEMINI_API_KEY: config.geminiApiKey,
-          [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
-          [DIRECT_MEDIA_CONFIRMED_ENV]: env[DIRECT_MEDIA_CONFIRMED_ENV],
-          [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
-        },
-        ...fetched,
-        onFailure: (about) =>
-          reportFailure(
-            { about: 'customer media description', ...about },
-            new Error('customer media description unavailable'),
-          ),
-      }),
+      describe,
     },
     handlers: queueHandlers({
       db,
@@ -201,6 +203,7 @@ export function workerComposition(
         ? createPushoverProvider({ appToken: config.pushoverAppToken, ...fetched })
         : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
+      describeMedia: describe,
       quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),

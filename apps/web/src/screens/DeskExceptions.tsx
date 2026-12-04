@@ -22,6 +22,7 @@ import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } fro
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
+import { FOUND_WORK_REASON_WORDS, FoundWorkFacts, FoundWorkPrice } from './FoundWorkCard';
 import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow } from '../ui/chrome';
@@ -56,6 +57,7 @@ export const EXCEPTION_KIND_WORDS: Record<
   payment_failed: { label: 'Customer payment failed', edge: 'unassigned' },
   anomaly: { label: 'Money does not add up', edge: 'quality' },
   held: { label: 'Held', edge: 'complaint' },
+  found_work: { label: 'Extra on site', edge: 'range' },
 };
 
 /** The context of one exception, in the three things a decision needs. */
@@ -159,6 +161,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             stopped: `It came to the desk ${timeLabel(item.since, now)} with nobody matched.`,
             options: ['Assign a handyman by hand', 'Offer it round again'],
           };
+    case 'found_work':
+      return {
+        happened: <FoundWorkFacts item={item} />,
+        stopped: `${FOUND_WORK_REASON_WORDS[item.reason]} The customer has not been asked.`,
+        options: ['Set the time and parts, and send your price to the customer', 'Turn it down'],
+      };
     case 'outside_guardrails': {
       const options = guardrailChoices(item).map((choice) => choice.label);
       // The lines that left his envelope, named so Ben knows which to look at.
@@ -492,6 +500,14 @@ function contextOf(item: ExceptionItem, now: Date): Context {
                 her page and she cannot pay until this is decided.
               </p>
               {item.recovery && <blockquote>{item.recovery.request}</blockquote>}
+              {item.recovery?.alsoAsked && (
+                <>
+                  <p>Closing this card also settles what else she said about the work:</p>
+                  {item.recovery.alsoAsked.map((asked, index) => (
+                    <blockquote key={index}>{asked}</blockquote>
+                  ))}
+                </>
+              )}
             </div>
           ),
           stopped:
@@ -1205,6 +1221,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
         ]
       : [];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
+  if (item.kind === 'found_work')
+    return [{ label: 'Turn it down', key: 'resolveException', body: { resolution: 'declined' } }];
   if (item.kind === 'escalation') return closeOrAnswer(false);
   if (item.kind === 'outside_guardrails') {
     return guardrailChoices(item);
@@ -1391,6 +1409,7 @@ export function ExceptionCard({
       {item.kind === 'held' && item.review && item.assignee !== 'founder' && (
         <HeldPriceChange key={item.review.versionId} exceptionId={item.id} review={item.review} />
       )}
+      {item.kind === 'found_work' && item.assignee !== 'founder' && <FoundWorkPrice item={item} />}
       {offersRefund && <RefundReasonPicker value={refundReason} onChange={setRefundReason} />}
       {item.kind === 'anomaly' && item.payoutId && item.assignee !== 'founder' && (
         <ReversePayout
@@ -1423,7 +1442,8 @@ export function ExceptionCard({
           {actions.map((next, index) => (
             <Button
               key={next.label}
-              variant={index === 0 ? 'dark' : 'ghost'}
+              // Found work's one main step is sending his price, in the form above these.
+              variant={index === 0 && item.kind !== 'found_work' ? 'dark' : 'ghost'}
               size={slim ? 'sm' : undefined}
               block={false}
               disabled={

@@ -15,6 +15,8 @@
  *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
  *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
  *   withdrawOfferWithin      extra work nobody answered is closed when the job is finished
+ *   priceFoundWorkWithin     extra work a handyman described is priced as new lines
+ *   offerFoundWorkWithin     he sends Handy's price of it to the customer
  *   createQuoteLink          the address the customer opens the quote at
  *   recordQuoteOpened        the first open starts the version's price lock
  *   reissueQuote             a lapsed quote issued again: once at five per cent more, once renewed
@@ -177,6 +179,11 @@ export {
   StaleQuoteScopeError,
   assertQuoteScopeCurrent,
   reviewQuoteScope,
+  EXTRA_APPROVER,
+  priceFoundWorkWithin,
+  offerFoundWorkWithin,
+  type FoundLines,
+  type FoundWorkVersion,
   withdrawOfferWithin,
   type ApproveOrEditInput,
   type DraftQuoteDeps,
@@ -321,6 +328,7 @@ export {
   dearestPickPence,
   jobAwaitsReview,
   quoteReviewReasons,
+  foundWorkReviewReasons,
   keepAnEyeOf,
   reviewOf,
   reviewReleasedAt,

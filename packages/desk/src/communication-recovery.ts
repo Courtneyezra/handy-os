@@ -15,8 +15,10 @@ import {
 import { loadCaseFile, saveCaseFile, openCaseFilesOf } from './database-store';
 import { landPersonMessage } from './person-reply';
 import {
+  changesFrozenWith,
   CUSTOMER_WAITING_MS,
   INBOUND_EXHAUSTED_HOLD,
+  QUOTE_FROZEN,
   listOpenExceptions,
   raiseCommunicationRecovery,
   resolveException,
@@ -351,8 +353,14 @@ export async function readCommunicationRecovery(
       .flatMap(
         (run) => run.failures?.map((failure) => `${failure.role} (${failure.kind}): ${failure.error}`) ?? [],
       ) ?? [];
+  // What closing a frozen-quote card settles besides its own change, so the person reads it first.
+  const alsoAsked =
+    row.reason === QUOTE_FROZEN.reason && row.jobId && item && !item.proposal
+      ? (await changesFrozenWith(scope, row.jobId, item.id)).map((other) => other.asked)
+      : [];
   return {
     ...recovery,
+    ...(alsoAsked.length ? { alsoAsked } : {}),
     conversationId: conversation.id,
     customerPartyId: conversation.partyId,
     request:

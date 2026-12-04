@@ -203,6 +203,13 @@ utility template, configured the same way
 (`{ "visit_running_late_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
 approves it the same words go by SMS.
 
+When extra or changed work waits for the customer's answer, they are asked on WhatsApp: inside their
+window as free text naming the change, the new total and the quote link. Once it has shut the ask uses
+the proposed `extra_work_ask_v1` utility template, with a **See the change** button to the same link,
+configured the same way
+(`{ "extra_work_ask_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
+approves it the longer words go by SMS.
+
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`), or the office

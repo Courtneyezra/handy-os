@@ -318,6 +318,19 @@ cancellation-target and later-delivery regression is in [lead-agent tests](src/l
 
 Masked participant SMS stays on the case and runs only through its relay; desk intake and unread bursts exclude turns with a job and `masked.relay` work, so they create no SMS holding card or reply. Proved by `src/masked-intake.test.ts` (PRD 18).
 
+## Extra work found on site
+
+`src/found-work.ts` runs `extra.price`: it reads the handyman's video (shrunk first with ffmpeg when
+it is too large to send, its sound kept), keeps what was heard and seen, describes any photos, and runs
+the quote agent with the job's agreed lines. What the agent drafts, new lines, lines that replace
+agreed ones, lines to take off, or its high-impact questions the one time it may ask, goes to
+[orchestration](../../packages/orchestration/README.md#extra-work-and-a-handyman-running-late). A video
+that cannot be read leaves the find for Ben's clock. The
+queue runs one job at a time, so while a price is still being written the job's own clock asks Ben
+at two minutes; the queued `extra.chase` covers a job that never ran. Proved by
+`src/found-work.test.ts` and, for the message to Ben, `src/waiting-notice.test.ts`. How long a price
+takes against the live model is not measured.
+
 ## A change to quoted work re-prices itself
 
 `src/quote-reprice.ts` is the host's side of the desk's re-price (`DeskDeps.reprice`): whether
