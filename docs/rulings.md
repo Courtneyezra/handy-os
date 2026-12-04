@@ -148,6 +148,10 @@ approver slot, Ben or a landlord's rules; open lanes for a DIY-first specialist;
 party; a desk-initiated send entry; a reserved portal adapter) and builds nothing landlord-specific now.
 Parked until that build: emergency auto-dispatch authority, how hard to chase a landlord, and whether
 letting agents and proactive maintenance are in the first version.
+Revised 4 Dec 2026 (captain): the service is now being built, landlords first, one change at a time. First, Ben keeps
+landlords, their homes and tenants, and the desk knows a tenant and their home. Each tenant is welcomed and told
+their landlord sees their repair messages, and tenants never pay. "One per issue, two parties" stands for the repairs
+that follow. Until those are built, a price for a tenant's home waits for Ben to check it.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
@@ -493,6 +497,9 @@ one-tap close list alongside the sales calls. Ben may still send the reviewed po
 **150. Letting agents, property managers, and trade or care firms that subcontract to us.** "Treat them as
 customers now". The parked landlord service stays for the two-party case, a tenant reporting and a
 landlord approving.
+Revised 4 Dec 2026 (captain): a property manager Ben adds as a landlord, with the homes they look after, is kept as
+such, and their tenants are known as tenants. Their own enquiries are still treated as a customer's until the
+two-party repair is built.
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers

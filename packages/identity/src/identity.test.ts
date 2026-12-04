@@ -58,7 +58,7 @@ describe('roles and permissions as data', () => {
     expect(ROLES.filter((role) => can(principal(role), 'business.manage'))).toEqual(['owner']);
   });
 
-  it('the operator sees and decides, takes threads, keeps the diaries and the handymen, but does not hand out other roles or change settings', () => {
+  it('the operator sees and decides, takes threads, keeps the diaries, the handymen and the landlords, but does not hand out other roles or change settings', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'contacts.lift_stop',
@@ -72,6 +72,7 @@ describe('roles and permissions as data', () => {
       'knowledge.approve',
       'knowledge.approve_reserved',
       'knowledge.edit',
+      'landlords.manage',
       'showcase.manage',
       'threads.hold',
     ]);

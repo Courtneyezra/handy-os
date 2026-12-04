@@ -336,6 +336,7 @@ describe('GET /v1/me', () => {
       'knowledge.approve_reserved',
       'diaries.manage',
       'handymen.manage',
+      'landlords.manage',
       'showcase.manage',
       'customers.see_contact',
       'feed.manage',

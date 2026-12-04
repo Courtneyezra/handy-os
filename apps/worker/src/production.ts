@@ -36,6 +36,7 @@ import {
   stagingProviders,
   stagingVoice,
   type BridgeDeps,
+  sendTenantWelcomes,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
@@ -75,6 +76,7 @@ import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waitin
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
+const TENANT_WELCOME_INTERVAL_MS = 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -300,6 +302,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
   );
+  // A new tenant's welcome, once its template is approved and configured.
+  const tenantWelcomes = startDeskLoop(
+    () =>
+      sendTenantWelcomes(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'tenant welcomes' }, error),
+      ),
+    TENANT_WELCOME_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -353,6 +364,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
+    const tenantWelcomesStopped = tenantWelcomes.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
@@ -361,6 +373,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         worker.stop(),
         deskStopped,
         retentionStopped,
+        tenantWelcomesStopped,
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,

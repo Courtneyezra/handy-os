@@ -49,6 +49,7 @@ import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { FEED_ROUTES } from './api-feed';
+import { LANDLORD_ROUTES } from './api-landlords';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
@@ -3470,6 +3471,7 @@ const ExtraDeclinedResponse = z.object({
  * answer to extra work.
  */
 export const API_ROUTES = {
+  ...LANDLORD_ROUTES,
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
     path: '/v1/handyman/work',

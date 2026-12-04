@@ -160,6 +160,7 @@ export const QUOTE_REVIEW_REASONS = [
   'survey_needed',
   'many_jobs',
   'unmeasured_area',
+  'tenant_home',
 ] as const;
 export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 

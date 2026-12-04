@@ -52,6 +52,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  TENANT_WELCOME_TEMPLATE,
   HANDYMAN_NOTICE_REFUSAL,
   PRICE_ARRIVED_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
@@ -408,6 +409,7 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
+  'system.tenant_welcome': [TENANT_WELCOME_TEMPLATE],
   'system.quote': [QUOTE_READY_TEMPLATE],
   'system.notification': [
     PRICE_ARRIVED_TEMPLATE,

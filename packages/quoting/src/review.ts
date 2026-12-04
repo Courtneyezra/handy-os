@@ -8,6 +8,7 @@ import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts'
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob, type CaseFile } from '@handy-os/desk';
 import { reviewReasons, type ReviewReason } from '@handy-os/domain';
+import { liveTenanciesOf } from '@handy-os/identity';
 import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
@@ -15,7 +16,7 @@ import { quoteAsPicked } from './price-writer';
 import { loadReviewLinePence } from './quote-agent-settings';
 import { longestPickMinutes, type QuoteVersionView } from './quotes';
 
-const { caseFiles, jobs, quotes, quoteVersions } = schema;
+const { caseFiles, jobs, properties, quotes, quoteVersions } = schema;
 
 /** What a version keeps of its check, under `pricing.review`. */
 export interface QuoteReview {
@@ -44,6 +45,30 @@ interface ReviewFacts {
   jobScope: unknown;
   /** The turns of the job's newest conversation. */
   turns: CaseFile['turns'];
+  /** `atTenantsHome` of the job. */
+  tenantHome?: boolean;
+}
+
+/**
+ * Whether the job's customer rents the place it is at: a home they live in now, or an address not yet
+ * told apart from it (none on the job, or only the home's postcode).
+ */
+async function atTenantsHome(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({
+      customerPartyId: jobs.customerPartyId,
+      propertyId: jobs.propertyId,
+      postcode: properties.postcode,
+    })
+    .from(jobs)
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job) return false;
+  const tenancies = await liveTenanciesOf(scope, job.customerPartyId);
+  return tenancies.some(
+    (tenancy) =>
+      !job.propertyId || tenancy.propertyId === job.propertyId || tenancy.postcode === job.postcode,
+  );
 }
 
 function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewFacts): ReviewReason[] {
@@ -110,6 +135,7 @@ export async function quoteReviewReasons(
     moneyLinePence: await loadReviewLinePence(scope),
     jobScope: job?.scope,
     turns: conversation?.file.turns ?? [],
+    tenantHome: await atTenantsHome(scope, version.jobId),
   };
   return reasonsOfPicks(
     scope,
@@ -139,6 +165,7 @@ export async function foundWorkReviewReasons(
     surveyNeeded: (version.pricing as { surveyNeeded?: unknown }).surveyNeeded === true,
     separateJobs: lines.length,
     customerWords: [words],
+    tenantHome: await atTenantsHome(scope, version.jobId),
   });
 }
 
@@ -269,8 +296,10 @@ export async function keepAnEyeOf(
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');
-    if (priced.some((reason) => reason !== 'over_money_line')) reasons.push('complex');
-    if (commercialPlaces.has(jobId) || companies.has(customerPartyId)) reasons.push('commercial');
+    if (priced.some((reason) => reason !== 'over_money_line' && reason !== 'tenant_home'))
+      reasons.push('complex');
+    if (commercialPlaces.has(jobId) || companies.has(customerPartyId) || priced.includes('tenant_home'))
+      reasons.push('commercial');
     if (reasons.length) out.set(jobId, reasons);
   }
   return out;

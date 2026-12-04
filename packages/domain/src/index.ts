@@ -318,6 +318,23 @@ export {
 } from './ladder';
 
 export { normalisePhoneCandidate, isDramaNumber } from './phone';
+export {
+  HOME_LINE_PROBLEMS,
+  parseHomeList,
+  parseTypedAddress,
+  type HomeLine,
+  type HomeLineProblem,
+  type TypedAddress,
+  type TypedTenant,
+} from './home-list';
+export {
+  byNextCall,
+  LANDLORD_CALL_REASONS,
+  nextLandlordCall,
+  type LandlordCall,
+  type LandlordCallReason,
+  type LandlordContact,
+} from './landlord-calls';
 
 export * from './transcription-cost';
 

@@ -21,6 +21,7 @@ const MORE: readonly Item[] = [
   { href: '/desk/activity', label: 'Live conversations', route: 'deskHome' },
   { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },
   { href: '/desk/handymen', label: 'Handymen, details and numbers', route: 'deskHandymen' },
+  { href: '/desk/landlords', label: 'Landlords', route: 'deskLandlords' },
   { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
   { href: '/desk/cis-return', label: 'CIS return', route: 'deskCisReturn' },
   { href: '/desk/quote-page', label: 'Quote page', route: 'deskQuoteShowcase' },

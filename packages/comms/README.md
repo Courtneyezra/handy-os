@@ -319,6 +319,20 @@ it by text. The link is `app.public_origin` (else the host's web origin) and `/j
 neither nothing is sent. A refused or failed send leaves the invitation standing for Ben to send
 again. Proved by `apps/api/src/handymen.test.ts`.
 
+## A landlord's tenants
+
+A new tenant's welcome (`src/landlord-messages.ts`, sender `system.tenant_welcome`) says who Handy is
+and that their landlord sees their repair messages. It goes once for each tenancy, through the gate: on
+WhatsApp, as the proposed `tenant_welcome_v1` utility template once their window is shut, and by text if
+WhatsApp refuses the number. Until Meta approves that copy and `comms.approved_templates` names it,
+nothing is tried, and the waiting welcomes go once it does. The worker looks every minute. A landlord's
+form link is texted (`system.landlord_link`) only when Ben asks. Proved by `src/landlord-messages.test.ts`
+and `apps/api/src/landlords.test.ts`.
+
+When a tenant writes or rings, the desk records on the conversation that they rent, the home and what has
+been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have used their own number:
+a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.
+
 ## The call-first flow (WP2)
 
 System-placed calls for Ben recheck customer input and conversation ownership before connecting

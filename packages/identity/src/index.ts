@@ -83,6 +83,7 @@ export {
   confirmPartyName,
   findPartyByAddress,
   partyArrivedFrom,
+  partyForTypedPhone,
   proveIdentifier,
   replaceIdentifier,
   type ArrivedFrom,
@@ -90,3 +91,25 @@ export {
   type NewParty,
   type PartyIdentifier,
 } from './parties';
+export {
+  addHome,
+  addLandlord,
+  addressLine,
+  addTenant,
+  businessOfLandlordLink,
+  endTenancy,
+  homesOf,
+  issueLandlordLink,
+  LANDLORD_LINK_DAYS,
+  landlordById,
+  LandlordNotFoundError,
+  landlordOfLink,
+  LandlordRefusedError,
+  liveTenanciesOf,
+  noteLandlord,
+  repairsAtHomes,
+  revokeLandlordLink,
+  type HomeRepair,
+  type LiveTenancy,
+} from './homes';
+export { canonicalHash, lockProperties, serviceDedupeKey } from './property-key';

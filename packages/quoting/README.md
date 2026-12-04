@@ -262,7 +262,8 @@ For the share preserved at approval and used for payment, see
 ## A price checked before it goes
 
 The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
-job waits for Ben, who checks it before the link goes. `reviewReasons` in
+job waits for Ben, who checks it before the link goes. So does any price for a tenant's own home,
+however small: tenants never pay, and sending the price to the landlord is not built. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
 rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
 `quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
@@ -292,8 +293,9 @@ Where keeping a dearer option costs more, Ben's card gives that figure beside th
 - Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
   It still carries the badge where it qualifies.
 - `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
-  **complex** (any other reason) or **commercial** (a landlord, a managing agent or business
-  premises as the desk reads the job's place, or a company the customer has named). Commercial alone
+  **complex** (any other reason but a tenant's home) or **commercial** (a tenant's home, a landlord,
+  a managing agent or business premises as the desk reads the job's place, or a company the customer
+  has named). Commercial alone
   holds nothing and notifies nobody (ruling 251).
 
 Proved by `src/review.test.ts` and `apps/api/src/held-price.test.ts`.
