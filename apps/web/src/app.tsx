@@ -21,6 +21,8 @@ import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskLandlord } from './screens/DeskLandlord';
+import { DeskLandlords } from './screens/DeskLandlords';
 import { DeskQuotePage } from './screens/DeskQuotePage';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
@@ -354,6 +356,18 @@ function ScreenRoutes({
       <Route path="/desk/handymen">
         <Gate me={me} route="deskHandymen">
           <DeskHandymen />
+        </Gate>
+      </Route>
+      <Route path="/desk/landlords/:landlordId">
+        {({ landlordId }) => (
+          <Gate me={me} route="deskLandlord">
+            <DeskLandlord landlordId={landlordId} canManage={routeOpenTo('deskAddHome', me.capabilities)} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk/landlords">
+        <Gate me={me} route="deskLandlords">
+          <DeskLandlords canManage={routeOpenTo('deskAddLandlord', me.capabilities)} />
         </Gate>
       </Route>
       <Route path="/desk/quote-page">

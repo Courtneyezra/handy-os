@@ -80,7 +80,8 @@ Distinct questions therefore remain independently required;
 ## The check on a big or complex price (`src/review-hold.ts`)
 
 `reviewReasons` says why a person checks Handy's price before the customer gets it (ruling 159), and
-returns nothing for a price that sells at once. It reads only the job and its price.
+returns nothing for a price that sells at once. It reads only the job and its price, and whether the
+customer rents the place.
 
 | A price is checked when                                                      | Reason            |
 | ---------------------------------------------------------------------------- | ----------------- |
@@ -90,6 +91,7 @@ returns nothing for a price that sells at once. It reads only the job and its pr
 | Somebody must see the job on site first                                      | `survey_needed`   |
 | The customer asked for 5 separate jobs or more                               | `many_jobs`       |
 | Flooring or tiling has no area in the lines or in anything the customer said | `unmeasured_area` |
+| The customer is a tenant and the job is at the home they rent                | `tenant_home`     |
 
 One named tile or floorboard is a repair, not area work. A measurement in millimetres alone sizes a
 tile, not a floor, so it does not count. What happens to a checked price is

@@ -901,7 +901,17 @@ export interface StageChange {
   reopened?: true;
 }
 
+export interface TenantHome {
+  propertyId: string;
+  address: string;
+  postcode: string | null;
+  /** Earlier and open repairs at the home, newest first. */
+  repairs: { title: string; reportedAt: string; open: boolean }[];
+}
+
 export interface CaseFile {
+  /** The home or homes the person rents (./tenant-home.ts). Absent for everyone else. */
+  homes?: TenantHome[];
   briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   /**

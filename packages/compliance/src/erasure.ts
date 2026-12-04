@@ -58,8 +58,11 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
 import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
 import {
+  redactLandlordNote,
+  redactTenancy,
   eraseIdentifier,
   erasePartyName,
   markDocumentErased,
@@ -103,6 +106,9 @@ const {
   quotes,
   roleAssignments,
   turns,
+  landlords,
+  landlordNotes,
+  tenancies,
 } = schema;
 
 /** Where a file is deleted from. The object store (@handy-os/money) is one. */
@@ -592,6 +598,44 @@ async function completeRequest(
         .where(and(eq(exceptions.businessId, businessId), isNotNull(exceptions.resolutionNote), cardsOf))
     : [];
   await count('exceptions', ids(cards), (id) => redactExceptionNote(scope, id, how));
+
+  // Their tenancies end and lose the name; an erased landlord's link stops opening, their notes
+  // lose their words, and whoever rented from them no longer does.
+  const theirLandlords = ids(
+    await tx
+      .select({ id: landlords.id })
+      .from(landlords)
+      .where(and(eq(landlords.businessId, businessId), inArray(landlords.partyId, partyIds))),
+  );
+  for (const landlordId of theirLandlords) await revokeLandlordLink(scope, { landlordId, by: ask.by });
+  const theirTenancies = await tx
+    .select({ id: tenancies.id, tenantPartyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .where(
+      and(
+        eq(tenancies.businessId, businessId),
+        or(
+          inArray(tenancies.tenantPartyId, partyIds),
+          theirLandlords.length ? inArray(tenancies.landlordId, theirLandlords) : undefined,
+        ),
+      ),
+    );
+  for (const tenancy of theirTenancies)
+    await endTenancy(scope, { tenancyId: tenancy.id, by: ask.by, at: ask.now });
+  await count(
+    'tenancies',
+    ids(theirTenancies.filter((tenancy) => partyIds.includes(tenancy.tenantPartyId))),
+    (id) => redactTenancy(scope, id, how),
+  );
+  const notes = theirLandlords.length
+    ? await tx
+        .select({ id: landlordNotes.id })
+        .from(landlordNotes)
+        .where(
+          and(eq(landlordNotes.businessId, businessId), inArray(landlordNotes.landlordId, theirLandlords)),
+        )
+    : [];
+  await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
 
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
   await count('parties', partyIds, (id) => erasePartyName(scope, id, how));

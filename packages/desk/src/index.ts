@@ -67,6 +67,7 @@ export * from './turn-window';
 export * from './uk-clock';
 
 export * from './enquiry-projection';
+export * from './tenant-home';
 export * from './scoping';
 export {
   readDecisionLog,

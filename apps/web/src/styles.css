@@ -30,6 +30,11 @@ body {
   color: var(--slate-900);
 }
 
+/* Stacks space the landlord's form with their gap; a browser's own heading margins would add to it. */
+.hs-landlord :is(h1, h2, p) {
+  margin: 0;
+}
+
 /* A description is more than one line. The field itself is the design system's. */
 textarea.hs-field {
   border-radius: var(--radius-inset);

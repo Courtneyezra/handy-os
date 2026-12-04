@@ -359,6 +359,7 @@ export function leadCaseOf(
     presentation: presentationOf(file),
     presentationQuestion: nextPictureQuestion(file) ?? undefined,
     whosePlaceSaid: whosePlaceSaid(file),
+    ...(party.role === 'tenant' && file.homes ? { homes: file.homes } : {}),
     jobId: opts.jobId,
     coveredEmergencies: emergenciesCoveredByCall(
       file,

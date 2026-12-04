@@ -1,0 +1,256 @@
+/**
+ * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
+ * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
+ *
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
+ */
+import { z } from 'zod';
+import { JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
+
+const id = z.uuid();
+const at = z.iso.datetime();
+const name = z.string().trim().min(1).max(120);
+/** A phone number as it was typed. The API keeps its one spelling (E.164) or refuses it. */
+const typedPhone = z.string().trim().min(1).max(40);
+
+/**
+ * Why a landlord, home or tenant was not saved (422):
+ *
+ *   phone_invalid             not a phone number
+ *   not_allowed_in_staging    staging holds only its testers' numbers
+ *   already_a_landlord        that number is a landlord already
+ *   address_unread            no full postcode, or no street and town before it
+ *   home_held_by_another      another landlord holds that home
+ *   tenant_is_the_landlord    the tenant's number is the landlord's own
+ *   name_missing              a tenant, landlord or owner with no name
+ */
+export const LANDLORD_REFUSALS = [
+  'phone_invalid',
+  'not_allowed_in_staging',
+  'already_a_landlord',
+  'address_unread',
+  'home_held_by_another',
+  'tenant_is_the_landlord',
+  'name_missing',
+] as const;
+export type LandlordRefusal = (typeof LANDLORD_REFUSALS)[number];
+
+export const AddLandlordRequest = z.strictObject({ name, mobile: typedPhone, kind: z.enum(LANDLORD_KINDS) });
+export type AddLandlordRequest = z.infer<typeof AddLandlordRequest>;
+
+export const LandlordAddedView = z.object({ landlordId: id });
+export type LandlordAddedView = z.infer<typeof LandlordAddedView>;
+
+export const NewTenant = z.strictObject({ name, mobile: typedPhone });
+export type NewTenant = z.infer<typeof NewTenant>;
+
+export const AddHomeRequest = z.strictObject({
+  /** In one box, "14 Test Road, Nottingham, NG1 1AA". */
+  address: z.string().trim().min(1).max(300),
+  /** Whose home it is, when a manager looks after it for them. Ignored for a landlord. */
+  ownerName: z.string().trim().max(120).nullable(),
+  /** Empty for a home with nobody in it yet. */
+  tenants: z.array(NewTenant).max(8),
+});
+export type AddHomeRequest = z.infer<typeof AddHomeRequest>;
+
+export const HomeAddedView = z.object({ propertyId: id });
+export type HomeAddedView = z.infer<typeof HomeAddedView>;
+
+/** A pasted list, one home on each line (`parseHomeList` in @handy-os/domain). */
+export const AddHomeListRequest = z.strictObject({ text: z.string().trim().min(1).max(20_000) });
+export type AddHomeListRequest = z.infer<typeof AddHomeListRequest>;
+
+/** Why a pasted line was not saved: it could not be read, or its home was refused. */
+export const HOME_LIST_REFUSALS = ['address', 'tenant_name', 'tenant_phone', ...LANDLORD_REFUSALS] as const;
+export type HomeListRefusal = (typeof HOME_LIST_REFUSALS)[number];
+
+/** Each line is saved or refused by itself; pasting a saved line again adds nothing. */
+export const HomeListView = z.object({
+  saved: z.number().int().nonnegative(),
+  refused: z.array(
+    z.object({ line: z.number().int().positive(), text: z.string(), why: z.enum(HOME_LIST_REFUSALS) }),
+  ),
+});
+export type HomeListView = z.infer<typeof HomeListView>;
+
+export const LandlordNoteRequest = z.strictObject({
+  text: z.string().trim().min(1).max(2000),
+  /** It records that Ben spoke to them: "who to ring next" counts from it. */
+  spoke: z.boolean(),
+});
+export type LandlordNoteRequest = z.infer<typeof LandlordNoteRequest>;
+
+export const LandlordLinkRequest = z.strictObject({
+  /** Text it to the landlord as well as showing it to Ben. */
+  send: z.boolean(),
+});
+export type LandlordLinkRequest = z.infer<typeof LandlordLinkRequest>;
+
+/** A new link to the landlord's form; any link before it no longer opens. */
+export const LandlordLinkView = z.object({
+  url: z.string().min(1),
+  expiresAt: at,
+  /** Null when no text was asked for. */
+  sent: z.boolean().nullable(),
+});
+export type LandlordLinkView = z.infer<typeof LandlordLinkView>;
+
+export const LandlordDoneView = z.object({ ok: z.literal(true) });
+export type LandlordDoneView = z.infer<typeof LandlordDoneView>;
+
+export const LANDLORD_CALL_WHYS = ['joined', 'first_repair', 'quarterly'] as const;
+
+export const LandlordRing = z.object({
+  why: z.enum(LANDLORD_CALL_WHYS),
+  dueAt: at,
+  /** Whether it has fallen due. */
+  due: z.boolean(),
+});
+export type LandlordRing = z.infer<typeof LandlordRing>;
+
+export const LandlordRow = z.object({
+  landlordId: id,
+  name: z.string(),
+  kind: z.enum(LANDLORD_KINDS),
+  homes: z.number().int().nonnegative(),
+  openRepairs: z.number().int().nonnegative(),
+  lastSpokeAt: at.nullable(),
+  ring: LandlordRing,
+});
+export type LandlordRow = z.infer<typeof LandlordRow>;
+
+/** Those to ring now first, the longest waiting at the top. */
+export const LandlordsView = z.object({ landlords: z.array(LandlordRow) });
+export type LandlordsView = z.infer<typeof LandlordsView>;
+
+export const LandlordHome = z.object({
+  propertyId: id,
+  address: z.string(),
+  ownerName: z.string().nullable(),
+  tenants: z.array(
+    z.object({
+      tenancyId: id,
+      name: z.string(),
+      mobile: z.string().nullable(),
+      /** When the welcome message left; null while it has not. */
+      welcomedAt: at.nullable(),
+    }),
+  ),
+  movedOut: z.array(z.object({ tenancyId: id, name: z.string(), endedAt: at })),
+});
+export type LandlordHome = z.infer<typeof LandlordHome>;
+
+export const LandlordRepair = z.object({
+  jobId: id,
+  title: z.string(),
+  address: z.string(),
+  stage: z.enum(JOB_STAGES),
+  open: z.boolean(),
+  reportedAt: at,
+});
+export type LandlordRepair = z.infer<typeof LandlordRepair>;
+
+export const LandlordView = LandlordRow.extend({
+  homes: z.array(LandlordHome),
+  mobile: z.string().nullable(),
+  joinedAt: at,
+  /** When the live link to their form stops opening; null when there is none. */
+  linkExpiresAt: at.nullable(),
+  /** Whether the tenant welcome message can be sent: its WhatsApp wording is approved and set up. */
+  welcomeReady: z.boolean(),
+  repairs: z.array(LandlordRepair),
+  notes: z.array(z.object({ noteId: id, text: z.string(), spoke: z.boolean(), at })),
+});
+export type LandlordView = z.infer<typeof LandlordView>;
+
+/** The characters of a link's token: the business it belongs to and a random part, as an invitation's. */
+export const LANDLORD_LINK_PATTERN = /^[A-Za-z0-9_-]{44}$/;
+
+/** The page of the app a landlord's link opens. */
+export const landlordFormPath = (token: string): string => `/landlord/${token}`;
+
+/** The token in a landlord link's path, or null when the path is not one. */
+export function landlordTokenOf(pathname: string): string | null {
+  const match = /^\/landlord\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
+  return match && LANDLORD_LINK_PATTERN.test(match[1]!) ? match[1]! : null;
+}
+
+/**
+ * Where the form behind a landlord's link reads and writes: `GET` this plus the token, `POST` a home
+ * to `/homes` or a pasted list to `/list` under it. No sign-in: the token is the credential.
+ */
+export const LANDLORD_FORM_API_PATH = '/public/v1/landlord';
+
+/**
+ * What the link shows: the homes the landlord holds. A tenant's number is shown by its last three
+ * digits only, so the link cannot be used to learn a number somebody else typed.
+ */
+export const LandlordFormView = z.object({
+  name: z.string(),
+  business: z.string(),
+  kind: z.enum(LANDLORD_KINDS),
+  homes: z.array(
+    z.object({
+      propertyId: id,
+      address: z.string(),
+      ownerName: z.string().nullable(),
+      tenants: z.array(z.object({ name: z.string(), mobileEnding: z.string().nullable() })),
+    }),
+  ),
+});
+export type LandlordFormView = z.infer<typeof LandlordFormView>;
+
+/** Ben's Landlords page, as routes. */
+export const LANDLORD_ROUTES = {
+  deskLandlords: { path: '/v1/desk/landlords', anyOf: ['desk.view_all'], response: LandlordsView },
+  deskLandlord: { path: '/v1/desk/landlords/:landlordId', anyOf: ['desk.view_all'], response: LandlordView },
+  deskAddLandlord: {
+    path: '/v1/desk/landlords',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: AddLandlordRequest,
+    response: LandlordAddedView,
+  },
+  deskAddHome: {
+    path: '/v1/desk/landlords/:landlordId/homes',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: AddHomeRequest,
+    response: HomeAddedView,
+  },
+  deskAddHomeList: {
+    path: '/v1/desk/landlords/:landlordId/home-list',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: AddHomeListRequest,
+    response: HomeListView,
+  },
+  deskAddTenant: {
+    path: '/v1/desk/landlords/:landlordId/homes/:propertyId/tenants',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: NewTenant,
+    response: LandlordDoneView,
+  },
+  deskMoveOut: {
+    path: '/v1/desk/tenancies/:tenancyId/move-out',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    response: LandlordDoneView,
+  },
+  deskLandlordNote: {
+    path: '/v1/desk/landlords/:landlordId/notes',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: LandlordNoteRequest,
+    response: LandlordDoneView,
+  },
+  deskLandlordLink: {
+    path: '/v1/desk/landlords/:landlordId/link',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: LandlordLinkRequest,
+    response: LandlordLinkView,
+  },
+} as const;

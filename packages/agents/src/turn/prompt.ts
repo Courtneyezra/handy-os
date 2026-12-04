@@ -260,6 +260,31 @@ function voiceFacts(c: LeadCase, trigger: LeadTrigger): string[] {
   ];
 }
 
+const monthOf = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Europe/London',
+});
+
+/** A tenant's home and its repairs, with what may not be said to a tenant. */
+function tenantFacts(c: LeadCase): string[] {
+  if (!c.homes?.length) return [];
+  const pastRepairs = (home: NonNullable<LeadCase['homes']>[number]) =>
+    home.repairs
+      .map(
+        (r) =>
+          `${JSON.stringify(r.title)} (${r.open ? 'open' : 'finished'}, reported ${monthOf.format(new Date(r.reportedAt))})`,
+      )
+      .join('; ') || 'none on record';
+  return [
+    `tenant: they rent the home below and their landlord arranges and pays for repairs there. Never give them a price, an estimate or a payment link, and never ask them to pay; the landlord can see their repair messages. A question about what the landlord will or will not do goes to Ben`,
+    ...c.homes.map((home) => `their home: ${home.address}. Past repairs there: ${pastRepairs(home)}`),
+    c.homes.length > 1
+      ? 'they rent more than one home: ask which one the job is at before anything else about the place'
+      : 'the job is at their home unless they say otherwise: do not ask for the postcode or whose place it is',
+  ];
+}
+
 /** The case as the turn's first message: what the agent knows, then the thread, numbered. */
 export function renderCase(
   leadCase: LeadCase,
@@ -281,6 +306,7 @@ export function renderCase(
     }`,
     ...(c.releasedQuestion ? [`released_question: ${JSON.stringify(c.releasedQuestion)}`] : []),
     `channel: ${c.channel}`,
+    ...tenantFacts(c),
     ...(awaitsFormAcknowledgement(c)
       ? [
           'For a new web-form enquiry, send web_enquiry_ack_context to acknowledge their enquiry without a call offer; the desk fills the enquiry variable. The normal call-offer rules apply on later turns.',

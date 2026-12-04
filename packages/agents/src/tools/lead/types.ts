@@ -20,7 +20,7 @@ import type {
   StateConfigEntry,
   HouseRules,
 } from '@handy-os/contracts';
-import type { ApprovedKnowledge, HandymanRoster } from '@handy-os/desk';
+import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
 import type { QuotePricedBy } from '@handy-os/quoting';
 import type { z } from 'zod';
@@ -133,6 +133,8 @@ export interface LeadCase {
    * postcode ask then carries no invitation to say it. Absent reads as not said.
    */
   whosePlaceSaid?: boolean;
+  /** Set for a tenant who has written from their own number: the home or homes they rent. */
+  homes?: TenantHome[];
 
   releasedQuestion?: {
     itemId: string;
