@@ -29,6 +29,7 @@ export {
   declineExtraWork,
   hasAcceptedExtraWork,
   pendingExtraWork,
+  answeredExtraWork,
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
@@ -71,6 +72,7 @@ export {
   type JobMoveStep,
 } from './job-move';
 export {
+  answerFoundQuestions,
   chaseFoundWork,
   correctFoundWork,
   declineFoundWork,
@@ -79,6 +81,7 @@ export {
   foundWorkToPrice,
   priceFoundWork,
   recordFoundPrice,
+  recordVideoWords,
   reportFoundWork,
   sendFoundWork,
   type FoundWorkForOperator,
@@ -289,3 +292,4 @@ export {
   teamPhotoStorageKey,
   type TeamRefusal,
 } from './team';
+export { videoForReading } from './video-poster';

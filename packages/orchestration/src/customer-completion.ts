@@ -21,7 +21,7 @@ import { holdingExceptions, raiseException, transitionJobStage } from '@handy-os
 import { completionGate, validateCompletion } from '@handy-os/domain';
 import { CONTACT_HOURS } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
-import { count, and, eq } from 'drizzle-orm';
+import { and, count, eq, ne } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentUploaded } from './storage';
 import type { DocumentStore } from '@handy-os/money';
@@ -113,7 +113,9 @@ async function validateCustomerCompletion(
     const taskRows = await scope.tx
       .select({ id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, job.id)));
+      .where(
+        and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, job.id), ne(tasks.status, 'cancelled')),
+      );
     const pictures = await scope.tx
       .select()
       .from(documents)

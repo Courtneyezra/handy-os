@@ -172,7 +172,12 @@ export async function priceFoundWorkCard(
     const priced = await priceFoundWork(
       db,
       principal,
-      { extraWorkId: open.context.extraWorkId, byPartyId: principal.partyId, lines: input.lines },
+      {
+        extraWorkId: open.context.extraWorkId,
+        byPartyId: principal.partyId,
+        lines: input.lines,
+        ...(input.removeLineKeys ? { removeLineKeys: input.removeLineKeys } : {}),
+      },
       notices,
     );
     return { versionId: priced.versionId, pricePence: priced.pricePence };

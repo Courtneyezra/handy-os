@@ -1,8 +1,10 @@
 /**
- * Handy's price for extra work a handyman described on site (`extra.price`). The photos are
- * described, the quote agent drafts lines for the new work beside the ones the job already has, and
- * `recordFoundPrice` (@handy-os/orchestration) has the price writer price them. The handyman gives
- * no time estimate. The models are called outside every transaction.
+ * Handy's reading of what a handyman showed on site (`extra.price`). His video is read, what is said
+ * on it and what it shows, and kept with the find; his photos are described; and the quote agent
+ * drafts what is new, what agreed work changes and what comes off, or asks him what it cannot price
+ * without. `recordFoundPrice` (@handy-os/orchestration) takes the questions or has the price writer
+ * price the changes. The handyman gives no time estimate. The models are called outside every
+ * transaction.
  *
  * The operator is asked after `FOUND_WORK_PRICE_WAIT_MS` without a price. `extra.chase` does that,
  * and so does the clock here: the queue runs one job at a time, so while Handy is still pricing,
@@ -13,13 +15,18 @@ import { alertApprover, type GateDeps } from '@handy-os/comms';
 import { FOUND_WORK_PRICE_WAIT_MS } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { approvedKnowledge } from '@handy-os/desk';
-import { chaseFoundWork, foundWorkToPrice, recordFoundPrice } from '@handy-os/orchestration';
+import {
+  chaseFoundWork,
+  foundWorkToPrice,
+  recordFoundPrice,
+  recordVideoWords,
+} from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { quoteAgentTools, type QuoteAgentLaneDeps } from './quote-agent-lane';
 
 export interface FoundWorkDeps {
   quoteAgent: QuoteAgentLaneDeps;
-  /** The photo description route. Absent, Handy prices from the words alone. */
+  /** The video and photo reading route. Absent, Handy prices from the typed words, if there are any. */
   describe?: (input: DescribeCall) => Promise<DescribeResult>;
   /** The gate, for the operator's message when pricing runs past its time. */
   gate?: GateDeps;
@@ -49,6 +56,23 @@ export async function priceFoundWorkJob(
     chasing.catch(() => undefined);
   }, waitMs);
   try {
+    let said = find.videoWords;
+    if (said === null && find.video && deps.describe) {
+      const read = await deps.describe({
+        path: find.video.storageKey,
+        kind: 'video',
+        mimeType: '',
+        mediaId: find.video.documentId,
+        customerContext: find.description,
+        purpose: 'found_work',
+      });
+      // The video is what he showed: without it there is nothing to price from.
+      if (!read.ok) throw new Error(`Handy could not read the video of the work: ${read.reason}`);
+      said = read.description;
+      await recordVideoWords(db, context, { ...input, words: said });
+    }
+    const words = [find.description, said].filter(Boolean).join('\n');
+    if (!words) throw new Error('there is nothing of the work Handy can read');
     const described = await Promise.all(
       find.photos.map((photo) =>
         deps.describe?.({
@@ -56,7 +80,7 @@ export async function priceFoundWorkJob(
           kind: 'image',
           mimeType: '',
           mediaId: photo.documentId,
-          customerContext: find.description,
+          customerContext: words,
         }),
       ),
     );
@@ -83,12 +107,14 @@ export async function priceFoundWorkJob(
       longitude: job?.longitude ?? null,
     };
     const mediaAnalysis = described.flatMap((result) => (result?.ok ? [`Photo: ${result.description}`] : []));
+    const agreed = find.standing.lines.filter((line) => line.status !== 'declined');
     const run = await runQuoteAgent(
       {
-        brief: { category: find.standing.lines[0]?.category ?? 'other', job: find.description },
+        brief: { category: agreed[0]?.category ?? 'other', job: words },
         foundWork: {
-          description: find.description,
-          alreadyQuoted: find.standing.lines.map((line) => line.description),
+          description: words,
+          agreed: agreed.map(({ lineKey, description, minutes }) => ({ lineKey, description, minutes })),
+          ...(find.replies.length ? { replies: find.replies } : {}),
         },
         ...(mediaAnalysis.length ? { mediaAnalysis } : {}),
         handyman: find.leadPartyId ?? '',
@@ -107,11 +133,17 @@ export async function priceFoundWorkJob(
       {
         ...input,
         surveyNeeded: run.draft.surveyNeeded,
+        removeLineKeys: run.draft.removedLines ?? [],
+        // Only what could change the lines or the time a lot is worth keeping the customer waiting for.
+        questions: find.mayAsk
+          ? run.draft.openQuestions.filter((q) => q.impact === 'high').map((q) => q.question)
+          : [],
         lines: run.draft.lines
           // An either-or option has no place on work the customer answers whole.
           .filter((line) => !line.insteadOf)
           .map((line) => ({
             lineKey: line.lineKey,
+            ...(line.replaces ? { replaces: line.replaces } : {}),
             description: line.description,
             category: line.category,
             notIncluded: line.notIncluded,

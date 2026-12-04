@@ -2935,10 +2935,15 @@ async function priceEdit(
   const by = handys ? QUOTE_AGENT : partyActor(input.byPartyId);
   const { settings } = await loadPricingSettings(scope);
 
+  const removed = new Set(found?.removeLineKeys ?? []);
+  if (
+    [...removed].some((key) => !base.lines.some((line) => line.lineKey === key && line.status !== 'declined'))
+  )
+    throw new QuoteEditRejectedError(['A line to take off is not work on this job.']);
   const baseLines = baseLinesOf(base);
-  const preservedLines = base.lines.filter(
-    (line) => line.status === 'accepted' || line.status === 'declined',
-  );
+  const answered = base.lines.filter((line) => line.status === 'accepted' || line.status === 'declined');
+  // Found work may take an agreed line off. Every other answered line stands as it was agreed.
+  const preservedLines = answered.filter((line) => !removed.has(line.lineKey));
   // An open either-or option is timed and checked like any line. Extra work, and an edit once the
   // customer has answered, leave it behind, so it is no longer there to change.
   const extra = input.kind === 'extra_work';
@@ -2953,8 +2958,7 @@ async function priceEdit(
   if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
   if (
     checked.edit.lines.some(
-      (edit) =>
-        (edit.remove || edit.materials) && preservedLines.some((line) => line.lineKey === edit.lineKey),
+      (edit) => (edit.remove || edit.materials) && answered.some((line) => line.lineKey === edit.lineKey),
     )
   )
     throw new QuoteEditRejectedError([
@@ -2976,7 +2980,7 @@ async function priceEdit(
     );
   if (paid) {
     let position = 0;
-    for (const line of preservedLines) {
+    for (const line of answered) {
       if (line.status === 'declined') continue;
       const count = pricedLinesOfQuote([line]).length;
       const charged = paid.lines.slice(position, position + count);
@@ -2997,7 +3001,7 @@ async function priceEdit(
   const record = PricingRecord.parse(base.pricing);
   if (record.emergencyRate && paid) {
     record.emergencyMinimum = emergencyMinimumForLines(
-      preservedLines.filter((line) => line.status !== 'declined'),
+      answered.filter((line) => line.status !== 'declined'),
       record.emergencyRate.minimumChargePence,
     );
   }
@@ -3062,6 +3066,12 @@ async function priceEdit(
       throw new QuoteEditRejectedError(['Extra work adds lines. It never changes the ones that stand.']);
     plan.lines.push(foundLine(line, await draftMaterials(line, skuLookup), !handys));
     plan.changed = true;
+  }
+
+  if (removed.size) {
+    plan.lines = plan.lines.filter((line) => !removed.has(line.facts.lineKey));
+    plan.changed = true;
+    if (!plan.lines.length) throw new QuoteEditRejectedError(['A job keeps at least one line.']);
   }
 
   if (optionPlan.changed || reassigned || heldApproval) plan.changed = true;
@@ -3291,7 +3301,7 @@ async function priceEdit(
   const economicContext = await loadEconomicsContext(
     scope,
     record,
-    preservedLines.length
+    preservedLines.length || found
       ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
       : settings.handymanLabourSharePercent,
     base.jobId,
@@ -3572,9 +3582,10 @@ async function approveOrEditInScope(
   await writeVersion(scope, {
     id: versionId,
     preservedLines,
-    handymanLabourSharePercent: preservedLines.length
-      ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
-      : undefined,
+    handymanLabourSharePercent:
+      preservedLines.length || found
+        ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+        : undefined,
     quoteId: base.quoteId,
     jobId: base.jobId,
     versionNo,
@@ -4275,6 +4286,11 @@ async function offerHeldExtra(
 /** Extra work as lines nobody has priced: Handy's drafted ones, or the operator's. */
 export interface FoundLines {
   lines: AgentDraftLine[];
+  /**
+   * Agreed lines that come off: work that will not be done, or that one of `lines` redoes. They are
+   * credited at the price agreed for them.
+   */
+  removeLineKeys?: string[];
   /** The work must be seen before it can be priced or done safely. */
   surveyNeeded?: boolean;
   /** The operator who set these lines. Absent: they are Handy's. */
@@ -4290,8 +4306,8 @@ export interface FoundWorkVersion {
 }
 
 /**
- * Price extra work a handyman described, as new lines beside the version that stands, which goes on
- * standing. Handy's price waits to be sent (`offerFoundWorkWithin`). The operator's goes straight to
+ * Price what a handyman found on site, as new lines beside the version that stands, less any agreed
+ * lines it takes off. That version goes on standing. Handy's price waits to be sent (`offerFoundWorkWithin`). The operator's goes straight to
  * the customer, and is refused when it does not cover its costs.
  */
 export async function priceFoundWorkWithin(
@@ -4300,7 +4316,8 @@ export async function priceFoundWorkWithin(
   now: Date = new Date(),
 ): Promise<FoundWorkVersion> {
   const { versionId, ...found } = input;
-  if (!found.lines.length) throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
+  if (!found.lines.length && !found.removeLineKeys?.length)
+    throw new QuoteEditRejectedError(['Extra work needs the line that was found.']);
   const decision = await approveOrEditInScope(
     scope,
     { versionId, byPartyId: found.byPartyId ?? '', kind: 'extra_work' },

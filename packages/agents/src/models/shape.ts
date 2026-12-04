@@ -227,6 +227,8 @@ export interface DescribeCall {
   mediaId: string;
   /** What the customer wrote with it, so the description is read in context. */
   customerContext: string | null;
+  /** A handyman's video of work found on site: what he says is wanted as well as what it shows. */
+  purpose?: 'found_work';
 }
 
 export type DescribeResult =

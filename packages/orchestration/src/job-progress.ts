@@ -23,6 +23,7 @@ import {
   exceptionKey,
   isUuid,
   OPEN_EXTRA_WORK_STATUSES,
+  type FoundWorkChangeKind,
   partyActor,
   type Actor,
   type Capability,
@@ -73,7 +74,7 @@ import {
   extraVisitsOfJob,
   type SlotType,
 } from '@handy-os/scheduling';
-import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, isNotNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
 
 const { assignments, documents, extraWork, jobCompletions, jobs, parties, quoteVersions, tasks } = schema;
@@ -112,8 +113,8 @@ export interface ExtraWorkResult {
   extraWorkId: string;
   status: 'proposed' | 'held' | 'accepted' | 'declined';
   lineKey: string;
-  /** Set once the customer has accepted and the task exists. */
-  taskId?: string;
+  /** Set once the customer has accepted: the first new task, or null when work only came off. */
+  taskId?: string | null;
   /** The job's booked day, which accepting never changes. */
   day?: string;
   /** The first day of the later visit only the extra work was given; null when it stays with a visit already there. */
@@ -348,7 +349,13 @@ export async function completeJob(
     const taskRows = await scope.tx
       .select({ id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, input.jobId)));
+      .where(
+        and(
+          eq(tasks.businessId, scope.businessId),
+          eq(tasks.jobId, input.jobId),
+          ne(tasks.status, 'cancelled'),
+        ),
+      );
     const pictures = await scope.tx
       .select({
         taskId: documents.taskId,
@@ -569,11 +576,25 @@ async function jobPeople(scope: BusinessScope, jobId: string) {
   return { customerPartyId: job.customerPartyId, stage: job.stage, lead: lead ?? null };
 }
 
+/** Whether a proposal changes or takes off agreed work, and does not only add to it. */
+const altersAgreed = (offer: Pick<ExtraWorkOffer, 'changes'>): boolean =>
+  offer.changes.some((change) => change.change !== 'added');
+
+const movedBy = (pence: number): string =>
+  pence === 0
+    ? 'the price stays the same'
+    : `the price goes ${pence > 0 ? 'up' : 'down'} by ${formatPence(Math.abs(pence))}`;
+
 const proposedWords = (
   name: string,
-  offer: Pick<ExtraWorkOffer, 'title' | 'pricePence' | 'otherWorkChanged' | 'totalPence' | 'later' | 'noDay'>,
+  offer: Pick<
+    ExtraWorkOffer,
+    'title' | 'pricePence' | 'changes' | 'otherWorkChanged' | 'totalPence' | 'later' | 'noDay'
+  >,
 ): string =>
-  `${name} has found extra work: ${offer.title}, ${formatPence(offer.pricePence)}` +
+  (altersAgreed(offer)
+    ? `${name} suggests a change to the agreed work: ${offer.title}; ${movedBy(offer.pricePence)}`
+    : `${name} has found extra work: ${offer.title}, ${formatPence(offer.pricePence)}`) +
   (offer.otherWorkChanged ? ', and the other work has been updated' : '') +
   `; new job total ${formatPence(offer.totalPence)}. It waits for you to accept it before he starts. ` +
   (offer.later
@@ -588,12 +609,55 @@ export type ExtraWorkNotices = GateDeps & {
   quoteLinkUrl(token: string): string;
 };
 
+/** One thing a proposal does to the job: adds a line, redoes an agreed one, or takes one off. */
+export interface QuoteChange {
+  change: FoundWorkChangeKind;
+  /** The new line, or the agreed one that comes off. */
+  line: QuoteLineView;
+  /** The agreed line a changed one redoes. */
+  was?: QuoteLineView;
+}
+
+/**
+ * What a proposed version does to the one that stands. `replaced` names, for a new line that redoes
+ * an agreed one, the key it redoes.
+ */
+export function changesOf(
+  offered: QuoteVersionView,
+  standing: QuoteVersionView,
+  replaced: Readonly<Record<string, string>> = {},
+): QuoteChange[] {
+  const stood = new Set(standing.lines.map((line) => line.lineKey));
+  const stays = new Set(offered.lines.map((line) => line.lineKey));
+  const off = new Map(
+    standing.lines
+      .filter((line) => line.status !== 'declined' && !stays.has(line.lineKey))
+      .map((line) => [line.lineKey, line]),
+  );
+  const fresh = offered.lines
+    .filter((line) => !stood.has(line.lineKey))
+    .map((line): QuoteChange => {
+      const was = off.get(replaced[line.lineKey] ?? '');
+      if (!was) return { change: 'added', line };
+      off.delete(was.lineKey);
+      return { change: 'changed', line, was };
+    });
+  return [...fresh, ...[...off.values()].map((line): QuoteChange => ({ change: 'removed', line }))];
+}
+
+/** What a change moves the price by. */
+export const changePence = ({ change, line, was }: QuoteChange): number =>
+  change === 'removed' ? -line.linePence : line.linePence - (was?.linePence ?? 0);
+
 export interface ExtraWorkOffer {
   extraWorkId: string;
   title: string;
-  /** The new lines' own price, never a difference of totals. */
+  /** What the price changes by: the new lines' own price less the agreed lines that come off. */
   pricePence: number;
-  /** He also changed the time of a line that stood, or took one away. */
+  changes: Array<{ change: FoundWorkChangeKind; title: string; was?: string; pricePence: number }>;
+  /** The handyman's video of the work. */
+  videoId: string | null;
+  /** He also changed the time of a line that stood. */
   otherWorkChanged: boolean;
   /** The job as it would stand once accepted. */
   version: QuoteVersionView;
@@ -629,53 +693,106 @@ async function addedMinutes(
   return Math.max(grown, onSiteMinutes(kept) - onSiteMinutes(stood));
 }
 
-/** The new work's name: every line it adds, since found work can be more than one. */
-function titleOf(offered: QuoteVersionView, standing: QuoteVersionView, lineKey: string): string {
-  const stood = new Set(standing.lines.map((line) => line.lineKey));
-  const added = offered.lines.filter((line) => !stood.has(line.lineKey));
+/** The proposal's name: the work it adds or redoes, then the agreed work it takes off. */
+function titleOf(changes: readonly QuoteChange[], offered: QuoteVersionView, lineKey: string): string {
+  const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line.description);
+  const off = changes.filter((c) => c.change === 'removed').map((c) => c.line.description);
   return (
-    added.map((line) => line.description).join(', ') ||
+    [done.join(', '), off.length ? `${done.length ? 'taking' : 'Taking'} off ${off.join(', ')}` : '']
+      .filter(Boolean)
+      .join(', and ') ||
     (offered.lines.find((line) => line.lineKey === lineKey)?.description ?? 'Extra work')
   );
 }
 
+interface OfferRow {
+  id: string;
+  lineKey: string;
+  quoteVersionId: string;
+  replacedLines?: Record<string, string>;
+  videoId?: string | null;
+}
+
 /**
- * The offer behind an open row: the price of the new lines themselves, whether the lines that stood
- * were changed too, the new total, and when the extra would be done as the diary stands now.
+ * The offer behind an open row: what it changes and by how much, whether the lines that stood were
+ * re-timed too, the new total, and when new work would be done as the diary stands now.
  */
 async function offerOf(
   scope: BusinessScope,
   jobId: string,
-  row: { id: string; lineKey: string; quoteVersionId: string },
+  row: OfferRow,
   now: Date,
 ): Promise<ExtraWorkOffer> {
   const offered = await loadQuoteVersion(scope, row.quoteVersionId);
   const standing = (await loadQuoteForJob(scope, jobId))?.current;
   if (!offered || !standing) throw new JobCommandError('not_found');
   const before = new Map(standing.lines.map((line) => [line.lineKey, line]));
-  const added = offered.lines.filter((line) => !before.has(line.lineKey));
   const kept = offered.lines.filter((line) => before.has(line.lineKey));
+  const changes = changesOf(offered, standing, row.replacedLines);
   const booking = await loadJobBooking(scope, jobId);
-  const place =
-    booking?.status === 'confirmed'
-      ? await placeExtraWork(
-          scope,
-          { jobId, minutes: await addedMinutes(scope, jobId, offered, standing) },
-          now,
-        )
-      : undefined;
+  const minutes = booking?.status === 'confirmed' ? await addedMinutes(scope, jobId, offered, standing) : 0;
+  // Work that takes no more time leaves the diary as it is: nothing is placed.
+  const place = minutes > 0 ? await placeExtraWork(scope, { jobId, minutes }, now) : undefined;
   return {
     extraWorkId: row.id,
-    title: titleOf(offered, standing, row.lineKey),
-    pricePence: added.reduce((sum, line) => sum + line.linePence, 0),
-    otherWorkChanged:
-      kept.length !== standing.lines.length ||
-      kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
+    title: titleOf(changes, offered, row.lineKey),
+    pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
+    changes: shownChanges(changes),
+    videoId: row.videoId ?? null,
+    otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
     totalPence: offered.totalPence,
     later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
     noDay: place === null,
   };
+}
+
+/** The changes as the customer reads them: each by name, with what it moves the price by. */
+const shownChanges = (changes: readonly QuoteChange[]): ExtraWorkOffer['changes'] =>
+  changes.map((c) => ({
+    change: c.change,
+    title: c.line.description,
+    ...(c.was ? { was: c.was.description } : {}),
+    pricePence: changePence(c),
+  }));
+
+const answerOf = (
+  changes: readonly QuoteChange[],
+  title: string,
+  now: Date,
+): NonNullable<(typeof extraWork.$inferSelect)['answer']> => ({
+  at: now.toISOString(),
+  title,
+  pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
+  changes: shownChanges(changes),
+});
+
+/** The changes the customer has answered on this job, oldest first, as they were shown them. */
+export async function answeredExtraWork(scope: BusinessScope, jobId: string) {
+  const rows = await scope.tx
+    .select({
+      id: extraWork.id,
+      status: extraWork.status,
+      videoId: extraWork.videoId,
+      answer: extraWork.answer,
+    })
+    .from(extraWork)
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.jobId, jobId),
+        inArray(extraWork.status, ['accepted', 'declined']),
+        isNotNull(extraWork.answer),
+      ),
+    );
+  return rows
+    .map((row) => ({
+      extraWorkId: row.id,
+      outcome: row.status === 'accepted' ? ('accepted' as const) : ('declined' as const),
+      videoId: row.videoId,
+      ...row.answer!,
+    }))
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The extra work waiting for the customer's answer, as their quote page shows it. Null when none is. */
@@ -966,6 +1083,43 @@ export async function raiseExtraWorkBelowPaid(
   });
 }
 
+/** The tasks of agreed work that is not to be done as agreed. One still to do is cancelled for each line. */
+async function cancelTasksOf(
+  scope: BusinessScope,
+  jobId: string,
+  lines: readonly QuoteLineView[],
+  cause: { extraWorkId: string; by: Actor },
+) {
+  for (const line of lines) {
+    const [task] = await scope.tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.businessId, scope.businessId),
+          eq(tasks.jobId, jobId),
+          eq(tasks.title, line.description),
+          inArray(tasks.status, ['pending', 'blocked', 'in_progress']),
+        ),
+      )
+      .orderBy(tasks.createdAt, tasks.id)
+      .limit(1);
+    if (!task) continue;
+    await scope.tx
+      .update(tasks)
+      .set({ status: 'cancelled' })
+      .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.id, task.id)));
+    await appendEvent(scope, {
+      type: 'task.cancelled',
+      actor: cause.by,
+      subjectId: task.id,
+      payload: { jobId, extraWorkId: cause.extraWorkId },
+      idempotencyKey: `task.cancelled:${task.id}`,
+      jobId,
+    });
+  }
+}
+
 /**
  * The customer accepts the extra work. The diary is written first, in the same transaction as the
  * acceptance: if no day can take it, the quote stays as it was. The visit under way keeps its day
@@ -995,7 +1149,7 @@ export async function acceptExtraWork(
     const rows = await latestExtra(scope, input.jobId, input.extraWorkId);
     const open = rows.find(isUnanswered);
     const accepted = rows[0]?.status === 'accepted' ? rows[0] : null;
-    if (accepted?.taskId) {
+    if (accepted) {
       const booking = await loadJobBooking(scope, input.jobId);
       if (!booking || booking.status !== 'confirmed') throw new JobCommandError('not_booked');
       return {
@@ -1009,6 +1163,7 @@ export async function acceptExtraWork(
         preparedThrough: 0,
         handymanName: '',
         title: '',
+        altered: false,
       };
     }
     if (open && open.status !== 'proposed') throw new JobCommandError('waiting_for_operator');
@@ -1023,51 +1178,65 @@ export async function acceptExtraWork(
     const offered = await loadQuoteVersion(scope, open.quoteVersionId);
     const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
     if (!lead || !offered || !standing) throw new JobCommandError('not_found');
-    const title = titleOf(offered, standing, open.lineKey);
+    const changes = changesOf(offered, standing, open.replacedLines);
+    const title = titleOf(changes, offered, open.lineKey);
     const actor = partyActor(input.byPartyId);
     const now = notices.now?.() ?? new Date();
     await lockDiary(scope, booking.contractorPartyId);
-    const place = await placeExtraWork(
-      scope,
-      { jobId: input.jobId, minutes: await addedMinutes(scope, input.jobId, offered, standing) },
-      now,
-    ).catch((error: unknown) => {
-      if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');
-      throw error;
-    });
-    if (!place) throw new JobCommandError('no_day');
-    const later = place.kind === 'later' ? place : null;
+    const minutes = await addedMinutes(scope, input.jobId, offered, standing);
+    // Work that takes no more time leaves the diary as it is: the visit is never shortened here.
+    const place =
+      minutes > 0
+        ? await placeExtraWork(scope, { jobId: input.jobId, minutes }, now).catch((error: unknown) => {
+            if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');
+            throw error;
+          })
+        : undefined;
+    if (place === null) throw new JobCommandError('no_day');
+    const later = place?.kind === 'later' ? place : null;
     const shown = input.shownLater;
     if (shown !== undefined && (shown?.day !== later?.day || shown?.slot !== later?.slot))
       throw new JobCommandError('visit_changed');
-    if (place.kind === 'current')
+    if (place?.kind === 'current')
       await growVisit(scope, { jobId: input.jobId, place, by: actor, cause: open.id }, now);
     await acceptOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
-    const taskId = randomUUID();
-    await scope.tx.insert(tasks).values({
-      id: taskId,
-      businessId: scope.businessId,
-      jobId: input.jobId,
-      title,
-      assigneePartyId: lead.partyId,
-      capability: 'human',
-      estimatedMinutes: open.minutes,
-      status: 'pending',
-    });
-    await appendEvent(scope, {
-      type: 'task.created',
-      actor,
-      subjectId: taskId,
-      payload: { jobId: input.jobId },
-      idempotencyKey: `task.created:extra:${open.id}`,
-      jobId: input.jobId,
-    });
+    await cancelTasksOf(
+      scope,
+      input.jobId,
+      changes.flatMap((c) => (c.change === 'removed' ? [c.line] : (c.was ?? []))),
+      { extraWorkId: open.id, by: actor },
+    );
+    const made: string[] = [];
+    for (const { line } of changes.filter((c) => c.change !== 'removed')) {
+      const taskId = randomUUID();
+      await scope.tx.insert(tasks).values({
+        id: taskId,
+        businessId: scope.businessId,
+        jobId: input.jobId,
+        title: line.description,
+        assigneePartyId: lead.partyId,
+        capability: 'human',
+        estimatedMinutes: line.minutes,
+        status: 'pending',
+      });
+      await appendEvent(scope, {
+        type: 'task.created',
+        actor,
+        subjectId: taskId,
+        payload: { jobId: input.jobId },
+        idempotencyKey: `task.created:extra:${open.id}${made.length ? `:${line.lineKey}` : ''}`,
+        jobId: input.jobId,
+      });
+      made.push(taskId);
+    }
+    const taskId = made[0] ?? null;
     const answered = await scope.tx
       .update(extraWork)
       .set({
         status: 'accepted',
         taskId,
         acceptedBy: input.byPartyId,
+        answer: answerOf(changes, title, now),
         visitDays: later?.days ?? null,
         visitSlot: later?.slot ?? null,
         visitMinutes: later?.minutes ?? null,
@@ -1087,7 +1256,7 @@ export async function acceptExtraWork(
       subjectId: open.id,
       payload: {
         quoteVersionId: open.quoteVersionId,
-        taskId,
+        ...(taskId ? { taskId } : {}),
         ...(later ? { visit: { day: later.day, slot: later.slot, minutes: later.minutes } } : {}),
       },
       idempotencyKey: `extra.work_accepted:${open.id}`,
@@ -1131,6 +1300,7 @@ export async function acceptExtraWork(
       preparedThrough: await customerInputSequence(scope, customerPartyId),
       handymanName: lead.name,
       title,
+      altered: changes.some((c) => c.change !== 'added'),
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
@@ -1149,8 +1319,10 @@ export async function acceptExtraWork(
         preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
         body: plan.later
-          ? `${plan.handymanName} will do the extra work (${plan.title}) on a later visit, ${ukDateWords(plan.later.day)}, ${arrivalWords(plan.later.slot)}. The visit already booked stays as it is.`
-          : `${plan.handymanName} will do the extra work (${plan.title}).`,
+          ? `${plan.handymanName} will do the ${plan.altered ? 'changed' : 'extra'} work (${plan.title}) on a later visit, ${ukDateWords(plan.later.day)}, ${arrivalWords(plan.later.slot)}. The visit already booked stays as it is.`
+          : plan.altered
+            ? `Your change to the agreed work is made: ${plan.title}.`
+            : `${plan.handymanName} will do the extra work (${plan.title}).`,
         idempotencyKey: `extra.accepted:${plan.extraWorkId}`,
       },
       notices,
@@ -1190,10 +1362,15 @@ export async function declineExtraWork(
       };
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
+    const offered = await loadQuoteVersion(scope, open.quoteVersionId);
+    const standing = (await loadQuoteForJob(scope, input.jobId))?.current;
+    if (!offered || !standing) throw new JobCommandError('not_found');
+    const changes = changesOf(offered, standing, open.replacedLines);
+    const answer = answerOf(changes, titleOf(changes, offered, open.lineKey), notices.now?.() ?? new Date());
     await declineOfferedWithin(scope, { versionId: open.quoteVersionId, byPartyId: input.byPartyId });
     const answered = await scope.tx
       .update(extraWork)
-      .set({ status: 'declined' })
+      .set({ status: 'declined', answer })
       .where(
         and(
           eq(extraWork.businessId, scope.businessId),

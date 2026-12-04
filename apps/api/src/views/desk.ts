@@ -487,7 +487,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
 const foundCard = (work: FoundWorkForOperator | undefined, names: ReadonlyMap<string, string>) => ({
   handymanName: (work && names.get(work.foundBy)) ?? 'A handyman',
   description: work?.description ?? '',
+  video: work?.videoId ? { documentId: work.videoId, url: null } : null,
+  videoWords: work?.videoWords ?? null,
+  questions: work?.questions ?? [],
   photos: (work?.photoIds ?? []).map((documentId) => ({ documentId, url: null })),
+  agreed: work?.agreed ?? [],
+  removeLineKeys: work?.removeLineKeys ?? [],
   estimate: work?.estimate ?? [],
 });
 
@@ -842,7 +847,8 @@ export async function withReceiptPhotos(
 ): Promise<ExceptionsView> {
   const ids = view.items.flatMap((item) => {
     if (item.kind === 'held' && item.callTask) return item.callTask.media.map((media) => media.documentId);
-    if (item.kind === 'found_work') return item.photos.map((photo) => photo.documentId);
+    if (item.kind === 'found_work')
+      return [...item.photos, ...(item.video ? [item.video] : [])].map((file) => file.documentId);
     if (item.kind !== 'receipt_to_check' || !item.id.startsWith(RECEIPT_PREFIX)) return [];
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
@@ -876,17 +882,18 @@ export async function withReceiptPhotos(
             ),
           },
         };
-      if (item.kind === 'found_work')
+      if (item.kind === 'found_work') {
+        const signedFile = async ({ documentId }: { documentId: string }) => {
+          const document = keys.get(documentId);
+          const signed = document ? await signDocumentRead(store, document) : null;
+          return { documentId, url: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+        };
         return {
           ...item,
-          photos: await Promise.all(
-            item.photos.map(async ({ documentId }) => {
-              const document = keys.get(documentId);
-              const signed = document ? await signDocumentRead(store, document) : null;
-              return { documentId, url: signed ? absoluteObjectUrl(requestUrl, signed) : null };
-            }),
-          ),
+          photos: await Promise.all(item.photos.map(signedFile)),
+          video: item.video ? await signedFile(item.video) : null,
         };
+      }
       if (item.kind !== 'receipt_to_check') return item;
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
       const document = isUuid(id) ? keys.get(id) : undefined;

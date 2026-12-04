@@ -429,6 +429,12 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ reason: z.enum(ESCALATION_REASONS) }),
   },
   'task.created': { subject: 'tasks', version: 1, payload: z.strictObject({ jobId: id }) },
+  /** The customer accepted that this work will not be done as agreed: it is changed or taken off. */
+  'task.cancelled': {
+    subject: 'tasks',
+    version: 1,
+    payload: z.strictObject({ jobId: id, extraWorkId: id }),
+  },
   /** A booked job passed to another handyman, and this task of it with the job. */
   'task.assignee_changed': {
     subject: 'tasks',
@@ -1984,6 +1990,24 @@ export const EVENT_REGISTRY = {
       standing: z.enum(['checking', 'held']),
     }),
   },
+  /** Handy read the handyman's video: what is said on it and shown is kept with the find. */
+  'extra.video_read': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy asked the handyman about the work before pricing it. */
+  'extra.work_questions_asked': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, questions: z.number().int().min(1) }),
+  },
+  /** He answered, and it is priced with his answers. */
+  'extra.work_questions_answered': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
   /** The handyman said Handy's reading was not right, and gave it again: it is priced again. */
   'extra.work_corrected': {
     subject: 'extra_work',
@@ -2011,7 +2035,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({
       quoteVersionId: id,
-      taskId: id,
+      /** Absent when it only takes agreed work off. */
+      taskId: id.optional(),
       /** Set when only the extra work was given a later visit. */
       visit: z.strictObject({ day, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }).optional(),
     }),

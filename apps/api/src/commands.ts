@@ -7,6 +7,7 @@ import {
   ExtraWorkNotRightRequest,
   ExtraWorkSendRequest,
   ExtraWorkAnswerRequest,
+  ExtraWorkRepliesRequest,
   ExtraWorkRequest,
   isUuid,
   JobCompleteRequest,
@@ -19,6 +20,7 @@ import type { BusinessContext, Database } from '@handy-os/db';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { type InvoicePdfDelivery, type PaymentProvider, TotalBelowPaidError } from '@handy-os/money';
 import {
+  answerFoundQuestions,
   correctFoundWork,
   reportFoundWork,
   sendFoundWork,
@@ -203,9 +205,26 @@ export async function postExtraWork(
     {
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
-      description: parsed.description,
+      videoId: parsed.videoId,
+      ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+/** The handyman answers what Handy asked about the work, and the price is asked for. */
+export async function postExtraReplies(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const { extraWorkId, answers } = ExtraWorkRepliesRequest.parse(await body(request));
+  return answerFoundQuestions(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId, extraWorkId, answers },
     deps.notices?.now?.() ?? new Date(),
   );
 }
@@ -239,6 +258,7 @@ export async function postExtraNotRight(
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
       extraWorkId: parsed.extraWorkId,
+      ...(parsed.videoId ? { videoId: parsed.videoId } : {}),
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },
