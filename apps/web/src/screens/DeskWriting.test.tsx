@@ -163,7 +163,6 @@ describe('Ben writes to a customer from a card', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
-  // Review finding on this change: ready words took the place of what he had typed.
   it('keeps his typed words when a card button puts words ready, and says them once however often pressed', async () => {
     const { calls } = open([noDay]);
     const card = await needs();
@@ -178,7 +177,6 @@ describe('Ben writes to a customer from a card', () => {
     }
   });
 
-  // Review finding on this change: words typed on a customer's history were filed on their first job.
   it('files words written from a customer’s history on no job, since the page names none', async () => {
     const caller = uuid(600);
     const tile: PipelineCard = {

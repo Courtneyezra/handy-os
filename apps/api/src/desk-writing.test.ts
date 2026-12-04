@@ -209,11 +209,16 @@ const send = async (conversationId: string, body: unknown) => {
 const toHer = () => providers.messaging.sent.filter((wire) => wire.to === HER_PHONE).map((wire) => wire.body);
 
 /** The desk's record of the job's conversation, whose last message from her it holds is days old. */
-async function olderCase(job: { jobId: string; customer: string }, conversationId: string) {
+async function olderCase(
+  job: { jobId: string; customer: string },
+  conversationId: string,
+  channel: 'whatsapp' | 'sms' = 'whatsapp',
+) {
   const { file } = openConversation(
     {
       personId: job.customer,
       address: HER_PHONE,
+      channel,
       text: 'Can you fit a shelf?',
       at: minutesOn(-3 * 24 * 60).toISOString(),
     },
@@ -266,7 +271,7 @@ describe('Ben’s own words', () => {
     expect(toHer()).not.toContain('Are you still about?');
   });
 
-  // Review finding on this change: the desk's record of one job holds only its own messages.
+  // The desk's record of one job holds only its own messages.
   it('go by WhatsApp when she wrote today, though the job’s desk record is days old, and are kept on it', async () => {
     const job = await quoted();
     const conversationId = await customerWrites(job.customer);
@@ -281,7 +286,16 @@ describe('Ben’s own words', () => {
     expect(await kept()).toHaveLength(1);
   });
 
-  // Review finding on this change: a send that went and was lost before the record was written.
+  it('go by WhatsApp to someone whose desk record began with a text and who has since written there', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await olderCase(job, conversationId, 'sms');
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'whatsapp', blocked: null });
+    expect(
+      await send(conversationId, { words: 'On my way.', requestId: randomUUID(), jobId: job.jobId }),
+    ).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+  });
+
   it('reach the desk record when a send that went without being recorded is pressed again', async () => {
     const job = await quoted();
     const conversationId = await customerWrites(job.customer);
@@ -338,7 +352,6 @@ describe('Ben’s own words', () => {
     expect(toHer()).not.toContain('Hello');
   });
 
-  // Review finding on this change: the lines have to read where no name is on record.
   it('say why in words that read without a name', async () => {
     const arrived = await receiveMessage(
       t.db,
@@ -375,7 +388,6 @@ describe('Ben’s own words', () => {
     );
   });
 
-  // Review finding on this change: the refusal has to say what is wrong with his words.
   it('say that the words carry someone else’s number when that is why they are held', async () => {
     const job = await quoted();
     const conversationId = await customerWrites(job.customer);

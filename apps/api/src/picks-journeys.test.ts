@@ -2797,7 +2797,7 @@ describe('a paid instant job keeps its day', () => {
       expect(await openCards(job.jobId)).toContain('paid_without_date');
     }, 300_000);
 
-    // Review finding on this change: the day she picks is hers, though the sale named none.
+    // The day she picks is hers: no flexible deadline may move it.
     it('keeps the day she picks after paying with no day left, though only a barred handyman can hold it', async () => {
       const PICKED = '2026-12-02';
       const job = await herJob({ only: 'Dev', drafted: true });
@@ -2911,7 +2911,7 @@ describe('a paid instant job keeps its day', () => {
       expect(await placesOf(job.jobId)).toEqual([]);
     }, 300_000);
 
-    // Review finding on this change: the day she picks is hers, so no promise of a sooner one may move it.
+    // The day she picks is hers: no promise of a sooner one may move it.
     it('books a day she picks past the promise as an ordinary one, after a Priority payment found none', async () => {
       const LATER = '2026-11-27';
       const job = await herJob({ drafted: true, only: 'Dev' });
