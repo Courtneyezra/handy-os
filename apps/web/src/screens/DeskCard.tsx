@@ -7,10 +7,11 @@
  * conversation is the thread, each as the API serves them.
  */
 import type { ExceptionItem, HeldException, JobStage } from '@handy-os/contracts';
-import { OutlineIcon } from '@handy-os/ui';
+import { Message, OutlineIcon, Photos } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
+import { quotePath } from '../lib/deskQuote';
 import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
 import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
@@ -127,12 +128,32 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The last few messages, so Ben reads where the customer is without the whole thread. */
-function LastMessages({ jobId }: { jobId: string }) {
+function LastMessages({
+  jobId,
+  pending,
+}: {
+  jobId: string;
+  /** A message not gone yet, drawn after the last one. */
+  pending?: string | undefined;
+}) {
   const byJob = useRoute('deskJobThread', { jobId });
   const conversationId = byJob.data?.conversationId ?? '';
   const thread = useRoute('deskThread', { conversationId }, { enabled: !!conversationId });
   const [all, setAll] = useState(false);
-  if (!conversationId) return <p className="dk-quiet">No conversation on this job.</p>;
+  const waiting = pending && (
+    <div className="hq-pending">
+      <Message from="ai" meta="Goes when you press Send">
+        {pending}
+      </Message>
+    </div>
+  );
+  if (!conversationId)
+    return (
+      <div className="dk-thread">
+        <p className="dk-quiet">No conversation on this job.</p>
+        {waiting}
+      </div>
+    );
   const messages = thread.data?.messages ?? [];
   const shown = all ? messages : messages.slice(-3);
   return (
@@ -146,7 +167,8 @@ function LastMessages({ jobId }: { jobId: string }) {
         <ThreadEntry key={message.id} conversationId={conversationId} message={message} />
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
-      <NewestInView count={messages.length} />
+      {waiting}
+      <NewestInView count={messages.length + (pending ? 1 : 0)} />
     </div>
   );
 }
@@ -256,8 +278,8 @@ function Bar({
           </button>
         )}
         {jobId && quote.data?.available && (
-          <Link href={`/desk/jobs/${jobId}/manual-quote`} className="hb-btn">
-            Make a quote
+          <Link href={quotePath(jobId)} className="hb-btn">
+            {stage === 'quoted' ? 'Change quote' : 'Make a quote'}
           </Link>
         )}
         <button type="button" className="hb-btn" aria-expanded={more} onClick={onMore}>
@@ -678,32 +700,64 @@ export function NeedCard({
   );
 }
 
+/** The photos on a job, as its card shows them. */
+function JobPhotos({ jobId }: { jobId: string }) {
+  const sheet = useRoute('jobSheet', { jobId });
+  const stills = sheet.data?.photos.filter((photo) => photo.kind !== 'customer_video' && photo.url) ?? [];
+  if (!stills.length) return null;
+  return (
+    <Part title="Photos">
+      <Photos
+        size={72}
+        items={stills.map((photo, index) => ({ src: photo.url!, alt: `Photo ${index + 1}` }))}
+      />
+    </Part>
+  );
+}
+
 /** The customer's thread, beside the card, or in its place on a phone. */
 export function ConversationSide({
   of,
   asked,
   onClose,
+  closeLabel = 'Close conversation',
+  pending,
+  photos = false,
 }: {
   of: NonNullable<ReturnType<typeof conversationOf>>;
   asked?: Asked | undefined;
-  onClose: () => void;
+  /** Left out where the card beside it always keeps the conversation. */
+  onClose?: (() => void) | undefined;
+  closeLabel?: string;
+  pending?: string | undefined;
+  /** Whether the job's photos sit under the thread, where the card beside does not show them. */
+  photos?: boolean;
 }) {
   return (
     <aside aria-label={`Conversation with ${of.name}`} className="hb-thread">
       <header>
         <h2>{of.name}</h2>
-        <button type="button" className="hb-icon" onClick={onClose} aria-label="Close conversation">
-          <OutlineIcon>
-            <path d="M18 6 6 18M6 6l12 12" />
-          </OutlineIcon>
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            className="hb-icon"
+            onClick={onClose}
+            aria-label={closeLabel}
+            title={closeLabel}
+          >
+            <OutlineIcon>
+              <path d="M18 6 6 18M6 6l12 12" />
+            </OutlineIcon>
+          </button>
+        )}
       </header>
       <div className="hb-thread-body">
         {of.jobId ? (
-          <LastMessages key={of.jobId} jobId={of.jobId} />
+          <LastMessages key={of.jobId} jobId={of.jobId} pending={pending} />
         ) : (
           <ConversationThread key={of.conversationId} conversationId={of.conversationId!} />
         )}
+        {photos && of.jobId && <JobPhotos jobId={of.jobId} />}
       </div>
       <CardWriter
         jobId={of.jobId}

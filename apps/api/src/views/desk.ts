@@ -1132,6 +1132,22 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
         [...records.values()].map((record) => record.customerPartyId),
       )
     : new Map<string, string>();
+  const customerIds = [...new Set([...records.values()].map((record) => record.customerPartyId))];
+  const contacts = await scope.tx
+    .select({ partyId: schema.conversations.partyId, at: max(schema.turns.occurredAt) })
+    .from(schema.turns)
+    .innerJoin(
+      schema.conversations,
+      and(
+        eq(schema.conversations.businessId, schema.turns.businessId),
+        eq(schema.conversations.id, schema.turns.conversationId),
+      ),
+    )
+    .where(
+      and(eq(schema.turns.businessId, scope.businessId), inArray(schema.conversations.partyId, customerIds)),
+    )
+    .groupBy(schema.conversations.partyId);
+  const contactOf = new Map(contacts.map((row) => [row.partyId, row.at]));
   const openJobs = [...records.values()].filter((record) => record.open);
   const eyes = await keepAnEyeOf(
     scope,
@@ -1147,6 +1163,7 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
       const record = records.get(jobId);
       const customerPhone = record && phones.get(record.customerPartyId);
       const keepAnEye = eyes.get(jobId);
+      const lastContactAt = record && contactOf.get(record.customerPartyId);
       return record
         ? [
             {
@@ -1156,6 +1173,7 @@ export async function deskJobs(scope: BusinessScope, principal: Principal): Prom
               leadName: leadOf.get(jobId) ?? null,
               ...(customerPhone ? { customerPhone } : {}),
               ...(keepAnEye ? { keepAnEye } : {}),
+              ...(lastContactAt ? { lastContactAt: lastContactAt.toISOString() } : {}),
             },
           ]
         : [];

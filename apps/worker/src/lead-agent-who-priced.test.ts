@@ -173,15 +173,26 @@ describe('who priced the version the link shows', () => {
 
   it('is nobody’s sentence for a price we wrote by hand, which the system records as its approval', async () => {
     const jobId = await newJob();
-    const edit = {
-      lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } }],
+    const request = {
+      jobs: [
+        {
+          lineKey: 'leak',
+          title: 'Stop a leak',
+          category: 'plumbing_minor',
+          minutes: 30,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
     };
     const byPartyId = business.parties.operator;
-    const preview = await previewManualQuote(t.db, business, { jobId, byPartyId, edit });
+    const preview = await previewManualQuote(t.db, business, { jobId, byPartyId, request });
     const written = await startManualQuote(t.db, business, {
       jobId,
       byPartyId,
-      edit,
+      request,
       previewKey: preview.previewKey,
     });
     await scoped((scope) => approveForPicks(scope, written.versionId, NOW));

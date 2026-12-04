@@ -1244,6 +1244,8 @@ export const DeskJobCard = JobCard.extend({
    * Absent for anyone else, and when no number is on file.
    */
   customerPhone: z.string().optional(),
+  /** The last message or call either way with the customer; absent where there has been none. */
+  lastContactAt: at.optional(),
 });
 export type DeskJobCard = z.infer<typeof DeskJobCard>;
 

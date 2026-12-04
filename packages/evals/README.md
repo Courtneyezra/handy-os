@@ -58,7 +58,7 @@ It has a `persona` (never a real person) and `stages`, each a list of `beats` pl
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `customer`             | The customer writes on WhatsApp, or on `channel` (`sms`, `email`, `form`). `text` is sent as written; `goal` is what an AI-played customer writes towards, in the persona. `media` sends attachment fixtures with the message (locations below)                                                          |
 | `ben_reply`            | The operator types a reply by hand                                                                                                                                                                                                                                                                       |
-| `ben_manual_quote`     | Ben previews and starts a draft from work-input `lines` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                                                       |
+| `ben_manual_quote`     | Ben checks and sends a quote made of `jobs` through the desk API; see [the manual quote guide](../quoting/README.md#bens-manual-quote)                                                                                                                                                                   |
 | `ben_send_quote`       | The operator prices and sends the quote; `edit` changes a line's price first, `message` sends his own words                                                                                                                                                                                              |
 | `clock`, `run`         | The clock moves on; a clock pass runs, as the worker's tick does                                                                                                                                                                                                                                         |
 | `open_quote`, `accept` | The customer opens their quote; accepts it and pays the deposit                                                                                                                                                                                                                                          |
@@ -413,7 +413,7 @@ Ben's sign-off on the property, and an invoice delivered after STOP.
 `completion-to-manual-bank-transfer` exercises completion through the production API, retry-safe
 collection, unpaid and missing-paperwork refusals, checked receipt reimbursement, desk sign-off,
 and a verified bank transfer recorded once and visible in the handyman's app. These quote-page
-journeys, `ben-manual-quote-to-deposit` and the end-to-end journeys are pending under customer picks:
+journeys and the end-to-end journeys are pending under customer picks:
 each now starts from Handy's price page, whose payment books the paid day (in
 `booking-from-handyman-diary`, to the handyman whose diary has the day free), and their doors still play
 the old approval.

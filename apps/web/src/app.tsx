@@ -38,7 +38,6 @@ import { OpsLadder } from './screens/OpsLadder';
 import { OpsMetrics } from './screens/OpsMetrics';
 import { OpsReview } from './screens/OpsReview';
 import { Gallery } from './screens/Gallery';
-import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskVisitPay } from './screens/DeskVisitPay';
@@ -401,13 +400,6 @@ function ScreenRoutes({
           </Gate>
         )}
       </Route>
-      <Route path="/desk/jobs/:jobId/manual-quote">
-        {({ jobId }) => (
-          <Gate me={me} route="deskManualQuote">
-            <DeskManualQuote jobId={jobId} />
-          </Gate>
-        )}
-      </Route>
       <Route path="/desk/visits/:visitId">
         {({ visitId }) => (
           <Gate me={me} route="deskVisitMoney">
@@ -475,7 +467,8 @@ function ScreenRoutes({
           <DeskActivity />
         </Gate>
       </Route>
-      <Route path={/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/}>
+      {/* One element for all these addresses: React then keeps the desk, and the card open on it. */}
+      <Route path={/^\/desk(\/pipeline|\/team(\/[^/]+)?|\/new-quote|\/jobs\/[^/]+\/manual-quote)?$/}>
         <Gate me={me} route="deskHome">
           <DeskOverview />
         </Gate>

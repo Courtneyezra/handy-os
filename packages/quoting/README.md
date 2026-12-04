@@ -5,7 +5,8 @@ writer.
 
 ## The rules
 
-- **The engine sets the price.** Nobody types one. The engine's request has no field for a price,
+- **The engine sets the price.** Only Ben types one, on a job of [his own quote](#bens-manual-quote),
+  and never one under the floor. The engine's request has no field for a price,
   an edit that carries one is refused before anything else is read, and no table has a column a
   typed price could go in through the normal quote commands. The cutover-only
   `recordImportedQuote` preserves the old app's charged price as version 1 through the same writer;
@@ -91,33 +92,39 @@ and [customer quote tests](../../apps/api/src/quote-choice.test.ts).
 
 ## Ben's manual quote
 
-From All jobs, Ben can build a quote for an existing customer/job while it is in enquiry or scoping
-and has no quote and is not closed. Choose **Build a quote**, add custom work with its category and
-time in minutes, or price-list work with its units or service size where needed. Add materials to
-each work line; for a stored receipt, enter the material name, quantity and unit cost from the receipt.
-Choose **Preview engine price** to review the lines, customer total and deposit, then **Send to
-customer**. **Back to editing** lets Ben revise the inputs before sending. Handymen cannot
-start a blank quote in V1.
+Ben makes or changes a quote on the [desk's quote card](../../apps/web/README.md), for a customer's
+job that is open and not yet accepted: one with no quote, one Handy drafted and one already sent.
+Handymen cannot. A quote is a list of jobs (`ManualQuoteRequest`), each with the words the customer
+reads, a kind of work, a time, parts from the price list or typed with their cost, what is included,
+what the price assumes and what is not. A typed part is shown to the customer as an estimate, and no
+words may carry an amount of money. A receipt part the standing quote holds is kept.
 
-`previewManualQuote` validates added lines through the existing edit planner and
-prices catalogue services or custom descriptions and entered minutes through `reprice`. Materials
-come from the price list or receipt/price-photo documents already stored on that job. No estimator or model is
-called and the preview writes no rows or events.
+The jobs are priced the way Handy's drafts are, from the same price card, so the same work, time and
+parts make the same price and the customer's page offers the same date choices. No estimator or
+model is called. `priceManualQuote` writes the version inside a savepoint it then undoes, so what Ben
+checks is what a send stores and checking writes nothing.
 
-`startManualQuote` requires operator authority and the reviewed preview key. It recalculates under
-the current settings and catalogue; a changed price or scope requires a fresh review. It locks the
-job, writes version 1 through the one price writer with typed events, and sends it as Handy's own
-price, on a job a handyman holds or not (under customer picks, below). Retrying the same submission creates nothing
-again. The operator's entered minutes form the reviewed baseline for the existing time steps, with
-`timeSource: operator` preserving their provenance. The price is delivered through the outbound gate
-to the existing customer quote page, diary and deposit flow; no handyman reviews it. This path creates no customer or enquiry.
-Photo-backed costs still require an existing uploaded receipt or price photo and are flagged for Ben when approved.
+Ben may type a price on a job. It holds for that job when he adds or removes others or the date
+choice changes, beside Handy's own price for it. It is accepted while the whole quote still clears
+the [final contribution floor](#final-contribution-floor) on every date choice and either-or pick, and
+the price is at least Handy's or the job clears the floor sold alone. Anything lower cannot be sent,
+and the card is told the least whole pounds that can. Nothing else lets a person set a customer price.
+
+`startManualQuote` requires operator authority and the key of the price he checked. It prices again
+under the current settings and price list; a different price or scope needs a fresh check. It locks
+the job, writes the next version through the one price writer with typed events, supersedes what
+stood, and sends it as Handy's own price at the same quote link, on a job a handyman holds or not
+(under customer picks, below). Sending the same quote again creates nothing. It waits instead of
+going while a message from the customer is still being read (`message_waiting`, which cannot be
+sent) or while no handyman fits the job (`nobody_to_offer`, sent once Ben places it). The headline
+and explanation of the standing quote are kept while its jobs are the same.
 
 Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
 (`quoting.emergency_rate`: an hourly rate and a job-level minimum). There is no default:
 until the business configures its rate, preview and send refuse with “Set the emergency attendance
-rate in settings first”, and the builder disables the emergency option. Category guardrails do not
+rate in settings first”, and the card offers no emergency price. An emergency has no date choices and
+takes no typed price. Category guardrails do not
 change emergency labour. Every edit, including added lines, uses the recorded `pricing.emergencyRate`;
 the job minimum is recorded by line in `pricing.emergencyMinimum`, never inferred from other
 adjustments or included in a line's scalable rate. Reissues preserve this record separately from

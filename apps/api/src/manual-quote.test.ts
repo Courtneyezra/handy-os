@@ -1071,3 +1071,37 @@ it.each([false, true, 'extra'] as const)(
     }
   },
 );
+
+// "Matching customers with their area and latest contact": what Who is it for? reads.
+it('lists each job with when the customer was last in touch', async () => {
+  const jobId = await newJob();
+  const turnId = randomUUID();
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx.insert(schema.turns).values({
+      id: turnId,
+      businessId: scope.businessId,
+      conversationId: seeded.first.conversationId,
+      direction: 'inbound',
+      channel: 'sms',
+      status: 'received',
+      body: 'Is Friday any good?',
+      // Later than the seeded conversation, whose turns carry the clock of the run.
+      occurredAt: new Date('2099-10-09T09:15:00Z'),
+      retentionClass: 'conversation',
+    });
+    await appendEvent(scope, {
+      type: 'turn.recorded',
+      actor: systemActor('test'),
+      subjectId: turnId,
+      payload: { conversationId: seeded.first.conversationId, direction: 'inbound', channel: 'sms' },
+      idempotencyKey: `test:turn:${turnId}`,
+    });
+  });
+  const response = await app().fetch(
+    new Request(ORIGIN + API_ROUTES.deskJobs.path, {
+      headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+    }),
+  );
+  const listed = API_ROUTES.deskJobs.response.parse(await response.json()).jobs;
+  expect(listed.find((job) => job.jobId === jobId)?.lastContactAt).toBe('2099-10-09T09:15:00.000Z');
+});

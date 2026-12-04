@@ -993,7 +993,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         return c.json(route.response.parse(result));
       } catch (error) {
         if (error instanceof QuoteEditRejectedError)
-          return c.json({ error: 'rejected', message: error.errors.join(' ') }, 400);
+          return c.json({ error: 'rejected', reason: error.errors.join(' ') }, 400);
         const refused = refusalOf(error);
         if (refused) return refused;
         throw error;

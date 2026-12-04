@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `815851848cd587778c6760fbdbe3f17cd90b080a6e71d4e5419f1e939d9e4bc3`          |
+| sha256 of `docs/rulings.md` | `9de79938dd39e8df5aa0c76a57c4cb56f72ef255ec69f0b4c51b3d0910533812`          |
 
 ## Is the copy current?
 
@@ -132,6 +132,7 @@ notes forward, and the live record must be given the same revisions.
 | 150    | 4 Dec 2026  | a property manager's homes are visited too, and they get the report and the prices                                       |
 | 26     | 4 Dec 2026  | tenant repairs are built: the landlord approves and pays, paying books a tenant's day, and the tenant sees no price      |
 | 150    | 4 Dec 2026  | the two-party repair is built; a landlord's or property manager's own enquiry is still a customer's                      |
+| 261    | 4 Dec 2026  | Ben may type a price on a job of his own hand-made quote where it still makes a profit; a handyman types none            |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

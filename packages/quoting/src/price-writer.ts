@@ -2735,7 +2735,8 @@ async function judgeTypedPrices(
   asTyped: readonly CardLine[],
 ) {
   const untyped = (line: CardLine): CardLine => {
-    const { typedPricePence: _, ...rest } = line.line;
+    const rest = { ...line.line };
+    delete rest.typedPricePence;
     return { ...line, line: rest };
   };
   const at = (line: CardLine, pence: number): CardLine => ({
@@ -3015,6 +3016,7 @@ async function manualVersion(
     line.labourPence,
     line.materialsPence,
     line.adjustmentPence,
+    line.vatRateBps,
     line.materials.map((m) => [m.name, m.quantity, m.unitCostPence, !!m.customerSupplies]),
     line.scopeSteps,
     line.assumptions,
@@ -3031,7 +3033,6 @@ async function manualVersion(
         !!request.emergency,
         written.totalPence,
         written.depositPence,
-        written.vatRateBps,
         written.lines.map(charge),
         written.alternatives.map(charge),
         flex?.tiers.map((tier) => [tier.tier, tier.totalPence, tier.depositPence]) ?? null,
