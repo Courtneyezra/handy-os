@@ -832,7 +832,7 @@ describe('the quote behind a link', () => {
     );
   });
 
-  it('gives a gallery video its poster at the page’s cacheable image address', async () => {
+  it('gives a gallery video its poster at the page’s cacheable image address, and its preview clip', async () => {
     const photos = memoryObjectStore({ durability: 'stored' });
     routes = createQuotePageRoutes({
       db: t.db,
@@ -874,6 +874,7 @@ describe('the quote behind a link', () => {
         caption: 'Laying a new floor',
         real: true,
         posterUrl: expect.stringMatching(new RegExp(`^${base}/images/${reelId}/[a-f0-9]{64}\\.webp$`)),
+        previewUrl: `${base}/work/${reelId}/preview`,
       },
       { url: `${base}/work/${darkId}`, media: 'video', caption: 'Plastering a ceiling', real: true },
     ]);
@@ -884,6 +885,11 @@ describe('the quote behind a link', () => {
     expect(Buffer.from(new Uint8Array(await poster.arrayBuffer()).subarray(8, 12)).toString('latin1')).toBe(
       'WEBP',
     );
+    // The preview is a signed read of the clip's own copy; a video with none is not served one.
+    const preview = await routes(new Request(view.workGallery![0]!.previewUrl!));
+    expect(preview.status).toBe(302);
+    expect(preview.headers.get('location')).toContain(`${API}/object-reads/`);
+    expect((await routes(new Request(`${base}/work/${darkId}/preview`))).status).toBe(404);
   });
 
   it('shows the business’s team on the price card in its order, hidden while empty, and never across businesses', async () => {

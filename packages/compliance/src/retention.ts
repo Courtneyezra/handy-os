@@ -27,7 +27,7 @@
  */
 import { appendEvent } from '@handy-os/db';
 import {
-  IMAGE_VARIANTS_BY_KIND,
+  copyNamesOfKind,
   imageVariantStorageKey,
   systemActor,
   type Actor,
@@ -203,8 +203,8 @@ export async function sweepRetention(
         .for('update');
       if (current && !current.erasedAt) {
         await deps.files.delete(current.storageKey);
-        // A photo's web-sized copies go with it; an absent one is not an error.
-        for (const name of IMAGE_VARIANTS_BY_KIND[current.kind] ?? [])
+        // A file's web-sized copies go with it; an absent one is not an error.
+        for (const name of copyNamesOfKind(current.kind))
           await deps.files.delete(imageVariantStorageKey(current.storageKey, name));
         if (current.kind === 'customer_photo' || current.kind === 'customer_video')
           await deps.files.delete(`${scope.businessId}/customer-media/${current.id}`);

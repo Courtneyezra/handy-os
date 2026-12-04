@@ -50,6 +50,62 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
+// The approved quote page: AXA's mark under the price and on the cover card, video thumbnails that
+// move on their own, and work pictures with no label.
+test('the quote page shows its cover, moves its video thumbnails and shows unlabelled work pictures', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  // The fixture videos name no real Wistia media: the drawn test pattern answers for the preview.
+  await page.route('https://embed-ssl.wistia.com/deliveries/fixture-preview.mp4', (route) =>
+    route.fulfill({ path: 'tools/e2e/media/synthetic-pattern.mp4', contentType: 'video/mp4' }),
+  );
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  const price = page.getByRole('region', { name: 'Your price' });
+  await expect(price.getByRole('img', { name: 'AXA' })).toBeVisible();
+  const gamble = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'A cheap handyman is a gamble.' }) })
+    .last();
+  await gamble.getByText('You’re covered').scrollIntoViewIfNeeded();
+  await expect(gamble.getByRole('img', { name: 'AXA' })).toBeVisible();
+  await shot(page, info, 'showcase-01-cover');
+
+  const moves = async (video: Locator) => {
+    // Centred, not merely in view: a reel plays only while most of it is on screen.
+    await video.evaluate((element) => {
+      (element as unknown as { scrollIntoView(to: { block: 'center' }): void }).scrollIntoView({
+        block: 'center',
+      });
+    });
+    await expect
+      .poll(() =>
+        video.evaluate((element) => {
+          const player = element as unknown as { paused: boolean; muted: boolean; currentTime: number };
+          return !player.paused && player.muted && player.currentTime > 0;
+        }),
+      )
+      .toBe(true);
+  };
+  await moves(page.getByLabel('Our work: A fixture clip of work'));
+  await shot(page, info, 'showcase-02-reel');
+  const testimonial = page
+    .getByTestId('wistia-frame')
+    .filter({ has: page.getByRole('button', { name: 'Play video: A fixture testimonial video' }) });
+  await testimonial.scrollIntoViewIfNeeded();
+  await moves(testimonial.locator('video'));
+  await shot(page, info, 'showcase-03-testimonial');
+
+  const work = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'The kind of work we do' }) })
+    .last();
+  await work.getByRole('img', { name: 'A retiled splashback' }).scrollIntoViewIfNeeded();
+  await expect(work).not.toContainText(/example|illustration/i);
+  await shot(page, info, 'showcase-04-work');
+});
+
 test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);

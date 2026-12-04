@@ -47,6 +47,7 @@ import {
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNow } from '../lib/clock';
+import { AxaMark, isAxa } from './AxaMark';
 import { QuoteFailure, type QuoteClient } from './api';
 import { trackFailure, useTrackedFailure, type Track } from './express/track';
 import { TeamStrip } from './TeamStrip';
@@ -844,35 +845,14 @@ export const CHIPS = [
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
  * what the business has set: its insured line, and its insurer when it has entered current proof.
  */
-/** The insurer's mark, drawn small for the cover bubble: AXA's blue square, white letters, red stroke. */
-function AxaMark() {
-  return (
-    <svg viewBox="0 0 40 40" className="h-6 w-6 flex-shrink-0 rounded-[3px]" role="img" aria-label="AXA">
-      <rect width="40" height="40" fill="#00008F" />
-      <path d="M27 8 L33 8 L15 34 L12 34 Z" fill="#FF1721" />
-      <text
-        x="20"
-        y="25"
-        textAnchor="middle"
-        fontFamily="Arial, Helvetica, sans-serif"
-        fontWeight="700"
-        fontSize="13"
-        fill="#FFFFFF"
-      >
-        AXA
-      </text>
-    </svg>
-  );
-}
-
 export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
   const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
   if (!label) return null;
   return (
     <div className="mt-2 flex justify-center">
       <span className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 border-white/15 bg-white/5 text-slate-200">
-        {/^axa$/i.test(trust?.insurance?.insurer ?? '') ? (
-          <AxaMark />
+        {isAxa(trust) ? (
+          <AxaMark className="h-6 w-6" />
         ) : (
           <ShieldCheck className="h-4 w-4 text-[#7DB00E]" aria-hidden="true" />
         )}
