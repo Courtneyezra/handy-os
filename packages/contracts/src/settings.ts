@@ -642,12 +642,6 @@ export const QUOTE_CALL_LINE =
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
 
 /**
- * How many days the instant price is said to be done within, by the desk and the quote-ready
- * message, while the quote page's first day on offer is inside them.
- */
-export const HANDY_AI_WINDOW_DAYS = 7;
-
-/**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
  * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk says the same.
  */

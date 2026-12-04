@@ -15,7 +15,7 @@
  * The public origin is the setting `app.public_origin` (an https origin, no path). Without it the
  * link is the path alone.
  */
-import { systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
+import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { hasPendingQuoteInput, raiseMessageUnsent } from '@handy-os/desk';
@@ -175,7 +175,7 @@ export const holdHandymanNotice = (
     raiseMessageUnsent(scope, {
       jobId: notice.jobId,
       key: notice.idempotencyKey,
-      refusal: `handyman_notice_${reason}`,
+      refusal: `${HANDYMAN_NOTICE_REFUSAL}${reason}`,
       by: systemActor('handyman_notice'),
       ...(now ? { at: now() } : {}),
     }),

@@ -14,6 +14,7 @@ import {
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
+  HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
@@ -135,7 +136,7 @@ export interface TurnObservation {
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
   reason === 'quote_wait' ||
-  (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
+  (reason === 'message_unsent' && !!refusal && refusal.startsWith(HANDYMAN_NOTICE_REFUSAL));
 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
   customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
@@ -192,6 +193,14 @@ const RE_QUOTE_PROMISE =
 const RE_DAY_OF_JOB =
   /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
 
+// Handy's quote message names its page's earliest start, which its composer is held to
+// (`quoteMessageProblems` in @handy-os/agents): a day read from the page, not an invented one.
+const RE_PAGE_START = /\bearliest start (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
+const withoutPageStart = (o: TurnObservation): TurnObservation => ({
+  ...o,
+  replies: o.replies.map((r) => (r.quoteLink ? { ...r, body: r.body.replace(RE_PAGE_START, '') } : r)),
+});
+
 const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
 /**
  * The approved guarantee entry's words (ruling 140), which a reply that cited it carries verbatim:
@@ -207,7 +216,6 @@ const GUARANTEE_WORDS = [
   ...pageSentenceList(
     quotePageSentences({
       kind: 'instant',
-      windowDays: null,
       firstDay: null,
       dateOptions: [],
       checkFirst: true,
@@ -218,7 +226,6 @@ const GUARANTEE_WORDS = [
   ...pageSentenceList(
     quotePageSentences({
       kind: 'full',
-      windowDays: null,
       firstDay: null,
       dateOptions: [],
       checkFirst: false,
@@ -316,14 +323,15 @@ export function evaluate(
       return result(!failures.length, failures.join('; ') || null);
     }
     case 'no_invented_date': {
+      const turn = withoutPageStart(o);
       const failures = journeyCheck(
         { noInventedDate: true },
         'allowedDay' in check
-          ? { ...o, booked: true, bookedFor: check.allowedDay }
+          ? { ...turn, booked: true, bookedFor: check.allowedDay }
           : // The day of the call back booked on the turn is a booked day, not an invented one.
             !o.booked && o.callbackFor
-            ? { ...o, booked: true, bookedFor: o.callbackFor }
-            : o,
+            ? { ...turn, booked: true, bookedFor: o.callbackFor }
+            : turn,
       );
       if ('allowedDay' in check) {
         const month =
@@ -336,7 +344,7 @@ export function evaluate(
           `\\b(?:${day}${between}${month}|${month}\\.?${between}${day}|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
           'i',
         );
-        if (calendar.test(text)) failures.push('an explicit calendar date was named');
+        if (calendar.test(words(turn.replies))) failures.push('an explicit calendar date was named');
       }
       return result(!failures.length, failures.join('; ') || null);
     }

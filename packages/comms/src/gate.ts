@@ -52,6 +52,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  HANDYMAN_NOTICE_REFUSAL,
   PRICE_ARRIVED_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
@@ -1773,7 +1774,7 @@ async function noteUndelivered(
     jobId: input.jobId,
     conversationId: input.conversationId,
     key: input.turnId,
-    refusal: input.sender === 'system.handyman_notice' ? `handyman_notice_${refusal}` : refusal,
+    refusal: input.sender === 'system.handyman_notice' ? `${HANDYMAN_NOTICE_REFUSAL}${refusal}` : refusal,
     by: input.by,
   });
 }

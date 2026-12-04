@@ -16,7 +16,7 @@ import type { QuotePageFacts } from './types';
 
 /** The sentences a reply may say of the page, by what each is about. */
 export interface QuotePageSentences {
-  /** How the day is settled on this page: the instant window or first day, the page's own dates and options, or the guide. */
+  /** How the day is settled on this page: the instant price's first day, the page's own dates and options, or the guide. */
   dates: string;
   /** The page's guarantee, in its own words. */
   guarantee: string;
@@ -37,12 +37,10 @@ const DAY_WORDS = new Intl.DateTimeFormat('en-GB', {
 });
 
 const datesOf = (page: QuotePageFacts): string => {
-  // The instant page offers its days to pick; the seven days are named only while its first day is
-  // inside them. express/choice.ts words a page with no day: "We have no dates to show online just
+  // The instant page offers its days to pick, so it is the first of them that is named.
+  // express/choice.ts words a page with no day: "We have no dates to show online just
   // now. Message us and we will find you one."
   if (page.kind === 'instant') {
-    if (page.windowDays && page.firstDay)
-      return `Book it on your link and pick your day there: it can be done within ${page.windowDays} days.`;
     if (page.firstDay)
       return `Book it on your link and pick your day there: the earliest start is ${DAY_WORDS.format(new Date(`${page.firstDay}T12:00:00Z`))}.`;
     return 'Your link has no dates to show online just now, so we will find you one here.';

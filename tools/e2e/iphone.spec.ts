@@ -28,6 +28,7 @@ interface Fixture {
   erasable: { partyId: string; jobId: string };
   welcome: { token: string; jobId: string };
   addressQuote: { token: string; jobId: string };
+  productionQuote: { token: string };
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
@@ -426,14 +427,88 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   await page.getByRole('button', { name: 'Done', exact: true }).tap();
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   await expect(page.getByRole('dialog', { name: 'Review and pay' })).toBeVisible();
-  await still(page.locator('.ex-sheet'));
+  // Review and pay is the one thing that still moves here: a short fade, with nothing sliding or
+  // shrinking (the approved preview: "With Reduce Motion on, use a short fade, not nothing").
+  await expect(page.locator('.ex-sheet')).toHaveCSS('animation-name', 'ex-fade');
+  await expect(page.locator('.ex-sheet')).toHaveCSS('animation-duration', '0.2s');
   await still(page.locator('.ex-sheet-body'));
+  await still(page.locator('.ex-sheet-foot'));
+  await still(page.locator('.ex-visit'));
+  await still(page.locator('.ex-page'));
+  // Closed and read in one step: the leaving sheet is gone too soon for several.
+  const leaving = await page.evaluate(`new Promise((resolve) => {
+    document.querySelector('[aria-label="Close and go back to your quote"]').click();
+    requestAnimationFrame(() =>
+      resolve([
+        ...['.ex-sheet', '.ex-sheet-body'].map(
+          (part) => getComputedStyle(document.querySelector(part)).animationName,
+        ),
+        getComputedStyle(document.querySelector('.ex-sheet')).animationDuration,
+      ]),
+    );
+  })`);
+  expect(leaving).toEqual(['ex-fade-away', 'none', '0.2s']);
+  await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await page.goto(`/quote/${fixture.welcome.token}?paid=1`);
   const tick = page.locator('.ex-booked-tick[data-waiting="true"]');
   await expect(tick).toBeVisible();
   await still(tick);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(tick).not.toHaveCSS('animation-name', 'none');
+});
+
+// The approved preview: "Book: the booking screen slides up while the page steps back".
+test('Book slides Review and pay up while the page steps back, and closing puts the page back', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  // A quote no journey pays, so Book is there whatever ran before this one.
+  await page.goto(`/quote/${fixture.productionQuote.token}`);
+  const book = bookBar(page).getByRole('button', { name: /^Book/ });
+  await expect(book).toBeVisible();
+  // The approved loading screen: the bar fades in with the quote, never ahead of it.
+  await expect(page.locator('.ex-arrive').filter({ has: bookBar(page) })).toHaveCSS(
+    'animation-name',
+    'ex-fade',
+  );
+  const scrolled = () => page.evaluate('window.scrollY') as Promise<number>;
+  await page.evaluate('window.scrollTo(0, 600)');
+  await expect.poll(scrolled).toBe(600);
+  const behind = page.locator('.ex-page');
+  const body = page.locator('.ex-sheet-body');
+  const top = async () => Math.round((await body.boundingBox())!.y);
+
+  await book.tap();
+  await expect(body).toHaveCSS('animation-name', 'ex-sheet');
+  // At rest the sheet leaves a strip of the page above it, and the page there has shrunk.
+  await expect.poll(top).toBe(44);
+  await expect(behind).toHaveCSS('transform', /^matrix\(0\.92, 0, 0, 0\.92, 0, -8\)$/);
+  await shot(page, info, 'booking-screen-open');
+  // What shrank is the part that was on screen, so the strip shows the page and not a blank.
+  const inStrip = () =>
+    page.evaluate(`(() => {
+      const view = document.querySelector('.ex-page').getBoundingClientRect();
+      const mid = view.y + parseFloat(document.querySelector('.ex-page').style.getPropertyValue('--ex-view-mid')) * 0.92;
+      return Math.abs(mid - (window.innerHeight / 2 - 8)) < 40;
+    })()`);
+  await expect.poll(inStrip).toBe(true);
+  // iPhone Safari can scroll the held page, as a field takes the keyboard: the strip follows.
+  await page.evaluate('window.scrollTo(0, 900)');
+  await expect.poll(scrolled).toBe(900);
+  await expect.poll(inStrip).toBe(true);
+  await page.evaluate('window.scrollTo(0, 600)');
+  await expect.poll(scrolled).toBe(600);
+
+  // A tap on that strip closes it.
+  await page.touchscreen.tap(60, 30);
+  await expect(page.getByRole('dialog', { name: 'Review and pay' })).toHaveCount(0);
+  await expect(page.locator('.ex-sheet')).toHaveCount(0);
+  await expect(behind).toHaveCSS('transform', 'none');
+  await expect(behind).toHaveCSS('clip-path', 'none');
+  expect(await scrolled()).toBe(600);
+  await page.evaluate('window.scrollTo(0, 700)');
+  await expect.poll(scrolled).toBe(700);
 });
 
 // The Express flow for a first-time customer: the skeleton, the quote with its welcome gift already

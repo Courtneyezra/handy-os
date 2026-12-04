@@ -8,6 +8,7 @@
  */
 import {
   BEN_REFUND_LIMIT_PENCE,
+  HANDYMAN_NOTICE_REFUSAL,
   refundAssignee,
   SENDABLE_UNSENT_QUOTE_STATES,
   type ExceptionItem,
@@ -320,12 +321,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           stopped: 'Their booking stands as it was until they choose.',
           options: ['Ring the customer, then send the link again from the job'],
         };
-      if (item.reason.startsWith('handyman_notice_'))
+      if (item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL))
         return {
           happened: (
             <p>
               A job notice to the handyman could not be delivered (
-              {wordsOf(item.reason.slice('handyman_notice_'.length)).toLowerCase()}).
+              {wordsOf(item.reason.slice(HANDYMAN_NOTICE_REFUSAL.length)).toLowerCase()}).
             </p>
           ),
           stopped: 'He may not have seen the job update.',

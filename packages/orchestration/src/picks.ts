@@ -40,7 +40,6 @@ import {
   CLAIM_DROP_BAR_DAYS,
   CLAIM_DROP_BAR_WITHIN_HOURS,
   greetingFirstName,
-  HANDY_AI_WINDOW_DAYS,
   isUuid,
   JOB_UNCLAIMED_ALERT_MINUTES,
   partyActor,
@@ -502,19 +501,18 @@ export async function instantPagePriority(
 }
 
 /**
- * When the instant price's page can start the job: the first day it offers to book, and whether that
- * day is inside `HANDY_AI_WINDOW_DAYS` (tomorrow to a week today); null when it offers no day. The
- * page's days are its calendar's: the eligible handymen's days for the lines she keeps, kept to her
- * window, and where the version carries date tiers, only the days Flex and Pick a Day offer of them
- * (`tierDays`; Priority's reach is no calendar day), worked out as apps/api's view and apps/web's
- * `calendarDays` do. What the desk says of the page's dates reads this.
+ * When the instant price's page can start the job: the first day it offers to book; null when it
+ * offers no day. The page's days are its calendar's: the eligible handymen's days for the lines she
+ * keeps, kept to her window, and where the version carries date tiers, only the days Flex and Pick a
+ * Day offer of them (`tierDays`; Priority's reach is no calendar day), worked out as apps/api's view
+ * and apps/web's `calendarDays` do. What the desk says of the page's dates reads this.
  */
 export async function instantPageStart(
   scope: BusinessScope,
   jobId: string,
   version: QuoteVersionView,
   now: Date,
-): Promise<{ day: string; withinWindow: boolean } | null> {
+): Promise<{ day: string } | null> {
   const { dates, tiers, firstDay, nextWorkingDay } = await instantPageDiary(scope, jobId, version, now);
   const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
   const offered = tiers.length
@@ -523,8 +521,7 @@ export async function instantPageStart(
         .flatMap((tier) => tierDays(tier, dates, firstDay, priorityEnds).map((date) => date.day))
     : dates.map((date) => date.day);
   const [day] = offered.sort();
-  if (!day) return null;
-  return { day, withinWindow: day <= addDays(ukDay(now), HANDY_AI_WINDOW_DAYS) };
+  return day ? { day } : null;
 }
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */

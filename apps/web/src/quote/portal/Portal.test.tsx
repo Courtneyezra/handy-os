@@ -267,7 +267,7 @@ describe('the booked screen asks where we are coming', () => {
     // Her portal is beneath: what she paid at a glance; who and when are the screen's own, above.
     const glance = screen.getByRole('region', { name: 'At a glance' });
     expect(glance).toHaveTextContent('£69');
-    expect(glance).not.toHaveTextContent(/Within 7 days|Who/);
+    expect(glance).not.toHaveTextContent(/Day to be confirmed|Who/);
     // One address form, not two.
     expect(screen.getAllByRole('form')).toHaveLength(1);
   });

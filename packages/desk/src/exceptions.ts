@@ -25,6 +25,8 @@ import {
   REFUND_REASONS,
   ESCALATIONS,
   EXCEPTION_URGENCY,
+  HANDYMAN_NOTICE_REFUSAL,
+  INFORMATIONAL_EXCEPTION_REASONS,
   exceptionKey,
   refundAssignee,
   systemActor,
@@ -43,7 +45,21 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  not,
+  notExists,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
@@ -58,7 +74,7 @@ import {
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
-const { events, exceptions, ledgerPostings } = schema;
+const { events, exceptions, ledgerPostings, turns } = schema;
 
 /** The ledger key a customer refund is posted under (`refundCustomer`, @handy-os/money). */
 export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
@@ -618,6 +634,44 @@ export async function listOpenExceptions(scope: BusinessScope): Promise<OpenExce
     .where(and(eq(exceptions.businessId, scope.businessId), isNull(exceptions.resolvedAt)))
     .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
   return rows.map((row) => toOpen(row));
+}
+
+/**
+ * How many of a job's open cards hold its completion and its invoice. A business notice does not, nor
+ * does a notice the handyman may not have had, unsent or of unknown delivery: neither says anything
+ * about the work, and the card stays open for Ben.
+ */
+export async function holdingExceptions(scope: BusinessScope, jobId: string): Promise<number> {
+  const [open] = await scope.tx
+    .select({ n: count() })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, jobId),
+        isNull(exceptions.resolvedAt),
+        notInArray(exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
+        not(
+          and(
+            eq(exceptions.kind, 'message_unsent'),
+            sql`starts_with(${exceptions.context}->>'refusal', ${HANDYMAN_NOTICE_REFUSAL})`,
+          )!,
+        ),
+        notExists(
+          scope.tx
+            .select({ id: turns.id })
+            .from(turns)
+            .where(
+              and(
+                eq(turns.businessId, exceptions.businessId),
+                eq(turns.id, sql`(${exceptions.context}->'recovery'->>'turnId')::uuid`),
+                eq(turns.approver, systemActor('handyman_notice')),
+              ),
+            ),
+        ),
+      ),
+    );
+  return open?.n ?? 0;
 }
 
 export const raiseUnassigned = (

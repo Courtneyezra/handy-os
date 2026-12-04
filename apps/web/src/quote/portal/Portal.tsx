@@ -1,12 +1,12 @@
 /**
  * Her paid link as her portal (the founder's decision of 23 Nov 2026), in the quote page's dark
- * design: her booking at a glance (who, when or "within 7 days", what she paid and has left to pay,
+ * design: her booking at a glance (who, when or that the day is still to be confirmed, what she paid and has left to pay,
  * her invoice, what is included); where we are coming, with her access notes, to change until the
  * handyman sets off; changing the day (the page's own date picker, given in `changeDate`); cancelling
  * on the terms shown before she confirms; adding photos or videos for the handyman; and messaging
  * the team. Nothing here is worked out on the page: every rule is the API's answer on the view.
  */
-import { HANDY_AI_WINDOW_DAYS as WITHIN_DAYS, type QuotePageView } from '@handy-os/contracts';
+import type { QuotePageView } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, ChevronDown, MapPin, MessageCircle, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -78,7 +78,8 @@ function Glance({ view, who, whoAndWhen }: { view: QuotePageView; who: string | 
   const when =
     booking?.slot && booking.days.length > 0
       ? bookingLabel(booking.days, booking.slot)
-      : `Within ${WITHIN_DAYS} days`;
+      : // No day booked yet: the page promises no week (the quote page names only its earliest start).
+        'Day to be confirmed';
   const jobs = view.quote?.lines.filter((line) => line.answer !== 'declined') ?? [];
   return (
     <section className="pt-card" aria-labelledby="pt-glance">

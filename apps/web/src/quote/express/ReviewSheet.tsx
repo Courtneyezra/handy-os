@@ -1,9 +1,9 @@
 /**
  * Review and pay (the handoff's section 3.6, widened by the founder: a repair is not an impulse
- * buy, so every customer sees it). Book on the bar opens it. The visit, the jobs with their ticks,
- * the price read back row by row, deposit or all of it; then the ways to pay: the device's wallet
- * first where it has one, the card beneath. The full address is asked after payment, on the booked
- * screen.
+ * buy, so every customer sees it). Book on the bar opens it; its ×, Escape, Change or a tap on the
+ * page showing above it closes it. The visit, the jobs with their ticks, the price read back row by
+ * row, deposit or all of it; then the ways to pay: the device's wallet first where it has one, the
+ * card beneath. The full address is asked after payment, on the booked screen.
  *
  * Priority on the instant price takes the request to start inside the cancellation period here, and
  * neither way to pay goes ahead without it.
@@ -63,6 +63,7 @@ export function ReviewSheet({
   onClose,
   wallet,
   walletUsable,
+  leaving,
 }: {
   view: QuotePageView;
   quote: Quote;
@@ -81,14 +82,17 @@ export function ReviewSheet({
   /** The device wallet's own button, when the page offers one. Kept mounted; shown once usable. */
   wallet: ReactNode;
   walletUsable: boolean;
+  /** Closed and sliding away: still drawn, and no longer there to use. */
+  leaving: boolean;
 }) {
   useEffect(() => {
+    if (leaving) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, leaving]);
 
   const who = view.handymanName;
   const jobs = visitLines(quote.lines, declined).filter(
@@ -100,7 +104,17 @@ export function ReviewSheet({
   const askEarlyStart = state.choice.kind === 'priority_48h';
   const walletReady = walletUsable && !(askEarlyStart && !state.earlyStart);
   return (
-    <div className="ex-sheet">
+    <div
+      className="ex-sheet"
+      data-leaving={leaving || undefined}
+      aria-hidden={leaving || undefined}
+      // React 18 knows no `inert` prop: it is passed through as the attribute.
+      {...(leaving ? { inert: '' } : {})}
+      // Only the dimmed page around the sheet, never a tap on it.
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div className="ex-sheet-body" role="dialog" aria-modal="true" aria-labelledby="ex-review-title">
         <header className="ex-sheet-head">
           <h1 id="ex-review-title">Review and pay</h1>

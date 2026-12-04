@@ -25,7 +25,6 @@ import {
 import {
   exceptionKey,
   GATE_TAXONOMY,
-  HANDY_AI_WINDOW_DAYS,
   KNOWLEDGE_BASE_SEED,
   QUOTE_GUARANTEE_MONTHS,
   outOfAreaWords,
@@ -289,7 +288,7 @@ async function readQuote(
 
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
- * Handy's fixed price within its window, from its first day or with no day to book online
+ * Handy's fixed price, from its first day or with no day to book online
  * (`instantPageStart`, the page's own days), with Priority while it offers that
  * (`instantPagePriority`); Handy's guide, with nothing to book; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
@@ -311,7 +310,6 @@ async function quotePageFacts(
     const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
-      windowDays: start?.withinWindow ? HANDY_AI_WINDOW_DAYS : null,
       firstDay: start?.day ?? null,
       dateOptions: priority ? ['priority'] : [],
       checkFirst: Boolean(picks.instant?.checkFirst),
@@ -325,7 +323,6 @@ async function quotePageFacts(
   );
   return {
     kind: 'full',
-    windowDays: null,
     firstDay: null,
     dateOptions: tiers.map((tier) => tier.tier),
     checkFirst: false,
