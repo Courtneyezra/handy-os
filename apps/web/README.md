@@ -125,7 +125,8 @@ tracker and the web form:
   is picked from the phone, and one that did not upload is kept to send again), with words and photos
   if he likes, shows any questions Handy has, then what changes, the time, parts and his pay to send
   or correct once, and says when Ben has it. The parts list marks what the customer supplies, and a
-  find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell. It reloads the sheet every five seconds while a find is open.
+  find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell. Ben's
+  card for it on Today says it is gas work, which is never priced. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
