@@ -1,10 +1,13 @@
 /**
- * Ben's one screen. A pile of cards in the middle, one at a time; the team and what the desk did on
- * its own to the left; to the right the jobs: what waits on him, in the order he works, and what moves
- * without him, with the quotes gone quiet watched between the two. One customer's cards fold into one
- * stack, whatever jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
- * With no card up, the stage holds the morning brief. Narrower than 900px it is one column at a time
- * (ruling 98).
+ * Ben's one screen, in two views: the cards, and the pipeline of every live job (`DeskPipeline`). A
+ * job pressed on the pipeline opens its card among the cards.
+ *
+ * In the cards view, a pile of cards in the middle, one at a time; the team and what the desk did on
+ * its own to the left; to the right the jobs: what waits on him, in the order he works, and what
+ * moves without him, with the quotes gone quiet watched between the two. One customer's cards fold
+ * into one stack, whatever jobs and conversations they are about (the founder's instruction of 23 Nov
+ * 2026). With no card up, the stage holds the morning brief. Narrower than 900px it is one column at
+ * a time (ruling 98).
  *
  * It reads `deskExceptions` and `deskHome` and decides nothing itself: every button is an action the
  * API already offers, through the card that carries it (`ExceptionCard`).
@@ -12,8 +15,9 @@
  * The layout is adapted from Infinitary (src/renderer/src/features/shell and features/stage).
  * Copyright (c) 2026 Infinitary Labs, Inc. MIT License: apps/web/public/third-party-notices.txt.
  */
-import { routeOpenTo } from '@handy-os/contracts';
+import { routeOpenTo, type PipelineCard } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
 import { spanLabel } from '../lib/format';
@@ -29,6 +33,7 @@ import {
   type DeskCardTarget,
 } from './DeskCard';
 import { SettingsToCosign } from './DeskExceptions';
+import { DeskPipeline } from './DeskPipeline';
 import { activityLine, ActivityPanel, JobsPanel, TeamPanel, workingThisWeek } from './DeskRails';
 import { arrivalsOf, movingOf, orderedStacks, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
@@ -56,6 +61,8 @@ export function DeskOverview() {
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
 
   const narrow = useMediaQuery(NARROW);
+  const [location, go] = useLocation();
+  const pipeline = location === '/desk/pipeline';
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
@@ -84,7 +91,7 @@ export function DeskOverview() {
           })),
         ]
       : undefined;
-  const showing = !note && !(narrow && panel);
+  const showing = !pipeline && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
@@ -107,6 +114,15 @@ export function DeskOverview() {
     pile.show(key);
   };
   const openJob = (jobId: string) => openNote({ kind: 'job', jobId });
+  // The card that holds the job up, or else asks about it; without one, the job's or the caller's own.
+  const openFromPipeline = (pressed: PipelineCard) => {
+    const asking = stacks.find((one) => one.items.some((item) => item.id === pressed.exceptionId));
+    if (asking) openCard(asking.key);
+    else if (pressed.jobId) openJob(pressed.jobId);
+    else if (pressed.callerPartyId) openNote({ kind: 'customer', partyId: pressed.callerPartyId });
+    else return;
+    go('/desk');
+  };
 
   useEffect(() => {
     // Escape shuts what lies over the card, one thing at a time; it never puts a card aside.
@@ -244,6 +260,16 @@ export function DeskOverview() {
     team: ['Team', home.data ? workingThisWeek(home.data) : ''],
     activity: ['Activity', latest ? `${activityLine(latest)} · ${spanLabel(new Date(latest.at), now)}` : ''],
   };
+
+  if (pipeline)
+    return (
+      <div className="hs-span hb-pipeline">
+        <h1 className="hs-sr">Pipeline</h1>
+        <DeskPipeline home={home} now={now} onOpen={openFromPipeline} />
+        {/* The place of the box where Ben will ask the desk to act. */}
+        <div className="hb-foot" aria-hidden="true" />
+      </div>
+    );
 
   return (
     <div className={`hs-span hb${beside && !narrow ? ' hb-folded' : ''}`}>

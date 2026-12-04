@@ -462,7 +462,8 @@ The page only reads; nothing on it starts a run. The
 morning brief, and decides nothing itself. It wears its own colours and type
 ([ruling 288](../../docs/rulings.md)), dark until he picks light colours from **More pages**. From
 900px it is two side panels and a stage; narrower, one column at a time (ruling 98), with each panel
-behind a header above the card.
+behind a header above the card. The top bar switches between two views, **Cards** (below) and
+**Pipeline**.
 
 - **The card**: one at a time, in the order he works: customers waiting on a reply, calls to make or
   write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
@@ -498,13 +499,26 @@ behind a header above the card.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
   without him, the night, today's jobs and what needs him.
 
-The foot of the stage is left empty for a box where Ben will ask the desk to act; that is not built.
+**Pipeline** (`/desk/pipeline`) draws every live job from first contact to booked, and a call that has
+no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
+sent, Paid, Booked (this week's) and On hold, which takes a job whatever its stage while a card
+holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
+[The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
+so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
+the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,
+joined by pipes that widen with their jobs, On hold a side loop; pressing a circle lists its jobs).
+Board opens first and each browser remembers the last one used. Pressing a job goes back to Cards, on
+the card that holds it up or asks about it, or else on the job's or the caller's own.
 
-Today's top bar holds every other desk page once under **More pages**, with the builder tools apart.
+The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
+
+The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
+tools apart.
 The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
 and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
-[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part; a card's own behaviour is
+[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
+[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline; a card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
 layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx).
 

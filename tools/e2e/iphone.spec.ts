@@ -739,6 +739,57 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await shot(page, info, 'founder-week');
 });
 
+// The approved plan for the Pipeline tab: a Board or a Flow of the same jobs, the last one
+// remembered, a pressed job opening its card, and all of it fitting a phone.
+test('Ben reads the pipeline as a board and a flow on his phone and opens a job from it', async ({
+  page,
+}, info) => {
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const views = page.getByRole('navigation', { name: 'Desk views' });
+  await views.getByRole('link', { name: 'Pipeline' }).tap();
+  await expect(page).toHaveURL('/desk/pipeline');
+  const fits = async () => {
+    expect(await page.evaluate('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    for (const control of [
+      views.getByRole('link', { name: 'Cards' }),
+      views.getByRole('link', { name: 'Pipeline' }),
+      page.getByRole('button', { name: 'Sign out' }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+  };
+  const board = page.locator('.hp-board');
+  await expect(board.locator('.hp-title').first()).toBeVisible();
+  await expect(board.getByRole('heading', { level: 2 }).first()).toContainText('On hold');
+  const onBoard = (await board.locator('.hp-title').allTextContents()).sort();
+  await fits();
+  await shot(page, info, 'ben-pipeline-board');
+  const design = page.getByRole('group', { name: 'Design' });
+  await design.getByRole('button', { name: 'Flow' }).tap();
+  const circles = page.getByRole('list', { name: 'Places' }).getByRole('button');
+  await expect(circles).toHaveCount(8);
+  const inFlow: string[] = [];
+  for (const circle of await circles.all()) {
+    await circle.tap();
+    await expect(circle).toHaveAttribute('aria-pressed', 'true');
+    const listed = page.locator('.hp-listed .hp-title');
+    await expect(listed).toHaveCount(Number(await circle.locator('.hp-count').textContent()));
+    inFlow.push(...(await listed.allTextContents()));
+  }
+  expect(inFlow.sort()).toEqual(onBoard);
+  await fits();
+  await shot(page, info, 'ben-pipeline-flow');
+  await page.reload();
+  await expect(design.getByRole('button', { name: 'Flow' })).toHaveAttribute('aria-pressed', 'true');
+  await design.getByRole('button', { name: 'Board' }).tap();
+  await board.locator('.hp-tile').first().tap();
+  await expect(page).toHaveURL('/desk');
+  await expect(page.getByRole('region', { name: /^(Needs you|Job|Customer)$/ })).toBeVisible();
+  await shot(page, info, 'ben-pipeline-opened');
+});
+
 test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
   page,
   request,

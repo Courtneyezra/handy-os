@@ -1,0 +1,287 @@
+/* The Pipeline tab of Ben's screen (`DeskPipeline.tsx`), in the desk's own colours. */
+
+/* Spans the shell's grid, with the foot of the screen below it. */
+.hs-bens-desk .hb-pipeline {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hs-bens-desk .hp {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 16px 24px;
+}
+
+.hs-bens-desk .hp-switch {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hp-switch button {
+  min-height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.hs-bens-desk .hp-switch button[aria-pressed='true'] {
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+}
+
+.hs-bens-desk .hp h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--desk-fg-2);
+  font-family: var(--desk-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.hs-bens-desk .hp ul,
+.hs-bens-desk .hp ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hs-bens-desk .hp-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  height: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-md);
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
+  text-align: start;
+  cursor: pointer;
+}
+.hs-bens-desk .hp-tile:hover {
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .hp-tile .hb-dot {
+  align-self: center;
+}
+/* A job's title is all its quote lines, so it is cut after two lines; hovering reads it whole. */
+.hs-bens-desk .hp-title {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.hs-bens-desk .hp-line,
+.hs-bens-desk .hp-foot {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.hs-bens-desk .hp-line {
+  color: var(--desk-fg-2);
+  font-size: 11.5px;
+}
+
+/* ---------------------------------------------------------------- the board */
+
+.hs-bens-desk .hp-board {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hs-bens-desk .hp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.hs-bens-desk .hp-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hs-bens-desk .hp-group.hp-hold {
+  padding: 10px;
+  border: 1px dashed var(--desk-warn);
+  border-radius: var(--desk-radius-md);
+}
+.hs-bens-desk .hp-group.hp-hold h2 > span:first-child {
+  color: var(--desk-warn);
+}
+.hs-bens-desk .hp-group.hp-hold ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.hs-bens-desk .hp-columns {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+/* ---------------------------------------------------------------- the flow */
+
+.hs-bens-desk .hp-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hs-bens-desk .hp-pipes {
+  position: relative;
+  flex: none;
+}
+.hs-bens-desk .hp-pipes svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hs-bens-desk .hp-pipe {
+  fill: none;
+  stroke: var(--desk-accent);
+  stroke-opacity: 0.28;
+}
+.hs-bens-desk .hp-loop {
+  fill: none;
+  stroke: var(--desk-warn);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+/* Each circle's centre is its place on the drawing; its name hangs below. */
+.hs-bens-desk .hp-pipes li {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.hs-bens-desk .hp-pipes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 120px;
+  margin: -32px 0 0 -60px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hs-bens-desk .hp-count {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--desk-accent);
+  border-radius: 50%;
+  background: var(--desk-bg-2);
+  color: var(--desk-fg-1);
+  font-size: 22px;
+}
+.hs-bens-desk .hp-hold .hp-count {
+  border-color: var(--desk-warn);
+}
+.hs-bens-desk .hp-pipes button[aria-pressed='true'] {
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hp-pipes button[aria-pressed='true'] .hp-count {
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
+}
+.hs-bens-desk .hp-pipes .hp-hold button[aria-pressed='true'] .hp-count {
+  background: var(--desk-warn);
+}
+.hs-bens-desk .hp-name {
+  white-space: nowrap;
+}
+
+.hs-bens-desk .hp-listed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hs-bens-desk .hp-listed ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.hs-bens-desk .hp-none {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--desk-fg-3);
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- one column at a time (ruling 98) */
+
+@media (max-width: 899.98px) {
+  .hs-bens-desk .hp {
+    overflow: visible;
+  }
+  .hs-bens-desk .hp-switch button {
+    min-height: 44px;
+  }
+  .hs-bens-desk .hp-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .hs-bens-desk .hp-group.hp-hold ul,
+  .hs-bens-desk .hp-listed ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  /* The circles run down the screen, each name beside its circle. */
+  .hs-bens-desk .hp-pipes li {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: auto;
+    height: auto;
+  }
+  .hs-bens-desk .hp-pipes li.hp-hold {
+    margin-top: 12px;
+  }
+  .hs-bens-desk .hp-pipes button {
+    flex-direction: row;
+    gap: 12px;
+    width: 100%;
+    margin: 0;
+  }
+  .hs-bens-desk .hp-count {
+    width: 48px;
+    height: 48px;
+    font-size: 17px;
+  }
+  /* Centred under the 48px circle whatever its width. */
+  .hs-bens-desk .hp-drop {
+    height: 12px;
+    margin-inline-start: 24px;
+    background: var(--desk-accent);
+    opacity: 0.28;
+    transform: translateX(-50%);
+  }
+}
