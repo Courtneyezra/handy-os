@@ -678,6 +678,25 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   expect(updated!.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
 }, 600_000);
 
+// Intent (4 Dec 2026): extra work asked for on a call was left out of a quote the customer could still
+// book, and nobody told them.
+it('asks about a change made on a call, and re-prices the quote from the call on her yes', async () => {
+  const root = place('reprice-call');
+  const exit = await conversationsMain(['--fake', '--only', '268'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const turns = json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  expect(turns.at(-2)!.replies).toEqual([
+    "Hi Owen, thanks for calling. The change you asked about isn't in your quote yet. Shall we update your quote?",
+  ]);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/Your quote for the \*[^*\n]+\* has been updated/);
+}, 300_000);
+
 it('holds the change and tells Ben the quote is frozen when the re-price cannot be done', async () => {
   const root = place('reprice-fails');
   const scripted = scriptedClient();

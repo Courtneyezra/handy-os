@@ -266,7 +266,7 @@ export interface IntakeDeps {
   ) => Promise<void>;
 }
 
-type TurnRow = typeof turns.$inferSelect;
+export type TurnRow = typeof turns.$inferSelect;
 
 /** What the case router itself says where the desk does not run. */
 export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint';
@@ -1294,7 +1294,11 @@ async function settleHandoff(
   if (save) await saveCaseFile(scope, held, { by: DESK_INTAKE, now });
 }
 
-async function reviewHandoff(
+/**
+ * Holds a possible change to quoted work for a person. Answers whether it was left to the desk
+ * instead, which asks the customer and re-prices it.
+ */
+export async function reviewHandoff(
   scope: BusinessScope,
   row: TurnRow,
   jobId: string,
@@ -1302,8 +1306,8 @@ async function reviewHandoff(
   now: Date,
   /** The desk reads this turn next and re-prices a change that is not a restricted matter itself. */
   deskReprices = false,
-): Promise<void> {
-  if (!(await amendableJob(scope, jobId))) return;
+): Promise<boolean> {
+  if (!(await amendableJob(scope, jobId))) return false;
   const quote = await loadQuoteForJob(scope, jobId);
   const restricted =
     restrictedScopeReview(turnWords(row)) ??
@@ -1313,7 +1317,7 @@ async function reviewHandoff(
   // A change only the router read, on a job whose standing price is Handy's own (or one the handyman
   // who holds it approved before handymen stopped pricing): nothing is held here. The desk re-prices
   // it on its turn (./quote-reprice.ts) and holds it only if that fails.
-  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return;
+  if (!restricted && deskReprices && (await repricesItself(scope, jobId))) return true;
   const evidence = restricted ?? ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
     const [version] = await scope.tx
@@ -1349,12 +1353,12 @@ async function reviewHandoff(
         reopened.value.atMessage = turnsAsRead(file).findIndex((turn) => turn.id === row.id);
       } else if (file.stage === 'ready')
         setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
-      return;
+      return false;
     }
   }
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     await recordScopeAmendment(scope, [row.id]);
-    if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
+    if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return false;
     const versions = await reviewQuoteScope(scope, {
       jobId,
       turnId: row.id,
@@ -1388,6 +1392,7 @@ async function reviewHandoff(
       };
     file.scopeReviewTurnId = row.id;
   }
+  return false;
 }
 
 async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> {

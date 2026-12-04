@@ -352,3 +352,10 @@ way while he holds the job. The intake no longer holds a change the desk will re
 a change, a handyman holds the job, or no price of Handy's own stands. Proved end to end by
 `tools/conversations/play.test.ts` (golden conversations 217 and 218, and the failed re-price that
 is held with the `quote_frozen` card).
+
+A change asked for on a call, before the quote is accepted, is settled the same way
+(`src/call-change.ts`): the desk asks once on WhatsApp whether to update the quote, and the yes
+re-prices it from the call's words. It is held with the `quote_frozen` card where it cannot be asked
+about: a price that is not Handy's own, a transcript the reader could not read, a customer who no longer wants the job, a WhatsApp window
+that is shut, a person holding the thread, or a newer message from the customer. Such a call gets no
+video request. Proved by `src/post-call.test.ts` and golden conversation 268.
