@@ -3,10 +3,10 @@ import { customerInputSequence, nudgeHandyman } from '@handy-os/comms';
  * From booked to done: the handyman's taps, the photos, the completion gate, and extra work found
  * on site.
  *
- * A tap is recorded here and the customer is told afterwards, through the scheduling notices (SMS,
- * the one gate). The price of extra work is written only by the price writer. Accepting it extends
- * the job's invoice through the money package, so the balance asked is the balance the customer is
- * shown. Extra work never moves the visit under way: scheduling's `placeExtraWork` keeps it there or
+ * A tap is recorded here and the customer is told afterwards, through the scheduling notices (the one
+ * gate: SMS, but for the ask about extra or changed work, which goes on WhatsApp). The price of extra
+ * work is written only by the price writer. Accepting it extends the job's invoice through the money
+ * package, so the balance asked is the balance the customer is shown. Extra work never moves the visit under way: scheduling's `placeExtraWork` keeps it there or
  * gives the extra alone a later day, which the customer is shown before they answer. The acceptance
  * and the diary are one transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
@@ -20,6 +20,8 @@ import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
+  EXTRA_WORK_ASK_TEMPLATE,
+  greetingFirstName,
   exceptionKey,
   isUuid,
   OPEN_EXTRA_WORK_STATUSES,
@@ -69,6 +71,7 @@ import {
   lockedBooking,
   openMoveOf,
   placeExtraWork,
+  sendJobAsk,
   sendJobNotice,
   ukDateWords,
   diaryMinutes,
@@ -826,8 +829,18 @@ interface StandingExtra {
   extraWorkId: string;
   status: 'proposed' | 'held';
   lineKey: string;
-  /** What the customer is asked, while the proposal waits for them, and the quote link they answer on. */
-  notice: { preparedThrough: number; toPartyId: string; words: string; token: string } | null;
+  /**
+   * What the customer is asked, while the proposal waits for them, and the quote link they answer on.
+   * The two names fill the template that goes once their WhatsApp window has shut.
+   */
+  notice: {
+    preparedThrough: number;
+    toPartyId: string;
+    customerFirstName: string;
+    handymanFirstName: string;
+    words: string;
+    token: string;
+  } | null;
 }
 
 /** An open proposal, and what the customer is told of it. Anything not yet with them reads as held. */
@@ -848,11 +861,22 @@ export async function standingExtra(
     ...answer,
     notice: {
       toPartyId: people.customerPartyId,
+      customerFirstName: await firstNameOf(scope, people.customerPartyId),
+      handymanFirstName: greetingFirstName(people.lead?.name ?? '') || 'your handyman',
       preparedThrough: await customerInputSequence(scope, people.customerPartyId),
       words: proposedWords(people.lead?.name ?? 'Your handyman', offer),
       token: link.token,
     },
   };
+}
+
+/** The party's first name, or nothing where there is none to greet by. */
+async function firstNameOf(scope: BusinessScope, partyId: string): Promise<string> {
+  const [party] = await scope.tx
+    .select({ name: parties.displayName, erasedAt: parties.erasedAt })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  return (party && !party.erasedAt && greetingFirstName(party.name)) || '';
 }
 
 /** Ask the customer, once per proposal, with the link to the page they answer on. */
@@ -865,7 +889,7 @@ export async function askCustomer(
 ): Promise<ExtraWorkResult> {
   if (extra.notice) {
     if (!notices) throw new JobCommandError('notices_not_configured');
-    await send(
+    await sendJobAsk(
       db,
       context,
       {
@@ -874,6 +898,14 @@ export async function askCustomer(
         jobId,
         body: `${extra.notice.words} ${notices.quoteLinkUrl(extra.notice.token)}`,
         idempotencyKey: `extra.proposed:${extra.extraWorkId}`,
+      },
+      {
+        id: EXTRA_WORK_ASK_TEMPLATE,
+        variables: {
+          '1': extra.notice.customerFirstName,
+          '2': extra.notice.handymanFirstName,
+          '3': extra.notice.token,
+        },
       },
       notices,
     );

@@ -7,7 +7,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor, type QueueJobPayload, type RunningLateMinutes } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -124,6 +124,9 @@ const customer = () => seeded.first.parties.customer;
 const handymanName = () => 'Test Handyman';
 const texts = (body: string) =>
   providers.messaging.sent.filter((message) => message.channel === 'sms' && message.body === body);
+/** The ask about extra work, on WhatsApp: the seeded customer's window is open. */
+const asks = (body: string) =>
+  providers.messaging.sent.filter((message) => message.channel === 'whatsapp' && message.body === body);
 
 async function newJob(business: SeededBusiness = seeded.first): Promise<string> {
   return withBusiness(t.db, business, async (scope) => {
@@ -629,8 +632,8 @@ describe('from booked to done', () => {
       false,
       'It does not fit the visit already booked, so only the extra work would be done on Monday 2 November 2026, between 9am and 1pm. ',
     );
-    expect(texts(asked)).toEqual([
-      expect.objectContaining({ to: seeded.first.customerPhone, channel: 'sms' }),
+    expect(asks(asked)).toEqual([
+      expect.objectContaining({ to: seeded.first.customerPhone, channel: 'whatsapp' }),
     ]);
 
     const accept = (shownLater: { day: string; slot: 'am' } | null) =>
@@ -851,7 +854,7 @@ describe('from booked to done', () => {
     });
     expect(proposed.status).toBe('proposed');
     const offer = await offerOf(proposed.extraWorkId);
-    expect(texts(offerText('Far from the estimate', offer, true))).toHaveLength(1);
+    expect(asks(offerText('Far from the estimate', offer, true))).toHaveLength(1);
     expect(await t.admin(`select reason from exceptions where job_id = $1`, [jobId])).toEqual([]);
   });
 
@@ -909,7 +912,7 @@ describe('from booked to done', () => {
     const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
     expect(stillStanding?.current).toMatchObject({ id: versionId, status: 'approved' });
     const offer = await offerOf(proposed.extraWorkId);
-    expect(texts(offerText('A line he sends to Ben', offer, true))).toHaveLength(1);
+    expect(asks(offerText('A line he sends to Ben', offer, true))).toHaveLength(1);
 
     const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
     expect(accepted).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
@@ -1297,7 +1300,7 @@ describe('extra work found on site', () => {
     expect(await send(jobId, extraWorkId)).toEqual({ extraWorkId, status: 'proposed' });
     const offer = await offerOf(extraWorkId);
     expect(offer.added).toBe(11100);
-    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    expect(asks(offerText('Refix two curtain rails', offer))).toHaveLength(1);
     expect(
       await t.admin(
         `select v.approved_by from extra_work e join quote_versions v on v.id = e.quote_version_id
@@ -1307,7 +1310,7 @@ describe('extra work found on site', () => {
     ).toEqual([{ approved_by: 'agent:extra-work' }]);
     // A second tap asks nothing new.
     await send(jobId, extraWorkId);
-    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    expect(asks(offerText('Refix two curtain rails', offer))).toHaveLength(1);
     // The first price sent stands.
     await expect(bensPrice(extraWorkId, 60)).rejects.toMatchObject({ code: 'out_of_order' });
 
@@ -1381,7 +1384,7 @@ describe('extra work found on site', () => {
     expect(await extraStatus(extraWorkId)).toBe('proposed');
     const offer = await offerOf(extraWorkId);
     expect(priced.pricePence).toBe(offer.added);
-    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    expect(asks(offerText('Refix two curtain rails', offer))).toHaveLength(1);
     expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: 'approved' });
     // Handy's price arrives late and changes nothing.
     expect(await handyPrices(extraWorkId)).toBeNull();
@@ -1550,6 +1553,57 @@ describe('extra work found on site', () => {
     expect(await extraStatus(extraWorkId)).toBe('withdrawn');
     expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: 'cleared' });
     expect(await handyPrices(extraWorkId)).toBeNull();
+  });
+
+  /**
+   * Extra work proposed on a job he has arrived at, with the gate's clock long after the customer's
+   * last WhatsApp message: what was offered, and what was sent for it.
+   */
+  async function askedWithWindowShut(day: string) {
+    const { jobId } = await onSiteJob(day);
+    const before = providers.messaging.sent.length;
+    const { extraWorkId } = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+      },
+      { ...notices(), now: () => new Date(`${day}T10:00:00Z`) },
+    );
+    return { offer: await offerOf(extraWorkId), sent: providers.messaging.sent.slice(before) };
+  }
+
+  // The captain, asked how the amendment reaches the customer: "Whatsapp".
+  it('asks on WhatsApp with the approved template once their window has shut', async () => {
+    const id = 'HX00000000000000000000000000000007';
+    const configure = (value: unknown) =>
+      setTestSetting(t.db, seeded.first, 'comms.approved_templates', value, NOW);
+    await configure({ extra_work_ask_v1: { id, approved: true } });
+    try {
+      const { offer, sent } = await askedWithWindowShut('2028-06-05');
+      expect(sent).toEqual([
+        expect.objectContaining({
+          channel: 'whatsapp',
+          to: seeded.first.customerPhone,
+          template: { id, variables: { '1': 'Test', '2': 'Test', '3': offer.token } },
+        }),
+      ]);
+    } finally {
+      await configure({});
+    }
+  });
+
+  it('asks by text in the same words while the window is shut and no template is approved', async () => {
+    const { offer, sent } = await askedWithWindowShut('2028-06-12');
+    expect(sent).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        to: seeded.first.customerPhone,
+        body: offerText('Board over the hole', offer),
+      }),
+    ]);
   });
 });
 
