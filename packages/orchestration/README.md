@@ -135,6 +135,27 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 `booking.handyman_changed`, `task.assignee_changed`, `booking.moved`, `booking.move_closed`. Proved by
 `apps/api/src/job-move.test.ts`.
 
+## Extra work and a handyman running late
+
+**Extra work never moves the visit under way** (`job-progress.ts`; where it goes is scheduling's
+`placeExtraWork`). A morning visit may run on into an afternoon that holds nothing else, and the day
+is then held in full. When the visit cannot hold it, or too little of today is left for it, only the
+extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
+that day and part of the day on the text and the page before they answer; an answer to a visit that
+has since changed is refused, and nothing is accepted while there is no free day in the next four
+weeks. The job is sized whole with its materials trip, but never grows by less than the extra work's
+own minutes, and wherever they go they must leave the [room between jobs](../scheduling/README.md).
+Proved by `src/progress.test.ts`.
+
+**Running late** (`running-late.ts`). The handyman says how late once. Today's customers from that
+visit on are each told: the new arrival time where the visit still fits his hours, moved only by the
+delay that reaches it (scheduling's `lateDay`, which counts 15 minutes of driving before each
+later visit), otherwise the date picker with no fee, which stays usable after the booked hour. Where there is no picker (not paid online, a longer job part done, or a
+later visit for extra work) they are told Handy will be in touch and Ben has a `late_no_day` card.
+The same tap again sends nothing more; a different one replaces what has not gone; a customer he has
+reached is not told. Setting off for a visit he had been too late for withdraws the ask. Proved by
+`src/progress.test.ts` and `apps/api/src/job-move.test.ts`.
+
 ## The quote wait
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman

@@ -17,11 +17,13 @@ import { assignRole } from '@handy-os/identity';
 import { setStandingDay } from './availability';
 import { setAvailabilitySetting } from './availability-settings';
 import {
+  bookingFits,
   confirmBooking,
   holdSlot,
   loadJobBooking,
   releaseHold,
   rewalkBooking,
+  stretchedSlot,
   SLOT_HOLD_MINUTES,
 } from './bookings';
 import { openDays, workingDaysFrom } from './capacity';
@@ -451,7 +453,9 @@ describe('re-walking a booking for extra work', () => {
     );
     await inFirst((scope) => confirmBooking(scope, { bookingId: held.bookingId, by: TEST }, NOW));
     const rewalk = (minutes: number, cause: string) =>
-      inFirst((scope) => rewalkBooking(scope, { bookingId: held.bookingId, minutes, by: TEST, cause }, NOW));
+      inFirst((scope) =>
+        rewalkBooking(scope, { bookingId: held.bookingId, minutes, slot: 'am', by: TEST, cause }, NOW),
+      );
     const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
     expect(await rewalk(90, first)).toMatchObject({ day: MON, slot: 'am', minutes: 90, moved: true });
     expect(await rewalk(60, second)).toMatchObject({ day: MON, slot: 'am', minutes: 60, moved: true });
@@ -508,11 +512,24 @@ describe('room kept between jobs', () => {
     const first = await book(handyman, 120);
     await book(handyman, 120);
     await between(45);
-    const rewalk = (minutes: number, cause: string) =>
-      inFirst((scope) => rewalkBooking(scope, { bookingId: first.bookingId, minutes, by: TEST, cause }, NOW));
-    expect(await rewalk(110, randomUUID())).toMatchObject({ day: WED, slot: 'am', dateChanged: false });
-    // Growing is new time asked of that morning, so it must leave the room: it moves to the afternoon.
-    expect(await rewalk(150, randomUUID())).toMatchObject({ day: WED, slot: 'pm' });
+    const stretch = (minutes: number) =>
+      inFirst(async (scope) => {
+        const booking = (await loadJobBooking(scope, first.jobId))!;
+        return stretchedSlot(scope, { ...booking, bookingId: booking.id }, minutes, NOW);
+      });
+    expect(await stretch(110)).toBe('am');
+    await inFirst((scope) =>
+      rewalkBooking(
+        scope,
+        { bookingId: first.bookingId, minutes: 110, slot: 'am', by: TEST, cause: randomUUID() },
+        NOW,
+      ),
+    );
+    // Growing is new time asked of that morning, so it must leave the room, and a visit never moves
+    // to find it: the same ten minutes back fit only where no room is kept.
+    expect(await stretch(120)).toBeNull();
+    await between(0);
+    expect(await stretch(120)).toBe('am');
   });
 
   // A day whose week lapsed while she paid is read from what is taken, not from what is offered.
@@ -531,5 +548,32 @@ describe('room kept between jobs', () => {
     expect(
       await inFirst((scope) => confirmBooking(scope, { bookingId: slow.bookingId, by: TEST }, at(-1))),
     ).toMatchObject({ booked: false });
+  });
+});
+
+describe('passing a morning that grew into a full day to another handyman', () => {
+  // A full day takes both halves, however short the work in it: two jobs are never given the same time.
+  it('needs both halves of the day free in his diary', async () => {
+    const [first, busy, free] = [await newHandyman(), await newHandyman(), await newHandyman()];
+    const book = async (contractorPartyId: string, slot: 'am' | 'pm') => {
+      const jobId = await newJob();
+      const held = await inFirst((scope) =>
+        holdSlot(scope, { jobId, contractorPartyId, day: MON, slot, minutes: 60, by: TEST }, NOW),
+      );
+      await inFirst((scope) => confirmBooking(scope, { bookingId: held.bookingId, by: TEST }, NOW));
+      return { jobId, bookingId: held.bookingId };
+    };
+    const grown = await book(first, 'am');
+    await inFirst((scope) =>
+      rewalkBooking(
+        scope,
+        { bookingId: grown.bookingId, minutes: 150, slot: 'full_day', by: TEST, cause: randomUUID() },
+        NOW,
+      ),
+    );
+    await book(busy, 'pm');
+    const booking = (await inFirst((scope) => loadJobBooking(scope, grown.jobId)))!;
+    expect(await inFirst((scope) => bookingFits(scope, booking, busy, NOW))).toBeNull();
+    expect(await inFirst((scope) => bookingFits(scope, booking, free, NOW))).not.toBeNull();
   });
 });

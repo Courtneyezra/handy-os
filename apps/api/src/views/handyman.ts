@@ -17,6 +17,7 @@ import {
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
+import { heldExtraVisits } from '@handy-os/scheduling';
 import { jobPays } from '../job-money';
 import { payOf } from './quotes';
 
@@ -160,6 +161,7 @@ export async function handymanWork(
         )
     : [];
   const bookingByJob = new Map(confirmed.map((booking) => [booking.jobId, booking]));
+  const later = await heldExtraVisits(scope, partyId);
   for (const assignment of held) {
     const record = records.get(assignment.jobId);
     let list: 'toApprove' | 'quoted' | 'booked' | 'completed' | 'withDesk' | undefined =
@@ -192,6 +194,13 @@ export async function handymanWork(
         : {}),
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
+      ...(later.some((visit) => visit.jobId === assignment.jobId)
+        ? {
+            extraVisits: later
+              .filter((visit) => visit.jobId === assignment.jobId)
+              .map(({ days, slot }) => ({ days, slot })),
+          }
+        : {}),
       ...(bookingByJob.has(assignment.jobId)
         ? {
             bookingDay: bookingByJob.get(assignment.jobId)!.day,

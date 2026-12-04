@@ -375,6 +375,21 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
   },
   /**
+   * He said he is running late. `round` counts his reports that day: a customer is told once for
+   * each, and a later report replaces what an earlier one has not yet sent. `later` is how many
+   * visits after this one that day it reaches.
+   */
+  'job.running_late': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({
+      day: z.iso.date(),
+      minutes: z.number().int().min(1),
+      round: z.number().int().min(1),
+      later: z.number().int().min(0),
+    }),
+  },
+  /**
    * Completion has passed. New completions require independent customer sign-off and validation;
    * older records may contain a customer verdict reported by the handyman. No personal words.
    */
@@ -1943,7 +1958,18 @@ export const EVENT_REGISTRY = {
   'extra.work_accepted': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id, taskId: id }),
+    payload: z.strictObject({
+      quoteVersionId: id,
+      taskId: id,
+      /** Set when only the extra work was given a later visit. */
+      visit: z.strictObject({ day, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }).optional(),
+    }),
+  },
+  /** A later extra-work visit took more work, or less, on the days it has. */
+  'extra.visit_resized': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }),
   },
   'extra.work_declined': {
     subject: 'extra_work',

@@ -29,8 +29,16 @@ export function weekDays(today: string): string[] {
   });
 }
 
-const daysOf = (job: AssignedJobCard): string[] =>
-  job.bookingDays?.length ? job.bookingDays : job.bookingDay ? [job.bookingDay] : [];
+export interface Visit {
+  days: string[];
+  slot?: AssignedJobCard['bookingSlot'];
+}
+
+/** The times he is at a job: its booking, then any later visit for extra work. */
+export function visitsOf(job: AssignedJobCard): Visit[] {
+  const booked = job.bookingDays?.length ? job.bookingDays : job.bookingDay ? [job.bookingDay] : [];
+  return [...(booked.length ? [{ days: booked, slot: job.bookingSlot }] : []), ...(job.extraVisits ?? [])];
+}
 
 export interface WeekGlance {
   /** Monday to Friday. */
@@ -48,17 +56,17 @@ export function weekGlance(
 ): WeekGlance {
   const week = weekDays(today);
   const days = week.slice(0, DAY_LETTERS.length).map((day) => {
-    const here = [...booked, ...done].filter((job) => daysOf(job).includes(day));
-    // A morning or an afternoon job takes its half; a full day, or a job with no slot, takes both.
+    const here = [...booked, ...done].flatMap(visitsOf).filter((visit) => visit.days.includes(day));
+    // A morning or an afternoon visit takes its half; a full day, or a visit with no slot, takes both.
     const takes = (slot: 'am' | 'pm') =>
-      here.some((job) => job.bookingSlot === slot || (job.bookingSlot !== 'am' && job.bookingSlot !== 'pm'));
+      here.some((visit) => visit.slot === slot || (visit.slot !== 'am' && visit.slot !== 'pm'));
     return { day, am: takes('am'), pm: takes('pm') };
   });
   let paidPence = 0;
   let owedPence = 0;
   let bookedPence = 0;
   for (const job of [...booked, ...done]) {
-    const first = daysOf(job)[0];
+    const first = visitsOf(job)[0]?.days[0];
     if (!first || !week.includes(first) || !job.pay) continue;
     paidPence += job.pay.paidPence;
     owedPence += job.pay.owedPence;

@@ -15,6 +15,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
+  heldExtraVisits,
   standingWeek,
   vettedHandymen,
   type VettedHandyman,
@@ -204,7 +205,8 @@ export async function deskBrief(
         arrayContains(bookings.days, [window.day]),
       ),
     );
-  const todayIds = [...new Set(booked.map((row) => row.jobId))];
+  const later = (await heldExtraVisits(scope)).filter((visit) => visit.days.includes(window.day));
+  const todayIds = [...new Set([...booked, ...later].map((row) => row.jobId))];
   const leads = todayIds.length
     ? await scope.tx
         .select({ jobId: assignments.jobId })

@@ -9,6 +9,11 @@
  *                                    the price lock and the deposit carry over; no fee
  *   pay                              the first handyman's pay for the job is released, no penalty
  *
+ * And a handyman running late (the accepted plan for late jobs: no customer waits without knowing):
+ * a later visit that no longer fits his day gets the same picker by itself, free.
+ *
+ * And extra work given a later visit of its own: a visit nobody's list may leave out.
+ *
  * Driven as Ben drives it, through `POST /v1/desk/jobs/:jobId/move`, on a job a customer really
  * booked and paid a deposit for on the quote page. An embedded Postgres, the fake payment provider
  * and fake channels: nothing is sent to anybody, and everyone here is invented.
@@ -20,6 +25,9 @@ import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  DeskBriefView,
+  DeskHomeView,
+  HandymanWorkView,
   JobEventTimeline,
   JobSheet,
   MoveJobResult,
@@ -29,6 +37,7 @@ import {
   QuotePageView,
   systemActor,
   type MoveJobRequest,
+  type QueueJobPayload,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -46,14 +55,24 @@ import {
   previewPayout,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { claimJob, PicksRefusal, runDayMove, vetHandyman } from '@handy-os/orchestration';
-import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import {
+  assignLead,
+  claimJob,
+  PicksRefusal,
+  proposeExtraWork,
+  reportProgress,
+  runDayMove,
+  sendLateNotice,
+  vetHandyman,
+} from '@handy-os/orchestration';
+import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { setQuotingSetting } from '@handy-os/quoting';
 import {
   BookingNotConfirmedError,
   confirmDateChange,
   dateChangePicker,
   holdDateChange,
+  recordImportedBooking,
   setTypedDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -79,6 +98,8 @@ const THU = '2026-10-08';
 const TEST = systemActor('job-move-test');
 /** What the job's quote asks of a handyman: its two lines' categories. */
 const SKILLS = ['plumbing', 'shelving'];
+/** The API's clock: NOW unless a test moves on to the day of the visit. */
+let clock = NOW;
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -115,6 +136,7 @@ afterAll(() => t.close());
 
 beforeEach(async () => {
   await reset();
+  clock = NOW;
   payments = createFakePaymentProvider({ now: () => NOW });
   providers = createFakeProviders();
   app = createApp({
@@ -124,16 +146,16 @@ beforeEach(async () => {
         ben: {
           provider: 'clerk',
           subject: seeded.first.operatorLogin.subject,
-          expiresAt: new Date(NOW.getTime() + 24 * 3_600_000),
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
         },
         dave: {
           provider: 'clerk',
           subject: 'user_dave_example',
-          expiresAt: new Date(NOW.getTime() + 24 * 3_600_000),
+          expiresAt: new Date(NOW.getTime() + 60 * 24 * 3_600_000),
         },
       }),
       clerkWebhookSigningSecret: null,
-      now: () => NOW,
+      now: () => clock,
     },
     quotePage: {
       payments,
@@ -142,7 +164,7 @@ beforeEach(async () => {
       publicBaseUrl: API,
       webBaseUrl: WEB,
     },
-    notices: { providers, now: () => NOW },
+    notices: { providers, now: () => clock },
     providers,
   });
 });
@@ -192,7 +214,7 @@ const HER_PHONE = '+447700900641';
 /** A job a customer booked for Wednesday morning with Sam, and paid the deposit on. */
 async function booked(
   multiDay = false,
-  options: { declined?: string[]; gift?: boolean; rateCard?: boolean } = {},
+  options: { declined?: string[]; gift?: boolean; rateCard?: boolean; slot?: 'am' | 'pm' } = {},
 ): Promise<Booked> {
   const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const customer = await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
@@ -257,7 +279,7 @@ async function booked(
     );
   const started = await customerPost('checkout', fixture.token, {
     day: options.rateCard ? '2026-10-09' : WED,
-    slot: multiDay ? 'full_day' : 'am',
+    slot: multiDay ? 'full_day' : (options.slot ?? 'am'),
     paymentOption: 'deposit_then_balance',
     ...(options.declined ? { declined: options.declined } : {}),
     ...(gift ? { gift: gift.id } : {}),
@@ -991,5 +1013,172 @@ describe('a booked date that cannot stand sends the date picker by itself (rulin
       (await queuedFor('handyman.notify', job.jobId)).filter((row) => row.payload.kind === 'day_move_sent'),
     ).toHaveLength(1);
     expect(await cardsOf(job.jobId)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- running late
+
+/** 9am and 3pm in the UK on the Wednesday. */
+const WED_NINE = new Date('2026-10-07T08:00:00Z');
+const WED_THREE = new Date('2026-10-07T14:00:00Z');
+
+/** Sam's own morning that day, ahead of the customer's paid afternoon, and his sign-in. */
+async function morningBefore(sam: string): Promise<string> {
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    postcode: 'NG1 1AA',
+    skills: [],
+  });
+  await inside(async (scope) => {
+    await recordImportedBooking(
+      scope,
+      { jobId, contractorPartyId: sam, days: [WED], slot: 'am', minutes: 240, by: TEST },
+      NOW,
+    );
+    await assignLead(scope, { jobId, contractorPartyId: sam, by: TEST }, NOW);
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'scheduled' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: 'scoping', to: 'scheduled' },
+      idempotencyKey: `test:scheduled:${jobId}`,
+      jobId,
+    });
+    await linkLogin(scope, { partyId: sam, provider: 'clerk', subject: 'user_dave_example', by: TEST });
+  });
+  return jobId;
+}
+
+const asSam = (route: 'jobRunningLate' | 'jobProgress', jobId: string, body: unknown) =>
+  app.request(`${API}${API_ROUTES[route].path.replace(':jobId', jobId)}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: as('dave'),
+  });
+
+/** The worker's turn: every running-late notice waiting on the queue is sent. */
+async function sendQueued(): Promise<void> {
+  const queued = await t.admin<{ payload: QueueJobPayload<'booking.late_notice'> }>(
+    `select payload from queue.jobs where type = 'booking.late_notice' order by id`,
+  );
+  for (const { payload } of queued)
+    await sendLateNotice(t.db, seeded.first, payload, { gate: { providers }, webBaseUrl: WEB, now: clock });
+}
+
+describe('running three hours late with a paid afternoon to follow', () => {
+  /** Sam, on his four-hour morning, says he is three hours late: the three-hour afternoon cannot end by 6pm. */
+  async function threeHoursLate() {
+    const later = await booked(false, { slot: 'pm' });
+    const morning = await morningBefore(later.sam);
+    clock = WED_NINE;
+    const tapped = await asSam('jobRunningLate', morning, { minutes: 180 });
+    expect([tapped.status, await tapped.json()]).toEqual([200, { told: 1, toMove: 1 }]);
+    await sendQueued();
+    return later;
+  }
+
+  it('texts the later customer the free date picker, which still works after the booked hour', async () => {
+    const job = await threeHoursLate();
+    const paid = await money(job);
+    const asked = toHer().map((wire) => wire.body);
+    expect(asked).toEqual([
+      expect.stringMatching(
+        /^Sam is running about 3 hours late today and your visit no longer fits the rest of the day\. Please choose another day here: https:\/\/app\.handy\.example\.invalid\/\S+#change-date\n\nYour price and your deposit stay the same, and there is no fee\./,
+      ),
+    ]);
+    await sendQueued();
+    expect(toHer()).toHaveLength(1);
+    expect(await bookingOf(job.jobId)).toMatchObject({
+      days: [WED],
+      move_kind: 'day',
+      move_reason: 'running_late',
+    });
+
+    clock = WED_THREE;
+    const view = await page(job.token);
+    expect(view).toMatchObject({ dateChangeAsked: true, dateChangeFeePence: 0 });
+    const hold = await customerPost('holdDateChange', job.token, { day: THU, slot: 'pm' });
+    expect(hold.status).toBe(200);
+    const held = (await hold.json()) as { changeId: string; feePence: number };
+    expect(held.feePence).toBe(0);
+    const confirmed = await customerPost('confirmDateChange', job.token, {
+      changeId: held.changeId,
+      acceptedFeePence: 0,
+    });
+    expect(confirmed.status).toBe(200);
+    expect(await bookingOf(job.jobId)).toMatchObject({ days: [THU], slot: 'pm', move_kind: null });
+    expect((await money(job)).invoices).toEqual(paid.invoices);
+  });
+
+  it('withdraws the ask when he sets off for that visit after all', async () => {
+    const job = await threeHoursLate();
+    const setOff = await asSam('jobProgress', job.jobId, { step: 'on_my_way' });
+    expect(setOff.status).toBe(200);
+    expect(await bookingOf(job.jobId)).toMatchObject({ days: [WED], move_kind: null });
+    expect(await payloadOf(job.jobId, 'booking.move_closed')).toMatchObject({ outcome: 'visit_kept' });
+  });
+
+  it('does not let the desk move a visit as if its handyman were late', async () => {
+    const job = await booked();
+    const response = await app.request(`${API}${API_ROUTES.deskMoveJob.path.replace(':jobId', job.jobId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ to: 'day', reason: 'running_late' }),
+      headers: as('ben'),
+    });
+    expect(response.status).toBe(400);
+  });
+});
+
+describe('extra work given a later visit', () => {
+  const read = async (path: string, who: 'ben' | 'dave') => {
+    const response = await app.request(`${API}${path}`, { headers: as(who) });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+
+  // The accepted plan: only the extra work gets a later day, with the same handyman.
+  it('is on the handyman’s Work list, Ben’s home and the 8am count as well as in the diary', async () => {
+    const job = await booked();
+    await inside((scope) =>
+      linkLogin(scope, { partyId: job.sam, provider: 'clerk', subject: 'user_dave_example', by: TEST }),
+    );
+    clock = WED_NINE;
+    const notices = { providers, now: () => clock };
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId: job.jobId, byPartyId: job.sam, step }, notices);
+    await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId: job.jobId,
+        byPartyId: job.sam,
+        line: { title: 'Rehang the shed door', category: 'general_fixing', minutes: 360 },
+      },
+      { ...notices, quoteLinkUrl: () => `${WEB}${quoteLinkPath(job.token)}` },
+    );
+    const shown = (await page(job.token)).extraWork!;
+    const accepted = await customerPost('acceptExtraWork', job.token, {
+      extraWorkId: shown.extraWorkId,
+      later: shown.later,
+    });
+    expect(accepted.status).toBe(200);
+    const later = shown.later!;
+    expect(later.day > WED).toBe(true);
+
+    // 9am on the later day, the booked Wednesday behind him.
+    clock = new Date(`${later.day}T09:00:00Z`);
+    const work = HandymanWorkView.parse(await read(API_ROUTES.handymanWork.path, 'dave'));
+    expect(work.booked.find((card) => card.jobId === job.jobId)?.extraVisits).toEqual([
+      { days: [later.day], slot: later.slot },
+    ]);
+    const home = DeskHomeView.parse(await read(API_ROUTES.deskHome.path, 'ben'));
+    const rows = home.team.find((card) => card.partyId === job.sam)!.customers;
+    expect(rows.find((row) => row.jobId === job.jobId)?.bookedDay).toBe(later.day);
+    const brief = DeskBriefView.parse(await read(API_ROUTES.deskBrief.path, 'ben'));
+    expect(brief.lines).toContain('1 job is on today, and every one has a handyman.');
   });
 });

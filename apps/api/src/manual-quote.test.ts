@@ -887,7 +887,9 @@ it.each([false, true, 'extra'] as const)(
         { ...notices, quoteLinkUrl: () => 'https://app.example.invalid/quote' },
       );
       expect(proposed.status).toBe('proposed');
-      const offered = await withBusiness(t.db, seeded.first, (scope) => pendingExtraWork(scope, jobId));
+      const offered = await withBusiness(t.db, seeded.first, (scope) =>
+        pendingExtraWork(scope, jobId, testNow),
+      );
       expect(offered!.totalPence).toBe(14000);
       expect(offered!.pricePence).toBe(4500);
       expect(offered!.version.pricing).toMatchObject({

@@ -44,7 +44,11 @@ type Quote = NonNullable<QuotePageView['quote']>;
 
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
-const CANNOT_ACCEPT_ONLINE = 'This change cannot be accepted online. Handy will be in touch.';
+const ANSWER_REFUSALS: Partial<Record<string, string>> = {
+  below_paid: 'This change cannot be accepted online. Handy will be in touch.',
+  visit_changed: 'When the extra work would be done has changed. Please check it above and answer again.',
+  no_day: 'The extra work was not added, as there is no free day for it. Nothing has changed.',
+};
 const COULD_NOT_TELL = 'We could not send that. Please message us, or try again in a moment.';
 
 export interface QuotePageProps {
@@ -621,6 +625,9 @@ function Tracker({
     <section aria-label="Your booking" className="hs-stack">
       <h2>You're booked in{view.customerFirstName ? `, ${view.customerFirstName}` : ''}</h2>
       <p>{when}</p>
+      {booking.extraVisits?.map((extra) => (
+        <p key={extra.days[0]}>Extra work: {bookingLabel(extra.days, extra.slot)}.</p>
+      ))}
       {name && (
         <div className="hs-row">
           <Avatar initials={name.charAt(0).toUpperCase()} photoUrl={view.skin?.photoUrl ?? null} size={42} />
@@ -887,7 +894,10 @@ function ExtraWork({
   const answer = useMutation({
     mutationFn: (decision: 'accept' | 'decline') =>
       decision === 'accept'
-        ? client.acceptExtraWork({ extraWorkId: extra.extraWorkId })
+        ? client.acceptExtraWork({
+            extraWorkId: extra.extraWorkId,
+            ...(extra.later ? { later: extra.later } : {}),
+          })
         : client.declineExtraWork({ extraWorkId: extra.extraWorkId }),
     onSuccess: (next) => queries.setQueryData(['quote'], next),
     onError: onChanged,
@@ -901,6 +911,18 @@ function ExtraWork({
           Extra work: {extra.title}, {pounds(extra.pricePence)}. He is at yours now. Nothing extra is done
           until you say yes.
           {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
+        </p>
+        <p>
+          {extra.later ? (
+            <>
+              It does not fit the visit already booked, which stays as it is. Only the extra work would be
+              done on <b>{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
+            </>
+          ) : extra.noDay ? (
+            `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
+          ) : (
+            'It fits the visit already booked.'
+          )}
         </p>
         <p>
           <span className="hs-tiny hs-mut">New fixed price</span> <b>{pounds(extra.totalPence)}</b>
@@ -925,7 +947,11 @@ function ExtraWork({
           Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
           {pounds(balanceIfYes)}.
         </p>
-        <Button variant="hy" disabled={answer.isPending} onClick={() => answer.mutate('accept')}>
+        <Button
+          variant="hy"
+          disabled={answer.isPending || extra.noDay}
+          onClick={() => answer.mutate('accept')}
+        >
           Yes, do the extra · {pounds(extra.totalPence)} in all
         </Button>
         <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate('decline')}>
@@ -944,9 +970,7 @@ function ExtraWork({
         )}
         {answer.isError && (
           <p role="alert" className="hs-alert">
-            {answer.error instanceof QuoteFailure && answer.error.code === 'below_paid'
-              ? CANNOT_ACCEPT_ONLINE
-              : COULD_NOT_ANSWER}
+            {(answer.error instanceof QuoteFailure && ANSWER_REFUSALS[answer.error.code]) || COULD_NOT_ANSWER}
           </p>
         )}
       </Card>

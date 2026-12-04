@@ -32,7 +32,7 @@ export interface DayPeriod {
   end: number;
 }
 
-const minuteOfDay = (time: string): number => {
+export const minuteOfDay = (time: string): number => {
   const [hour = 0, minute = 0] = time.split(':').map(Number);
   return hour * 60 + minute;
 };
@@ -81,6 +81,17 @@ export function dayHalves(window: DayWindow | undefined): Readonly<Record<HalfDa
     am: start < split ? { start, end: split } : null,
     pm: split < end ? { start: split, end } : null,
   };
+}
+
+/** Where on a day a visit in `slot` begins, in minutes from midnight, when no start of its own is kept. */
+export function slotOpens(slot: SlotType, window: DayWindow | undefined): number {
+  return dayHalves(window)[slot === 'pm' ? 'pm' : 'am']?.start ?? minuteOfDay(SLOT_TIMES[slot].start);
+}
+
+/** The minutes of a visit's work that fall on `day`, its days filled a full day at a time. */
+export function dayShare(visit: { days: readonly string[]; minutes: number }, day: string): number {
+  const before = SLOT_CAPACITY_MIN.full_day * visit.days.indexOf(day);
+  return Math.min(SLOT_CAPACITY_MIN.full_day, Math.max(0, visit.minutes - before));
 }
 
 /** The minutes of work each half of a working window can hold: its length, up to a half day. */

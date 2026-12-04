@@ -16,7 +16,7 @@ import { Empty, Failed } from '../ui/states';
 import { CategoryIcon } from '../quote/CategoryIcon';
 import { ukDayOf } from '../quote/format';
 import { QuoteWorkNotice } from './QuoteSent';
-import { WeekStrip } from './WeekStrip';
+import { visitsOf, WeekStrip, type Visit } from './WeekStrip';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
 
@@ -65,6 +65,16 @@ function Thumb({ url }: { url?: string | null | undefined }) {
 
 const todayUK = (): string => ukDayOf(new Date());
 
+/** The visit a booked card speaks of: today's, else the next one ahead, else the booking. */
+function visitToShow(job: AssignedJobCard, today: string): Visit | undefined {
+  const visits = visitsOf(job);
+  return (
+    visits.find((visit) => visit.days.includes(today)) ??
+    visits.find((visit) => visit.days.at(-1)! >= today) ??
+    visits[0]
+  );
+}
+
 export function AssignedRow({
   job,
   actions,
@@ -77,8 +87,9 @@ export function AssignedRow({
   state?: 'check' | 'customer' | 'booked' | 'verifying' | 'completed' | 'desk';
 }) {
   const today = todayUK();
-  const isToday = job.bookingDays?.includes(today) ?? false;
-  const displayDay = isToday ? today : job.bookingDay;
+  const visit = visitToShow(job, today);
+  const isToday = visit?.days.includes(today) ?? false;
+  const displayDay = isToday ? today : visit?.days[0];
   return (
     <li className="hs-stack">
       <Link href={state === 'desk' ? `/jobs/${job.jobId}/quote` : href} className="hs-work-link">
@@ -117,11 +128,11 @@ export function AssignedRow({
               ))}
             {state === 'booked' && (
               <p className="hs-tiny hs-mut">
-                {job.bookingSlot === 'am'
+                {visit?.slot === 'am'
                   ? 'Morning'
-                  : job.bookingSlot === 'pm'
+                  : visit?.slot === 'pm'
                     ? 'Afternoon'
-                    : job.bookingSlot === 'full_day'
+                    : visit?.slot === 'full_day'
                       ? 'All day'
                       : 'Booking time to be confirmed'}
                 {job.area ? ` · ${job.area}` : ''}
@@ -206,10 +217,11 @@ export function HandymanWork() {
   if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
   const { toApprove, quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
-  const sortedBooked = [...booked].sort((a, b) =>
-    (a.bookingDay ?? '9999-12-31').localeCompare(b.bookingDay ?? '9999-12-31'),
+  const nextDay = (job: AssignedJobCard) => visitToShow(job, todayUK())?.days[0] ?? '9999-12-31';
+  const sortedBooked = [...booked].sort((a, b) => nextDay(a).localeCompare(nextDay(b)));
+  const todayBooking = sortedBooked.find((job) =>
+    visitsOf(job).some((visit) => visit.days.includes(todayUK())),
   );
-  const todayBooking = sortedBooked.find((job) => job.bookingDays?.includes(todayUK()));
   const needYou = toApprove.length;
   const counts: Record<TabId, number> = {
     todo: needYou,
