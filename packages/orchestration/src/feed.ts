@@ -1,6 +1,6 @@
 /**
- * The handyman Feed: where a handyman sees a job a payment has just booked to him and the jobs up
- * for grabs, and where each job's post, with the times, reactions and comments kept on it, is held.
+ * The handyman Feed: where a handyman sees a job a payment has just booked to him, the jobs up for
+ * grabs and his flexible jobs he could do sooner, and where each job's post, with the times, reactions and comments kept on it, is held.
  *
  * A job posts itself as soon as it has a quote (`feed.post_job`, queued by the price writer with
  * the job's first quote version and run by the worker; a quote carried over from the old app waits
@@ -51,6 +51,7 @@ import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
 import { shownPost, titleOf, worded, type ShownPart } from './feed-kept';
+import { jobsWithGap } from './gap-offers';
 import { feedPicksOf, holdsOrMayTake, jobsToHandBack } from './picks';
 import { profilePhotoUrls } from './profile-photo';
 import { signDocumentRead } from './storage';
@@ -1002,8 +1003,8 @@ function parseCursor(cursor: string | undefined): { at: Date; id: string } | nul
 
 /**
  * The Feed, newest first, a page at a time. Taken-down posts are in no one's Feed. A job a payment has
- * just booked to the handyman reading leads his first page however old its post is: he has only until
- * his hand-back time ends to see it.
+ * just booked to the handyman reading, or one of theirs with an earlier time to offer, leads their
+ * first page however old its post is: both are gone soon.
  */
 export async function readFeed(
   scope: BusinessScope,
@@ -1013,7 +1014,16 @@ export async function readFeed(
 ): Promise<FeedView> {
   const limit = Math.min(Math.max(page.limit ?? PAGE, 1), PAGE_MAX);
   const before = parseCursor(page.before);
-  const booked = reader.plays ? await jobsToHandBack(scope, reader.partyId, new Date()) : [];
+  const now = new Date();
+  // A job booked to them with an earlier time to offer leads too: the gap is gone within two days.
+  const booked = reader.plays
+    ? [
+        ...new Set([
+          ...(await jobsToHandBack(scope, reader.partyId, now)),
+          ...(await jobsWithGap(scope, reader.partyId, now)),
+        ]),
+      ]
+    : [];
   const leading =
     booked.length > 0 && !before
       ? await scope.tx

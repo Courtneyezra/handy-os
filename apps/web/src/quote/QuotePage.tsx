@@ -38,6 +38,7 @@ import {
   ValueHero,
   WhyNotCheaper,
 } from './Sections';
+import { EarlierTime } from './picks/EarlierTime';
 import './tailwind.css';
 import { bookingLabel, dayLabel, durationLabel, pounds, ukDayOf, whatsappLink } from './format';
 
@@ -433,6 +434,7 @@ function Accepted({
       <>
         {portal}
         <Panel>
+          <EarlierTime client={client} />
           <section aria-label="Your booking" className="hs-stack">
             <h2>We have your payment</h2>
             <p>
@@ -457,6 +459,7 @@ function Accepted({
   // The old paid hub: the confirmation first, then what is next and what can still change.
   return (
     <>
+      <EarlierTime client={client} />
       <PaidHero view={view} booking={booking} />
       {portal}
       <Panel>

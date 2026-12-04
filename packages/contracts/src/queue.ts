@@ -58,6 +58,10 @@ export const HANDYMAN_NOTIFY_KINDS = [
   'job_change',
   'date_change',
   'booked',
+  // The earlier time he offered a flexible customer: they took it, they did not, or the ask never went.
+  'gap_booked',
+  'gap_kept',
+  'gap_unsent',
   'customer_message',
   'office_took_call',
   'customer_rang',
@@ -339,6 +343,10 @@ export const QUEUE_REGISTRY = {
    * handyman whose diary holds it.
    */
   'picks.flex_due': { payload: z.strictObject({ claimId: id }) },
+  /** Ask a flexible customer whether they want the earlier time a handyman offered. Sends once. */
+  'picks.gap_ask': { payload: z.strictObject({ offerId: id }) },
+  /** The time to say yes to an earlier time has run out: it is given up and nothing else changes. */
+  'picks.gap_lapse': { payload: z.strictObject({ offerId: id }) },
   /**
    * WhatsApp alerts to handymen about a paid job up to claim (`subjectId` is the claim;
    * @handy-os/orchestration `picks.ts` chooses who, @handy-os/comms `picks-alert.ts` sends). Run

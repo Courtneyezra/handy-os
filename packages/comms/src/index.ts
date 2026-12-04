@@ -247,6 +247,7 @@ export {
   HANDYMAN_FIRST_MINUTES,
 } from './handyman-first';
 export {
+  dayWords,
   completionWords,
   HANDYMAN_NOTICE_TEMPLATE,
   isHandymanCompletionFailure,

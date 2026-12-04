@@ -2,7 +2,8 @@
  * The page once the instant price is paid for and no handyman holds the job yet, in the dark booked
  * screen: the tick, what she paid, the day she booked (or Priority's 48 hours), the handyman
  * confirming it within two hours, and what happens next. Booked with Let us pick, it shows the last
- * day it will be done by and no day. It names no handyman until one has taken the job.
+ * day it will be done by and no day, and, while one is asked, the earlier time to say yes or no to
+ * (`EarlierTime.tsx`). It names no handyman until one has taken the job or offered a time.
  *
  * Paid before the address (the founder's decision of 23 Nov 2026): it asks where we are coming
  * first thing, and no handyman can take the job until she has said. Beneath, her portal.
@@ -18,6 +19,7 @@ import { Portal, Where } from '../portal/Portal';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
+import { EarlierTime } from './EarlierTime';
 import type { PicksModel } from './model';
 
 export function PicksBooked({
@@ -85,6 +87,7 @@ export function PicksBooked({
               <span>{handyman ? day : when}</span>
             </span>
           </div>
+          <EarlierTime client={client} />
           <ol className="ex-steps" aria-label="What happens next">
             <li>
               <span className="ex-step-mark" data-done="true" aria-hidden="true">

@@ -24,6 +24,7 @@ import {
   FEED_POST_KINDS,
   FEED_POST_STATUSES,
   FEED_REACTIONS,
+  DIARY_SLOTS,
 } from './vocabulary';
 import { FeedMaterialSearchView, FeedMineView, FeedPicksView } from './api-picks';
 
@@ -226,6 +227,17 @@ export const FEED_ROUTES = {
     method: 'POST',
     anyOf: ['feed.take_part'],
     body: z.strictObject({ day: z.iso.date().optional() }),
+    response: FeedPostView,
+  },
+  /**
+   * He offers one of his free times that starts soon to a flexible job's customer, who is asked
+   * whether they want it. Nothing moves until they say yes.
+   */
+  feedOfferGap: {
+    path: '/v1/feed/:postId/gap',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) }),
     response: FeedPostView,
   },
   /** He gives back a job he claimed. Inside 48 hours of it: a week without claiming. */

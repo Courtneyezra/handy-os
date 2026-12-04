@@ -67,6 +67,7 @@ import {
   FEED_POST_KINDS,
   FEED_REACTIONS,
   FEED_TAKE_DOWN_REASONS,
+  GAP_OFFER_STATUSES,
   JOB_CLAIM_STATUSES,
   PICKS_ALERT_KINDS,
   JOB_OFFER_OUTCOMES,
@@ -185,6 +186,7 @@ export const DOMAIN_TABLES = [
   'job_offers',
   'job_claims',
   'picks_alerts',
+  'gap_offers',
   'inbound_receipts',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
@@ -882,6 +884,24 @@ export const EVENT_REGISTRY = {
     subject: 'job_claims',
     version: 1,
     payload: z.strictObject({ jobId: id, urgent: z.boolean(), status: z.enum(JOB_CLAIM_STATUSES) }),
+  },
+  /** An earlier time offered to a flexible customer, and what became of it. */
+  'gap_offer.asked': {
+    subject: 'gap_offers',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      claimId: id,
+      contractorPartyId: id,
+      day: z.iso.date(),
+      slot: z.enum(DIARY_SLOTS),
+      expiresAt: z.iso.datetime(),
+    }),
+  },
+  'gap_offer.closed': {
+    subject: 'gap_offers',
+    version: 1,
+    payload: z.strictObject({ jobId: id, status: z.enum(GAP_OFFER_STATUSES).exclude(['pending']) }),
   },
   'job_claim.changed': {
     subject: 'job_claims',

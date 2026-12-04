@@ -86,6 +86,7 @@ import {
   PublicShowcaseView,
   QuoteWidenWindowRequest,
   QuoteBookInstantRequest,
+  QuoteEarlierAnswer,
   QuotePicksView,
   systemActor,
   type Actor,
@@ -170,6 +171,7 @@ import {
   ukWallToUtc,
   PicksBookRefusal,
   picksDiary,
+  answerGap,
   quotePicksView,
   closeInstantCheckout,
   instantCheckoutTakes,
@@ -1912,6 +1914,7 @@ const ROUTES = {
   cancelBooking: pattern(QUOTE_PAGE_ROUTES.cancelBooking),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
+  earlier: pattern(QUOTE_PAGE_ROUTES.earlier),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -2297,6 +2300,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (error instanceof ChoiceRefused) return json(409, { error: error.refusal }, cors);
       throw error;
     }
+  }
+
+  /** Yes or no to the earlier time asked of them; the picks view as it then stands. */
+  async function answerEarlier(token: string, request: Request): Promise<Response> {
+    const read = await bodyOf(request, QuoteEarlierAnswer);
+    if (!read.ok) return json(read.status, { error: 'invalid' }, cors);
+    const now = clock();
+    const result = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      const answer = await answerGap(scope, { jobId: standing.jobId, ...read.data }, now);
+      return { answer, view: await quotePicksView(scope, standing.jobId, now) };
+    });
+    if (!result?.view) return json(404, NOT_FOUND, cors);
+    // Refused only once the transaction that closed the ask has committed.
+    if (result.answer === 'gone') return json(409, { error: 'earlier_gone' }, cors);
+    return json(200, QuotePicksView.parse(result.view), cors);
   }
 
   async function bodyOf<T>(
@@ -3678,7 +3698,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.uploadMedia)) ||
         (token = tokenOf(ROUTES.cancelBooking)) ||
         (token = tokenOf(ROUTES.picks)) ||
-        (token = tokenOf(ROUTES.bookInstant))
+        (token = tokenOf(ROUTES.bookInstant)) ||
+        (token = tokenOf(ROUTES.earlier))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -3697,6 +3718,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
           return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
+        }
+        if (ROUTES.earlier.test(pathname)) {
+          name = 'quotes/picks/earlier';
+          return await answerEarlier(token, request);
         }
         if (ROUTES.widenWindow.test(pathname)) {
           name = 'quotes/window';

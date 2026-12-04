@@ -87,6 +87,16 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   as the payment lands or later, the job is Ben's. A flexible job that is dropped goes back up for
   the day it had. A job longer than one working day is not offered it. `flexible.ts` reads the days.
   `flexible-job-picked`; `apps/api/src/picks-journeys.test.ts` ("a flexible booking, Let us pick").
+- **A free time inside 48 hours** can be offered to a flexible booking's customer (`gaps.ts`,
+  `gap-offers.ts`). The Feed shows a handyman the free times of days they have open that start within
+  48 hours, not before an ask would run out: on a flexible job nobody has picked that they may take,
+  or on one booked to them for a later day. They pick one, it is held in their diary, and the customer
+  is asked on WhatsApp, or by SMS, whether they want it. A yes on their quote page within 2 hours
+  books or moves the job there and frees its old place, with no fee and the same price and pay. A no
+  or silence (`picks.gap_lapse`) frees the held time and changes nothing else. Customers are asked
+  only between 8am and 8pm UK time, and once per job per day; an ask that could not be sent does not
+  count. Anything else that moves the claim voids a waiting ask. Proved by
+  `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
   `dropped-claim`.
