@@ -315,6 +315,23 @@ describe('pricing extra work found on site', () => {
     expect(await reading(found.jobId)).toMatchObject({ status: 'checking' });
   });
 
+  it('asks him before it has drafted anything, where it cannot price without the answer', async () => {
+    const found = await find('2026-11-23');
+    const stuck: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [],
+      open_questions: [{ question: 'How many rails have come down?', impact: 'high', field: null }],
+    };
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client: new FakeModelClient({ specialist: () => stuck }), vroom: null, now: () => NOW },
+      describe: describeMedia([]),
+    });
+    expect(await reading(found.jobId)).toMatchObject({
+      status: 'asking',
+      questions: ['How many rails have come down?'],
+    });
+  });
+
   it('changes the agreed line Handy says is redone', async () => {
     const found = await find('2026-11-09');
     const redone: QuoteAgentOutput = {

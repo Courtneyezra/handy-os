@@ -888,8 +888,13 @@ export async function runQuoteAgent(
         record: res.record,
         error: res.error ?? (res.refused ? 'the model declined' : 'no draft came back'),
       };
-    // Found work may only take agreed work off, which drafts no line.
-    if (!res.output.lines.length && !(input.foundWork && res.output.removed_lines?.length))
+    // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
+    // he answers. Once he has, there is no second asking.
+    const mayDraftNothing =
+      input.foundWork &&
+      (res.output.removed_lines?.length ||
+        (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
+    if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
     const settled = settleDraft(res.output, catalogue, prior, input.intakeLines, input.foundWork?.agreed);
     // The days come after the time is known: each tier's days for the whole job's time on site.
