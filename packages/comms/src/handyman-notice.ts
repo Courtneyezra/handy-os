@@ -65,6 +65,11 @@ const LEADS = {
     "Your customer is not happy with the work on this job. We've told them you'll be in touch. Read what they said and reply in the app.",
 } as const satisfies Record<Exclude<HandymanNotifyKind, RetiredKind> | 'offer', string>;
 
+// Passed on from the completion check: she wrote on her job page, so her words are on the job and not
+// its thread, and nothing has told her he will be in touch.
+const COMPLETION_COMPLAINT =
+  'Your customer is not happy with the work on this job. Putting it right is free to them. Read what they said on the job in the app.';
+
 /** Each completion failure he can put right, as he would read it. */
 const COMPLETION_WORDS: Record<string, string> = {
   photo_finished: 'a photo of the finished work',
@@ -159,6 +164,8 @@ export interface HandymanNotice {
   kind: HandymanNoticeKind | RetiredKind;
   /** For an offer: the business's offer timeout in working minutes. Thirty when not given. */
   answerWithinMinutes?: number;
+  /** A `complaint` passed on from the completion check. */
+  about?: 'completion';
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -335,17 +342,18 @@ export async function notifyHandyman(
       return { skip: 'no_job' as const };
     }
     const origin = await originOf(scope);
+    const fromCompletion = notice.kind === 'complaint' && notice.about === 'completion';
     // A job they do not hold has no page of theirs: the Feed is where they saw it.
     const page =
       notice.kind === 'open_days'
         ? DAYS_PAGE
         : unled
           ? FEED_PAGE
-          : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind)
+          : MESSAGE_PAGES.has(notice.kind as HandymanNoticeKind) && !fromCompletion
             ? `/jobs/${notice.jobId}/messages`
             : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
-    let lead: string = LEADS[notice.kind as HandymanNoticeKind];
+    let lead: string = fromCompletion ? COMPLETION_COMPLAINT : LEADS[notice.kind as HandymanNoticeKind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)
       lead = `A job has been offered to you. Please answer within ${answerWords(notice.answerWithinMinutes)}.`;
     if (notice.kind === 'completion_returned') {

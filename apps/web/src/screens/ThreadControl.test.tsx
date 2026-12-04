@@ -48,6 +48,7 @@ const base = {
           id: 'turn-bath',
           at: NOW.toISOString(),
           direction: 'inbound',
+          writer: { kind: 'customer', name: 'Test' },
           body: 'The invented bath seal is leaking.',
         },
       ],

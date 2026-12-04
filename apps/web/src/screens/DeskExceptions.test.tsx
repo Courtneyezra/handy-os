@@ -1159,24 +1159,131 @@ it('shows a lead still waiting for a first human reply on the overview, and not 
     at: '/desk',
   });
   const lane = await screen.findByRole('region', { name: 'Waiting on you' });
-  expect(await within(lane).findByText('Waiting for a first reply')).toBeInTheDocument();
+  expect(await within(lane).findByText('Waiting for a first reply · 6 working minutes')).toBeInTheDocument();
   expect(within(lane).getByText('Overdue')).toBeInTheDocument();
   expect(within(lane).getByText('Test Waiting Lead')).toBeInTheDocument();
-  expect(within(lane).getByText('Waiting 6 working minutes')).toBeInTheDocument();
   expect(within(lane).queryByText('Test Contacted Lead')).toBeNull();
 });
 
-it('shows the current customer explanation and completion failures', async () => {
-  const item: ExceptionItem = {
+/** Plan change 5: a failed completion check's card offers what would get the job invoiced, and no close. */
+describe('a failed completion check', () => {
+  const handymanId = '10000000-0000-4000-8000-000000000021';
+  const check = (
+    failures: string[],
+    completion: Partial<NonNullable<Extract<ExceptionItem, { kind: 'held' }>['completion']>> = {},
+  ): ExceptionItem => ({
     ...held,
+    id: 'completion_validation:job-8',
     reason: 'completion_validation_failed',
-    completionReason: 'The invented shelf is loose.',
-    completionFailures: ['customer_not_happy'],
-  };
-  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
-  expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
-  expect(screen.getByText('The customer reported an issue with the completed work.')).toBeVisible();
-  expect(screen.queryByText('Completion photo evidence is missing or unverified.')).not.toBeInTheDocument();
+    customerName: 'Nora Example',
+    completionFailures: failures,
+    completionReason: failures.includes('customer_not_happy') ? 'The invented shelf is loose.' : null,
+    completion: {
+      invoiceDuePence: 14_000,
+      refundablePence: 5_000,
+      doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+      handyman: { partyId: handymanId, name: 'Ravi Example', mobile: '+447700900456' },
+      ...completion,
+    },
+  });
+  const show = (item: ExceptionItem, extra: ReturnType<typeof answer> = {}) =>
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }), ...extra } });
+  const posted = (calls: { method: string; body?: unknown }[]) =>
+    calls.filter((call) => call.method === 'POST').map((call) => call.body);
+  const at = (item: ExceptionItem) => ({ exceptionId: item.id });
+
+  it('shows an unhappy customer’s words and the invoice on hold, and asks the handyman', async () => {
+    const item = check(['customer_not_happy']);
+    const answers = {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('deskCompletionAction', { outcome: 'asked' }, at(item)),
+    };
+    const { calls } = renderApp({ answers });
+    expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Not happy with the work')).toBeVisible();
+    expect(within(card!).getByText('£140.00, on hold')).toBeVisible();
+    expect(within(card!).getByText('Ravi, yesterday')).toBeVisible();
+    expect(within(card!).getByText('Free for Nora')).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /close|done/i })).toBeNull();
+    // The card leaves the queue once he has asked, and its own screen still says what was done.
+    Object.assign(answers, answer('deskExceptions', { items: [] }));
+    await userEvent.click(within(card!).getByRole('button', { name: 'Ask Ravi to fix it' }));
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(screen.getByText('Ravi has been told. The invoice waits until Nora confirms.')).toBeVisible();
+    expect(screen.queryByText('That is not on the list')).toBeNull();
+    expect(posted(calls)).toEqual([{ action: 'ask_handyman' }]);
+  });
+
+  it('refunds from under More, up to what has been received', async () => {
+    const item = check(['customer_not_happy']);
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'refunded' }, at(item)));
+    await userEvent.click(await screen.findByText('More'));
+    const refund = screen.getByRole('button', { name: 'Refund' });
+    await userEvent.type(screen.getByLabelText('Refund, in pounds (up to £50.00)'), '60');
+    await userEvent.selectOptions(screen.getByLabelText(/why the refund/i), 'quality');
+    expect(refund).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText('Refund, in pounds (up to £50.00)'));
+    await userEvent.type(screen.getByLabelText('Refund, in pounds (up to £50.00)'), '10');
+    await userEvent.click(refund);
+    expect(await screen.findByText('Refunded. The invoice stays the same and waits.')).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'refund', amountPence: 1000, reason: 'quality' }]);
+  });
+
+  it('makes Ben choose a handyman when nobody holds the unhappy job', async () => {
+    const item: ExceptionItem = {
+      ...check(['customer_not_happy'], { handyman: null }),
+      handymen: [{ partyId: handymanId, name: 'Ravi Example' }],
+    } as ExceptionItem;
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'asked' }, at(item)));
+    const give = await screen.findByRole('button', { name: 'Give it to a handyman' });
+    expect(give).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('Handyman'), handymanId);
+    await userEvent.click(give);
+    expect(
+      await screen.findByText('Ravi has been told. The invoice waits until Nora confirms.'),
+    ).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'ask_handyman', contractorPartyId: handymanId }]);
+  });
+
+  it('names missing photos, and answers Check it again on the card', async () => {
+    const failures = ['photo_after:task-1'];
+    const item = check(failures);
+    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'checked', failures }, at(item)));
+    expect(await screen.findByText('This job can’t be invoiced yet')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Finish not checked')).toBeVisible();
+    expect(within(card!).getByText('After photos')).toBeVisible();
+    expect(within(card!).getByText('It goes by itself once the photos are in.')).toBeVisible();
+    expect(within(card!).getByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900456',
+    );
+    await userEvent.click(within(card!).getByRole('button', { name: 'Check it again' }));
+    expect(
+      await screen.findByText('Checked. The after photos are still missing, so the invoice waits.'),
+    ).toBeVisible();
+    expect(posted(calls)).toEqual([{ action: 'check' }]);
+  });
+
+  it('names the other card that holds a happy sign-off, and opens it', async () => {
+    show(
+      check(['open_exceptions'], {
+        otherCard: { id: 'held:test_issue:job-8', kind: 'held', reason: 'test_issue' },
+      }),
+    );
+    expect(await screen.findByText('Settle Nora’s other card first')).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Held by another card')).toBeVisible();
+    expect(within(card!).getByText('Happy with it')).toBeVisible();
+    expect(within(card!).getByText('Test issue')).toBeVisible();
+    expect(within(card!).getByRole('link', { name: 'Open that card' })).toHaveAttribute(
+      'href',
+      '/desk/item/held%3Atest_issue%3Ajob-8',
+    );
+    expect(within(card!).queryByRole('button', { name: /close|done|check/i })).toBeNull();
+  });
 });
 
 it('shows recovery request, evidence, role owner and missing acknowledgement, then submits an actual disposition', async () => {
@@ -1372,6 +1479,7 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
                 id: 'turn-1',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'There is a gas smell in the kitchen.',
               },
             ],
@@ -1544,6 +1652,7 @@ it.each(['payment_failed', 'anomaly', 'held'] as const)(
                 id: 'turn-thread-test',
                 at: minutesAgo(3),
                 direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
                 body: 'Please explain the payment for my invented shelf job.',
               },
             ],
@@ -1586,7 +1695,18 @@ it.each(['SMS', 'email'])(
         ...answer('deskExceptions', { items: [item] }),
         ...answer(
           'deskThread',
-          { ...thread, messages: [{ id: 'enquiry-turn', at: minutesAgo(3), direction: 'inbound', body }] },
+          {
+            ...thread,
+            messages: [
+              {
+                id: 'enquiry-turn',
+                at: minutesAgo(3),
+                direction: 'inbound',
+                writer: { kind: 'customer', name: 'Test' },
+                body,
+              },
+            ],
+          },
           { conversationId },
         ),
         ...answer(

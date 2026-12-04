@@ -26,7 +26,7 @@ import {
   ESCALATIONS,
   EXCEPTION_URGENCY,
   HANDYMAN_NOTICE_REFUSAL,
-  INFORMATIONAL_EXCEPTION_REASONS,
+  NOTE_HOLD_REASONS,
   exceptionKey,
   refundAssignee,
   systemActor,
@@ -56,9 +56,9 @@ import {
   isNull,
   like,
   lt,
+  ne,
   not,
   notExists,
-  notInArray,
   sql,
 } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD, type CaseFile } from './case-file';
@@ -76,6 +76,9 @@ import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
 const { events, exceptions, ledgerPostings, turns } = schema;
+
+/** The completion check's own card. */
+const COMPLETION_CARD = 'completion_validation_failed';
 
 /** The ledger key a customer refund is posted under (`refundCustomer`, @handy-os/money). */
 export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
@@ -497,7 +500,24 @@ export async function resolveException(
   }
   // Asked to reply where there is no held question to answer: refused, so the card never reads as answered.
   if (input.reply && !replied) throw new TypeError('this card has no held question to answer');
+  if (open.jobId && open.reason !== COMPLETION_CARD)
+    await recheckCompletionOnceClear(scope, open.jobId, open.id, at);
   return toOpen(open);
+}
+
+/** Queue the completion check again once nothing else holds a job whose check is still on a card. */
+async function recheckCompletionOnceClear(scope: BusinessScope, jobId: string, clearedId: string, at: Date) {
+  if (!(await findOpen(scope, exceptionKey.completionValidation(jobId)))) return;
+  if (await holdingExceptions(scope, jobId)) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'invoice.present',
+      payload: { jobId },
+      dedupeKey: `invoice.present:completion_recheck:${clearedId}`,
+    },
+    at,
+  );
 }
 
 /**
@@ -656,41 +676,63 @@ export async function listOpenExceptions(scope: BusinessScope): Promise<OpenExce
 }
 
 /**
- * How many of a job's open cards hold its completion and its invoice. A business notice does not, nor
- * does a notice the handyman may not have had, unsent or of unknown delivery: neither says anything
- * about the work, and the card stays open for Ben.
+ * Which open cards of these jobs hold their completion and invoice. A note (`NOTE_HOLD_REASONS`)
+ * does not, nor does a notice the handyman may not have had, unsent or of unknown delivery: neither
+ * asks anything of Ben about the work, and the card stays open for him to see. Nor does the completion
+ * check's own card: counted, it would fail the check for as long as it stood.
  */
+const holdsCompletion = (scope: BusinessScope, jobIds: readonly string[]) =>
+  and(
+    eq(exceptions.businessId, scope.businessId),
+    inArray(exceptions.jobId, [...jobIds]),
+    isNull(exceptions.resolvedAt),
+    ne(exceptions.reason, COMPLETION_CARD),
+    // `isNoteItem`, over the stored row: a note carrying a message to decide still holds.
+    not(
+      and(
+        eq(exceptions.kind, 'held'),
+        inArray(exceptions.reason, [...NOTE_HOLD_REASONS]),
+        sql`${exceptions.context}->'recovery' is null and ${exceptions.context}->'turnId' is null`,
+      )!,
+    ),
+    not(
+      and(
+        eq(exceptions.kind, 'message_unsent'),
+        sql`starts_with(${exceptions.context}->>'refusal', ${HANDYMAN_NOTICE_REFUSAL})`,
+      )!,
+    ),
+    notExists(
+      scope.tx
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, exceptions.businessId),
+            eq(turns.id, sql`(${exceptions.context}->'recovery'->>'turnId')::uuid`),
+            eq(turns.approver, systemActor('handyman_notice')),
+          ),
+        ),
+    ),
+  );
+
+/** How many open cards hold the job's completion and its invoice. */
 export async function holdingExceptions(scope: BusinessScope, jobId: string): Promise<number> {
   const [open] = await scope.tx
     .select({ n: count() })
     .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, jobId),
-        isNull(exceptions.resolvedAt),
-        notInArray(exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
-        not(
-          and(
-            eq(exceptions.kind, 'message_unsent'),
-            sql`starts_with(${exceptions.context}->>'refusal', ${HANDYMAN_NOTICE_REFUSAL})`,
-          )!,
-        ),
-        notExists(
-          scope.tx
-            .select({ id: turns.id })
-            .from(turns)
-            .where(
-              and(
-                eq(turns.businessId, exceptions.businessId),
-                eq(turns.id, sql`(${exceptions.context}->'recovery'->>'turnId')::uuid`),
-                eq(turns.approver, systemActor('handyman_notice')),
-              ),
-            ),
-        ),
-      ),
-    );
+    .where(holdsCompletion(scope, [jobId]));
   return open?.n ?? 0;
+}
+
+/** The open cards that hold these jobs' completion, most urgent first and then the longest wait. */
+export async function completionHolds(scope: BusinessScope, jobIds: readonly string[]) {
+  if (!jobIds.length) return [];
+  const rows = await scope.tx
+    .select()
+    .from(exceptions)
+    .where(holdsCompletion(scope, jobIds))
+    .orderBy(desc(exceptions.urgency), asc(exceptions.raisedAt), asc(exceptions.id));
+  return rows.map((row) => toOpen(row));
 }
 
 export const raiseUnassigned = (

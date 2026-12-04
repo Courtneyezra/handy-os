@@ -248,6 +248,11 @@ every caller; it takes the turns the desk is answering now so the desk can read 
 stand once its reply has gone. A message that no conversation of the job ever carried (a STOP taken by
 the channel layer) stops counting once we have replied to a later message of the same conversation, which
 happens only after the stop is lifted: it used to hide the quote for good, with no card.
+A call nobody spoke on does not count either, once the desk has stopped waiting for its transcript; one of
+no length never counts.
+A call that asks for other work than the quote lists is settled as a written change is
+(`apps/worker/src/call-change.ts`): asked about once where the desk re-prices the job itself, else held
+for Ben, which keeps the quote closed whatever is sent afterwards.
 
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
@@ -281,6 +286,7 @@ available. A missing version event cannot certify freshness.
 | Worker's customer callback act                             | `call-first.test.ts`: callback transport fencing and failed retry receipt                                                                                                                                                                                                                                      |
 | Ben's ringing leg, retry and callback                      | `call-timing-currentness.test.ts`: input or takeover while a system-placed Ben leg rings, before his retry or callback; Ben's own call and unchanged retry controls                                                                                                                                            |
 | Post-call reading commit                                   | `post-call.test.ts`: correction or takeover during the read, clear and uncertain readings, no name, facts, hold or handoff written                                                                                                                                                                             |
+| A call after the quote has gone                            | `post-call.test.ts`: no length, no transcript, and a request for a change                                                                                                                                                                                                                                      |
 
 Definitely unattempted obsolete calls transition through the existing failed
 bridge state before the obsolete-work error escapes. An attempted call is not

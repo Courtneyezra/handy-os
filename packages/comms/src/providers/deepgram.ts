@@ -57,8 +57,16 @@ export interface DeepgramConfig {
   apiUrl?: string;
 }
 
+interface DeepgramWord {
+  word?: unknown;
+  punctuated_word?: unknown;
+  /** Seconds from the start of the recording; both channels share the one clock. */
+  start?: unknown;
+  end?: unknown;
+}
 interface DeepgramAlternative {
   transcript?: unknown;
+  words?: DeepgramWord[];
 }
 interface DeepgramChannel {
   alternatives?: DeepgramAlternative[];
@@ -68,8 +76,42 @@ interface DeepgramBody {
 }
 
 /**
+ * A silence this long, in seconds, ends what one leg was saying even with no full stop, so the other
+ * leg's reply lands after it.
+ */
+const PAUSE_SECONDS = 1;
+
+interface Phrase {
+  channel: number;
+  start: number;
+  words: string[];
+}
+
+/** One leg's words as phrases, or null when they carry no usable text and times. */
+function phrasesOf(channel: number, words: readonly DeepgramWord[]): Phrase[] | null {
+  const phrases: Phrase[] = [];
+  let open: Phrase | null = null;
+  let heard = 0;
+  for (const word of words) {
+    const text = word.punctuated_word ?? word.word;
+    if (typeof text !== 'string' || typeof word.start !== 'number' || typeof word.end !== 'number')
+      return null;
+    if (!open || word.start - heard >= PAUSE_SECONDS) {
+      open = { channel, start: word.start, words: [] };
+      phrases.push(open);
+    }
+    open.words.push(text);
+    heard = word.end;
+    if (/[.?!]$/.test(text)) open = null;
+  }
+  return phrases.length ? phrases : null;
+}
+
+/**
  * The labelled transcript Deepgram's prerecorded response carries, or null when nobody spoke.
- * Channels with no words are left out. The order is the channel order, which is the two legs.
+ * Channels with no words are left out. A line is one leg's turn, in the order the turns began: each
+ * channel's own `transcript` is everything that leg said, so only the word times can interleave them.
+ * With a spoken leg missing those times, each leg is one line, in channel order.
  */
 export function transcriptFromDeepgram(
   body: unknown,
@@ -77,15 +119,23 @@ export function transcriptFromDeepgram(
 ): string | null {
   const channels = (body as DeepgramBody | null)?.results?.channels;
   if (!Array.isArray(channels)) return null;
-  const lines = channels
-    .map((channel, index) => {
-      const text = channel.alternatives?.[0]?.transcript;
-      const said = typeof text === 'string' ? text.trim() : '';
-      if (!said) return null;
-      return `[${speakers[index] ?? `Speaker ${index + 1}`}]: ${said}`;
-    })
-    .filter((line): line is string => !!line);
-  return lines.length ? lines.join('\n') : null;
+  const spoken = channels.flatMap((channel, index) => {
+    const alternative = channel.alternatives?.[0];
+    const text = typeof alternative?.transcript === 'string' ? alternative.transcript.trim() : '';
+    return text ? [{ index, text, phrases: phrasesOf(index, alternative?.words ?? []) }] : [];
+  });
+  if (!spoken.length) return null;
+  const turns: { channel: number; text: string }[] = [];
+  if (spoken.every((leg) => leg.phrases))
+    for (const phrase of spoken.flatMap((leg) => leg.phrases!).sort((a, b) => a.start - b.start)) {
+      const last = turns.at(-1);
+      if (last?.channel === phrase.channel) last.text += ` ${phrase.words.join(' ')}`;
+      else turns.push({ channel: phrase.channel, text: phrase.words.join(' ') });
+    }
+  else turns.push(...spoken.map((leg) => ({ channel: leg.index, text: leg.text })));
+  return turns
+    .map((turn) => `[${speakers[turn.channel] ?? `Speaker ${turn.channel + 1}`}]: ${turn.text}`)
+    .join('\n');
 }
 
 /**

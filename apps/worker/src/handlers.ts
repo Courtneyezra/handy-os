@@ -24,6 +24,7 @@ import {
   type Providers,
   type PushProvider,
 } from '@handy-os/comms';
+import type { ModelClient } from '@handy-os/agents';
 import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
@@ -80,6 +81,7 @@ import {
   type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
+import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
@@ -114,6 +116,8 @@ export interface HandlerDependencies {
   bridge?: BridgeDeps;
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
+  /** The model that writes a stored call's short summary. Absent, calls read without one. */
+  callSummaries?: ModelClient;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -147,6 +151,7 @@ export function queueHandlers({
   completionEvidence,
   quoteAgent,
   describeMedia,
+  callSummaries,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -218,6 +223,13 @@ export function queueHandlers({
     'call.recording.store': async (work) => {
       if (!recordings) throw new Error('recording storage is not configured');
       await storeCallRecording(db, { businessId: work.businessId }, work.payload.documentId, recordings);
+    },
+    'call.summarise': async (work, now) => {
+      if (callSummaries)
+        await summariseCall(db, { businessId: work.businessId }, work.payload.turnId, {
+          client: callSummaries,
+          now,
+        });
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
@@ -402,7 +414,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -410,6 +422,7 @@ export function queueHandlers({
           jobId,
           contractorPartyId,
           kind,
+          ...(about ? { about } : {}),
           idempotencyKey: `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },

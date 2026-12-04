@@ -1,0 +1,135 @@
+/**
+ * What the desk knows when a tenant writes in: that they rent, where, and what has been repaired
+ * there before. Read from the record on every pass, so a tenant added or moved out since the last
+ * one is seen at once.
+ */
+import type { Actor } from '@handy-os/contracts';
+import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { addressLine, liveTenanciesOf, repairsAtHomes, type LiveTenancy } from '@handy-os/identity';
+import { and, eq, isNull } from 'drizzle-orm';
+import { customerVisibleFacts, recordFact, type CaseFile, type Party, type TenantHome } from './case-file';
+import { hasQuotedOrInvoicedJob } from './database-store';
+import type { ChannelKind, Role } from './identity';
+
+const HOUSEHOLD_ROLES: ReadonlySet<Role> = new Set<Role>(['tenant', 'known_customer', 'new_person']);
+const PROVING_CHANNELS: ReadonlySet<ChannelKind> = new Set<ChannelKind>(['whatsapp', 'sms', 'email']);
+const PAST_REPAIRS_MAX = 8;
+/** The `field` of the location fact a tenant's own home gives a conversation. */
+export const TENANT_HOME_FIELD = 'tenancy.home';
+
+/**
+ * Anyone can type a tenant's number into the web form (answer 176), so a conversation names the home
+ * only once the person has written or rung from their own number.
+ */
+const proven = (file: CaseFile, party: Party) =>
+  party.channels.some((c) => PROVING_CHANNELS.has(c.kind) && !!c.lastInboundAt) ||
+  file.turns.some((t) => t.channel === 'call' && t.direction === 'inbound');
+
+async function homeOf(scope: BusinessScope, tenancy: LiveTenancy, jobId: string | null): Promise<TenantHome> {
+  const repairs = (await repairsAtHomes(scope, tenancy.landlordId))
+    .filter(
+      (repair) =>
+        repair.propertyId === tenancy.propertyId &&
+        repair.jobId !== jobId &&
+        repair.title !== 'New enquiry' &&
+        repair.stage !== 'cancelled' &&
+        repair.stage !== 'not_serviceable',
+    )
+    .slice(0, PAST_REPAIRS_MAX);
+  return {
+    propertyId: tenancy.propertyId,
+    address: addressLine(tenancy.address, tenancy.postcode),
+    postcode: tenancy.postcode,
+    repairs: repairs.map((repair) => ({
+      title: repair.title,
+      reportedAt: repair.reportedAt.toISOString(),
+      open: repair.open,
+    })),
+  };
+}
+
+/** The job is about the tenant's home until the conversation says otherwise. */
+async function placeAtHome(
+  scope: BusinessScope,
+  input: { jobId: string; tenantPartyId: string; propertyId: string; by: Actor },
+): Promise<void> {
+  const { jobs, objectives } = schema;
+  const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
+  const [job] = await scope.tx.select().from(jobs).where(mine).for('update');
+  if (!job || job.propertyId || job.customerPartyId !== input.tenantPartyId) return;
+  if (!['enquiry', 'scoping', 'chat_scoping'].includes(job.stage)) return;
+  await scope.tx.update(jobs).set({ propertyId: input.propertyId }).where(mine);
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: input.by,
+    subjectId: job.id,
+    payload: { scopeVersion: job.scopeVersion },
+    idempotencyKey: `job.enquiry_projected:${job.id}:tenant_home:${input.propertyId}`,
+    jobId: job.id,
+  });
+  const [objective] = await scope.tx
+    .update(objectives)
+    .set({ propertyId: input.propertyId })
+    .where(
+      and(
+        eq(objectives.businessId, scope.businessId),
+        eq(objectives.id, job.objectiveId),
+        isNull(objectives.propertyId),
+      ),
+    )
+    .returning({ id: objectives.id });
+  if (objective)
+    await appendEvent(scope, {
+      type: 'objective.enquiry_projected',
+      actor: input.by,
+      subjectId: objective.id,
+      payload: {},
+      idempotencyKey: `objective.enquiry_projected:${objective.id}:tenant_home:${input.propertyId}`,
+      jobId: job.id,
+    });
+}
+
+/**
+ * Bring a conversation in step with the person's tenancies: their role, the home or homes they rent,
+ * and, where there is one home, where the job is. A person whose tenancy ended is an ordinary
+ * customer again. Changes the file in place; true when it did, and the caller saves it.
+ */
+export async function noteTenantHome(
+  scope: BusinessScope,
+  held: { file: CaseFile; partyId: string; jobId: string | null },
+  input: { by: Actor; now: Date },
+): Promise<boolean> {
+  const { file, partyId, jobId } = held;
+  const party = file.parties.find((p) => p.personId === partyId);
+  if (!party || !HOUSEHOLD_ROLES.has(party.role)) return false;
+  const tenancies = await liveTenanciesOf(scope, partyId);
+  if (!tenancies.length && party.role !== 'tenant' && !file.homes) return false;
+  const before = JSON.stringify([party.role, file.homes ?? null]);
+  if (tenancies.length) party.role = 'tenant';
+  else if (party.role === 'tenant')
+    party.role = (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
+  const homes: TenantHome[] = [];
+  if (proven(file, party)) for (const tenancy of tenancies) homes.push(await homeOf(scope, tenancy, jobId));
+  if (homes.length) file.homes = homes;
+  else delete file.homes;
+  let located = false;
+  const [only] = homes;
+  if (only && homes.length === 1) {
+    if (only.postcode && !customerVisibleFacts(file).some((fact) => fact.key === 'location')) {
+      const recorded = recordFact(
+        file,
+        {
+          key: 'location',
+          value: only.postcode,
+          source: { kind: 'customer_record', customerId: partyId, field: TENANT_HOME_FIELD },
+          by: input.by,
+        },
+        { now: () => input.now },
+      );
+      located = recorded.ok;
+    }
+    if (jobId)
+      await placeAtHome(scope, { jobId, tenantPartyId: partyId, propertyId: only.propertyId, by: input.by });
+  }
+  return located || before !== JSON.stringify([party.role, file.homes ?? null]);
+}

@@ -240,6 +240,43 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('property.created', propertyId, {});
 
+    const landlordId = randomUUID();
+    await tx
+      .insert(s.landlords)
+      .values({ id: landlordId, businessId, partyId: parties.landlordAgent, kind: 'manager', addedBy: SEED });
+    await record(
+      'landlord.added',
+      landlordId,
+      { partyId: parties.landlordAgent, kind: 'manager' },
+      { partyId: parties.landlordAgent },
+    );
+    const noteId = randomUUID();
+    await tx.insert(s.landlordNotes).values({
+      id: noteId,
+      businessId,
+      landlordId,
+      body: 'Rang to say hello.',
+      spoke: true,
+      notedBy: SEED,
+    });
+    await record('landlord.noted', noteId, { landlordId, spoke: true });
+    const tenancyId = randomUUID();
+    await tx.insert(s.tenancies).values({
+      id: tenancyId,
+      businessId,
+      landlordId,
+      propertyId,
+      tenantPartyId: parties.tenant,
+      givenName: 'Test Tenant',
+      addedBy: SEED,
+    });
+    await record(
+      'tenancy.started',
+      tenancyId,
+      { landlordId, propertyId, tenantPartyId: parties.tenant },
+      { partyId: parties.tenant },
+    );
+
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({
       id: objectiveId,

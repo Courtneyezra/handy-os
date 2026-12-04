@@ -266,19 +266,26 @@ invoice collection and its stricter opt-out rules are owned by
 [docs/cutover.md](../../docs/cutover.md#opening-invoice-payment-links).
 
 - Customer invoice collection requires both sign-offs, no open blocking job exceptions (which cards
-  block is owned by `holdingExceptions` in `@handy-os/desk`; a notice that could not be sent to the
-  handyman does not), and verified before/after
+  block is owned by `holdingExceptions` in `@handy-os/desk`; a note the desk lists under Good to know
+  and a notice that could not be sent to the handyman do not), and verified before/after
   photos for each task (or a finished-work photo when there are no tasks). The deterministic thin check
   also holds an unhappy customer verdict for Ben. A failed check presents no invoice. When every
   failure is the handyman's to put right (his photos, the leftover report, his sign-off), it goes back
   to him first with what is missing listed, and is checked again two working hours later
   (`handyman.backstop`, the founder's decision of 18 Nov 2026); otherwise, or if it still fails then, it raises
-  `completion_validation_failed` on Ben's exceptions queue. Resolving the
-  exception durably queues a recheck using the current persisted confirmation under the job lock,
-  without rewriting the customer signature. Ben's queue shows the current failure codes and issue
-  reason from the completion record, rather than the original exception snapshot. The customer can also
-  confirm corrected work through the same link. A pass queues durable invoice
-  presentation; the customer quote-link route also presents immediately through the same money seam.
+  `completion_validation_failed` on Ben's exceptions queue. That card does not stop the check itself
+  and cannot be closed by hand: a check that passes clears it. The check runs again, from the persisted
+  confirmation under the job lock and without rewriting the customer signature, when the last other
+  card holding the job is resolved, when a before or after photo is confirmed, when Ben presses Check
+  it again and at the two-hour backstop. Only the customer's answer or the backstop raises the card; any
+  other recheck can clear it. For an unhappy customer Ben asks the handyman to put it right, free to the
+  customer (ruling 140), giving the job to one first when nobody holds it: the handyman is told, reads
+  the customer's words on the job, and the card goes until the customer answers again. Ben can also
+  refund money received, which changes neither the invoice nor the amount still to pay. Ben's queue
+  shows the current failure codes and issue reason from the completion record, rather than the original
+  exception snapshot. The customer can also confirm corrected work through the same link. A pass queues
+  durable invoice presentation; the customer quote-link route also presents immediately through the same
+  money seam.
   `signOffJob`, contractor paperwork and contractor payouts are not gates for customer invoicing or pay.
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one

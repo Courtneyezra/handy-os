@@ -16,6 +16,8 @@ import { App } from '../src/app';
 import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { isPrivacyPath } from '../src/privacy/path';
+import { landlordTokenOf } from '@handy-os/contracts';
+import { LandlordApp } from '../src/landlord/LandlordApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
@@ -28,6 +30,7 @@ const enquiry = enquiryBusinessIdOf(location.pathname);
 const PrivacyApp = isPrivacyPath(location.pathname)
   ? (await import('../src/privacy/PrivacyApp')).PrivacyApp
   : null;
+const landlord = landlordTokenOf(location.pathname);
 // The app's clock stands at the fixture server's morning. A spec moves it on, with the screen left
 // open, by writing the time it wants here.
 const clock = () => new Date(localStorage.getItem('iphone-now') ?? '2026-10-07T10:00:00Z');
@@ -39,6 +42,8 @@ createRoot(document.getElementById('root')!).render(
       <EnquireApp businessId={enquiry} />
     ) : PrivacyApp ? (
       <PrivacyApp />
+    ) : landlord ? (
+      <LandlordApp token={landlord} />
     ) : (
       <>
         <RoleSwitcher person={person} />

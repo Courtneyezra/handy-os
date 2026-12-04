@@ -166,6 +166,12 @@ then they use the approved `handy_handyman_notice`. With neither, an alert outsi
 refused and nothing is put on Ben's queue: the job is on the Feed, and Ben's own picks alerts come at
 their minutes.
 
+A new tenant's welcome needs the `tenant_welcome_v1` utility template, which Meta approved on
+4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry no welcome is sent or tried, and each waits for it
+([the comms guide](../packages/comms/README.md#a-landlords-tenants)).
+
 For a handyman's sign-in invitation, configure delivery and the app origin as described in the
 [comms guide](../packages/comms/README.md#a-handymans-sign-in-invitation).
 The link signs him in through Clerk, so the Clerk application must let a person
@@ -205,10 +211,10 @@ approves it the same words go by SMS.
 
 When extra or changed work waits for the customer's answer, they are asked on WhatsApp: inside their
 window as free text naming the change, the new total and the quote link. Once it has shut the ask uses
-the proposed `extra_work_ask_v1` utility template, with a **See the change** button to the same link,
-configured the same way
-(`{ "extra_work_ask_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
-approves it the longer words go by SMS.
+the `extra_work_ask_v1` utility template, with a **See the change** button to the same link, which Meta
+approved on 4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the longer words go by SMS.
 
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
@@ -258,6 +264,11 @@ training) and the business has accepted how long Google keeps a request. Without
 sends nothing to Google, each photo or video goes to Ben's review, and the worker reports
 `direct_media_terms_not_confirmed`. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
+
+Every five minutes the worker reads what is left on the OpenRouter account. Below $10, and again below
+$3, it texts `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each morning until
+the account is topped up. No setting switches it off. If neither can be texted, or the balance cannot
+be read, the worker logs an error about `credit alarm`. A spend limit on the key itself is not watched.
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because bootstrap runs before every API deploy, a changed address fails that deploy until that is done.
 
@@ -521,6 +532,8 @@ templates `desk_approver_chase_v1` and `desk_owner_escalation_v1`, with his firs
 none outside contact hours. It needs `call.ben_e164` and `app.public_origin`; switch it off with
 `comms.senders.system.staff_notice.enabled false`. The number is attached to the one operator (or
 owner) the business has; with two operators, the notice goes only once one of them holds that number.
+With no number, or nobody to hold it, the notice is skipped, and Ben's 8am brief says whose phone is
+not set up.
 
 VAT has an order. A new business is not registered and charges no VAT. For the Flat Rate Scheme set
 `vat.flat_rate_bps`, then `vat.scheme`, then run `vat-registration --number`: registered on the Flat

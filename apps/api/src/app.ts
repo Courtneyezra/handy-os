@@ -62,6 +62,8 @@ import {
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
+  LandlordNotFoundError,
+  LandlordRefusedError,
   businessOfInvitationToken,
   can,
   claimInvitation,
@@ -119,6 +121,7 @@ import {
   DeskActionError,
   raiseJobComplaint,
   raiseJobRefund,
+  actOnCompletionCard,
   reassignDeskException,
   changeHeldPrice,
   priceFoundWorkCard,
@@ -145,6 +148,20 @@ import {
   inviteHandyman,
   setHandymanActive,
 } from './handymen';
+import { mountLandlordForm } from './landlord-form';
+import {
+  deskWriter,
+  moveOut,
+  newHome,
+  newHomeList,
+  newLandlord,
+  newLink,
+  newNote,
+  newTenant,
+  NoLandlordFormAddressError,
+  type LandlordDeps,
+} from './landlords';
+import { deskLandlord, deskLandlords } from './views/landlords';
 import {
   commandFailure,
   postComplete,
@@ -428,6 +445,15 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   if (isMemoryObjectStore(photos)) mountObjectRoutes(app, photos);
 
+  const landlordDeps: LandlordDeps = {
+    ...((delivery?.providers ?? providers) ? { providers: delivery?.providers ?? providers } : {}),
+    ...(delivery?.publicSiteOrigin ? { publicSiteOrigin: delivery.publicSiteOrigin } : {}),
+    ...(stagingAllowlist ? { stagingAllowlist } : {}),
+    ...(auth.now ? { now: auth.now } : {}),
+  };
+  // Apart from the routes too: the link's token is the credential.
+  mountLandlordForm(app, auth.db, landlordDeps);
+
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
   // provider's session says which login; the invitation link's token says which business and which
   // invitation, and is the whole of the claim's authority.
@@ -557,6 +583,81 @@ export function createApp(options: AppOptions): Hono<Env> {
         throw error;
       }
     });
+  }
+  serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
+  serve('deskLandlord', ({ scope, params, now }) =>
+    isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
+  );
+  {
+    // Ben's landlords: add one, their homes and tenants, move a tenant out, notes and the link.
+    type Params = Record<string, string>;
+    const db = auth.db;
+    const commands = {
+      deskAddLandlord: (principal: Principal, _params: Params, body: unknown) =>
+        newLandlord(db, deskWriter(principal), API_ROUTES.deskAddLandlord.body.parse(body), landlordDeps),
+      deskAddHome: (principal: Principal, params: Params, body: unknown) =>
+        newHome(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          API_ROUTES.deskAddHome.body.parse(body),
+          landlordDeps,
+        ),
+      deskAddHomeList: (principal: Principal, params: Params, body: unknown) =>
+        newHomeList(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          API_ROUTES.deskAddHomeList.body.parse(body),
+          landlordDeps,
+        ),
+      deskAddTenant: (principal: Principal, params: Params, body: unknown) =>
+        newTenant(
+          db,
+          deskWriter(principal),
+          params.landlordId!,
+          params.propertyId!,
+          API_ROUTES.deskAddTenant.body.parse(body),
+          landlordDeps,
+        ),
+      deskMoveOut: (principal: Principal, params: Params) =>
+        moveOut(db, principal, params.tenancyId!, landlordDeps),
+      deskLandlordNote: (principal: Principal, params: Params, body: unknown) =>
+        newNote(
+          db,
+          principal,
+          params.landlordId!,
+          API_ROUTES.deskLandlordNote.body.parse(body),
+          landlordDeps,
+        ),
+      deskLandlordLink: (principal: Principal, params: Params, body: unknown) =>
+        newLink(
+          db,
+          principal,
+          params.landlordId!,
+          API_ROUTES.deskLandlordLink.body.parse(body),
+          landlordDeps,
+        ),
+    } as const;
+    for (const key of Object.keys(commands) as (keyof typeof commands)[]) {
+      const route: ApiRoute = API_ROUTES[key];
+      app.post(route.path, async (c) => {
+        const principal = c.get('principal');
+        if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+        const params: Params = c.req.param();
+        if (!Object.values(params).every(isUuid)) return refuse(404, 'not_found');
+        const parsed = route.body?.safeParse(await c.req.json().catch(() => null));
+        if (parsed && !parsed.success) return refuse(400, 'invalid');
+        try {
+          return c.json(route.response.parse(await commands[key](principal, params, parsed?.data)));
+        } catch (error) {
+          if (error instanceof LandlordRefusedError) return refuse(422, error.refusal);
+          if (error instanceof LandlordNotFoundError) return refuse(404, 'not_found');
+          if (error instanceof NoLandlordFormAddressError) return refuse(409, 'no_app_address');
+          throw error;
+        }
+      });
+    }
   }
   {
     // Ben's handymen: add one, change his details, invite him, stop or restart his work.
@@ -1049,6 +1150,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'resolveException'
       | 'deskHeldPriceChange'
       | 'deskFoundWorkPrice'
+      | 'deskCompletionAction'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1160,6 +1262,17 @@ export function createApp(options: AppOptions): Hono<Env> {
       params.exceptionId ?? '',
       API_ROUTES.deskFoundWorkPrice.body.parse(body),
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+    ),
+  );
+
+  servePost('deskCompletionAction', ({ principal, params, body, now }) =>
+    actOnCompletionCard(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskCompletionAction.body.parse(body),
+      now,
+      { evidence: photos, payments: payments ?? null },
     ),
   );
 

@@ -7,7 +7,8 @@
  * days refuses the send,
  * because there is no honest stand-in for any of them.
  */
-export type TemplateVariableKind = 'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival' | 'days';
+export type TemplateVariableKind =
+  'name' | 'job' | 'link' | 'time' | 'handyman' | 'day' | 'arrival' | 'days' | 'landlord' | 'address';
 
 export interface ApprovedTemplate {
   id: string;
@@ -195,6 +196,16 @@ export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
+/** The proposed utility copy of a new tenant's welcome (`PROPOSED_TEMPLATES`). */
+export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
+
+/**
+ * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
+ * {{1}} their first name, {{2}} the link.
+ */
+export const LANDLORD_LINK_WORDS =
+  'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
+
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 
@@ -265,6 +276,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
+ *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
+ *                            until it is approved the welcome waits, and nothing else is sent
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -379,6 +392,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     buttons: [{ type: 'url', text: 'Compare prices', url: '{origin}/q/{{3}}' }],
   },
   /**
+   * A tenant a landlord or Ben has just added: {{1}} their first name, {{2}} the landlord's or
+   * manager's name, {{3}} the home. It says that the landlord sees their repair messages, which
+   * they must be told. Nothing sends it unless `comms.approved_templates` names it.
+   */
+  [TENANT_WELCOME_TEMPLATE]: {
+    body: 'Hi {{1}}, this is Handy Services. {{2}} has asked us to look after repairs at {{3}}. When something needs fixing, message or call us on this number. Your landlord can see your repair messages.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'landlord', '3': 'address' },
+  },
+  /**
    * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
    * `video_request`, "could you send us a quick video of the job?", went after calls where the
    * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
@@ -394,7 +417,7 @@ export const PROPOSED_TEMPLATES: Readonly<
    * A change or extra work on the booked job waits for the customer's answer, for a window that has
    * shut. {{1}} their first name, {{2}} the handyman's; the button's {{3}} is the quote link's token.
    * Never a price: the video, the price and the answer are on the link. Inside the window, and by
-   * text, the longer words naming the change and the new total go instead. Needs Meta's approval.
+   * text, the longer words naming the change and the new total go instead.
    */
   [EXTRA_WORK_ASK_TEMPLATE]: {
     body: 'Hi {{1}}, {{2}} has suggested a change to your booked job. Nothing changes until you say yes. The details and your answer are on the link. Any questions, just reply here.',

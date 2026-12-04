@@ -592,6 +592,9 @@ describe('what the balance sink is told (ruling 198)', () => {
     });
     const { f: bad } = answering({ error: { message: 'nope' } }, 401);
     await expect(gatewayCredits({ fetch: bad, apiKey: 'test-key' })).rejects.toBeInstanceOf(GatewayError);
+    // A 200 without the balance is not an empty account: ruling 198's alarm would text a false $0.00.
+    const { f: blank } = answering({ data: null });
+    await expect(gatewayCredits({ fetch: blank, apiKey: 'test-key' })).rejects.toBeInstanceOf(GatewayError);
   });
 });
 

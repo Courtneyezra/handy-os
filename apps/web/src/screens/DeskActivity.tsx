@@ -12,20 +12,22 @@ import { useNow } from '../lib/clock';
 import { spanLabel } from '../lib/format';
 import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
+import { DONE_WORDS } from './activityRows';
 import { DeskTabs } from './DeskTabs';
 import './desk-home.css';
 
 /** The done-for-you list shows this many before "See all". */
 const DONE_SHOWN = 5;
 
-export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => string> = {
-  scoped: () => 'Scoped',
-  quote_drafted: () => 'Quote drafted',
-  quote_sent: () => 'Quote sent',
-  offered: (name) => (name ? `Offered to ${name}` : 'Offered'),
-  booked: (name) => (name ? `Booked with ${name}` : 'Booked'),
-  chased: () => 'Chased the customer',
-};
+/** The kinds that are the desk's own doing; the rest of the latest list is what others did. */
+const DESK_KINDS: ReadonlySet<HomeDone['kind']> = new Set([
+  'scoped',
+  'quote_drafted',
+  'quote_sent',
+  'offered',
+  'booked',
+  'chased',
+]);
 
 const ago = (iso: string, now: Date): string => {
   const span = spanLabel(new Date(iso), now);
@@ -64,10 +66,14 @@ function Block({
 
 function DoneForYou({ view, now }: { view: DeskHomeView; now: Date }) {
   const [all, setAll] = useState(false);
-  const shown = all ? view.done : view.done.slice(0, DONE_SHOWN);
+  // Every one of the desk's own doings is about a job.
+  const done = view.done.filter(
+    (item): item is HomeDone & { jobId: string } => DESK_KINDS.has(item.kind) && item.jobId !== null,
+  );
+  const shown = all ? done : done.slice(0, DONE_SHOWN);
   return (
-    <Block id="dh-done" title="Done for you" count={view.done.length}>
-      {view.done.length === 0 ? (
+    <Block id="dh-done" title="Done for you" count={done.length}>
+      {done.length === 0 ? (
         <p className="hs-tiny hs-mut">Nothing done for you yet.</p>
       ) : (
         <ul className="dh-list dh-done">
@@ -85,7 +91,7 @@ function DoneForYou({ view, now }: { view: DeskHomeView; now: Date }) {
           ))}
         </ul>
       )}
-      {view.done.length > DONE_SHOWN && (
+      {done.length > DONE_SHOWN && (
         <div>
           <Button variant="ghost" block={false} onClick={() => setAll(!all)} aria-expanded={all}>
             {all ? 'Show fewer' : 'See all'}

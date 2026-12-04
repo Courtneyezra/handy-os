@@ -52,6 +52,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   HANDYMAN_INVITATION_TEMPLATE,
+  TENANT_WELCOME_TEMPLATE,
   HANDYMAN_NOTICE_REFUSAL,
   PRICE_ARRIVED_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
@@ -216,6 +217,7 @@ export type OutboundMessage = MessageContent &
           | 'system.handyman_notice'
           | 'system.handyman_invitation'
           | 'system.staff_notice'
+          | 'system.credit_alarm'
           | 'system.masked_relay'
         >;
         preparedThrough: PreparedThrough;
@@ -227,6 +229,7 @@ export type OutboundMessage = MessageContent &
           | 'system.handyman_notice'
           | 'system.handyman_invitation'
           | 'system.staff_notice'
+          | 'system.credit_alarm'
           | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
@@ -408,6 +411,7 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
+  'system.tenant_welcome': [TENANT_WELCOME_TEMPLATE],
   'system.quote': [QUOTE_READY_TEMPLATE],
   'system.notification': [
     PRICE_ARRIVED_TEMPLATE,
@@ -574,6 +578,7 @@ async function decide(
     message.sender !== 'system.handyman_notice' &&
     message.sender !== 'system.handyman_invitation' &&
     message.sender !== 'system.staff_notice' &&
+    message.sender !== 'system.credit_alarm' &&
     message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');

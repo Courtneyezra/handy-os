@@ -15,8 +15,8 @@
  *   landlord    a landlord or managing agent: their properties' jobs, and approvals on them
  *   tenant      a tenant: reports an issue and follows it
  *
- * Customers, landlords and tenants do not log in; they will hold capability tokens with a purpose and
- * an expiry (the AccessToken table, a later change). The role still says what such a token may carry.
+ * Customers, landlords and tenants do not log in: a customer's quote and a landlord's own form are
+ * opened by a link that expires. The role still says what such a person may do.
  */
 
 export const ROLES = ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const;
@@ -56,6 +56,11 @@ export const CAPABILITIES = [
    * It gives and takes the handyman's role only, never any other.
    */
   'handymen.manage',
+  /**
+   * Add a landlord or property manager, their homes and tenants, move a tenant out, keep notes on
+   * them and send their link. It gives and takes the landlord and tenant roles only.
+   */
+  'landlords.manage',
   /**
    * Curate what the customer's quote page shows of the business: its Google rating and reviews as
    * copied from Google, its gallery of example work, its team on the price card and its videos.
@@ -107,6 +112,7 @@ const STAFF: readonly Capability[] = [
   'knowledge.approve',
   'diaries.manage',
   'handymen.manage',
+  'landlords.manage',
   'showcase.manage',
   'feed.manage',
 ];
@@ -127,6 +133,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'knowledge.approve_reserved',
     'diaries.manage',
     'handymen.manage',
+    'landlords.manage',
     'showcase.manage',
     'feed.manage',
   ],

@@ -344,6 +344,44 @@ export async function partyArrivedFrom(
   return { ...from.address, identifierId, partyId, provenOn: from.channel, created: true };
 }
 
+/**
+ * The party who holds a number somebody typed, or a new party holding it. One number is one person:
+ * a known one is never made again, and its holder keeps their own name unless they have none.
+ * Typing a number proves nothing, so the address is not marked proven.
+ */
+export async function partyForTypedPhone(
+  scope: BusinessScope,
+  input: { phone: string; name: string; createdFrom: PartySource; by: Actor },
+): Promise<{ partyId: string; created: boolean }> {
+  const address: Address = { kind: 'phone_e164', value: input.phone };
+  let held = await findPartyByAddress(scope, address);
+  if (!held) {
+    await holdNewAddress(scope, address);
+    held = await findPartyByAddress(scope, address);
+  }
+  if (held) {
+    const [party] = await scope.tx
+      .select({ name: parties.displayName })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, held.partyId)));
+    if (party?.name === UNNAMED_PARTY && knownName(input.name))
+      await confirmPartyName(scope, {
+        partyId: held.partyId,
+        name: input.name,
+        by: input.by,
+        idempotencyKey: `party.name_confirmed:typed:${held.partyId}`,
+      });
+    return { partyId: held.partyId, created: false };
+  }
+  const partyId = await createParty(scope, {
+    displayName: input.name,
+    createdFrom: input.createdFrom,
+    by: input.by,
+  });
+  await addIdentifier(scope, { partyId, address, source: input.createdFrom, by: input.by });
+  return { partyId, created: true };
+}
+
 /** A name confirmed by the customer or desk. The erasable party row owns it; events carry no name. */
 export async function confirmPartyName(
   scope: BusinessScope,

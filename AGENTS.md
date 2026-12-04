@@ -26,7 +26,7 @@ allow.
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/contracts`     | zod schemas and closed vocabularies shared by every package: actors, roles and capabilities, the event and queue vocabularies, the API's routes                                                         | built                                                                                                                                                                                                                                                                                                                               |
 | `packages/db`            | Drizzle schema, migrations with a journal, the business scope (`withBusiness`), the one event path (`appendEvent`), `enqueueJob`                                                                        | built                                                                                                                                                                                                                                                                                                                               |
-| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity                                                                   | roles, logins, Clerk adapter, addresses                                                                                                                                                                                                                                                                                             |
+| `packages/identity`      | Role assignments, the one permission check (`can`), logins by invitation, the auth seam and its Clerk adapter, the one phone identity                                                                   | roles, logins, Clerk adapter, addresses, homes and tenancies                                                                                                                                                                                                                                                                        |
 | `packages/evals`         | The journey catalogue (the signed spec), the journey format, the rulings reader, the spend cap and run lock                                                                                             | spec, guard and the V1 player; the worker and API play the doors                                                                                                                                                                                                                                                                    |
 | `packages/domain`        | Pure business rules, no IO: pricing engine, slot composition, price lock, fees, pay tiers                                                                                                               | pricing rules, the envelope and the completion gate                                                                                                                                                                                                                                                                                 |
 | `packages/ui`            | Design tokens and the React components for both surfaces: customer pages in navy and amber, the handyman app and the desk in slate and amber, Ben's Today screen in its own colours                     | built                                                                                                                                                                                                                                                                                                                               |
@@ -140,9 +140,26 @@ pnpm db:check       # the migrations are what the schema generates
 pnpm web:build      # the web app builds
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on every pull request, and every one is a gate at zero:
-no baseline of known failures, no counted errors. A second CI job runs the iPhone browser journeys
-(`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+CI (`.github/workflows/ci.yml`) runs the same on every pull request and every push to an `inf/` branch,
+and every one is a gate at zero: no baseline of known failures, no counted errors. On pull requests and
+`main`, a second CI job runs the iPhone browser journeys (`pnpm e2e:iphone`, see `tools/e2e/README.md`).
+
+A pushed `inf/` branch has checks of its own. Wait for them to pass, and never record the branch as
+having no checks: changes recorded that way can merge before their checks finish.
+
+### One full check at a time
+
+Run lint, the type check and tests through `pnpm lint`, `pnpm typecheck` and `pnpm test`, never `tsc`,
+`eslint` or `vitest` directly. Several working copies can share one computer, so on Linux
+`tools/check-turn.mjs` makes a full run wait until no other full check is running and 4 GB of memory
+is available. It gives up after 30 minutes of waiting, running nothing. It stops a lint or type check
+after 20 minutes, and a test run after 75, with everything it started, and the system ends it first
+if memory runs out. `pnpm lint <files>` and `pnpm test <test files>` that name only files are quick
+checks and take no turn. On GitHub's checks and on a Mac the commands run as they are.
+
+Waiting counts against your shell's time limit, so give a full run a long one or run it in the
+background. Do not simply rerun a check that was stopped, ended or gave up: find out why, or push and
+let GitHub's checks prove the change.
 
 ## Running the evals
 

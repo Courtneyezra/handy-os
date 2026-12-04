@@ -3,11 +3,18 @@
  * big is £500 or more; complex is 5+ lines, 2+ days, a survey needed or 5+ separate jobs). Work
  * priced by area with no measurements counts as complex too: the size decides the price.
  *
- * It reads only what the job is, never who the customer is or what they said they would pay.
+ * It reads what the job is, never what the customer said they would pay. The one thing about who they
+ * are that holds a price is that they rent the home: a tenant never pays.
  */
 
 export type ReviewReason =
-  'over_money_line' | 'many_lines' | 'two_days' | 'survey_needed' | 'many_jobs' | 'unmeasured_area';
+  | 'over_money_line'
+  | 'many_lines'
+  | 'two_days'
+  | 'survey_needed'
+  | 'many_jobs'
+  | 'unmeasured_area'
+  | 'tenant_home';
 
 export const REVIEW_LINES_FROM = 5;
 export const REVIEW_JOBS_FROM = 5;
@@ -27,6 +34,8 @@ export interface ReviewHoldInput {
   separateJobs: number;
   /** What the customer wrote or said, where measurements are looked for. */
   customerWords: readonly string[];
+  /** The customer rents the home the job is at: the landlord pays, so no price goes to them unchecked. */
+  tenantHome?: boolean;
 }
 
 const AREA_CATEGORIES: readonly string[] = ['flooring', 'tiling'];
@@ -70,5 +79,6 @@ export function reviewReasons(input: ReviewHoldInput): ReviewReason[] {
     !input.customerWords.some(givesAreaMeasurement)
   )
     reasons.push('unmeasured_area');
+  if (input.tenantHome) reasons.push('tenant_home');
   return reasons;
 }

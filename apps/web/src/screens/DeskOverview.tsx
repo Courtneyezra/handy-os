@@ -1,9 +1,12 @@
 /**
- * Ben's one screen. A pile of cards in the middle, one at a time; the team and what the desk did on
- * its own to the left; to the right the jobs: what waits on him, in the order he works, and what moves
- * without him, with the quotes gone quiet watched between the two. One customer's cards fold into one
- * stack, whatever jobs and conversations they are about (the founder's instruction of 23 Nov 2026).
- * With no card up, the stage holds the morning brief. Narrower than 900px it is one column at a time
+ * Ben's one screen, in two views: the cards, and the pipeline of every live job (`DeskPipeline`). A
+ * job pressed on the pipeline opens its card among the cards.
+ *
+ * In the cards view, a pile of cards in the middle, one at a time; the team to the left; to the right
+ * Activity: what waits on him, what moves without him, the notes that need nothing from him and what
+ * happened lately, under tabs he can sort (HAO-269). One customer's cards fold into one stack,
+ * whatever jobs and conversations they are about (the founder's instruction of 23 Nov 2026). With no
+ * card up, the stage holds the morning brief. Narrower than 900px it is one column at a time
  * (ruling 98).
  *
  * It reads `deskExceptions` and `deskHome` and decides nothing itself: every button is an action the
@@ -12,11 +15,11 @@
  * The layout is adapted from Infinitary (src/renderer/src/features/shell and features/stage).
  * Copyright (c) 2026 Infinitary Labs, Inc. MIT License: apps/web/public/third-party-notices.txt.
  */
-import { routeOpenTo } from '@handy-os/contracts';
+import { routeOpenTo, type PipelineCard } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { spanLabel } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
 import {
@@ -29,8 +32,10 @@ import {
   type DeskCardTarget,
 } from './DeskCard';
 import { SettingsToCosign } from './DeskExceptions';
-import { activityLine, ActivityPanel, JobsPanel, TeamPanel, workingThisWeek } from './DeskRails';
-import { arrivalsOf, movingOf, orderedStacks, stackTitle } from './deskStacks';
+import type { Opens } from './activityRows';
+import { DeskPipeline } from './DeskPipeline';
+import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
+import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
@@ -42,7 +47,7 @@ const SETTINGS = 'settings';
 /** One column at a time below this width (ruling 98). */
 const NARROW = '(max-width: 899.98px)';
 
-type PanelName = 'jobs' | 'team' | 'activity';
+type PanelName = 'activity' | 'team';
 
 export function DeskOverview() {
   const now = useNow();
@@ -56,6 +61,8 @@ export function DeskOverview() {
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
 
   const narrow = useMediaQuery(NARROW);
+  const [location, go] = useLocation();
+  const pipeline = location === '/desk/pipeline';
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
@@ -63,7 +70,7 @@ export function DeskOverview() {
   const [focusToken, setFocusToken] = useState(0);
   const focus = { ref: focusRef, token: focusToken };
 
-  const stacks = queue.data ? orderedStacks(queue.data.items) : [];
+  const { cards: stacks, notes } = pileAndNotes(queue.data?.items ?? []);
   const forBen = proposals.data?.proposals.filter((proposal) => proposal.signer === 'ben') ?? [];
   const settings: PileCard | null = forBen.length
     ? {
@@ -84,11 +91,14 @@ export function DeskOverview() {
           })),
         ]
       : undefined;
-  const showing = !note && !(narrow && panel);
+  const showing = !pipeline && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
-  const talk = !note && top && !top.gone ? conversationOf(stack) : null;
+  // A note he opened keeps its place when something to decide arrives for the same customer.
+  const noteStack =
+    note?.kind === 'note' ? [...stacks, ...notes].find((one) => one.key === note.key) : undefined;
+  const talk = note ? conversationOf(noteStack) : top && !top.gone ? conversationOf(stack) : null;
   const beside = talking ? talk : null;
 
   const asked = () => {
@@ -106,7 +116,22 @@ export function DeskOverview() {
     if (key !== top?.key) setTalking(false);
     pile.show(key);
   };
-  const openJob = (jobId: string) => openNote({ kind: 'job', jobId });
+  const openRow = (opens: Opens) => {
+    if (opens.kind === 'card') openCard(opens.key);
+    else {
+      if (opens.kind === 'note') setTalking(false);
+      openNote(opens);
+    }
+  };
+  // The card that holds the job up, or else asks about it; without one, the job's or the caller's own.
+  const openFromPipeline = (pressed: PipelineCard) => {
+    const asking = stacks.find((one) => one.items.some((item) => item.id === pressed.exceptionId));
+    if (asking) openCard(asking.key);
+    else if (pressed.jobId) openNote({ kind: 'job', jobId: pressed.jobId });
+    else if (pressed.callerPartyId) openNote({ kind: 'customer', partyId: pressed.callerPartyId });
+    else return;
+    go('/desk');
+  };
 
   useEffect(() => {
     // Escape shuts what lies over the card, one thing at a time; it never puts a card aside.
@@ -127,22 +152,23 @@ export function DeskOverview() {
         ? note.partyId
         : note?.kind === 'invoices'
           ? 'invoices'
-          : note
-            ? null
-            : (top?.key ?? null);
+          : note?.kind === 'note'
+            ? note.key
+            : note
+              ? null
+              : (top?.key ?? null);
 
   const panels: Record<PanelName, () => ReactElement> = {
-    jobs: () => (
-      <JobsPanel
+    activity: () => (
+      <ActivityPanel
         queue={queue}
-        stacks={stacks}
-        home={home.data}
+        home={home}
+        cards={stacks}
+        notes={notes}
         settings={settings ? SETTINGS : null}
         open={onStage}
         now={now}
-        onCard={openCard}
-        onInvoices={() => openNote({ kind: 'invoices' })}
-        onJob={openJob}
+        onOpen={openRow}
       />
     ),
     team: () => (
@@ -152,64 +178,80 @@ export function DeskOverview() {
         onHandyman={(partyId) => openNote({ kind: 'handyman', partyId })}
       />
     ),
-    activity: () => <ActivityPanel home={home} now={now} />,
   };
 
-  const card = note ? (
-    <DeskCard
-      target={note}
-      home={home.data}
+  /** A customer's cards or notes as one card, wherever it stands. */
+  const needCard = (
+    key: string,
+    title: string,
+    on: { aside: () => void; done: () => void; words: string },
+  ) => (
+    <NeedCard
+      key={key}
+      stack={note ? noteStack : stack}
+      title={title}
       now={now}
+      canManage={canManage}
       canDecide={canDecide}
-      canEdit={canEdit}
+      refundLimitPence={queue.data?.refundLimitPence}
+      conversationOpen={!!beside}
       focus={focus}
+      onConversation={() => setTalking(!beside)}
+      onAside={() => {
+        setTalking(false);
+        on.aside();
+      }}
+      onDone={on.done}
+      doneWords={on.words}
       onOpen={openNote}
-      onClose={() => setNote(null)}
     />
-  ) : top ? (
-    <Pile
-      at={top.at}
-      count={pile.count}
-      unseen={pile.unseen.length}
-      onStep={pile.step}
-      onNew={() => openCard(pile.unseen[0]!)}
-    >
-      {top.key === SETTINGS && !top.gone ? (
-        <section aria-label="Needs you" tabIndex={-1} className="hb-card">
-          <div className="hb-card-meta">
-            <Chip kind="Decision" />
-            <span className="hb-mono">Business settings</span>
-            <AsideButton onClick={pile.putAside} />
-          </div>
-          <div className="hb-card-body">
-            <SettingsToCosign />
-          </div>
-        </section>
-      ) : (
-        <NeedCard
-          key={top.key}
-          stack={stack}
-          title={top.title}
-          now={now}
-          canManage={canManage}
-          canDecide={canDecide}
-          refundLimitPence={queue.data?.refundLimitPence}
-          conversationOpen={!!beside}
-          focus={focus}
-          onConversation={() => setTalking(!beside)}
-          onAside={() => {
-            setTalking(false);
-            pile.putAside();
-          }}
-          onDone={pile.dismiss}
-          doneWords={pile.count > 1 ? 'Next card' : 'Show the morning brief'}
-          onOpen={openNote}
-        />
-      )}
-    </Pile>
-  ) : cards ? (
-    <Brief now={now} />
-  ) : null;
+  );
+  const closeNote = () => setNote(null);
+
+  const card =
+    note?.kind === 'note' ? (
+      needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
+    ) : note ? (
+      <DeskCard
+        target={note}
+        home={home.data}
+        now={now}
+        canDecide={canDecide}
+        canEdit={canEdit}
+        focus={focus}
+        onOpen={openNote}
+        onClose={() => setNote(null)}
+      />
+    ) : top ? (
+      <Pile
+        at={top.at}
+        count={pile.count}
+        unseen={pile.unseen.length}
+        onStep={pile.step}
+        onNew={() => openCard(pile.unseen[0]!)}
+      >
+        {top.key === SETTINGS && !top.gone ? (
+          <section aria-label="Needs you" tabIndex={-1} className="hb-card">
+            <div className="hb-card-meta">
+              <Chip kind="Decision" />
+              <span className="hb-mono">Business settings</span>
+              <AsideButton onClick={pile.putAside} />
+            </div>
+            <div className="hb-card-body">
+              <SettingsToCosign />
+            </div>
+          </section>
+        ) : (
+          needCard(top.key, top.title, {
+            aside: pile.putAside,
+            done: pile.dismiss,
+            words: pile.count > 1 ? 'Next card' : 'Show the morning brief',
+          })
+        )}
+      </Pile>
+    ) : cards ? (
+      <Brief now={now} />
+    ) : null;
 
   const failures = (
     <>
@@ -223,39 +265,36 @@ export function DeskOverview() {
       {narrow && !note && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
-        {beside && <ConversationSide of={beside} canDecide={canDecide} onClose={() => setTalking(false)} />}
+        {beside && <ConversationSide of={beside} onClose={() => setTalking(false)} />}
       </div>
       {/* The place of the box where Ben will ask the desk to act. */}
       <div className="hb-foot" aria-hidden="true" />
     </div>
   );
 
-  const latest = home.data?.done[0];
   const heads: Record<PanelName, [string, string]> = {
-    jobs: [
-      'Jobs',
-      [
-        queue.data ? `${stacks.length} waiting` : null,
-        home.data ? `${movingOf(home.data).total} moving` : null,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    ],
+    activity: ['Activity', queue.data ? `${stacks.length} waiting on you` : ''],
     team: ['Team', home.data ? workingThisWeek(home.data) : ''],
-    activity: ['Activity', latest ? `${activityLine(latest)} · ${spanLabel(new Date(latest.at), now)}` : ''],
   };
+
+  if (pipeline)
+    return (
+      <div className="hs-span hb-pipeline">
+        <h1 className="hs-sr">Pipeline</h1>
+        <DeskPipeline home={home} now={now} onOpen={openFromPipeline} />
+        {/* The place of the box where Ben will ask the desk to act. */}
+        <div className="hb-foot" aria-hidden="true" />
+      </div>
+    );
 
   return (
     <div className={`hs-span hb${beside && !narrow ? ' hb-folded' : ''}`}>
       <h1 className="hs-sr">Today</h1>
       {!narrow ? (
         <>
-          <div className="hb-rail hb-left">
-            {panels.team()}
-            {panels.activity()}
-          </div>
+          <div className="hb-rail hb-left">{panels.team()}</div>
           {stage}
-          <div className="hb-rail hb-right">{panels.jobs()}</div>
+          <div className="hb-rail hb-right">{panels.activity()}</div>
         </>
       ) : panel ? (
         <div className="hb-over">

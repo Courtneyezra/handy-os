@@ -10,6 +10,7 @@
 import {
   communicationThreshold,
   createMediaDescriber,
+  gatewayCredits,
   MODEL_SETTINGS,
   modelLayer,
   prewarmModelCache,
@@ -19,6 +20,7 @@ import {
   voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
+  alarmLowCredit,
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
@@ -36,6 +38,7 @@ import {
   stagingProviders,
   stagingVoice,
   type BridgeDeps,
+  sendTenantWelcomes,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
@@ -75,6 +78,8 @@ import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waitin
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
+const TENANT_WELCOME_INTERVAL_MS = 60_000;
+const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -204,6 +209,7 @@ export function workerComposition(
         : null,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       describeMedia: describe,
+      callSummaries: modelLayer(),
       quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
     }),
@@ -299,6 +305,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       (error: unknown) => reportFailure({ about: 'desk queue' }, error),
     ),
   );
+  // A new tenant's welcome, once its template is approved and configured.
+  const tenantWelcomes = startDeskLoop(
+    () =>
+      sendTenantWelcomes(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'tenant welcomes' }, error),
+      ),
+    TENANT_WELCOME_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -348,21 +363,33 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
+  // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
+  const creditWatch = startDeskLoop(
+    () =>
+      gatewayCredits({ apiKey: config.openRouterApiKey })
+        .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
+        .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+    CREDIT_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
+    const tenantWelcomesStopped = tenantWelcomes.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
         deskStopped,
         retentionStopped,
+        tenantWelcomesStopped,
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,
+        creditWatchStopped,
         lostRetriesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))

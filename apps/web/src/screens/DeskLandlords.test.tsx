@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+/**
+ * Ben's Landlords pages. The intent is change 1 of the approved landlord plan (homes): rows show a
+ * landlord's homes, open repairs and when Ben last spoke to them, with those to ring marked; Ben adds
+ * a landlord, and a tenant who moves out is recorded. Everyone here is invented, on Ofcom's drama
+ * numbers.
+ */
+import type { LandlordView } from '@handy-os/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+const LANDLORD = '00000000-0000-4000-8000-000000000931';
+const HOME = '00000000-0000-4000-8000-000000000932';
+const TENANCY = '00000000-0000-4000-8000-000000000933';
+
+const view: LandlordView = {
+  landlordId: LANDLORD,
+  name: 'Robin Example',
+  kind: 'landlord',
+  homes: [
+    {
+      propertyId: HOME,
+      address: '14 Test Road, Beeston, NG9 2AB',
+      ownerName: null,
+      tenants: [{ tenancyId: TENANCY, name: 'Sam Example', mobile: '+447700900931', welcomedAt: null }],
+      movedOut: [],
+    },
+  ],
+  openRepairs: 2,
+  lastSpokeAt: null,
+  ring: { why: 'joined', dueAt: '2026-10-01T09:00:00.000Z', due: true },
+  mobile: '+447700900932',
+  joinedAt: '2026-10-01T09:00:00.000Z',
+  linkExpiresAt: null,
+  welcomeReady: false,
+  repairs: [],
+  notes: [],
+};
+const row = {
+  landlordId: LANDLORD,
+  name: view.name,
+  kind: view.kind,
+  homes: 1,
+  openRepairs: 2,
+  lastSpokeAt: null,
+  ring: view.ring,
+};
+const base = {
+  ...answer('me', meAs('operator')),
+  ...answer('deskLandlords', { landlords: [row] }),
+  ...answer('deskLandlord', view, { landlordId: LANDLORD }),
+};
+
+describe('the landlords', () => {
+  it('shows each one’s homes, open repairs, last call and whether to ring them now', async () => {
+    renderApp({ answers: base, at: '/desk/landlords' });
+    const list = await screen.findByRole('list', { name: 'Landlords' });
+    const entry = within(list).getByRole('link', { name: /Robin Example/ });
+    expect(entry).toHaveTextContent('Ring now: just joined');
+    expect(entry).toHaveTextContent('1 home · 2 open repairs · not spoken to yet');
+    expect(entry).toHaveAttribute('href', `/desk/landlords/${LANDLORD}`);
+  });
+
+  it('adds a landlord from the button and opens their page', async () => {
+    const { calls, path } = renderApp({
+      at: '/desk/landlords',
+      answers: {
+        ...base,
+        ...answer('deskLandlords', { landlords: [] }),
+        ...answer('deskAddLandlord', { landlordId: LANDLORD }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add landlord' }));
+    const form = screen.getByRole('form', { name: 'Add a landlord' });
+    await userEvent.type(within(form).getByLabelText('Name'), 'Robin Example');
+    await userEvent.type(within(form).getByLabelText('Mobile'), '07700 900932');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save landlord' }));
+    await waitFor(() => expect(path()).toBe(`/desk/landlords/${LANDLORD}`));
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([
+      expect.objectContaining({
+        path: '/v1/desk/landlords',
+        body: { name: 'Robin Example', mobile: '07700 900932', kind: 'landlord' },
+      }),
+    ]);
+  });
+
+  it('records a tenant moving out only on the second press, and says the welcome is still waiting', async () => {
+    const { calls } = renderApp({
+      at: `/desk/landlords/${LANDLORD}`,
+      answers: { ...base, ...answer('deskMoveOut', { ok: true }, { tenancyId: TENANCY }) },
+    });
+    const tenants = await screen.findByRole('list', { name: 'Tenants at 14 Test Road, Beeston, NG9 2AB' });
+    expect(tenants).toHaveTextContent('Sam Example');
+    expect(tenants).toHaveTextContent('Welcome not sent yet');
+    expect(screen.getByText(/Welcome messages wait until WhatsApp has approved/)).toBeInTheDocument();
+    const posted = () => calls.filter((call) => call.method === 'POST').map((call) => call.path);
+    await userEvent.click(within(tenants).getByRole('button', { name: 'Moved out' }));
+    expect(posted()).toEqual([]);
+    await userEvent.click(within(tenants).getByRole('button', { name: 'Yes, Sam Example has moved out' }));
+    await waitFor(() => expect(posted()).toEqual([`/v1/desk/tenancies/${TENANCY}/move-out`]));
+  });
+});

@@ -13,6 +13,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import type {
+  CompletionAction,
+  CompletionActionResult,
   ExceptionActionResult,
   ExceptionAssignee,
   ExceptionResolution,
@@ -21,18 +23,12 @@ import type {
 import {
   type FoundWorkPriceRequest,
   EXCEPTION_REASON,
+  isNoteItem,
   isUuid,
   partyActor,
   refundAssignee,
 } from '@handy-os/contracts';
-import {
-  enqueueJob,
-  DuplicateEventError,
-  schema,
-  withBusiness,
-  type BusinessScope,
-  type Database,
-} from '@handy-os/db';
+import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   noteRefundFailed,
   openException,
@@ -57,6 +53,7 @@ import {
   declineFoundWork,
   priceFoundWork,
   approveUnsentQuote,
+  askToPutRight,
   assignByOperator,
   closeUnsentQuote,
   decideHeldExtraWork,
@@ -67,6 +64,8 @@ import {
   noteUndeliverable,
   putBackOnFeed,
   raiseIfNothingToBook,
+  revalidateCustomerCompletion,
+  type ObjectStore,
   type ExtraWorkNotices,
 } from '@handy-os/orchestration';
 import { sendProposedReply, type GateDeps } from '@handy-os/comms';
@@ -282,6 +281,10 @@ export async function resolveDeskException(
   if (open.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   if (open.kind === 'unassigned' && resolution === 'assigned') throw new DeskActionError(400, 'bad_request');
+  // Closed by hand, the failed check would still hold the invoice with no card to say so: it ends
+  // through its own steps (`actOnCompletionCard`) or when the check passes.
+  if (open.kind === 'held' && open.reason === 'completion_validation_failed')
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && open.context.recovery) {
     const decision =
       resolution === 'confirm_opt_out' || resolution === 'decline_opt_out' ? resolution : undefined;
@@ -371,7 +374,14 @@ export async function resolveDeskException(
   }
   // Approving a held price sends it. Closed any other way, its draft would have no card to send it from.
   if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
-  if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
+  // A note asks nothing of Ben, so Got it closes it with nothing to write.
+  const { recovery, turnId } = open.context as { recovery?: unknown; turnId?: unknown };
+  if (
+    open.kind === 'held' &&
+    !note &&
+    !isNoteItem({ kind: open.kind, reason: open.reason, recovery, turnId })
+  )
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'found_work') {
     // Pricing it is its own route (`priceFoundWorkCard`): here it can only be turned down.
@@ -464,33 +474,84 @@ export async function resolveDeskException(
       throw error;
     }
   }
-  const closed = await withBusiness(db, principal, async (scope) => {
-    const resolved = await resolveException(scope, {
+  const closed = await withBusiness(db, principal, (scope) =>
+    resolveException(scope, {
       key: exceptionId,
       resolution,
       by,
       at: now,
       note,
       ...(reply ? { reply: true } : {}),
-    });
-    if (resolved && open.reason === 'completion_validation_failed' && open.jobId)
-      await enqueueJob(
-        scope,
-        {
-          type: 'invoice.present',
-          payload: { jobId: open.jobId },
-          dedupeKey: `invoice.present:completion_recheck:${open.id}`,
-        },
-        now,
-      );
-    return resolved;
-  }).catch((error: unknown) => {
+    }),
+  ).catch((error: unknown) => {
     const mapped = badRequest(error);
     if (mapped) throw mapped;
     throw error;
   });
   if (!closed) throw new DeskActionError(404, 'not_found');
   return { id: exceptionId, outcome: 'resolved' };
+}
+
+/**
+ * Ben's steps on a failed completion check. None closes the card on his word alone: asking the
+ * handyman closes it with the invoice still held, checking again closes it only if the check passes,
+ * and a refund leaves it standing and the invoice as it was.
+ */
+export async function actOnCompletionCard(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  body: CompletionAction,
+  now: Date,
+  { evidence, payments }: { evidence: ObjectStore; payments: PaymentProvider | null },
+): Promise<CompletionActionResult> {
+  const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
+  if (!open) throw new DeskActionError(404, 'not_found');
+  if (open.kind !== 'held' || open.reason !== 'completion_validation_failed' || !open.jobId)
+    throw new DeskActionError(400, 'bad_request');
+  if (open.assignee === 'founder' && !can(principal, 'business.manage'))
+    throw new DeskActionError(403, 'forbidden');
+  const jobId = open.jobId;
+  try {
+    if (body.action === 'ask_handyman') {
+      await askToPutRight(
+        db,
+        principal,
+        { jobId, ...(body.contractorPartyId ? { contractorPartyId: body.contractorPartyId } : {}) },
+        now,
+      );
+      return { outcome: 'asked' };
+    }
+    if (body.action === 'check') {
+      const checked = await revalidateCustomerCompletion(db, principal, jobId, evidence);
+      if (!checked) throw new DeskActionError(400, 'bad_request');
+      return { outcome: 'checked', failures: checked.failures };
+    }
+    if (!payments) throw new DeskActionError(503, 'payments_not_configured');
+    // Asked first, so a sum the job never received leaves no refund card holding the invoice.
+    await withBusiness(db, principal, (scope) => assertRefundable(scope, jobId, body.amountPence));
+    const raised = await raiseJobRefund(db, principal, jobId, body.amountPence, now, body.reason);
+    if (raised.assignee === 'founder' && !can(principal, 'business.manage'))
+      return { outcome: 'with_founder' };
+    const refunded = await resolveDeskException(
+      db,
+      principal,
+      raised.id,
+      'refunded',
+      now,
+      undefined,
+      null,
+      null,
+      undefined,
+      payments,
+      body.reason,
+    );
+    return { outcome: refunded.outcome === 'reassigned' ? 'with_founder' : 'refunded' };
+  } catch (error) {
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
+  }
 }
 
 /**

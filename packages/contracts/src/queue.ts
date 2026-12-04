@@ -169,6 +169,8 @@ export const QUEUE_REGISTRY = {
    */
   'call.alert': { payload: z.strictObject({ bridgeId: id, kind: z.enum(CALL_ALERT_KINDS) }) },
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
+  /** A call turn's transcript is stored: write its short summary. Dead after three tries, and the call reads without one. */
+  'call.summarise': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },
   /**
    * The customer was told their price is on its way from a handyman (`turnId` is that wait message):
    * if no quote has gone when this falls due, they get the one fixed update. Never after the quote,
@@ -253,6 +255,8 @@ export const QUEUE_REGISTRY = {
       contractorPartyId: id,
       kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
+      /** A `complaint` Ben passed on from the completion check: the customer's words are on the job. */
+      about: z.literal('completion').optional(),
     }),
   },
   /**

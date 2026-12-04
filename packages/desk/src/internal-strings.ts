@@ -136,6 +136,11 @@ type Variant<U, K> = Extract<U, { kind: K }>;
 const slotIds = (a: ApproverSlot): Handles => [a.id, a.kind === 'rules' ? a.then.id : null];
 
 export const CASE_FILE: Census<CaseFile> = {
+  homes: {
+    kind: 'minted',
+    why: 'the id of each home the person rents; its address and past repairs are values',
+    read: (homes) => homes.map((home) => home.propertyId),
+  },
   requests: {
     kind: 'minted',
     why: 'request identity, source turn and evidence ids; words are customer values',

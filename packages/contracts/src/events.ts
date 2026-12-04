@@ -8,6 +8,7 @@ import {
   REVIEW_TAGS,
 } from './agent-tools';
 import {
+  LANDLORD_KINDS,
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
   BRIDGE_STATUSES,
@@ -189,6 +190,9 @@ export const DOMAIN_TABLES = [
   'picks_alerts',
   'gap_offers',
   'inbound_receipts',
+  'landlords',
+  'landlord_notes',
+  'tenancies',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -355,6 +359,34 @@ export const EVENT_REGISTRY = {
    */
   'property.access_notes_recorded': { subject: 'properties', version: 1, payload: none },
   'property.created': { subject: 'properties', version: 1, payload: none },
+  /** A home already held was recorded as a landlord's: its owner or manager is named on the row. */
+  'property.landlord_recorded': { subject: 'properties', version: 1, payload: none },
+  'landlord.added': {
+    subject: 'landlords',
+    version: 1,
+    payload: z.strictObject({ partyId: id, kind: z.enum(LANDLORD_KINDS) }),
+  },
+  /** A new link to the landlord's own form; the one before it no longer opens. */
+  'landlord.link_issued': { subject: 'landlords', version: 1, payload: none },
+  'landlord.link_revoked': { subject: 'landlords', version: 1, payload: none },
+  /** Ben's note on a landlord, and whether it records that he spoke to them. */
+  'landlord.noted': {
+    subject: 'landlord_notes',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, spoke: z.boolean() }),
+  },
+  'tenancy.started': {
+    subject: 'tenancies',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, propertyId: id, tenantPartyId: id }),
+  },
+  'tenancy.ended': {
+    subject: 'tenancies',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, tenantPartyId: id }),
+  },
+  /** The welcome message for the tenancy was taken by the provider. */
+  'tenancy.welcomed': { subject: 'tenancies', version: 1, payload: none },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {
     subject: 'jobs',
@@ -1218,6 +1250,12 @@ export const EVENT_REGISTRY = {
     subject: 'turns',
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
+  },
+  /** A call turn got its summary. The words stay on the turn; the cost of writing them is here. */
+  'turn.call_summarised': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ model: z.string().min(1).max(80), costPence: z.number().min(0).nullable() }),
   },
   /** A customer's voice notes on the turn, transcribed at intake: their words are now the turn's (ruling 206). */
   'turn.voice_note_transcribed': {
@@ -2144,6 +2182,9 @@ export const EVENT_REGISTRY = {
   /** A quote version's prose went under erasure; every amount, line and status stays. */
   'quote.version_redacted': { subject: 'quote_versions', version: 1, payload: redaction },
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
+  /** The name a tenant was added under was removed under erasure. */
+  'tenancy.redacted': { subject: 'tenancies', version: 1, payload: redaction },
+  'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },

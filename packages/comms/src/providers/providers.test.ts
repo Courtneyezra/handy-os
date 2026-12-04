@@ -326,6 +326,52 @@ describe('the Deepgram transcriber', () => {
     expect(transcriptFromDeepgram({ results: { channels: [] } })).toBeNull();
   });
 
+  // Intent (HAO-269 change 6): a two-person call keeps its order. Deepgram reads each leg of the
+  // recording as one channel, with every word timed on the recording's one clock.
+  it('keeps a two-person call in the order it was spoken', () => {
+    const leg = (...said: Array<[start: number, text: string]>) => ({
+      alternatives: [
+        {
+          transcript: said.map(([, text]) => text).join(' '),
+          words: said.flatMap(([from, text]) =>
+            text.split(' ').map((word, i) => ({
+              word: word.toLowerCase().replace(/[^a-z]/g, ''),
+              punctuated_word: word,
+              start: from + i * 0.3,
+              end: from + i * 0.3 + 0.25,
+            })),
+          ),
+        },
+      ],
+    });
+    expect(
+      transcriptFromDeepgram(
+        {
+          results: {
+            channels: [
+              leg([5, 'This week, if you can.'], [14, 'Yes, I will do it now']),
+              // Ben pauses mid-thought with no full stop, and the customer's answer lands in the gap.
+              leg(
+                [0, 'Hello, it is Ben. When would suit you?'],
+                [9, 'Could you send me a photo'],
+                [18, 'Thanks'],
+              ),
+            ],
+          },
+        },
+        ['Customer', 'Ben'],
+      ),
+    ).toBe(
+      [
+        '[Ben]: Hello, it is Ben. When would suit you?',
+        '[Customer]: This week, if you can.',
+        '[Ben]: Could you send me a photo',
+        '[Customer]: Yes, I will do it now',
+        '[Ben]: Thanks',
+      ].join('\n'),
+    );
+  });
+
   it('sends the recording and uses the call’s own speaker labels', async () => {
     const { fetch, calls } = stubFetch(() =>
       json(200, { results: { channels: [{ alternatives: [{ transcript: 'Hello' }] }] } }),

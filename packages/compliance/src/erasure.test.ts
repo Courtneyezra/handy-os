@@ -130,6 +130,13 @@ describe('erasing a customer', () => {
     expect(party).toMatchObject({ display_name: ERASED_NAME });
     expect(party?.erased_at).not.toBeNull();
 
+    // Intent (HAO-269 change 6): erasing a customer removes the summary of their call.
+    const [call] = await t.admin<{ body: string; call_summary: string | null }>(
+      'select body, call_summary from turns where id = $1',
+      [history.callTurnId],
+    );
+    expect(call).toEqual({ body: '', call_summary: null });
+
     // Their photo, recording and transcript are gone from the store; the invoice PDF is kept.
     expect(files.kept.has(history.documents.photo.storageKey)).toBe(false);
     expect(files.kept.has(history.documents.recording.storageKey)).toBe(false);

@@ -150,7 +150,9 @@ export {
   type TravelTimeProvider,
 } from './travel';
 export {
+  askToPutRight,
   completionBackstop,
+  wordsToPutRight,
   confirmCustomerCompletion,
   revalidateCustomerCompletion,
 } from './customer-completion';

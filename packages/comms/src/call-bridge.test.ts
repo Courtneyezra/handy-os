@@ -880,6 +880,12 @@ describe('a handyman calling the customer', () => {
       )
     ).filter((document) => !objects.has(document.storage_key));
     expect(unwritten).toEqual([]);
+    // Intent (HAO-269 change 6): storing the words asks for their summary, once for each call.
+    expect(
+      await t.admin(`select type from queue.jobs where payload->>'turnId' = $1 and type = 'call.summarise'`, [
+        turn!.id,
+      ]),
+    ).toHaveLength(1);
     const [closed] = await t.admin<{ open: number; reconciled: number }>(
       `select count(*) filter (where e.resolved_at is null)::int as open,
               count(*) filter (where e.resolution = 'reconciled')::int as reconciled

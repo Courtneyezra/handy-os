@@ -53,6 +53,12 @@ its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
+## Summarising a call
+
+`src/call-summary.ts` (`summariseCallTranscript`) writes the one or two sentences the desk shows in
+place of a transcript, on the router model. The transcript is untrusted data, and nothing acts on the
+summary. The [worker](../../apps/worker/README.md#call-summaries) owns when it runs.
+
 ## Reading call replies
 
 `src/call-reply.ts` owns the shared reading for ordinary offers, direct requests and emergencies;

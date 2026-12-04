@@ -4,6 +4,7 @@
  * passing one writes, and which jobs carry the keep-an-eye badge (ruling 251). An embedded
  * Postgres; no model is called.
  */
+import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
@@ -16,7 +17,13 @@ import {
 } from '@handy-os/db/testing';
 import { createCaseFile, listOpenExceptions } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { PermissionDeniedError } from '@handy-os/identity';
+import {
+  addHome,
+  addLandlord,
+  endTenancy,
+  partyForTypedPhone,
+  PermissionDeniedError,
+} from '@handy-os/identity';
 import {
   approveForPicks,
   draftAgentQuote,
@@ -330,6 +337,53 @@ describe('a big or complex price is held', () => {
     ]);
     await releaseHeldPrice(t.db, business, { versionId: redraft.versionId, byPartyId: ben() });
     expect(await linksQueued(jobId)).toEqual([redraft.versionId]);
+  });
+});
+
+// Change 1 of the approved landlord plan (homes): tenants never pay, so no price reaches one unchecked.
+describe('a tenant’s home', () => {
+  async function newTenant(): Promise<{ customer: string; endIt: () => Promise<void> }> {
+    const writing = { by: TEST, createdFrom: 'staff' as const };
+    const tenant = { name: 'Sam Example', phone: '+447700900911' };
+    return inBusiness(async (scope) => {
+      const { landlordId } = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: '+447700900912',
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        ...writing,
+        landlordId,
+        address: '3 Test Road, Beeston, NG9 2AB',
+        tenants: [tenant],
+      });
+      const { partyId } = await partyForTypedPhone(scope, { ...writing, ...tenant });
+      const [tenancy] = await scope.tx
+        .select({ id: schema.tenancies.id })
+        .from(schema.tenancies)
+        .where(
+          and(eq(schema.tenancies.businessId, scope.businessId), eq(schema.tenancies.tenantPartyId, partyId)),
+        );
+      return {
+        customer: partyId,
+        endIt: () => inBusiness((s) => endTenancy(s, { tenancyId: tenancy!.id, by: TEST })).then(() => {}),
+      };
+    });
+  }
+
+  it('holds even a small price from a tenant, and sells to them once they have moved out', async () => {
+    const tenant = await newTenant();
+    const jobId = await newJob({ customer: tenant.customer });
+    const { versionId } = await draft(jobId, SMALL);
+    expect(await versionOf(versionId)).toMatchObject({ status: 'draft', approvedBy: null });
+    expect(reviewOf((await versionOf(versionId)).pricing)?.reasons).toEqual(['tenant_home']);
+    expect(await linksQueued(jobId)).toEqual([]);
+
+    await tenant.endIt();
+    const later = await newJob({ customer: tenant.customer });
+    const sold = await draft(later, SMALL);
+    expect(await versionOf(sold.versionId)).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });
   });
 });
 

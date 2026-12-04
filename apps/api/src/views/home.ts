@@ -6,7 +6,10 @@
  * and queue items that need him. Beside it are the quotes that have gone quiet (`quote_quiet`),
  * watched for him with nothing to decide. The same read carries the team board (each handyman's
  * Monday to Friday, the customer price booked this week, and his live customers, with the jobs nobody
- * holds apart) and what the system did on its own, which sit one tap away.
+ * holds apart) and what happened lately: what the system did on its own, the enquiries, the
+ * customers' messages and calls, and the handymen's visits.
+ *
+ * The Pipeline tab's cards (`./pipeline.ts`) are in the same answer.
  *
  * It decides nothing and sends nothing. Every proposal is a fixed rule over the rows, never a model:
  *
@@ -16,7 +19,8 @@
  *                 `HOME_NUDGE_AFTER_MINUTES`, the same test his Messages tab makes
  *
  * The queue is `exceptionsQueue` (./desk.ts), the same list the Needs me tab reads; a watch
- * (`WATCH_HOLD_REASONS`, or a quiet quote) marks a row amber and never counts as needing him. A day
+ * (`WATCH_HOLD_REASONS`, or a quiet quote) marks a row amber and never counts as needing him, and a
+ * note (`isNoteItem`) neither marks nor counts. A day
  * off is read through the one resolver (`capacityOverDays`). What leaves here about a customer is a
  * job's title and its postcode district: no name, no number, no door.
  */
@@ -25,6 +29,7 @@ import {
   FLOW_STAGES,
   HOME_DONE_LIMIT,
   HOME_NUDGE_AFTER_MINUTES,
+  isNoteItem,
   isUuid,
   isWatchItem,
   QUOTE_QUIET_WATCH_DAYS,
@@ -33,6 +38,7 @@ import {
   type HomeFlowJob,
   type HomeFlowSegment,
   type HomeTurn,
+  type DiarySlot,
   type ExceptionItem,
   type HomeCustomer,
   type HomeDay,
@@ -55,10 +61,11 @@ import {
   unbookedQuotesSent,
 } from '@handy-os/quoting';
 import { capacityOverDays, heldExtraVisits } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, max, ne, notInArray, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
+import { BOOKED_STAGES, pipelineOf, reasonOf } from './pipeline';
 
 const {
   assignments,
@@ -70,13 +77,14 @@ const {
   jobs,
   objectives,
   offers,
+  payments,
   properties,
   quoteVersions,
   quotes,
   turns,
 } = schema;
 
-/** How far back "done for you" reads. */
+/** How far back the latest list reads. */
 const DONE_DAYS = 7;
 const DISTRICT = /^[A-Z]{1,2}\d[A-Z\d]?$/;
 /** The bases a day is closed on because he does not work it, rather than because it is full or past. */
@@ -110,9 +118,6 @@ const districtOf = (postcode: string | null): string | null => {
   return district && DISTRICT.test(district) ? district : null;
 };
 
-const reasonOf = (item: ExceptionItem): string | null =>
-  'reason' in item && typeof item.reason === 'string' ? item.reason : null;
-
 /** The UK day, its midnight, and Monday to Friday of its week. */
 function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
   const today = londonDate(now);
@@ -135,8 +140,11 @@ interface LiveJob {
   stage: JobStage;
   progress: ProgressStep | null;
   createdAt: Date;
+  customerPartyId: string;
   lead: { partyId: string; assignedAt: Date } | null;
   bookedDay: string | null;
+  /** The half of that day, when it is the confirmed booking's first. */
+  bookedSlot: DiarySlot | null;
   /** Every day its confirmed booking and its later visits for extra work take. */
   bookedDays: string[];
 }
@@ -166,6 +174,7 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
       stage: jobs.stage,
       progress: jobs.progressStep,
       createdAt: jobs.createdAt,
+      customerPartyId: jobs.customerPartyId,
     })
     .from(jobs)
     .innerJoin(
@@ -199,7 +208,7 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
     );
   const leadOf = new Map(leads.map((row) => [row.jobId, row]));
   const places = await scope.tx
-    .select({ jobId: bookings.jobId, firstDay: bookings.firstDay, days: bookings.days })
+    .select({ jobId: bookings.jobId, firstDay: bookings.firstDay, days: bookings.days, slot: bookings.slot })
     .from(bookings)
     .where(
       and(
@@ -213,6 +222,12 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
   const later = await heldExtraVisits(scope);
   return rows.map((row) => {
     const lead = leadOf.get(row.jobId);
+    const place = placeOf.get(row.jobId);
+    const on = bookedOn(
+      place,
+      later.filter((visit) => visit.jobId === row.jobId),
+      today,
+    );
     return {
       jobId: row.jobId,
       title: row.title,
@@ -220,12 +235,10 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
       stage: row.stage,
       progress: row.progress,
       createdAt: row.createdAt,
+      customerPartyId: row.customerPartyId,
       lead: lead ? { partyId: lead.partyId, assignedAt: lead.assignedAt } : null,
-      ...bookedOn(
-        placeOf.get(row.jobId),
-        later.filter((visit) => visit.jobId === row.jobId),
-        today,
-      ),
+      ...on,
+      bookedSlot: place && on.bookedDay === place.firstDay ? (place.slot as DiarySlot) : null,
     };
   });
 }
@@ -393,20 +406,59 @@ const DONE_KIND: Record<(typeof DONE_TYPES)[number], HomeDoneKind> = {
   'turn.recorded': 'chased',
 };
 
-/** What the system did on its own in the last week, newest first: events no person's actor wrote. */
-async function doneForYou(
-  scope: BusinessScope,
-  now: Date,
-  names: ReadonlyMap<string, string>,
-): Promise<HomeDone[]> {
+const STEP_KIND: Record<ProgressStep, HomeDoneKind> = {
+  on_my_way: 'set_off',
+  arrived: 'arrived',
+  complete: 'finished',
+};
+
+/** One thing that happened, before the job it is about is read. */
+interface Happening {
+  id: string;
+  seq: number;
+  at: Date;
+  kind: HomeDoneKind;
+  jobId: string | null;
+  /** Set on a customer's message or call. */
+  customerPartyId: string | null;
+  handymanPartyId: string | null;
+}
+
+/** One source of the latest list. `from` is its oldest row's place when its limit cut it short. */
+interface Source {
+  happenings: Happening[];
+  from: number | null;
+}
+
+const cutAt = (rows: readonly { seq: number }[], limit: number): number | null =>
+  rows.length === limit ? rows.at(-1)!.seq : null;
+
+const field = (payload: unknown, key: string): string | null => {
+  const value = (payload as Record<string, unknown> | null)?.[key];
+  return typeof value === 'string' && isUuid(value) ? value : null;
+};
+
+/** The days of the event record the latest list reads. */
+const inWindow = (scope: BusinessScope, now: Date) =>
+  and(
+    eq(events.businessId, scope.businessId),
+    gte(events.occurredAt, new Date(now.getTime() - DONE_DAYS * 86_400_000)),
+    lt(events.occurredAt, new Date(now.getTime() + 1)),
+  );
+
+/** What the system did on its own: events no person's actor wrote. */
+async function doneForYou(scope: BusinessScope, now: Date): Promise<Source> {
   // Chosen before the limit: otherwise the desk's many other messages fill it and the list is empty.
   const chases = and(
     sql`${events.payload}->>'direction' = 'outbound'`,
     inArray(sql<string>`${events.payload}->>'sender'`, [...CHASE_SENDERS]),
   );
+  // Some rows name no job and are dropped below, so more are read than are shown.
+  const limit = HOME_DONE_LIMIT * 4;
   const kept = await scope.tx
     .select({
       id: events.id,
+      seq: events.seq,
       type: events.type,
       subject: events.subjectTable,
       subjectId: events.subjectId,
@@ -417,22 +469,16 @@ async function doneForYou(
     .from(events)
     .where(
       and(
-        eq(events.businessId, scope.businessId),
+        inWindow(scope, now),
         inArray(events.type, [...DONE_TYPES]),
         or(ne(events.type, 'turn.recorded'), chases),
         or(sql`${events.actor} like 'agent:%'`, sql`${events.actor} like 'system:%'`),
-        gte(events.occurredAt, new Date(now.getTime() - DONE_DAYS * 86_400_000)),
-        lt(events.occurredAt, new Date(now.getTime() + 1)),
       ),
     )
     .orderBy(desc(events.seq))
-    .limit(HOME_DONE_LIMIT * 4);
+    .limit(limit);
 
   // The job each is about: on the event, in its payload, or through the row it names.
-  const field = (payload: unknown, key: string): string | null => {
-    const value = (payload as Record<string, unknown> | null)?.[key];
-    return typeof value === 'string' && isUuid(value) ? value : null;
-  };
   const direct = (row: (typeof kept)[number]) =>
     row.jobId ?? (row.subject === 'jobs' ? row.subjectId : null) ?? field(row.payload, 'jobId');
   const lookups = async <T extends string>(
@@ -491,32 +537,309 @@ async function doneForYou(
             ? viaTurn.get(row.subjectId)
             : null) ??
     null;
-  const placed = kept.flatMap((row) => {
-    const jobId = jobOf(row);
-    return jobId && isUuid(jobId) ? [{ row, jobId }] : [];
-  });
+  return {
+    from: cutAt(kept, limit),
+    happenings: kept.flatMap((row): Happening[] => {
+      const jobId = jobOf(row);
+      return jobId && isUuid(jobId)
+        ? [
+            {
+              id: row.id,
+              seq: row.seq,
+              at: row.at,
+              kind: DONE_KIND[row.type as (typeof DONE_TYPES)[number]],
+              jobId,
+              customerPartyId: null,
+              handymanPartyId: field(row.payload, 'contractorPartyId'),
+            },
+          ]
+        : [];
+    }),
+  };
+}
+
+/** New enquiries, and the handymen setting off, arriving and finishing. */
+async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      type: events.type,
+      actor: events.actor,
+      subjectId: events.subjectId,
+      at: events.occurredAt,
+      payload: events.payload,
+    })
+    .from(events)
+    .where(
+      and(
+        inWindow(scope, now),
+        or(
+          and(eq(events.type, 'job.created'), sql`${events.payload}->>'stage' = 'enquiry'`),
+          eq(events.type, 'job.progress_reported'),
+        ),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => {
+      const step = row.type === 'job.progress_reported' ? (row.payload as { step: ProgressStep }).step : null;
+      const by = step && row.actor.startsWith('party:') ? row.actor.slice('party:'.length) : null;
+      return {
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        kind: step ? STEP_KIND[step] : 'enquiry',
+        jobId: row.subjectId,
+        customerPartyId: null,
+        handymanPartyId: by,
+      };
+    }),
+  };
+}
+
+/**
+ * The customers' messages and calls. Those in a row on one conversation, with nothing sent between,
+ * are one item at the newest, merged before the limit so one burst cannot fill the list.
+ *
+ * The events are ranked on their own and only the rows kept are looked up: joined into the ranking, a
+ * planner short of statistics read every turn again for each event.
+ */
+async function customersWriting(
+  scope: BusinessScope,
+  now: Date,
+  handymen: readonly string[],
+): Promise<Source> {
+  const theirs = handymen.length
+    ? await scope.tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(eq(conversations.businessId, scope.businessId), inArray(conversations.partyId, [...handymen])),
+        )
+    : [];
+  const kind = sql`case
+    when ${events.payload}->>'direction' <> 'inbound' then 'sent'
+    when ${events.payload}->>'channel' = 'call' then 'customer_called'
+    else 'customer_wrote' end`;
+  const conversation = sql<string>`${events.payload}->>'conversationId'`;
+  const runs = scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      turnId: events.subjectId,
+      kind: sql<'customer_wrote' | 'customer_called' | 'sent'>`${kind}`.as('kind'),
+      following: sql<
+        string | null
+      >`lead(${kind}) over (partition by ${conversation} order by ${events.seq})`.as('following'),
+    })
+    .from(events)
+    .where(
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'turn.recorded'),
+        theirs.length
+          ? notInArray(
+              conversation,
+              theirs.map((row) => row.id),
+            )
+          : undefined,
+      ),
+    )
+    .as('runs');
+  const rows = await scope.tx
+    .select()
+    .from(runs)
+    .where(and(ne(runs.kind, 'sent'), sql`${runs.following} is distinct from ${runs.kind}`))
+    .orderBy(desc(runs.seq))
+    .limit(HOME_DONE_LIMIT);
+  const kept = rows.length
+    ? await scope.tx
+        .select({ id: turns.id, jobId: turns.jobId, conversationId: turns.conversationId })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            inArray(
+              turns.id,
+              rows.map((row) => row.turnId),
+            ),
+          ),
+        )
+    : [];
+  const about = kept.length
+    ? await scope.tx
+        .select({ id: conversations.id, jobId: conversations.jobId, partyId: conversations.partyId })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.businessId, scope.businessId),
+            inArray(conversations.id, [...new Set(kept.map((turn) => turn.conversationId))]),
+          ),
+        )
+    : [];
+  const turnOfId = new Map(kept.map((turn) => [turn.id, turn]));
+  const conversationOfId = new Map(about.map((row) => [row.id, row]));
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => {
+      const turn = turnOfId.get(row.turnId)!;
+      const on = conversationOfId.get(turn.conversationId)!;
+      return {
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        kind: row.kind as HomeDoneKind,
+        jobId: turn.jobId ?? on.jobId,
+        customerPartyId: on.partyId,
+        handymanPartyId: null,
+      };
+    }),
+  };
+}
+
+/**
+ * What happened in the last week, newest first, and how far back the answer goes when the limit cut
+ * it short. A source that was cut says nothing about what is older than its oldest row, so nothing
+ * older is shown from any other.
+ */
+async function latestOf(
+  scope: BusinessScope,
+  now: Date,
+  names: ReadonlyMap<string, string>,
+): Promise<{ done: HomeDone[]; doneSince: string | null }> {
+  const sources = [
+    await doneForYou(scope, now),
+    await jobSteps(scope, now),
+    await customersWriting(scope, now, [...names.keys()]),
+  ];
+  const cuts = sources.flatMap((source) => (source.from === null ? [] : [source.from]));
+  const floor = cuts.length ? Math.max(...cuts) : null;
+  const whole = sources
+    .flatMap((source) => source.happenings)
+    .filter((one) => floor === null || one.seq >= floor);
   const facts = await jobFacts(
     scope,
-    placed.map((item) => item.jobId),
+    whole.flatMap((one) => (one.jobId ? [one.jobId] : [])),
   );
-  return placed
-    .flatMap(({ row, jobId }): HomeDone[] => {
-      const job = facts.get(jobId);
-      if (!job) return [];
-      const handyman = field(row.payload, 'contractorPartyId');
-      return [
-        {
-          id: row.id,
-          at: row.at.toISOString(),
-          kind: DONE_KIND[row.type as (typeof DONE_TYPES)[number]],
-          jobId,
-          title: job.title,
-          district: job.district,
-          handymanName: handyman ? (names.get(handyman) ?? null) : null,
-        },
-      ];
-    })
-    .slice(0, HOME_DONE_LIMIT);
+  const placed = whole
+    .filter((one) => !one.jobId || facts.has(one.jobId))
+    .sort((a, b) => b.at.getTime() - a.at.getTime() || b.seq - a.seq);
+  const shown = placed.slice(0, HOME_DONE_LIMIT);
+  return {
+    done: shown.map((one): HomeDone => {
+      const job = one.jobId ? facts.get(one.jobId)! : null;
+      return {
+        id: one.id,
+        at: one.at.toISOString(),
+        kind: one.kind,
+        jobId: one.jobId,
+        ...(!one.jobId && one.customerPartyId ? { customerPartyId: one.customerPartyId } : {}),
+        title: job?.title ?? 'No job yet',
+        district: job?.district ?? null,
+        handymanName: one.handymanPartyId ? (names.get(one.handymanPartyId) ?? null) : null,
+      };
+    }),
+    doneSince:
+      floor !== null || placed.length > shown.length ? (shown.at(-1)?.at.toISOString() ?? null) : null,
+  };
+}
+
+interface Talk {
+  lastOut: Date | null;
+  /** When the customer's first word since `lastOut` came. */
+  unanswered: Date | null;
+}
+
+/**
+ * What each job and its own customer last said to each other: a handyman's thread on the job says
+ * nothing about her, and a call out or an unsent message answers nothing she wrote. Folded here from
+ * two single-table reads, because as one join a planner short of statistics read every turn again for
+ * each job.
+ */
+async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<Map<string, Talk>> {
+  const theirs = await scope.tx
+    .select({ id: conversations.id, jobId: conversations.jobId, partyId: conversations.partyId })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.businessId, scope.businessId),
+        inArray(conversations.partyId, [...new Set(live.map((job) => job.customerPartyId))]),
+      ),
+    );
+  const said = theirs.length
+    ? await scope.tx
+        .select({
+          conversationId: turns.conversationId,
+          jobId: turns.jobId,
+          direction: turns.direction,
+          channel: turns.channel,
+          status: turns.status,
+          at: turns.occurredAt,
+        })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            inArray(
+              turns.conversationId,
+              theirs.map((row) => row.id),
+            ),
+          ),
+        )
+        .orderBy(asc(turns.occurredAt))
+    : [];
+  const conversationOfId = new Map(theirs.map((row) => [row.id, row]));
+  const customerOf = new Map(live.map((job) => [job.jobId, job.customerPartyId]));
+  const talk = new Map<string, Talk>();
+  for (const turn of said) {
+    const on = conversationOfId.get(turn.conversationId)!;
+    const jobId = turn.jobId ?? on.jobId;
+    if (!jobId || customerOf.get(jobId) !== on.partyId) continue;
+    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null };
+    talk.set(jobId, so);
+    if (turn.direction === 'inbound') {
+      if (!so.unanswered && (!so.lastOut || turn.at > so.lastOut)) so.unanswered = turn.at;
+    } else if (turn.channel !== 'call' && turn.status !== 'pending' && turn.status !== 'failed') {
+      so.lastOut = turn.at;
+      so.unanswered = null;
+    }
+  }
+  return talk;
+}
+
+/** What each live job's record says about waiting, each read once for all of them. */
+async function jobClocks(
+  scope: BusinessScope,
+  live: readonly LiveJob[],
+  now: Date,
+): Promise<{ lastAt: Map<string, Date>; talk: Map<string, Talk>; paid: Set<string> }> {
+  if (!live.length) return { lastAt: new Map(), talk: new Map(), paid: new Set() };
+  const ids = live.map((job) => job.jobId);
+  const newest = await scope.tx
+    .select({ jobId: events.jobId, at: max(events.occurredAt) })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.jobId, ids),
+        lt(events.occurredAt, new Date(now.getTime() + 1)),
+      ),
+    )
+    .groupBy(events.jobId);
+  const talk = await jobTalk(scope, live);
+  const taken = await scope.tx
+    .selectDistinct({ jobId: payments.jobId })
+    .from(payments)
+    .where(and(eq(payments.businessId, scope.businessId), inArray(payments.jobId, ids)));
+  return {
+    lastAt: new Map(newest.flatMap((row) => (row.jobId && row.at ? [[row.jobId, row.at]] : []))),
+    talk,
+    paid: new Set(taken.map((row) => row.jobId)),
+  };
 }
 
 const flagRank = (flag: HomeFlag | null) => (flag?.tone === 'red' ? 0 : flag?.tone === 'amber' ? 1 : 2);
@@ -527,9 +850,6 @@ const byFlagThenDay = (a: HomeCustomer, b: HomeCustomer) =>
   (a.bookedDay ?? '9999').localeCompare(b.bookedDay ?? '9999') ||
   a.title.localeCompare(b.title) ||
   a.jobId.localeCompare(b.jobId);
-
-/** The stages a job is out on its booked visit in, or waiting for it. */
-const BOOKED_STAGES: ReadonlySet<JobStage> = new Set(['scheduled', 'in_progress', 'verifying']);
 
 /** How far each live job's quote has got: none yet, drafted and not sent, or sent to the customer. */
 async function quoteStates(
@@ -561,14 +881,14 @@ function stageOf(
   return job.stage === 'enquiry' ? 'new' : 'chatting';
 }
 
-/** Whose move it is: Ben's when it is stuck, else the stage says. */
-function turnOf(stage: FlowStage, stuck: boolean, held: boolean, offered: boolean): HomeTurn {
+/** Whose move it is: Ben's when it is stuck, else the stage says. `asked`: the desk wrote last. */
+function turnOf(stage: FlowStage, stuck: boolean, held: boolean, offered: boolean, asked: boolean): HomeTurn {
   if (stuck) return 'you';
   switch (stage) {
     case 'new':
       return 'desk';
     case 'chatting':
-      return held ? 'handyman' : 'desk';
+      return held ? 'handyman' : asked ? 'customer' : 'desk';
     case 'quote':
       return held || offered ? 'handyman' : 'desk';
     case 'sent':
@@ -630,8 +950,9 @@ export async function deskHome(
   };
 
   // The queue, split: watches, the offers that ran out (a one-tap yes), and the rest (his judgement).
+  // A note is none of these: it asks nothing of him.
   const watches = queue.items.filter((item) => isWatchItem({ kind: item.kind, reason: reasonOf(item) }));
-  const decided = queue.items.filter((item) => !watches.includes(item));
+  const decided = queue.items.filter((item) => !watches.includes(item) && !isNoteItem(item));
   const ranOut = decided.filter(
     (item): item is Extract<ExceptionItem, { kind: 'unassigned' }> =>
       item.kind === 'unassigned' && item.assignee === 'desk' && item.job !== null,
@@ -786,19 +1107,35 @@ export async function deskHome(
         ).map((row) => row.jobId),
       )
     : new Set<string>();
+  const clocks = await jobClocks(scope, live, now);
   const flow: HomeFlowSegment[] = FLOW_STAGES.map((stage) => ({ stage, count: 0, stuck: 0, jobs: [] }));
   for (const job of live) {
     const stage = stageOf(job, quotesOf.get(job.jobId), week);
     if (!stage) continue;
     const stuck = stuckJobs.has(job.jobId);
     const holder = job.lead ? (names.get(job.lead.partyId) ?? null) : null;
+    const talk = clocks.talk.get(job.jobId);
+    const asked = !!talk?.lastOut && !talk.unanswered;
+    const turn = turnOf(stage, stuck, holder !== null, openOffers.has(job.jobId), asked);
+    const since =
+      stage === 'booked'
+        ? null
+        : turn === 'customer'
+          ? (talk?.lastOut ?? job.createdAt)
+          : stage === 'quote'
+            ? (job.lead?.assignedAt ?? job.createdAt)
+            : (talk?.unanswered ?? job.lead?.assignedAt ?? job.createdAt);
+    const lastAt = clocks.lastAt.get(job.jobId);
     const row: HomeFlowJob = {
       jobId: job.jobId,
       title: job.title,
       district: job.district,
       holder,
-      turn: turnOf(stage, stuck, holder !== null, openOffers.has(job.jobId)),
+      turn,
       stuck,
+      ...(since ? { waitingSince: since.toISOString() } : {}),
+      ...(lastAt ? { lastAt: lastAt.toISOString() } : {}),
+      paid: clocks.paid.has(job.jobId),
     };
     const segment = flow[FLOW_STAGES.indexOf(stage)]!;
     segment.count += 1;
@@ -830,6 +1167,13 @@ export async function deskHome(
     day,
     week,
     flow,
+    pipeline: await pipelineOf(scope, now, {
+      live,
+      quotes: quotesOf,
+      cards: decided,
+      names,
+      weekEnd: week.at(-1)!,
+    }),
     numbers: {
       needsYou,
       enquiriesToday,
@@ -839,7 +1183,7 @@ export async function deskHome(
     proposals,
     judgement,
     quietQuotes,
-    done: await doneForYou(scope, now, names),
+    ...(await latestOf(scope, now, names)),
     team,
     unheld,
   };

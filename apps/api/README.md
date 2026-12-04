@@ -118,6 +118,17 @@ of the agreed charge through later versions. The API records answers in the chec
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
 
+## Landlords, homes and tenants
+
+Ben's routes (`LANDLORD_ROUTES` in `@handy-os/contracts`; reads need `desk.view_all`, changes
+`landlords.manage`) and the landlord's own form (`/public/v1/landlord/:token`, `src/landlord-form.ts`)
+write through the one set of functions in `@handy-os/identity` (`src/homes.ts`). A phone number that is
+already on record is that person. A home another landlord holds is refused, and a home a Handy enquiry
+already made is claimed, never copied. The form's token is the only credential: a new link replaces the
+last, it runs out after 30 days, and it reads back a tenant's number by its last three digits only.
+Whoever holds a live link can add homes and tenants, and each new tenant is welcomed. Staging takes only
+its allowlisted numbers. Proved by `src/landlords.test.ts`.
+
 ## Ben's home read
 
 `GET /v1/desk/home` (`src/views/home.ts`) is Ben's home, for `approvals.decide`. The home is one

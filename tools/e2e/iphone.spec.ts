@@ -742,8 +742,8 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   // One column at a time (ruling 98): each panel opens from its header above the card.
-  await page.getByRole('button', { name: /^Jobs/ }).tap();
-  await expect(page.getByRole('region', { name: 'Jobs' })).toBeVisible();
+  await page.getByRole('button', { name: /^Activity/ }).tap();
+  await expect(page.getByRole('region', { name: 'Activity', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back to cards' }).tap();
   await page.getByRole('button', { name: /^Team/ }).tap();
   await expect(page.getByRole('region', { name: 'Team this week' })).toBeVisible();
@@ -753,6 +753,57 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();
   await shot(page, info, 'founder-week');
+});
+
+// The approved plan for the Pipeline tab: a Board or a Flow of the same jobs, the last one
+// remembered, a pressed job opening its card, and all of it fitting a phone.
+test('Ben reads the pipeline as a board and a flow on his phone and opens a job from it', async ({
+  page,
+}, info) => {
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const views = page.getByRole('navigation', { name: 'Desk views' });
+  await views.getByRole('link', { name: 'Pipeline' }).tap();
+  await expect(page).toHaveURL('/desk/pipeline');
+  const fits = async () => {
+    expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    for (const control of [
+      views.getByRole('link', { name: 'Cards' }),
+      views.getByRole('link', { name: 'Pipeline' }),
+      page.getByRole('button', { name: 'Sign out' }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+  };
+  const board = page.locator('.dpl-board');
+  await expect(board.locator('.dpl-title').first()).toBeVisible();
+  await expect(board.getByRole('heading', { level: 2 }).first()).toContainText('On hold');
+  const onBoard = (await board.locator('.dpl-title').allTextContents()).sort();
+  await fits();
+  await shot(page, info, 'ben-pipeline-board');
+  const design = page.getByRole('group', { name: 'Design' });
+  await design.getByRole('button', { name: 'Flow' }).tap();
+  const circles = page.getByRole('list', { name: 'Places' }).getByRole('button');
+  await expect(circles).toHaveCount(8);
+  const inFlow: string[] = [];
+  for (const circle of await circles.all()) {
+    await circle.tap();
+    await expect(circle).toHaveAttribute('aria-pressed', 'true');
+    const listed = page.locator('.dpl-listed .dpl-title');
+    await expect(listed).toHaveCount(Number(await circle.locator('.dpl-count').textContent()));
+    inFlow.push(...(await listed.allTextContents()));
+  }
+  expect(inFlow.sort()).toEqual(onBoard);
+  await fits();
+  await shot(page, info, 'ben-pipeline-flow');
+  await page.reload();
+  await expect(design.getByRole('button', { name: 'Flow' })).toHaveAttribute('aria-pressed', 'true');
+  await design.getByRole('button', { name: 'Board' }).tap();
+  await board.locator('.dpl-tile').first().tap();
+  await expect(page).toHaveURL('/desk');
+  await expect(page.getByRole('region', { name: /^(Needs you|Job|Customer)$/ })).toBeVisible();
+  await shot(page, info, 'ben-pipeline-opened');
 });
 
 test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
@@ -777,13 +828,17 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await shot(page, info, 'ben-job-thread-released');
 
   // By the card's own title: a handyman of the same name is an option in another card's picker.
-  const held = await openDeskCard(page, (card) => card.locator('.hb-card-title').getByText('Robin Example'));
-  const gate = held.getByLabel('The scoping gate');
-  await gate.getByRole('button', { name: 'Mark scoped' }).tap();
+  await openDeskCard(page, (card) => card.locator('.hb-card-title').getByText('Robin Example'));
+  // The rarer steps sit under More, in the bar below the card.
+  await deskCard(page).getByRole('button', { name: 'More', exact: true }).tap();
+  const gate = deskCard(page).getByLabel('The scoping gate');
+  await gate.getByRole('button', { name: 'Mark ready to price' }).tap();
   await expect(gate).toContainText('nothing more is asked of the customer');
   await shot(page, info, 'ben-mark-scoped-confirm');
   await gate.getByRole('button', { name: 'Yes, mark scoped' }).tap();
-  await expect(held.getByRole('status')).toContainText('Marked scoped. The quote is being drafted.');
+  await expect(
+    deskCard(page).getByRole('status').filter({ hasText: 'Marked scoped. The quote is being drafted.' }),
+  ).toBeVisible();
   await shot(page, info, 'ben-marked-scoped');
 });
 

@@ -130,8 +130,10 @@ tracker and the web form:
   handyman, offer it round again, take it to the founder or back), each sent to the API.
   A `lead_flag` card shows the note for that turn, when available (the lead's, or the desk's naming
   a question the quote, sent in its approved words, left unanswered), and leaves the
-  conversation running; Ben reads it and marks it done after dealing with it. The API projects
+  conversation running; Ben reads it and presses **Got it**. The API projects
   the note from the erasable case file, never from exception context or the event record.
+  The other [notes](#bens-desk-home) close the same way, with nothing to write; a late start has
+  nothing to press and clears itself when he sets off or the booking moves.
   For communication failure cards and their disposition requirements, see the
   [recovery guide](../../docs/comms-recovery.md). A message
   held because she has more than one live job and it names none, or asks to book again while her desk
@@ -231,7 +233,8 @@ tracker and the web form:
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
   from Owed money, shows a selected tax month’s figures and downloads CSV; it files nothing with HMRC.
   The 8am brief (`/desk/brief`) is that morning's
-  lines; before 8am it has not opened, and it sends nothing. After its first four lines it says that
+  lines; before 8am it has not opened, and it sends nothing. After its first four lines it says
+  when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
   no handyman can take work, or whose insurance runs out within 30 days, when either is so, then how
   many quotes sent since the last brief are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
@@ -253,11 +256,12 @@ tracker and the web form:
   [The ops route guide](../api/src/ops/README.md) owns metric counting rules and unavailable figures;
   [the eval guide](../../packages/evals/README.md) owns live history and separate label self-checks.
   Config is read-only and identifies unavailable configuration owners.
-  Exception cards, each row of All jobs and the job page (**The customer**) offer **Take over** and
-  **Release** when a thread is available; see
-  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A held or
+  Full exception cards, each row of All jobs and the job page (**The customer**) offer **Take over**
+  and **Release** when a thread is available; see
+  [thread takeover](../../packages/desk/README.md#thread-takeover) for their effect. A full held or
   escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
-  Ben confirms first; see [the gate](../../packages/desk/README.md) for what the mark does.
+  On `/desk` both sit under **More**, as **Take over the chat** and **Mark ready to price**.
+  Ben confirms the mark first; see [the gate](../../packages/desk/README.md) for what it does.
   `MarkScoped.test.tsx` and the iPhone journey cover both controls.
   The job page of a booked job has **Move this job** (`MoveJob.tsx`, a component that needs only the
   job's id and its booking, so another card can carry it): Ben says why, chooses another handyman on
@@ -461,46 +465,96 @@ The page only reads; nothing on it starts a run. The
 morning brief, and decides nothing itself. It wears its own colours and type
 ([ruling 288](../../docs/rulings.md)), dark until he picks light colours from **More pages**. From
 900px it is two side panels and a stage; narrower, one column at a time (ruling 98), with each panel
-behind a header above the card.
+behind a header above the card. The top bar switches between two views, **Cards** (below) and
+**Pipeline**.
 
 - **The card**: one at a time, in the order he works: customers waiting on a reply, calls to make or
   write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
   can take, then everything else. Settings to co-sign come first. One customer's cards fold into one
   card, across her jobs and conversations (a card that names no customer folds by its job, then its
-  conversation), in the place of its most urgent card, newest first, the older ones folded. It says
-  what happened and why it stopped, then buttons that say what they do ("Close, nothing sent",
-  "Release reply to customer", "Give it to this handyman"). The job and the full card
-  (`/desk/item/:exceptionId`) fold away under it, and **Open conversation** shows her thread beside it.
-  The arrows go round the pile. A card that arrives while he reads another is marked new and changes
+  conversation), in the place of its most urgent card, newest first, the older ones folded.
+- **One layout** for every card and opened job, at both widths: a label and the waiting time; the
+  job, customer and area; one line saying what Ben decides; up to three facts; panels holding the
+  thing itself; and its buttons, each press answered with one line. An opened job adds a stage track.
+  `deskFaces.tsx` says what each card shows and `deskJobFace.tsx` what an opened job shows; a reason
+  neither knows reads as a reply, never as its stored word. The quote and money facts on an opened job
+  come from the job sheet and are given to staff only.
+- **The bar** under a card: **Chat** (her thread, to read), **Call**, **Make a quote** where a quote
+  can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price, take
+  over the chat, the full card and job, her history). A card with no customer (a withheld number,
+  money on no job, the desk down) has no bar. A handyman's number is a button on a phone only.
+- The arrows go round the pile. A card that arrives while he reads another is marked new and changes
   nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
   card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
   remembered in that browser, decides nothing, and its row brings it back.
-- **Jobs**: **Waiting on you**, one row per customer in the same order, with the opening invoices and
-  any lead with no first human contact and no card. **Moving on its own** (work with a handyman or a
-  customer, which the desk chases by itself, with a "Nudge" for a customer kept waiting on a
-  handyman) and **Booked · this week** fold to their counts. A job on Ben's list is not repeated there.
-- **Quiet quotes**, in the Jobs panel under Waiting on you while there is one: quotes
-  [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
-  answered. Each row says when the quote went, how far the customer got or why they stopped, and
-  which follow-ups went, and opens the job. It asks nothing of Ben.
-- **Team**: each handyman's Monday to Friday and booked share. One opens his card over the pile, where
-  the **Diary** tab changes his days; one with no day left this week says so.
-- **Activity**: what the desk did on its own, the newest at the bottom, linking to `/desk/activity`,
-  "Live conversations".
+- **Activity**, the right-hand panel: what waits on him, what moves without him and what happened
+  lately, headed by how many cards wait on him. It has four tabs: **Whose turn** (the first),
+  **Stage**, **Handyman** and **Latest**. The first three sort by **Most urgent** (the order of the
+  cards, then the longest wait), **Waiting longest** or **Newest first**; sorting never moves a card.
+  Each browser remembers the tab and the sort. A job is listed once on a tab, a customer who has a
+  card is shown on the card, a group folds under its header, and a long one shows eight rows until he
+  asks for all.
+  - **Whose turn**: **Waiting on you** (one row per customer in the order of the cards, with the
+    settings to co-sign, any lead with no first human contact and no card, whose row opens their note
+    when they have one and so lists it nowhere else, and the opening invoices),
+    **Waiting on a handyman** (with a "Nudge" where a customer is kept waiting), **Waiting on a
+    customer**, **The desk is on it**, **Booked this week** and **Good to know**. A quote
+    [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
+    answered waits on the customer, and its row says how far they got or why they stopped, and which
+    follow-ups went.
+  - **Stage**: new, chatting, quote being priced, quote with the customer and booked, including later
+    weeks. **Handyman**: nobody yet, then each handyman.
+  - **Latest**: this week's enquiries, customer messages and calls, what the desk did, and handymen
+    setting off, arriving and finishing, newest first. Messages in a row from one conversation are one
+    line. The list is capped, and says how far back it goes when it is cut. **Live conversations**
+    (`/desk/activity`, what the desk did on its own) is linked at its foot.
+- **Notes**, under Good to know: a complaint passed to the handyman, a question about work Handy does
+  not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
+  card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
+  them only in Activity, or under a customer's card when that customer has one.
+- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share. One opens his card
+  over the pile, where the **Diary** tab changes his days; one with no day left this week says so.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
   without him, the night, today's jobs and what needs him.
 
-The foot of the stage is left empty for a box where Ben will ask the desk to act; that is not built.
+**Pipeline** (`/desk/pipeline`) draws every live job from first contact to booked, and a call that has
+no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
+sent, Paid, Booked (this week's) and On hold, which takes a job whatever its stage while a card
+holding it up waits for Ben, with the reason. A note about a job, or a call to make, holds nothing up.
+[The API places the cards](../api/src/views/pipeline.ts) from the same read as the rest of the screen,
+so it keeps itself current and nothing on it is dragged. It draws them as a **Board** (On hold across
+the top, then a column a place; on a phone the groups stack) or a **Flow** (a numbered circle a place,
+joined by pipes that widen with their jobs, On hold a side loop; pressing a circle lists its jobs).
+Board opens first and each browser remembers the last one used. Pressing a job goes back to Cards, on
+the card that holds it up or asks about it, or else on the job's or the caller's own.
 
-Today's top bar holds every other desk page once under **More pages**, with the builder tools apart.
+The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
+
+The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
+tools apart.
 The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
 and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
-[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part; a card's own behaviour is
-covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)).
+[Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
+[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline; a card's own behaviour is
+covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
+layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx).
 
 To look at the desk with a believable morning on it, run the preview API from
 `tools/e2e/morning-server.ts` in place of `tools/e2e/server.ts` (same ports and web harness).
+
+## Ben's landlords
+
+**Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
+Ben last spoke to them and whether to ring them now, those due first. **Add landlord** takes a name, a
+mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
+homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
+repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
+own form, texted or only shown. Changes need `landlords.manage`.
+
+The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
+sign-in. It shows their homes, with only the end of each tenant's number, and adds more. Moving a
+tenant out is Ben's.
 
 ## Ben's call facts
 
@@ -528,6 +582,7 @@ scoping sequence.
 | `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
 | `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
 | `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
+| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`), also outside the shell, and the home forms      |
 
 Three rules hold it together:
 
@@ -628,6 +683,14 @@ Exception thread coverage (PRD 26): the shared thread control resolves job-backe
 anomalies and held cards are covered by `DeskExceptions.test.tsx`.
 The read-only discount tier viewer shows the effective configuration from the API;
 `OpsConfig.test.tsx` covers its values and absence of editing controls.
+
+## Who said what
+
+Wherever the desk shows a conversation, each message names its writer and says Customer, Agent or
+Human, each kind in its own colour (`screens/ThreadEntry.tsx`). A call is one element: who spoke, its
+length, a short summary and **Read the full call**, which opens the transcript with each speaker's
+name in its own column. Opening a call that has no summary asks for one. The handyman's job messages
+draw the same transcript lines (`ui/CallLines.tsx`). `ThreadEntry.test.tsx` covers the element.
 
 ## Conversation explanations
 

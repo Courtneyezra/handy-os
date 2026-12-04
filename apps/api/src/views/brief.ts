@@ -2,14 +2,17 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
+import { unreachableNotices } from '@handy-os/comms';
 import {
   INSURANCE_WARNING_DAYS,
+  isNoteItem,
   isWatchItem,
   QUOTE_REACHES,
   type DeskBriefView,
   type ExceptionItem,
   type ExceptionKind,
   type QuoteReach,
+  type WaitingNoticeStep,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { unbookedQuotesSent } from '@handy-os/quoting';
@@ -106,6 +109,23 @@ function coverLines(vetted: readonly VettedHandyman[], day: string): string[] {
     : [];
 }
 
+/**
+ * That nobody is told on WhatsApp when a customer is kept waiting, and whose phone is missing: a
+ * notice with nobody to go to is skipped, and is seen nowhere else.
+ */
+function noticeLines(unreachable: readonly WaitingNoticeStep[]): string[] {
+  if (!unreachable.length) return [];
+  if (unreachable.length > 1)
+    return [
+      'Nobody gets a WhatsApp when a customer is waiting on you: no phone is set up for you or the owner.',
+    ];
+  return unreachable[0] === 'approver'
+    ? ['You get no WhatsApp when a customer is waiting on you: no phone is set up for you.']
+    : [
+        'The owner gets no WhatsApp when a customer is still waiting on you: no phone is set up for the owner.',
+      ];
+}
+
 const REACH_PHRASE: Record<QuoteReach, string> = {
   unopened: 'never opened',
   opened: 'opened',
@@ -153,9 +173,10 @@ export async function deskBrief(
 ): Promise<DeskBriefView> {
   const window = briefWindow(now);
   const queue = await exceptionsQueue(scope, now, extras);
-  // A watch (a late start) clears itself: the brief lists what needs Ben.
+  // The brief lists what needs Ben: neither a watch, which clears itself, nor a note.
   const listed = queue.items.filter(
-    (item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }),
+    (item) =>
+      !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }) && !isNoteItem(item),
   );
   const items = listed.map((item) => ({
     id: item.id,
@@ -237,6 +258,7 @@ export async function deskBrief(
     today,
     lines: [
       ...linesOf({ name, now, needsYou: base.needsYou, counted, overnight, today }),
+      ...noticeLines(await unreachableNotices(scope)),
       ...coverLines(vetted, window.day),
       ...(await lapsedLines(scope, vetted, now)),
       ...unbookedLines(unbooked),
