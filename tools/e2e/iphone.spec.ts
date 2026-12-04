@@ -760,10 +760,10 @@ test('Ben reads the pipeline as a board and a flow on his phone and opens a job 
     ])
       await expect(control).toBeInViewport({ ratio: 1 });
   };
-  const board = page.locator('.hp-board');
-  await expect(board.locator('.hp-title').first()).toBeVisible();
+  const board = page.locator('.dpl-board');
+  await expect(board.locator('.dpl-title').first()).toBeVisible();
   await expect(board.getByRole('heading', { level: 2 }).first()).toContainText('On hold');
-  const onBoard = (await board.locator('.hp-title').allTextContents()).sort();
+  const onBoard = (await board.locator('.dpl-title').allTextContents()).sort();
   await fits();
   await shot(page, info, 'ben-pipeline-board');
   const design = page.getByRole('group', { name: 'Design' });
@@ -774,8 +774,8 @@ test('Ben reads the pipeline as a board and a flow on his phone and opens a job 
   for (const circle of await circles.all()) {
     await circle.tap();
     await expect(circle).toHaveAttribute('aria-pressed', 'true');
-    const listed = page.locator('.hp-listed .hp-title');
-    await expect(listed).toHaveCount(Number(await circle.locator('.hp-count').textContent()));
+    const listed = page.locator('.dpl-listed .dpl-title');
+    await expect(listed).toHaveCount(Number(await circle.locator('.dpl-count').textContent()));
     inFlow.push(...(await listed.allTextContents()));
   }
   expect(inFlow.sort()).toEqual(onBoard);
@@ -784,7 +784,7 @@ test('Ben reads the pipeline as a board and a flow on his phone and opens a job 
   await page.reload();
   await expect(design.getByRole('button', { name: 'Flow' })).toHaveAttribute('aria-pressed', 'true');
   await design.getByRole('button', { name: 'Board' }).tap();
-  await board.locator('.hp-tile').first().tap();
+  await board.locator('.dpl-tile').first().tap();
   await expect(page).toHaveURL('/desk');
   await expect(page.getByRole('region', { name: /^(Needs you|Job|Customer)$/ })).toBeVisible();
   await shot(page, info, 'ben-pipeline-opened');

@@ -75,7 +75,6 @@ function holdWords({ kind, reason }: NonNullable<PipelineCard['hold']>): string 
 }
 
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'all day' } as const;
-const OUT: ReadonlySet<PipelineStanding> = new Set(['on_the_way', 'on_site', 'checking']);
 const LIVE: ReadonlySet<PipelineStanding> = new Set(['ringing', 'on_call', 'on_the_way', 'on_site']);
 
 /** The one line under a card's title. */
@@ -83,14 +82,14 @@ function lineOf(card: PipelineCard): string {
   if (card.hold) return holdWords(card.hold);
   const standing = STANDING_WORDS[card.standing];
   if (card.place !== 'booked') return card.holder ? `${standing} · ${card.holder}` : standing;
-  const when =
-    card.standing === 'booked' && card.bookedDay
-      ? [dayWords(new Date(`${card.bookedDay}T12:00:00Z`)), card.slot ? SLOT_WORDS[card.slot] : null]
-          .filter(Boolean)
-          .join(', ')
-      : standing;
+  const day = card.standing === 'booked' ? card.bookedDay : null;
+  const when = day
+    ? [dayWords(new Date(`${day}T12:00:00Z`)), card.slot ? SLOT_WORDS[card.slot] : null]
+        .filter(Boolean)
+        .join(', ')
+    : standing;
   if (!card.holder) return when;
-  return `${card.holder}, ${OUT.has(card.standing) ? when.toLowerCase() : when}`;
+  return `${card.holder}, ${day ? when : when.toLowerCase()}`;
 }
 
 function useDesign(): [PipelineDesign, (next: PipelineDesign) => void] {
@@ -119,13 +118,13 @@ function Tile({ card, now, onOpen }: { card: PipelineCard; now: Date; onOpen: Op
   const foot = [card.since ? spanLabel(new Date(card.since), now) : null, card.district].filter(Boolean);
   return (
     <li>
-      <button type="button" className="hp-tile" onClick={() => onOpen(card)}>
+      <button type="button" className="dpl-tile" onClick={() => onOpen(card)}>
         <span className={`hb-dot${dot}`} aria-hidden="true" />
-        <span className="hp-title" title={card.title}>
+        <span className="dpl-title" title={card.title}>
           {card.title}
         </span>
-        <span className="hp-line">{lineOf(card)}</span>
-        {foot.length > 0 && <span className="hb-mono hp-foot">{foot.join(' · ')}</span>}
+        <span className="dpl-line">{lineOf(card)}</span>
+        {foot.length > 0 && <span className="hb-mono dpl-foot">{foot.join(' · ')}</span>}
       </button>
     </li>
   );
@@ -140,7 +139,7 @@ interface Drawn {
 function Group({ place, by, now, onOpen }: Drawn & { place: PipelinePlace }) {
   const cards = by[place];
   return (
-    <section className={`hp-group${place === 'on_hold' ? ' hp-hold' : ''}`} aria-label={PLACE_WORDS[place]}>
+    <section className={`dpl-group${place === 'on_hold' ? ' dpl-hold' : ''}`} aria-label={PLACE_WORDS[place]}>
       <h2>
         <span>{PLACE_WORDS[place]}</span> <span className="hb-mono">{cards.length}</span>
       </h2>
@@ -159,9 +158,9 @@ const ALONG = PIPELINE_PLACES.filter((place) => place !== 'on_hold');
 
 function Board(drawn: Drawn) {
   return (
-    <div className="hp-board">
+    <div className="dpl-board">
       <Group {...drawn} place="on_hold" />
-      <div className="hp-columns">
+      <div className="dpl-columns">
         {ALONG.map((place) => (
           <Group {...drawn} key={place} place={place} />
         ))}
@@ -185,6 +184,8 @@ const AT: Record<PipelinePlace, [number, number]> = {
   on_hold: [467, 244],
 };
 const HEIGHT = 300;
+/** Just below the name under a circle in the middle row, so the loop never crosses the words. */
+const UNDER_NAME = 182;
 /** Each pipe, from one place to the next, as wide as the jobs of the place named. */
 const PIPES: [from: PipelinePlace, to: PipelinePlace, counted: PipelinePlace][] = [
   ['calls', 'chatting', 'calls'],
@@ -204,10 +205,10 @@ function path(from: PipelinePlace, to: PipelinePlace): string {
 
 /** The side loop: out of Handy chatting, through On hold, back in at Paid. */
 function loop(): string {
-  const [x1, y1] = AT.chatting;
+  const [x1] = AT.chatting;
   const [x, y] = AT.on_hold;
-  const [x2, y2] = AT.paid;
-  return `M ${x1} ${y1} C ${x1} ${y}, ${x1} ${y}, ${x} ${y} C ${x2} ${y}, ${x2} ${y}, ${x2} ${y2}`;
+  const [x2] = AT.paid;
+  return `M ${x1} ${UNDER_NAME} C ${x1} ${y}, ${x1} ${y}, ${x} ${y} C ${x2} ${y}, ${x2} ${y}, ${x2} ${UNDER_NAME}`;
 }
 
 function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
@@ -216,14 +217,14 @@ function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
   const circle = (place: PipelinePlace, index: number) => (
     <li
       key={place}
-      className={place === 'on_hold' ? 'hp-hold' : undefined}
+      className={place === 'on_hold' ? 'dpl-hold' : undefined}
       style={narrow ? undefined : { left: `${AT[place][0] / 10}%`, top: AT[place][1] }}
     >
       {/* Down a phone a pipe hangs above each circle it runs into. Calls and messages both run into
           chatting, so no pipe joins those two. */}
       {narrow && index >= ALONG.indexOf('chatting') && place !== 'on_hold' && (
         <span
-          className="hp-drop"
+          className="dpl-drop"
           aria-hidden="true"
           style={{
             width: pipeWidth(place === 'chatting' ? by.calls.length + by.messages.length : by[place].length),
@@ -231,32 +232,32 @@ function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
         />
       )}
       <button type="button" aria-pressed={chosen === place} onClick={() => setChosen(place)}>
-        <span className="hp-count">{by[place].length}</span>
-        <span className="hp-name">{PLACE_WORDS[place]}</span>
+        <span className="dpl-count">{by[place].length}</span>
+        <span className="dpl-name">{PLACE_WORDS[place]}</span>
       </button>
     </li>
   );
   return (
-    <div className="hp-flow">
-      <div className="hp-pipes" style={narrow ? undefined : { height: HEIGHT }}>
+    <div className="dpl-flow">
+      <div className="dpl-pipes" style={narrow ? undefined : { height: HEIGHT }}>
         {!narrow && (
           <svg viewBox={`0 0 1000 ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
             {PIPES.map(([from, to, counted]) => (
               <path
                 key={from}
-                className="hp-pipe"
+                className="dpl-pipe"
                 data-from={from}
                 d={path(from, to)}
                 strokeWidth={pipeWidth(by[counted].length)}
                 vectorEffect="non-scaling-stroke"
               />
             ))}
-            <path className="hp-loop" d={loop()} vectorEffect="non-scaling-stroke" />
+            <path className="dpl-loop" d={loop()} vectorEffect="non-scaling-stroke" />
           </svg>
         )}
         <ol aria-label="Places">{PIPELINE_PLACES.map(circle)}</ol>
       </div>
-      <section className="hp-listed" aria-label={PLACE_WORDS[chosen]}>
+      <section className="dpl-listed" aria-label={PLACE_WORDS[chosen]}>
         <h2>
           <span>{PLACE_WORDS[chosen]}</span> <span className="hb-mono">{by[chosen].length}</span>
         </h2>
@@ -267,7 +268,7 @@ function Flow({ narrow, ...drawn }: Drawn & { narrow: boolean }) {
             ))}
           </ul>
         ) : (
-          <p className="hp-none">Nothing is here now.</p>
+          <p className="dpl-none">Nothing is here now.</p>
         )}
       </section>
     </div>
@@ -290,8 +291,8 @@ export function DeskPipeline({
     PIPELINE_PLACES.map((place) => [place, home.data?.pipeline.filter((card) => card.place === place) ?? []]),
   ) as Drawn['by'];
   return (
-    <div className="hp">
-      <div className="hp-switch" role="group" aria-label="Design">
+    <div className="dpl">
+      <div className="dpl-switch" role="group" aria-label="Design">
         {(['board', 'flow'] as const).map((name) => (
           <button key={name} type="button" aria-pressed={design === name} onClick={() => choose(name)}>
             {wordsOf(name)}

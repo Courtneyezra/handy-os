@@ -116,7 +116,7 @@ const choose = (name: 'Board' | 'Flow') => userEvent.click(within(design()).getB
 const titlesIn = (region: HTMLElement) =>
   within(region)
     .queryAllByRole('button')
-    .map((tile) => tile.querySelector('.hp-title')!.textContent);
+    .map((tile) => tile.querySelector('.dpl-title')!.textContent);
 const group = (name: string) => screen.getByRole('region', { name });
 const circle = (name: string) =>
   within(screen.getByRole('list', { name: 'Places' })).getByRole('button', {
@@ -175,7 +175,7 @@ describe('the pipeline tab', () => {
     await choose('Flow');
     expect(await flowed()).toEqual(EXPECTED);
     const width = (from: PipelinePlace) =>
-      Number(first.container.querySelector(`.hp-pipe[data-from="${from}"]`)!.getAttribute('stroke-width'));
+      Number(first.container.querySelector(`.dpl-pipe[data-from="${from}"]`)!.getAttribute('stroke-width'));
     // Out of Calls in runs one job, out of Messages in none.
     expect(width('calls')).toBeGreaterThan(width('messages'));
     cleanup();
@@ -222,7 +222,7 @@ describe('the pipeline tab', () => {
     const { container } = open();
     await tile('Hang a mirror');
     await choose('Flow');
-    expect(container.querySelector('.hp-pipes svg')).toBeNull();
+    expect(container.querySelector('.dpl-pipes svg')).toBeNull();
     expect(await flowed()).toEqual(EXPECTED);
   });
 });

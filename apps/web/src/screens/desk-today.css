@@ -1722,8 +1722,15 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  .hs-bens-desk .hb-top {
+    gap: 6px;
+  }
+  .hs-bens-desk .hb-tabs {
+    gap: 0;
+  }
   .hs-bens-desk .hb-tabs a {
     min-height: 44px;
+    padding: 0 8px;
   }
   .hs-bens-desk .hb-who {
     min-width: 0;
