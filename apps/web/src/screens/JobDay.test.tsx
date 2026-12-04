@@ -209,7 +209,7 @@ describe('extra work on the day', () => {
   // The goal: "a part the handyman says he will supply is charged for and his check screen shows
   // which parts the customer supplies".
   it('marks the parts the customer supplies', async () => {
-    const priced = extraWork({}).priced!;
+    const priced = extraWork({})!.priced!;
     const parts = [
       { name: 'Thermostatic radiator valve head, M30 x 1.5', quantity: 1, customerSupplies: true as const },
       { name: 'PTFE tape, 12m roll', quantity: 1 },
