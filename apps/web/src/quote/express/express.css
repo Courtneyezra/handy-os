@@ -810,6 +810,9 @@ a.ex-book {
   font-weight: 500;
   color: var(--slate-300);
 }
+.ex-row-name .ex-row-date {
+  white-space: nowrap;
+}
 .ex-row-price {
   font-size: 15px;
   font-weight: 800;
@@ -958,6 +961,30 @@ a.ex-book {
   background: var(--white);
   color: var(--ex-ink);
   border-color: var(--white);
+}
+.ex-flex-note {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-flex-days h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--white);
+}
+.ex-flex-days .ex-parts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.ex-flex-day[aria-pressed='true'] {
+  text-decoration: line-through;
+  color: var(--slate-500);
+  border-style: dashed;
+}
+.ex-flex-day:disabled {
+  opacity: 0.5;
 }
 .ex-consent {
   display: flex;

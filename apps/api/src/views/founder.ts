@@ -31,7 +31,8 @@ import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
 
-const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAssignments } = schema;
+const { events, exceptions, jobClaims, jobs, offers, parties, quoteVersions, quotes, roleAssignments } =
+  schema;
 
 /** A job whose record shows only these stages was never taken up for scoping. */
 const NOT_SCOPED: ReadonlySet<JobStage> = new Set(['enquiry', 'cancelled', 'not_serviceable']);
@@ -199,6 +200,25 @@ async function checkoutSteps(scope: BusinessScope, jobIds: readonly string[], en
   return { paid, booked };
 }
 
+/** The week's flexible bookings: the jobs paid for as one, and those a handyman picked the day of. */
+async function flexibleBookings(scope: BusinessScope, window: DateWindow) {
+  const inWeek = async (column: typeof jobClaims.openedAt | typeof jobClaims.pickedAt) => {
+    const rows = await scope.tx
+      .selectDistinct({ jobId: jobClaims.jobId })
+      .from(jobClaims)
+      .where(
+        and(
+          eq(jobClaims.businessId, scope.businessId),
+          isNotNull(jobClaims.flexThrough),
+          gte(column, window.start),
+          lt(column, window.end),
+        ),
+      );
+    return rows.map((row) => row.jobId);
+  };
+  return { booked: await inWeek(jobClaims.openedAt), picked: await inWeek(jobClaims.pickedAt) };
+}
+
 async function weekStats(scope: BusinessScope, window: DateWindow): Promise<FounderWeek> {
   const cohort = await scope.tx
     .select({ id: jobs.id, createdAt: jobs.createdAt })
@@ -288,7 +308,11 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   // A card raised before there is a job still needed Ben; it has no job to point at.
   const raisedJobIds = raised.flatMap((row) => (row.jobId ? [row.jobId] : []));
 
+  const flexible = await flexibleBookings(scope, window);
+
   const records = await loadJobs(scope, [
+    ...flexible.booked,
+    ...flexible.picked,
     ...cohortIds,
     ...offerRows.map((row) => row.jobId),
     ...approved.map((row) => row.jobId),
@@ -401,6 +425,10 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
   return {
     from: window.from,
     to: window.to,
+    flexible: {
+      booked: { count: flexible.booked.length, jobs: refs(flexible.booked, records) },
+      picked: { count: flexible.picked.length, jobs: refs(flexible.picked, records) },
+    },
     enquiries: { count: cohortIds.length, jobs: refs(cohortIds, records) },
     quoteToBooking: {
       rate: rateOf(sentAndBooked.length, sentIds.length),

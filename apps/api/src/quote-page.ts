@@ -159,6 +159,7 @@ import {
   quotePicksView,
   closeInstantCheckout,
   instantCheckoutTakes,
+  instantPageFlexible,
   startInstantBooking,
 } from '@handy-os/orchestration';
 import {
@@ -1480,7 +1481,7 @@ const NOT_YET_ACCEPTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scopi
 async function startCheckout(
   scope: BusinessScope,
   token: string,
-  request: QuoteCheckoutRequest,
+  request: QuoteCheckoutRequest & Pick<QuoteBookInstantRequest, 'notDays'>,
   sessionMinutes: number,
   now: Date,
   choices: QuoteChoices,
@@ -1545,7 +1546,7 @@ async function startCheckout(
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
-    instant ? { windowEnds: window?.through ?? null } : null,
+    instant ? { windowEnds: window?.through ?? null, notDays: request.notDays } : null,
   );
   // Priority starts inside the 14-day cancellation period: only at the customer's express request
   // (CCR reg 36), which the booking keeps with the words they were shown.
@@ -1557,7 +1558,12 @@ async function startCheckout(
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     const samePlace = instant
       ? inProgress.bookingId === null &&
-        (await instantCheckoutTakes(scope, { checkoutId: inProgress.id, places: choice.places, minutes }))
+        (await instantCheckoutTakes(scope, {
+          checkoutId: inProgress.id,
+          places: choice.places,
+          ...(choice.flexible ? { flexible: choice.flexible } : {}),
+          minutes,
+        }))
       : booking?.id === inProgress.bookingId &&
         choice.places.some((place) => place.day === booking.firstDay && place.slot === booking.slot);
     const same =
@@ -1608,17 +1614,17 @@ async function startCheckout(
   try {
     let held: Awaited<ReturnType<typeof holdSlot>> | null = null;
     let claimId: string | null = null;
-    // Handy's price: the first of her places an eligible handyman can start is taken as the claim.
+    // Handy's price: the first of her places an eligible handyman can start is taken as the claim;
+    // a flexible booking names none, and a place is found for it.
     if (instant)
-      for (const place of choice.places) {
+      for (const place of choice.flexible ? [null] : choice.places) {
         try {
           claimId = (
             await startInstantBooking(
               scope,
               {
                 jobId: standing.jobId,
-                day: place.day,
-                slot: place.slot,
+                ...(place ? { day: place.day, slot: place.slot } : { flexible: choice.flexible! }),
                 by,
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
@@ -2044,6 +2050,54 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   // ---------------------------------------------------------------- customer picks
 
+  /** The lines a booking leaves out: those named, or with none named the ones she has already declined. */
+  async function leftOut(scope: BusinessScope, version: QuoteVersionView, declined: readonly string[]) {
+    return declined.length
+      ? [...declined]
+      : [...(await choices.lineAnswersOf(scope, version))]
+          .filter(([, answer]) => answer === 'declined')
+          .map(([key]) => key);
+  }
+
+  /** A date tier's charge on the lines she keeps, or null where the quote does not sell it so. */
+  async function tierOnPage(
+    scope: BusinessScope,
+    version: QuoteVersionView,
+    declined: readonly string[],
+    tier: 'priority' | 'relax',
+  ) {
+    try {
+      return await chargeChoice(scope, choices, version, {
+        declined: await leftOut(scope, version, declined),
+        tier,
+      });
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * The flexible booking ("Let us pick") as `startCheckout` would take it now on these lines: its
+   * price, its last day and the days she may cross out. Null where the quote offers none, no eligible
+   * handyman has a place to hold, or the minimum-profit check refuses its saving.
+   */
+  async function flexibleOnPage(
+    scope: BusinessScope,
+    jobId: string,
+    version: QuoteVersionView,
+    declined: readonly string[],
+    now: Date,
+  ) {
+    const chosen = await tierOnPage(scope, version, declined, 'relax');
+    if (!chosen) return null;
+    const { version: picked, accepted, charged } = chosen;
+    const offered = await instantPageFlexible(scope, jobId, picked, accepted, now);
+    if (!offered) return null;
+    const { totalPence, depositPence } = await chargedDue(scope, picked, charged.lines);
+    return { totalPence, depositPence, ...offered };
+  }
+
   /**
    * Priority as `startCheckout` would book it now on these lines: the same diary, window, reach and
    * charge. Null where no eligible handyman has an open day in the reach, or the quote offers none.
@@ -2055,21 +2109,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     declined: readonly string[],
     now: Date,
   ) {
-    // With none named, the lines she has already declined are the ones a booking leaves out.
-    const left = declined.length
-      ? [...declined]
-      : [...(await choices.lineAnswersOf(scope, version))]
-          .filter(([, answer]) => answer === 'declined')
-          .map(([key]) => key);
     // The version and kept lines come from the charge itself: where she keeps the other either-or
     // option, the diary must be sized on that option's time, as the checkout sizes it.
-    let chosen: Awaited<ReturnType<typeof chargeChoice>>;
-    try {
-      chosen = await chargeChoice(scope, choices, version, { declined: left, tier: 'priority' });
-    } catch (error) {
-      if (error instanceof ChoiceRefused) return null;
-      throw error;
-    }
+    const chosen = await tierOnPage(scope, version, declined, 'priority');
+    if (!chosen) return null;
     const { version: picked, accepted, charged } = chosen;
     const window = await windowOf(scope, jobId, now);
     const keptLines = picked.lines.filter((line) => accepted.includes(line.lineKey));
@@ -2118,6 +2161,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const instant = {
           ...view.instant,
           priority: await priorityOnPage(scope, standing.jobId, standing.version, declined, now),
+          flexible: await flexibleOnPage(scope, standing.jobId, standing.version, declined, now),
         };
         if (!declined.length) return { ...view, instant };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
@@ -2156,7 +2200,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
 
   /**
    * Book Handy's price as the first available handyman: the claim waits for the payment with its day
-   * held. Paying books it to the handyman whose diary holds the day.
+   * held. Paying books it to the handyman whose diary holds the day; a flexible booking goes up for a
+   * handyman to pick its day.
    */
   async function bookInstant(token: string, request: Request): Promise<Response> {
     if (!payments) return json(503, PAYMENTS_NOT_CONFIGURED, cors);

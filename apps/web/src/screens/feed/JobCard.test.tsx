@@ -109,7 +109,7 @@ const slideToClaim = (card: HTMLElement) =>
 const quoteLines = (slide: HTMLElement) =>
   [...slide.querySelectorAll('.fj-quote-lines li')].map((line) => line.textContent);
 
-const lastSlide = async (card: HTMLElement, name: 'Check and claim' | 'Your booking') => {
+const lastSlide = async (card: HTMLElement, name: 'Check and claim' | 'Pick your day' | 'Your booking') => {
   await userEvent.click(within(card).getByRole('button', { name }));
   return within(card).getByRole('group', { name });
 };
@@ -468,6 +468,38 @@ describe('the job card: a job up for grabs', () => {
       { timeout: 3000 },
     );
     expect(await screen.findByRole('region', { name: 'Waiting for jobs' })).toBeVisible();
+  });
+
+  // The accepted flexible plan: "Pick your day", the days that fit with those near his other work first.
+  it('offers a flexible job as days to pick, and takes the one he picks', async () => {
+    const picks = feedPicksClaimable({
+      action: 'pick',
+      day: null,
+      slot: null,
+      flexible: {
+        through: '2026-12-17',
+        days: [
+          { day: '2026-12-08', slot: 'am', near: true, closed: false },
+          { day: '2026-12-11', slot: 'pm', near: false, closed: true },
+        ],
+      },
+    });
+    const { card, calls } = await open(full(picks), { [`POST ${claimUrl}`]: full(claimed) });
+    const page = within(card).getByRole('group', { name: 'The job' });
+    expect(page).toHaveTextContent('Pick your day');
+    expect(page).toHaveTextContent('£143.50 for you');
+    expect(page).toHaveTextContent('Close to your Tuesday job');
+    const slide = await lastSlide(card, 'Pick your day');
+    const days = within(slide).getAllByRole('radio');
+    expect(days).toHaveLength(2);
+    // The day that fits him best is chosen to start with.
+    expect(days[0]).toBeChecked();
+    expect(within(slide).getByRole('button', { name: 'Take it for Tuesday' })).toBeEnabled();
+    await userEvent.click(days[1]!);
+    expect(slide).toHaveTextContent('You have this day closed. Taking it opens it.');
+    await userEvent.click(within(slide).getByRole('button', { name: 'Take it for Friday' }));
+    await waitFor(() => expect(sent(calls, claimUrl)).toHaveLength(1));
+    expect(sent(calls, claimUrl)[0]!.body).toEqual({ day: '2026-12-11' });
   });
 
   // The founder's ruling: a job paid as Priority is due sooner, and the post says so before he claims it.

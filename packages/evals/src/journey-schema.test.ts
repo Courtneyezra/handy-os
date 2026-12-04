@@ -61,6 +61,7 @@ describe('journey files', () => {
       'date-change',
       'dropped-claim',
       'emergency-any-hour',
+      'flexible-job-picked',
       'goes-quiet-then-returns',
       'handyman-feed',
       'instant-booking-claimed',
@@ -77,7 +78,7 @@ describe('journey files', () => {
       'unclear-job-no-offers',
       'web-form-lead',
     ]);
-    expect(loaded.files).toHaveLength(21);
+    expect(loaded.files).toHaveLength(22);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {

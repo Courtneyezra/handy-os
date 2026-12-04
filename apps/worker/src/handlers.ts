@@ -44,6 +44,7 @@ import {
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
+  bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
   instantPageStart,
@@ -495,6 +496,10 @@ export function queueHandlers({
     'picks.unclaimed': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         alertUnclaimed(scope, work.payload.claimId, now),
+      ),
+    'picks.flex_due': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        bookUnpickedFlexible(scope, work.payload.claimId, now),
       ),
     'picks.offer_lapse': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>

@@ -767,6 +767,18 @@ export type JobOfferStatus = (typeof JOB_OFFER_STATUSES)[number];
 export const JOB_OFFER_OUTCOMES = ['won', 'sooner_date', 'price', 'rating', 'lapsed'] as const;
 export type JobOfferOutcome = (typeof JOB_OFFER_OUTCOMES)[number];
 
+/**
+ * A flexible booking (the customer's "Let us pick"): she pays with no day, a day is held for the job
+ * and a handyman picks the one he will do it on, up to this many days after she books.
+ */
+export const FLEXIBLE_PICK_DAYS = 14;
+/** The soonest day held for a flexible booking, in days after she books: room to tell her in time. */
+export const FLEXIBLE_HELD_FROM_DAYS = 4;
+/** She is told the day at least this many hours before it starts. */
+export const FLEXIBLE_DAY_NOTICE_HOURS = 48;
+/** This many days before the held day, a flexible job nobody has picked is booked to its holder. */
+export const FLEXIBLE_BOOK_HOLDER_DAYS = 3;
+
 /** A paid job nobody has claimed is put in front of Ben after this long on the Feed. */
 export const JOB_UNCLAIMED_ALERT_MINUTES = 30;
 /** Dropping a claimed job inside this many hours of its start bars him from claiming. */
@@ -804,12 +816,15 @@ export type PicksAlertKind = (typeof PICKS_ALERT_KINDS)[number];
  *
  *   booked_instant  they booked Handy's price and paid and the job went up to claim: booked, a
  *                   handyman's name to follow unless one holds it by the time this goes
+ *   booked_flexible they paid for a flexible booking: booked, the last day it will be done by, and
+ *                   that they are told the day before it
  *
  * `prices_coming`, `offer_arrived` and `offers_roundup` spoke of handymen's own prices. Nothing
  * sends them; they are kept so that one queued before they were retired is read and dropped.
  */
 export const PICKS_CUSTOMER_NOTICE_KINDS = [
   'booked_instant',
+  'booked_flexible',
   'prices_coming',
   'offer_arrived',
   'offers_roundup',

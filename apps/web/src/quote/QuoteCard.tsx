@@ -74,6 +74,7 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
     'That postcode is outside the area your quote was priced for. Please check it, or message us so we can look again.',
   address_on_record: 'We already have an address for this job. Message us if it has changed.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
+  no_day_left: 'No handyman is free on the days you left. Keep another day and try again.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
   scope_requote_needed:

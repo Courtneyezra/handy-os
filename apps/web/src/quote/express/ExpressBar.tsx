@@ -8,8 +8,10 @@
  */
 import {
   EARLY_START_REQUEST,
+  FLEXIBLE_DAY_NOTICE_HOURS,
   type DiarySlot,
   type QuotePageView,
+  type QuotePicksView,
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
@@ -25,6 +27,7 @@ import {
   longDay,
   NO_DAY_WORDS,
   noDayOnOffer,
+  shortDay,
   tapDay,
   tierNamed,
   type VisitChoice,
@@ -47,8 +50,12 @@ export interface ExpressBarProps {
   /**
    * The instant price is on offer: its Priority is the API's own offer, within 48 hours with no day
    * to pick, so the tiers' Priority days are not shown. `priorityPence` is null where it offers none.
+   * `flexible` is its Let us pick, shown only where the API offers it, and null where it does not.
    */
-  handyPrice?: { priorityPence: number | null } | null;
+  handyPrice?: {
+    priorityPence: number | null;
+    flexible: NonNullable<QuotePicksView['instant']>['flexible'];
+  } | null;
   /** The priced add-ons on offer. Empty when there are none, or once some are lines of the quote. */
   offered: readonly ServiceOptionOffer[];
   onToggleOption: (option: ServiceOption) => void;
@@ -173,7 +180,7 @@ function Panel({
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
   const priority = handyPrice ? null : tierNamed(tiers, 'priority');
-  const relax = tierNamed(tiers, 'relax');
+  const relax = handyPrice ? null : tierNamed(tiers, 'relax');
   const flex = tierNamed(tiers, 'flex');
   const priorityDay = priority?.days[0];
   const exact = choice.kind === 'day' ? state.calendar.find((cell) => cell.day === choice.day) : null;
@@ -359,6 +366,8 @@ function Panel({
         </button>
       )}
 
+      {handyPrice?.flexible && <LetUsPick offer={handyPrice.flexible} choice={choice} onChoose={onChoose} />}
+
       {offered.length > 0 && (
         <div className="ex-group">
           <h3>Add to this visit · optional</h3>
@@ -397,6 +406,74 @@ function Panel({
         />
       </div>
     </div>
+  );
+}
+
+/** Handy's price booked with no day: any day up to the last one, less those she crosses out. */
+function LetUsPick({
+  offer,
+  choice,
+  onChoose,
+}: {
+  offer: NonNullable<NonNullable<QuotePicksView['instant']>['flexible']>;
+  choice: VisitChoice;
+  onChoose: (choice: VisitChoice) => void;
+}) {
+  const on = choice.kind === 'relax';
+  const out = choice.kind === 'relax' ? (choice.notDays ?? []).filter((day) => offer.days.includes(day)) : [];
+  return (
+    <>
+      <button
+        type="button"
+        className="ex-row"
+        aria-pressed={on}
+        onClick={() => onChoose(on ? { kind: 'none' } : { kind: 'relax' })}
+      >
+        <span className="ex-box" aria-hidden="true">
+          <Check size={14} strokeWidth={3.4} />
+        </span>
+        <span className="ex-row-name">
+          Let us pick{' '}
+          <span>
+            · any day up to <span className="ex-row-date">{longDay(offer.through)}</span>
+          </span>
+        </span>
+        <span className="ex-row-price">{pounds(offer.totalPence)}</span>
+      </button>
+      <p className="ex-flex-note">
+        Done by {longDay(offer.through)}. We tell you the day at least {FLEXIBLE_DAY_NOTICE_HOURS} hours
+        before.
+      </p>
+      {on && (
+        <div className="ex-flex-days">
+          <h3>Cross out any days that do not suit</h3>
+          <div className="ex-parts" role="group" aria-label="Days that do not suit">
+            {offer.days.map((day) => {
+              const crossed = out.includes(day);
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  className="ex-part ex-flex-day"
+                  aria-pressed={crossed}
+                  aria-label={`${longDay(day)}${crossed ? ', crossed out' : ''}`}
+                  // One day has to be left to do the job on.
+                  disabled={!crossed && out.length === offer.days.length - 1}
+                  onClick={() =>
+                    onChoose({
+                      kind: 'relax',
+                      notDays: crossed ? out.filter((d) => d !== day) : [...out, day],
+                    })
+                  }
+                >
+                  {shortDay(day)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

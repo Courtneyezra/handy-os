@@ -22,7 +22,7 @@ import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
-import { SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
+import { HELD_MOVES, HELD_MOVES_EITHER, MOVE_HELD, SHUTS_HELD, SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
 import { visitsOf } from './WeekStrip';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
@@ -81,6 +81,10 @@ const UNCLAIMED: Partial<Record<AvailabilityClash['status'], { mark: string; shu
   },
 };
 
+/** The same for a flexible job's held place, which has no day she was told. */
+const MOVES_FLEXIBLE =
+  'Moving a paid flexible job nobody has claimed moves it to another day or handyman. If nobody can take it, you get a Paid, no date card.';
+
 /** A change waiting on what to do with the Handy work on the days it shuts. */
 interface Pending {
   body: AvailabilityChangeRequest;
@@ -92,7 +96,9 @@ interface Pending {
  * Save a change to his diary. A change that would shut a day under Handy work is not written: the
  * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
  * silent). `choice` is that question, while it is open. A handyman shutting a day held for a job
- * nobody has claimed has no choice to make: the job is named as not theirs and they ask Ben.
+ * nobody has claimed has no choice to make: the job is named as not theirs and they ask Ben. A
+ * flexible job's held place (`movable`) he may shut: it moves, and any booked work shut with it keeps
+ * the two usual choices.
  */
 function useDiaryChange(
   partyId: string,
@@ -115,17 +121,28 @@ function useDiaryChange(
       .catch((error: unknown) => refused(refusedWords(error)));
   const clashes = pending?.clashes ?? [];
   const unclaimed = clashes.filter((clash) => UNCLAIMED[clash.status]);
-  const askBen = keeper === 'self' && unclaimed.length > 0;
+  const askBen = keeper === 'self' && unclaimed.some((clash) => !clash.movable);
+  const movesHeld = keeper === 'self' && unclaimed.length > 0 && !askBen;
+  const mustMove = movesHeld && unclaimed.length === clashes.length;
+  const onlyHeld = unclaimed.length === clashes.length && unclaimed.every((clash) => clash.movable);
   const standingOf = ({ status }: AvailabilityClash) => {
     const job = UNCLAIMED[status];
     if (!job) return status === 'held' ? 'held for a customer' : 'booked';
     return keeper === 'self' ? `${job.mark}, not yours yet` : job.mark;
   };
   const moveWords = () => {
-    if (keeper === 'self') return 'Ask the customer to pick a day';
+    if (keeper === 'self') return mustMove ? MOVE_HELD : 'Ask the customer to pick a day';
     if (!unclaimed.length) return 'Move it to another day';
-    return unclaimed.length === clashes.length ? 'Pass it to another handyman' : 'Move the work';
+    if (unclaimed.length < clashes.length) return 'Move the work';
+    return onlyHeld ? 'Move the held job' : 'Pass it to another handyman';
   };
+  const heading = () => {
+    if (askBen) return SHUTS_WORK;
+    return mustMove ? SHUTS_HELD : 'That shuts a day with Handy work on it.';
+  };
+  const shutWords = [
+    ...new Set(unclaimed.map((clash) => (clash.movable ? MOVES_FLEXIBLE : UNCLAIMED[clash.status]!.shut))),
+  ];
   const choice: ReactNode = pending ? (
     // On his own screen it is a sheet fixed above the tab bar, so the calendar stays where it is (the
     // founder, 24 Nov 2026); on the desk it stays a card in the page.
@@ -135,7 +152,7 @@ function useDiaryChange(
       aria-label="Handy work on those days"
     >
       <p>
-        <b>{askBen ? SHUTS_WORK : 'That shuts a day with Handy work on it.'}</b>
+        <b>{heading()}</b>
       </p>
       <ul className="hs-stack">
         {pending.clashes.map((clash) => (
@@ -144,21 +161,22 @@ function useDiaryChange(
           </li>
         ))}
       </ul>
-      {keeper === 'desk' &&
-        [...new Set(unclaimed.map((clash) => clash.status))].map((status) => (
-          <p key={status}>{UNCLAIMED[status]!.shut}</p>
-        ))}
+      {keeper === 'desk' && shutWords.map((words) => <p key={words}>{words}</p>)}
+      {movesHeld && <p>{mustMove ? HELD_MOVES : HELD_MOVES_EITHER}</p>}
       <div className="hs-row">
         {!askBen && (
           <>
+            {!mustMove && (
+              <Button
+                variant={PRIMARY[keeper]}
+                disabled={save.isPending}
+                onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
+              >
+                {movesHeld ? 'Keep my booked work' : 'Keep the Handy job'}
+              </Button>
+            )}
             <Button
-              variant={PRIMARY[keeper]}
-              disabled={save.isPending}
-              onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
-            >
-              Keep the Handy job
-            </Button>
-            <Button
+              variant={mustMove ? PRIMARY[keeper] : undefined}
               disabled={save.isPending}
               onClick={() => send({ ...pending.body, clashes: 'move' }, pending.done)}
             >

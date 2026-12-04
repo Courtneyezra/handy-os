@@ -71,6 +71,7 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import {
+  instantPageFlexible,
   instantPagePriority,
   instantPageStart,
   nobodyEligible,
@@ -289,8 +290,8 @@ async function readQuote(
 /**
  * What the customer's own quote page shows, read from what decides it (the founder, 26 Nov 2026):
  * Handy's fixed price, from its first day or with no day to book online
- * (`instantPageStart`, the page's own days), with Priority while it offers that
- * (`instantPagePriority`); Handy's guide, with nothing to book; or the quote
+ * (`instantPageStart`, the page's own days), with Priority and Let us pick while it offers them
+ * (`instantPagePriority`, `instantPageFlexible`); Handy's guide, with nothing to book; or the quote
  * page with its own dates and the date tiers this version offers. Then the pay-in-full saving its
  * payment terms give, and the page's guarantee. Customer picks' page (`quotePicksView`) stands until a
  * person approved the price or a handyman holds the job, when the page is the ordinary quote page.
@@ -308,10 +309,12 @@ async function quotePageFacts(
   if (picks && !picks.held) {
     const start = picks.mode === 'instant' ? await instantPageStart(scope, jobId, version, now) : null;
     const priority = picks.mode === 'instant' && (await instantPagePriority(scope, jobId, version, now));
+    const flexible =
+      picks.mode === 'instant' && Boolean(await instantPageFlexible(scope, jobId, version, null, now));
     return {
       kind: picks.mode === 'instant' ? 'instant' : 'guide',
       firstDay: start?.day ?? null,
-      dateOptions: priority ? ['priority'] : [],
+      dateOptions: [...(priority ? (['priority'] as const) : []), ...(flexible ? (['relax'] as const) : [])],
       checkFirst: Boolean(picks.instant?.checkFirst),
       payInFullPercent,
       guaranteeMonths: QUOTE_GUARANTEE_MONTHS,

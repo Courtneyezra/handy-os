@@ -1,11 +1,12 @@
 /**
  * A job on his Feed, as one card of fixed height (the founder's design of 24 Nov 2026): one a payment
- * has just booked to him ("Booked for you"), or one paid for and up for grabs.
+ * has just booked to him ("Booked for you"), one paid for and up for grabs, or one paid for with no day
+ * yet, which he takes by picking one ("Pick your day").
  *
  * The photo or video fills the card and everything else floats over it. A sheet rests low, and a tap
  * on the picture clears it away and brings it back. He moves sideways, by swipe, between page one
  * (the job, his pay and day, and its pictures; it does not pull up), one slide for each part, and a
- * last slide: his booking with the way to hand it back, or the claim. The picture runs across with
+ * last slide: his booking with the way to hand it back, the claim, or the days to pick from. The picture runs across with
  * the next one beside it; the sheet stays put and its words change in place, and one bar pinned to
  * the card fills as he goes. A part's slide pulls up for the rest of what is known about it.
  *
@@ -19,7 +20,7 @@ import { ApiFailure } from '../../api/client';
 import { useApiClient } from '../../api/hooks';
 import { DropSheet } from '../FeedPicks';
 import { CardMedia, mediaFor } from './CardMedia';
-import { ClaimFoot, HandBackFoot, JobSlide, PayWords } from './Confirm';
+import { ClaimFoot, HandBackFoot, JobSlide, PayWords, PickFoot } from './Confirm';
 import { CARD_LABELS, partName, reducedMotion, usePostUpdate, type FeedCardKind } from './shared';
 import './job-card.css';
 
@@ -116,8 +117,8 @@ const PULL_PX = 24;
 const SLOP_PX = 10;
 
 /**
- * Why a job is on his Feed now: a payment booked it to him and he may still hand it back, or it is
- * paid for and his to claim. Null for every other post. A booked job goes when his time to hand it
+ * Why a job is on his Feed now: a payment booked it to him and he may still hand it back, it is paid
+ * for and his to claim, or it has no day yet and he has one he could take it on. Null for every other post. A booked job goes when his time to hand it
  * back passes, whether or not the Feed has been read since.
  */
 export function jobToAct(post: FeedPostView, now: Date): FeedCardKind | null {
@@ -127,6 +128,7 @@ export function jobToAct(post: FeedPostView, now: Date): FeedCardKind | null {
   // Inclusive, as the API judges a hand-back.
   if (picks.action === 'hand_back') return until && now <= new Date(until) ? 'hand_back' : null;
   if (picks.action === 'claim' && picks.day) return 'claim';
+  if (picks.action === 'pick' && picks.flexible?.days.length) return 'pick';
   return null;
 }
 
@@ -181,10 +183,19 @@ export function JobCard({
   const [handingBack, setHandingBack] = useState(false);
   // A claim being sent stays a claim, though the post has already moved on.
   const shown = phase !== 'idle' && sentFrom ? sentFrom : picks;
-  const kind: FeedCardKind = phase === 'idle' && picks.action === 'hand_back' ? 'hand_back' : 'claim';
+  const kind: FeedCardKind =
+    phase === 'idle' && picks.action === 'hand_back'
+      ? 'hand_back'
+      : shown.action === 'pick'
+        ? 'pick'
+        : 'claim';
+  /** The day he tapped; until he does, or once it has gone, the best of those offered. */
+  const [tapped, setTapped] = useState<string | null>(null);
+  const days = kind === 'pick' ? (shown.flexible?.days ?? []) : [];
+  const chosen = days.find((day) => day.day === tapped) ?? days[0] ?? null;
 
   const claim = useMutation({
-    mutationFn: () => client.post('feedClaim', { postId: post.id }, {}),
+    mutationFn: () => client.post('feedClaim', { postId: post.id }, chosen ? { day: chosen.day } : {}),
     onSuccess: (answer) => {
       update(answer);
       setPhase('sent');
@@ -247,7 +258,7 @@ export function JobCard({
   const names = [
     'The job',
     ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${partName(line)}`),
-    kind === 'claim' ? 'Check and claim' : 'Your booking',
+    kind === 'claim' ? 'Check and claim' : kind === 'pick' ? CARD_LABELS.pick : 'Your booking',
   ];
 
   // ---- the gestures: sideways moves between slides, up and down on the sheet raises and lowers it.
@@ -300,7 +311,11 @@ export function JobCard({
     const target = event.target as HTMLElement;
     // The slide to claim and a long strip are dragged sideways themselves, and nothing on the
     // hand-back sheet moves the card under it.
-    if (target.closest('.fj-slideto, .fj-strip:not([data-fits]), .hf-sheetwrap, input, textarea, select'))
+    if (
+      target.closest(
+        '.fj-slideto, .fj-days, .fj-strip:not([data-fits]), .hf-sheetwrap, input, textarea, select',
+      )
+    )
       return;
     const body = target.closest('.fj-body');
     gesture.current = {
@@ -546,8 +561,17 @@ export function JobCard({
               </>
             ) : (
               <>
-                <JobSlide post={post} picks={shown} kind={kind} />
-                {kind === 'claim' ? (
+                <JobSlide post={post} picks={shown} kind={kind} chosen={chosen} />
+                {kind === 'pick' && chosen ? (
+                  <PickFoot
+                    days={days}
+                    chosen={chosen}
+                    busy={phase !== 'idle'}
+                    refused={refused}
+                    onChoose={setTapped}
+                    onTake={claimNow}
+                  />
+                ) : kind === 'claim' ? (
                   <ClaimFoot busy={phase !== 'idle'} refused={refused} onClaim={claimNow} />
                 ) : (
                   <HandBackFoot claim={shown.yourClaim!} onHandBack={() => setHandingBack(true)} />

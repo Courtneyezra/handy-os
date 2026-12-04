@@ -19,6 +19,7 @@ export const picksView = (over: Record<string, unknown> = {}): QuotePicksView =>
           checkFirst: false,
           days: [],
           priority: null,
+          flexible: null,
         },
     guide: guide ? { lowPence: 18_000, highPence: 22_000 } : null,
     booked: null,

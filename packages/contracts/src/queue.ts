@@ -335,6 +335,11 @@ export const QUEUE_REGISTRY = {
   /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
   'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
   /**
+   * A flexible job nobody has picked a day for, a few days before its held day: it is booked to the
+   * handyman whose diary holds it.
+   */
+  'picks.flex_due': { payload: z.strictObject({ claimId: id }) },
+  /**
    * WhatsApp alerts to handymen about a paid job up to claim (`subjectId` is the claim;
    * @handy-os/orchestration `picks.ts` chooses who, @handy-os/comms `picks-alert.ts` sends). Run
    * twice, it chooses and sends once.

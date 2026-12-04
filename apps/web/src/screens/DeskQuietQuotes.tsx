@@ -21,6 +21,7 @@ const STOP_WORDS: Record<QuoteStopReason, string> = {
   price_moved: 'the price changed while paying',
   wallet_failed: "wallet payment didn't go through",
   slot_unavailable: 'the day was taken',
+  no_day_left: 'no handyman free on the days left',
   quote_expired: 'the quote had expired',
   quote_changed: 'the quote had changed',
   already_accepted: 'already booked',

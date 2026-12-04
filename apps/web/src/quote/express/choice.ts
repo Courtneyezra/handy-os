@@ -9,6 +9,7 @@ import type {
   DiarySlot,
   FlexTier,
   PaymentOption,
+  QuoteBookInstantRequest,
   QuoteCheckoutRequest,
   QuotePageView,
   ServiceOption,
@@ -28,7 +29,8 @@ type PlainDay = QuotePageView['dates'][number];
  *   day       one exact day and part of it (Pick a Day, or the quote's one price where it has no tiers)
  *   priority  a day inside the next working day or 48 hours, at its published premium
  *   priority_48h  Priority on the instant price: the same promise and premium, with no day picked
- *   relax     no day: the business picks one in its window (the Relax tier)
+ *   relax     no day: one is picked later in its window (the Relax tier). On Handy's price it is
+ *             "Let us pick", with the days she crossed out
  */
 export type VisitChoice =
   | { kind: 'none' }
@@ -36,7 +38,7 @@ export type VisitChoice =
   | { kind: 'day'; day: string; slot: DiarySlot }
   | { kind: 'priority'; day: string; slot: DiarySlot }
   | { kind: 'priority_48h' }
-  | { kind: 'relax' };
+  | { kind: 'relax'; notDays?: string[] };
 
 const NONE: VisitChoice = { kind: 'none' };
 
@@ -243,7 +245,7 @@ export function checkoutRequestFor(
   choice: VisitChoice,
   tiers: readonly Tier[],
   extras: ChoiceExtras,
-): QuoteCheckoutRequest | null {
+): (QuoteCheckoutRequest & Pick<QuoteBookInstantRequest, 'notDays'>) | null {
   if (choice.kind === 'none') return null;
   const tier = tierOfChoice(choice, tiers);
   return {
@@ -251,6 +253,7 @@ export function checkoutRequestFor(
     ...(tier ? { tier } : {}),
     ...(choice.kind === 'day' || choice.kind === 'priority' ? { day: choice.day, slot: choice.slot } : {}),
     ...(choice.kind === 'nearby' ? { days: [...choice.days].sort() } : {}),
+    ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
     ...(extras.gift ? { gift: extras.gift } : {}),
     ...(tier === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),

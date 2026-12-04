@@ -12,7 +12,9 @@ keeps typed days and confirms a lapsed standing week through the shared availabi
 permits managing any handyman here; `diary.manage_own` permits only the caller's own diary. A
 change under `diary.manage_own` alone is not written when it would shut the day of a job nobody has
 claimed (paid, or still being paid for), or close its held half with a typed day's hours:
-`diaries.manage` decides that.
+`diaries.manage` decides that. The exception is a paid flexible job's held place, which the holder
+may shut with `clashes: 'move'`, or with `'keep'` where other work is shut too and stays: the hold
+moves, or the job is Ben's where nowhere takes it (`rehomeClaimHold` in `@handy-os/orchestration`).
 Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.

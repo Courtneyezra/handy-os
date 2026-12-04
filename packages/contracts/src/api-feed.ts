@@ -217,12 +217,15 @@ export const FEED_ROUTES = {
     anyOf: ['feed.take_part', 'jobs.report_progress'],
     response: FeedMaterialSearchView,
   },
-  /** He claims a paid job at Handy's price: the first eligible claim wins. */
+  /**
+   * He claims a paid job at Handy's price: the first eligible claim wins. A flexible job is claimed
+   * with the `day` he picks for it.
+   */
   feedClaim: {
     path: '/v1/feed/:postId/claim',
     method: 'POST',
     anyOf: ['feed.take_part'],
-    body: z.strictObject({}),
+    body: z.strictObject({ day: z.iso.date().optional() }),
     response: FeedPostView,
   },
   /** He gives back a job he claimed. Inside 48 hours of it: a week without claiming. */

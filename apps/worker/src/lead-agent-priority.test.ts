@@ -1,6 +1,7 @@
 /**
  * Ruling 284: the desk offers Priority only with confirmed room. The room is the customer's own page
- * offering it, so what the worker's quote reader tells the desk follows the handymen's diaries.
+ * offering it, so what the worker's quote reader tells the desk follows the handymen's diaries. The
+ * accepted flexible plan holds Let us pick to the same rule: the desk names it only where the page does.
  */
 import { runLeadTool, stateConfigMap, type LeadCase } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -22,7 +23,7 @@ import {
   judgeInstantPrice,
   loadQuoteForJob,
 } from '@handy-os/quoting';
-import { setStandingDay } from '@handy-os/scheduling';
+import { setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { leadAgentFor } from './lead-agent';
 
@@ -41,22 +42,24 @@ const scoped = <T>(run: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t
 const vet = (partyId: string, approved: boolean) =>
   scoped((scope) => vetHandyman(scope, { partyId, approved, insuredUntil: '2027-11-01', by: BY }, NOW));
 
-it('tells the desk of Priority only while the customer’s page has a day for it', async () => {
+it('tells the desk of Priority and Let us pick only while the customer’s page offers them', async () => {
   await vet(business.parties.contractor, false);
   const handyman = await addTestHandyman(t.db, business, {
-    skills: ['plumbing'],
+    skills: ['plumbing', 'carpentry'],
     days: [0, 1, 2, 3, 4, 5, 6],
     now: NOW,
   });
   await vet(handyman, true);
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
-    skills: ['plumbing'],
+    skills: ['plumbing', 'carpentry'],
     location: TEST_CENTRE,
   });
   const draft = await draftAgentQuote(t.db, business, {
     jobId,
     pricedForPartyId: handyman,
+    // The shared quote fixture's three jobs: a much smaller price cannot take 15% off labour and
+    // still clear the minimum profit, so its page would rightly hide Let us pick.
     lines: [
       {
         lineKey: 'tap',
@@ -67,9 +70,27 @@ it('tells the desk of Priority only while the customer’s page has a day for it
         confidence: 0.95,
         assumptions: [],
       },
+      {
+        lineKey: 'shelves',
+        description: 'Put up three shelves',
+        category: 'shelving',
+        minutes: 90,
+        materials: [],
+        confidence: 0.95,
+        assumptions: [],
+      },
+      {
+        lineKey: 'door',
+        description: 'Ease the sticking door',
+        category: 'door_fitting',
+        minutes: 45,
+        materials: [],
+        confidence: 0.95,
+        assumptions: [],
+      },
     ],
     openQuestions: [],
-    explanation: 'One small job.',
+    explanation: 'Three small jobs in one visit.',
     flexDays: {},
     attemptKey: `test:${jobId}`,
   });
@@ -81,7 +102,7 @@ it('tells the desk of Priority only while the customer’s page has a day for it
       scopeVersion: 1,
       modelConfident: true,
       note: null,
-      lineConfidences: [0.95],
+      lineConfidences: [0.95, 0.95, 0.95],
       openQuestionImpacts: [],
       by: BY,
       attemptKey: `test:${jobId}`,
@@ -131,10 +152,13 @@ it('tells the desk of Priority only while the customer’s page has a day for it
       now: NOW,
     });
     expect(read.refused).toBeUndefined();
-    return (read.result as { pageSentences: { dates: string; priority?: string } }).pageSentences;
+    return (read.result as { pageSentences: { dates: string; priority?: string; flexible?: string } })
+      .pageSentences;
   }
 
-  expect((await pageSentences()).priority).toMatch(/Priority: done within 48 hours/);
+  const first = await pageSentences();
+  expect(first.priority).toMatch(/Priority: done within 48 hours/);
+  expect(first.flexible).toMatch(/Let us pick, at the lower price/);
 
   // Each change at its own moment: the standing week's event is keyed by handyman and time.
   for (const [dayOfWeek, at] of [
@@ -152,4 +176,23 @@ it('tells the desk of Priority only while the customer’s page has a day for it
   // The page still books a day: Thursday, the first one left.
   expect(later.dates).toMatch(/the earliest start is Thu 3 Dec/);
   expect(later.priority).toBeUndefined();
+  expect(later.flexible).toMatch(/Let us pick/);
+
+  // Every day a flexible job could be held on, four days to a fortnight out, is taken off.
+  for (let day = 4; day <= 14; day++)
+    await scoped((scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: handyman,
+          day: new Date(NOW.getTime() + day * 86_400_000).toISOString().slice(0, 10),
+          isAvailable: false,
+          by: BY,
+        },
+        new Date(NOW.getTime() + 3000 + day),
+      ),
+    );
+  const last = await pageSentences();
+  expect(last.dates).toMatch(/the earliest start is/);
+  expect(last.flexible).toBeUndefined();
 }, 120_000);
