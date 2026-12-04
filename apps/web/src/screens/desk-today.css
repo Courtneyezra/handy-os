@@ -1913,8 +1913,14 @@
 .hs-bens-desk .hq-head-buttons {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 8px;
   margin-inline-start: auto;
+}
+/* The shared surface lets every box shrink below its words (`.hs *`), so these keep their own width. */
+.hs-bens-desk .hq-card .hb-btn,
+.hs-bens-desk .hq-read > li > b {
+  flex: none;
 }
 .hs-bens-desk .hq-card .hb-card-body > * {
   flex: none;
@@ -2188,5 +2194,20 @@
   }
   .hs-bens-desk .hq-card .hb-btn {
     min-width: 44px;
+  }
+}
+
+/* With New quote in it, a phone's bar has no room for the word beside the mark and a whole name. */
+@media (max-width: 479.98px) {
+  .hs-bens-desk .hb-brand {
+    flex: none;
+  }
+  .hs-bens-desk .hb-brand b {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
