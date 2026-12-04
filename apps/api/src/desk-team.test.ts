@@ -13,6 +13,7 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  partyActor,
   systemActor,
   TEAM_PAGE,
   type ApiResponse,
@@ -29,7 +30,13 @@ import {
 import { raiseComplaint, resolveException, transitionJobStage } from '@handy-os/desk';
 import { exceptionKey } from '@handy-os/contracts';
 import { createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
-import { signOffJob } from '@handy-os/money';
+import {
+  acceptContractorAgreement,
+  issueInvoice,
+  setContractorTaxProfile,
+  signOffJob,
+} from '@handy-os/money';
+import { pay, BLINDS_LINES } from '@handy-os/money/testing';
 import {
   assignByOperator,
   choosePicksAlerts,
@@ -41,6 +48,7 @@ import {
   vetHandyman,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { approveForPicks, loadQuoteForJob } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
@@ -102,6 +110,8 @@ async function acceptedJob(title: string): Promise<string> {
     title,
   });
   await write(async (scope) => {
+    const quote = (await loadQuoteForJob(scope, jobId))!.current!;
+    if (!(await approveForPicks(scope, quote.id, new Date()))) throw new Error('not approved');
     for (const to of ['quoted', 'accepted'] as const)
       await transitionJobStage(scope, { jobId, to, by: BY, evidence: 'fixture', at: new Date() });
   });
@@ -152,33 +162,34 @@ async function doJob(
   await reportProgress(t.db, business, { jobId, byPartyId: ravi, step: 'arrived' }, notices);
   at(times.done);
   await write(async (scope) => {
-    const [task] = await scope.tx
+    const tasks = await scope.tx
       .select({ id: schema.tasks.id })
       .from(schema.tasks)
       .where(and(eq(schema.tasks.businessId, scope.businessId), eq(schema.tasks.jobId, jobId)));
-    for (const kind of ['before', 'after'] as const) {
-      const id = randomUUID();
-      const bytes = new TextEncoder().encode(`${kind} ${id}`);
-      await scope.tx.insert(schema.documents).values({
-        id,
-        businessId: scope.businessId,
-        kind,
-        storageKey: `test/${id}.jpg`,
-        contentHash: createHash('sha256').update(bytes).digest('hex'),
-        durability: 'stored',
-        retentionClass: 'job_record',
-        jobId,
-        taskId: task!.id,
-      });
-      await appendEvent(scope, {
-        type: 'document.recorded',
-        actor: BY,
-        subjectId: id,
-        payload: { kind },
-        idempotencyKey: `desk-team-test:document:${id}`,
-        jobId,
-      });
-    }
+    for (const task of tasks)
+      for (const kind of ['before', 'after'] as const) {
+        const id = randomUUID();
+        const bytes = new TextEncoder().encode(`${kind} ${id}`);
+        await scope.tx.insert(schema.documents).values({
+          id,
+          businessId: scope.businessId,
+          kind,
+          storageKey: `test/${id}.jpg`,
+          contentHash: createHash('sha256').update(bytes).digest('hex'),
+          durability: 'stored',
+          retentionClass: 'job_record',
+          jobId,
+          taskId: task.id,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          actor: BY,
+          subjectId: id,
+          payload: { kind },
+          idempotencyKey: `desk-team-test:document:${id}`,
+          jobId,
+        });
+      }
   });
   await completeJob(
     t.db,
@@ -326,7 +337,7 @@ beforeAll(async () => {
     await raiseComplaint(scope, { jobId: jobs.late!, subjectId: settled, by: BY, at: new Date() });
     await resolveException(scope, {
       key: exceptionKey.complaint(settled),
-      resolution: 'handled',
+      resolution: 'checked',
       note: 'Put right free. Grace is at grace@example.invalid.',
       by: BY,
       at: new Date(),
@@ -458,7 +469,7 @@ describe('Feedback', () => {
       {
         kind: 'complaint',
         words: 'Put right free. the customer is at [email removed].',
-        resolution: 'handled',
+        resolution: 'checked',
         minutesLate: null,
       },
       {
@@ -490,21 +501,48 @@ describe('Now', () => {
 describe('Pay', () => {
   it('lists finished jobs with no statement, then his statement once Ben approves one', async () => {
     const before = await read('deskTeamPay');
-    expect(before.toCome.map((job) => job.jobId).sort()).toEqual([jobs.late, jobs.happy].sort());
+    // The offered job from September is finished and was never paid for either.
+    expect(before.toCome.map((job) => job.jobId).sort()).toEqual([jobs.old, jobs.late, jobs.happy].sort());
     expect(before.goingOut).toEqual([]);
 
-    await write((scope) =>
-      signOffJob(scope, {
+    await write(async (scope) => {
+      await transitionJobStage(scope, {
+        jobId: jobs.happy!,
+        to: 'done',
+        by: BY,
+        evidence: 'fixture',
+        at: NOW,
+      });
+      const invoice = await issueInvoice(scope, {
+        jobId: jobs.happy!,
+        lines: BLINDS_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: BY,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, NOW);
+      await pay(scope, invoice.invoiceId, invoice.balancePence, NOW);
+      await setContractorTaxProfile(scope, {
+        partyId: ravi,
+        legalName: 'Ravi Example',
+        address: { line1: '3 Test Street', town: 'Nottingham', postcode: 'NG5 2BB' },
+        cisStatus: 'registered_net',
+        utr: '1234567890',
+        cisVerificationReference: 'V0000000001',
+        cisVerifiedAt: NOW,
+        by: BY,
+      });
+      await acceptContractorAgreement(scope, { partyId: ravi, acceptedAt: NOW, by: partyActor(ravi) });
+      await signOffJob(scope, {
         jobId: jobs.happy!,
         contractorPartyId: ravi,
         labourPence: 5200,
         materialsPence: 0,
         signedOffAt: NOW,
         by: BY,
-      }),
-    );
+      });
+    });
     const after = await read('deskTeamPay');
-    expect(after.toCome.map((job) => job.jobId)).toEqual([jobs.late]);
+    expect(after.toCome.map((job) => job.jobId).sort()).toEqual([jobs.old, jobs.late].sort());
     expect(after.goingOut).toMatchObject([
       { jobId: jobs.happy, title: 'Leaking tap', netPence: 5200, day: '2026-11-30' },
     ]);
@@ -540,7 +578,9 @@ describe('the list', () => {
     expect(view.handymen.map((handyman) => handyman.name)).toEqual(
       expect.arrayContaining(['Dev Example', 'Ravi Example']),
     );
+    // The longest waiting first: the one he gave back has been up again since then.
     expect(view.unpicked).toEqual([
+      { jobId: jobs.givenBack, title: 'Blind to hang', district: 'NG5', since: '2026-11-21T09:00:00.000Z' },
       { jobId: jobs.unpicked, title: 'Coat hooks', district: 'NG5', since: '2026-11-29T09:00:00.000Z' },
     ]);
   });
