@@ -1,15 +1,18 @@
 /**
  * Which one card Ben has in front of him. The queue is read again every few seconds, so the card he
  * is on is held by its key: nothing that arrives, leaves or moves up the queue changes it under him.
- * What he puts aside is remembered on this screen only, until something newer arrives on it.
+ * What he puts aside is remembered in this browser until something newer arrives on it.
  */
 import { useCallback, useState } from 'react';
 
 export interface PileCard {
   /** Whose card it is: a customer's stack, or the settings waiting for him. */
   key: string;
-  /** Changes when something newer arrives on it, which brings it back after being put aside. */
-  stamp: string;
+  /**
+   * When each thing on it arrived, by its id. Put aside, it comes back for an id not seen then or a
+   * later time, never because something left: a card that clears is not news about the ones under it.
+   */
+  arrivals: Readonly<Record<string, number>>;
   title: string;
 }
 
@@ -33,13 +36,43 @@ export interface Pile {
   dismiss: () => void;
 }
 
+type Aside = Readonly<Record<string, PileCard['arrivals']>>;
+
+const ASIDE_KEY = 'handy.desk.put-aside';
+/** The most cards remembered; the one put aside longest ago is forgotten first. */
+const ASIDE_KEPT = 200;
+
+/** A browser that refuses storage, or holds something else under the key, remembers nothing. */
+function readAside(): Aside {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(ASIDE_KEY) ?? '{}');
+    return typeof kept === 'object' && kept ? (kept as Aside) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAside(aside: Aside) {
+  try {
+    localStorage.setItem(ASIDE_KEY, JSON.stringify(aside));
+  } catch {
+    // Refused or full: it still holds for as long as the screen is open.
+  }
+}
+
+const without = (aside: Aside, key: string): Aside =>
+  Object.fromEntries(Object.entries(aside).filter(([one]) => one !== key));
+
+const staysAside = (card: PileCard, seen: PileCard['arrivals'] | undefined): boolean =>
+  !!seen && Object.entries(card.arrivals).every(([id, at]) => at <= (seen[id] ?? -1));
+
 export function useDeskPile(cards: readonly PileCard[] | undefined, showing: boolean): Pile {
   const [held, setHeld] = useState<Held | null>(null);
-  const [aside, setAside] = useState<Readonly<Record<string, string>>>({});
+  const [aside, setAside] = useState(readAside);
   /** Null until the queue has been read once: what was there then is not news. */
   const [known, setKnown] = useState<readonly string[] | null>(null);
 
-  const up = (cards ?? []).filter((card) => aside[card.key] !== card.stamp);
+  const up = (cards ?? []).filter((card) => !staysAside(card, aside[card.key]));
   const stillThere = held ? up.findIndex((card) => card.key === held.key) : -1;
   const gone = !!held && !!cards && !cards.some((card) => card.key === held.key);
 
@@ -83,22 +116,30 @@ export function useDeskPile(cards: readonly PileCard[] | undefined, showing: boo
     hold(up, (((from + by) % up.length) + up.length) % up.length);
   };
 
+  const keep = useCallback((next: Aside) => {
+    setAside(next);
+    writeAside(next);
+  }, []);
+
   const show = useCallback(
     (key: string) => {
-      setAside(({ [key]: _back, ...rest }) => rest);
-      const back = (cards ?? []).filter((card) => card.key === key || aside[card.key] !== card.stamp);
+      if (key in aside) keep(without(aside, key));
+      const back = (cards ?? []).filter((card) => card.key === key || !staysAside(card, aside[card.key]));
       const at = back.findIndex((card) => card.key === key);
       if (at >= 0) setHeld({ key, title: back[at]!.title, at });
       // A row can be pressed while the settings are still being read, before the pile is laid.
       else if (!cards) setHeld({ key, title: '', at: 0 });
     },
-    [cards, aside],
+    [cards, aside, keep],
   );
 
   const putAside = () => {
     const card = current && up[current.at];
     if (!current || current.gone || !card) return;
-    setAside({ ...aside, [card.key]: card.stamp });
+    const seen = { ...aside[card.key], ...card.arrivals };
+    // Written last, so the order of the entries is the order they were put aside in.
+    const entries = Object.entries({ ...without(aside, card.key), [card.key]: seen });
+    keep(Object.fromEntries(entries.slice(-ASIDE_KEPT)));
     const rest = up.filter((one) => one.key !== card.key);
     hold(rest, current.at % Math.max(1, rest.length));
   };

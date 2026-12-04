@@ -732,6 +732,8 @@ const exception = {
   customerName: z.string(),
   /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
   customerPartyId: id.optional(),
+  /** When that customer last wrote or rang in: a card Ben put aside comes back when this moves on. */
+  customerHeardAt: at.optional(),
   since: at,
   urgency: z.number().int().min(0).max(100),
   assignee: z.enum(EXCEPTION_ASSIGNEES),
@@ -1004,6 +1006,8 @@ export const HeldException = z.object({
       conversationId: id,
       customerPartyId: id,
       request: z.string(),
+      /** On a `quote_frozen` card: the other changes held on the quote, which closing the card settles too. */
+      alsoAsked: z.array(z.string()).optional(),
       originalMessage: z.string().nullable(),
       outgoingMessage: z.string().nullable(),
       outgoingStatus: z.enum(TURN_STATUSES).nullable(),

@@ -698,3 +698,89 @@ describe('the desk’s sections when a read fails', () => {
     expect(await within(activity()).findByText('Nothing done for you yet.')).toBeVisible();
   });
 });
+
+// Intent: the reported defect that cleared desk cards come back.
+describe('a card Ben put aside stays aside unless something newer arrives', () => {
+  const customers = (n: number, item: ExceptionItem): ExceptionItem => ({
+    ...item,
+    customerPartyId: uuid(n),
+  });
+
+  it('after the page is loaded again', async () => {
+    const worktop = complaint(1, 40, 10);
+    const first = open([worktop, nobody]);
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    first.unmount();
+    open([worktop, nobody]);
+    expect(headingOf(await card()), 'the card put aside is back').toBe('Repair the garden fence');
+  });
+
+  it('control: after the queue is read again with nothing changed', async () => {
+    const worktop = complaint(1, 40, 10);
+    open([worktop, nobody], reoffer(nobody));
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Offer it round again' }));
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(screen.queryByRole('group', { name: 'Cards' })).toBeNull();
+  });
+
+  it('after Ben leaves Today and comes back', async () => {
+    open([complaint(1, 40, 10), nobody]);
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    await userEvent.click(
+      screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/desk/activity')!,
+    );
+    await userEvent.click(screen.getAllByRole('link').find((link) => link.getAttribute('href') === '/desk')!);
+    expect(headingOf(await card()), 'the card put aside is back').toBe('Repair the garden fence');
+  });
+
+  // The controls: what is new on a card put aside brings it back.
+  const worktop = () => customers(500, complaint(1, 40, 10));
+  it.each<[string, () => ExceptionItem[]]>([
+    ['another card for that customer', () => [worktop(), customers(500, unsent(2, 45, 10))]],
+    ['a message from that customer', () => [{ ...worktop(), customerHeardAt: minutesAgo(1) }]],
+    ['the same card raised again', () => [{ ...worktop(), since: minutesAgo(1) }]],
+  ])('comes back with %s', async (_name, later) => {
+    const first = open([worktop(), nobody]);
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    expect(headingOf(await card())).toBe('Repair the garden fence');
+    first.unmount();
+    open([...later(), nobody]);
+    await card();
+    expect(within(pager()).getByText('1 / 2')).toBeVisible();
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+  });
+
+  it('until its row is pressed, which brings it back for good', async () => {
+    const items = [complaint(1, 40, 10), nobody];
+    const first = open(items);
+    await userEvent.click(within(await card()).getByRole('button', { name: 'Put aside' }));
+    await userEvent.click((await waitingRows())[0]!);
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+    first.unmount();
+    open(items);
+    expect(headingOf(await card())).toBe('Fit a new kitchen worktop');
+  });
+
+  it('after the newest of that customer’s cards clears and only the older one is left', async () => {
+    const older = customers(500, complaint(1, 40, 10));
+    const newest = customers(500, unsent(2, 5, 10));
+    const other = customers(501, nobody);
+    const { answers } = open([older, newest, other], reoffer(nobody));
+    const front = await card();
+    await userEvent.click(within(front).getByRole('button', { name: 'Put aside' }));
+    const shown = await card();
+    expect(headingOf(shown)).toBe('Repair the garden fence');
+    expect(screen.queryByRole('group', { name: 'Cards' })).toBeNull();
+    // The newest clears itself; nothing arrives.
+    Object.assign(answers, queueOf([older, other]));
+    await userEvent.click(within(shown).getByRole('button', { name: 'Offer it round again' }));
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(
+      screen.queryByRole('group', { name: 'Cards' }),
+      'the card put aside is back in the pile',
+    ).toBeNull();
+  });
+});
