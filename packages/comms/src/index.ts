@@ -221,6 +221,7 @@ export {
   type HandymanInvitation,
   type InvitationSendResult,
 } from './handyman-invitation';
+export { alarmLowCredit } from './credit-alarm';
 export {
   landlordFormUrl,
   sendLandlordLink,
