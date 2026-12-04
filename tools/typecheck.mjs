@@ -12,7 +12,7 @@ for (const project of projects) {
   const result = spawnSync(
     process.execPath,
     [
-      '--max-old-space-size=6144',
+      '--max-old-space-size=4096',
       'node_modules/typescript/bin/tsc',
       '--noEmit',
       '-p',

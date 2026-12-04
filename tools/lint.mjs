@@ -13,7 +13,7 @@ let failed = false;
 for (const targets of halves) {
   const result = spawnSync(
     process.execPath,
-    ['--max-old-space-size=6144', 'node_modules/eslint/bin/eslint.js', ...targets, '--max-warnings', '0'],
+    ['--max-old-space-size=5120', 'node_modules/eslint/bin/eslint.js', ...targets, '--max-warnings', '0'],
     { stdio: 'inherit' },
   );
   // A signal means something outside ended the half, usually for memory: starting the other adds to it.
