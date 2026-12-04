@@ -1324,6 +1324,11 @@
   flex-direction: column;
   gap: 8px;
 }
+.hs-bens-desk .dk-end {
+  display: block;
+  /* An empty box on a scroller's very edge can read as out of view. */
+  min-height: 1px;
+}
 .hs-bens-desk .dk-thread .hs-msg {
   max-width: 85%;
 }

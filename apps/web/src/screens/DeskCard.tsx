@@ -8,7 +8,7 @@
  */
 import type { ExceptionItem, HeldException, JobStage } from '@handy-os/contracts';
 import { OutlineIcon } from '@handy-os/ui';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
@@ -143,25 +143,48 @@ function LastMessages({ jobId }: { jobId: string }) {
 }
 
 /**
- * Put after a chat's messages: it brings the newest into view as the chat opens and as one arrives.
- * A card scrolls as one, so the words just sent would otherwise stay below its fold.
+ * Put after a chat's messages. A card scrolls as one, so the newest is brought into view as the chat
+ * opens and after Ben sends; otherwise only if it was in view already, so he keeps his place.
  */
 function NewestInView({ count }: { count: number }) {
   const end = useRef<HTMLSpanElement>(null);
+  const follow = useRef(true);
+  const opened = useRef(false);
+  // Optional: the test DOM has no scrolling.
+  const show = () => end.current?.scrollIntoView?.({ block: 'nearest' });
   useEffect(() => {
-    const mark = end.current;
-    if (!count || !mark) return;
-    // Optional: the test DOM has no scrolling, and no size observer.
-    const show = () => mark.scrollIntoView?.({ block: 'nearest' });
-    show();
-    // The writing box under the card grows after a message lands, as its "Sent" line appears.
+    const mark = end.current!;
+    const chat = mark.closest('.hb-card, .hb-thread');
+    const sending = (event: Event) => {
+      if ((event.target as Element).matches('.hb-writer')) follow.current = true;
+    };
+    chat?.addEventListener('submit', sending);
+    // The test DOM has neither observer.
+    const seen =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver((entries) => (follow.current = entries.at(-1)!.isIntersecting));
+    seen?.observe(mark);
+    // The writing box under the card changes the card's height, as when its "Sent" line appears.
     const card = mark.closest('.hb-card-body');
-    if (!card || typeof ResizeObserver === 'undefined') return;
-    const sizes = new ResizeObserver(show);
-    sizes.observe(card);
-    return () => sizes.disconnect();
+    const sizes =
+      !card || typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => opened.current && follow.current && show());
+    if (card) sizes?.observe(card);
+    return () => {
+      chat?.removeEventListener('submit', sending);
+      seen?.disconnect();
+      sizes?.disconnect();
+    };
+  }, []);
+  // A layout effect: `follow` must still say where he was before the new message moved the end.
+  useLayoutEffect(() => {
+    if (!count) return;
+    if (!opened.current || follow.current) show();
+    opened.current = true;
   }, [count]);
-  return <span ref={end} />;
+  return <span ref={end} className="dk-end" />;
 }
 
 /** A conversation with no job, shown inside a card. */

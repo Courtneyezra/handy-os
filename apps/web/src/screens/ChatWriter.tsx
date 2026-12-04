@@ -49,11 +49,15 @@ export function ChatWriter({
   const box = useRef<HTMLTextAreaElement>(null);
   const lastReady = useRef('');
   // The box grows to show ready words and their link whole: three rows would cut the link off.
-  // Measured here because not every phone browser sizes a box to its words from CSS.
+  // Measured here because not every phone browser sizes a box to its words from CSS. It shrinks only
+  // once emptied: shrinking it to measure again moves what Ben is reading, and loses a size he dragged.
   useLayoutEffect(() => {
     const field = box.current;
     if (!field) return;
-    field.style.height = '';
+    if (!words) {
+      field.style.height = '';
+      return;
+    }
     const hidden = field.scrollHeight - field.clientHeight;
     if (hidden > 0) field.style.height = `${field.offsetHeight + hidden}px`;
   }, [words]);
