@@ -252,6 +252,14 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   const after = page.getByLabel(/^After photo for/);
   await expect(after.first()).toBeVisible();
   for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
+  // Each stored photo is drawn above the confirmation and pushes it down, so the tap waits for them all.
+  const drawn = page.getByRole('img', { name: /^(Before|After) / });
+  await expect(drawn).toHaveCount((await before.count()) + (await after.count()));
+  await expect
+    .poll(() =>
+      drawn.evaluateAll((all) => all.every((one) => (one as unknown as { complete: boolean }).complete)),
+    )
+    .toBe(true);
   const confirmation = page.getByLabel('I confirm the work is complete');
   const confirmationLabel = confirmation.locator('..');
   const confirmationBox = (await confirmationLabel.boundingBox())!;
