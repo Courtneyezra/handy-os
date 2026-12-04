@@ -250,6 +250,9 @@ the channel layer) stops counting once we have replied to a later message of the
 happens only after the stop is lifted: it used to hide the quote for good, with no card.
 A call nobody spoke on does not count either, once the desk has stopped waiting for its transcript; one of
 no length never counts.
+A call that asks for other work than the quote lists is settled as a written change is
+(`apps/worker/src/call-change.ts`): asked about once where the desk re-prices the job itself, else held
+for Ben, which keeps the quote closed whatever is sent afterwards.
 
 `hasPendingQuoteInput` is the shared pending-input predicate. It compares persisted
 inbound event sequence against the version's first event and uses the durable
