@@ -2,7 +2,7 @@
  * An opened job in the desk's one layout: which of the points Ben reads a job at it stands at, the
  * line saying what is his, up to three facts and the panels holding the thing itself.
  */
-import type { JobSheet, ProgressStep, ThreadView } from '@handy-os/contracts';
+import type { ConversationThreadView, JobSheet, ProgressStep } from '@handy-os/contracts';
 import type { ReactNode } from 'react';
 import { dayTimeLabel, plural, poundsLabel, spanLabel, STAGE_LABELS } from '../lib/format';
 import { firstName } from './deskFaces';
@@ -36,8 +36,8 @@ const STEP_WORDS: Record<ProgressStep, string> = {
 };
 
 export interface Chat {
-  control: ThreadView['control'] | undefined;
-  messages: ThreadView['messages'];
+  control: ConversationThreadView['control'] | undefined;
+  messages: ConversationThreadView['messages'];
 }
 
 export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
