@@ -55,12 +55,14 @@ export interface FlexibleSearch {
   ignoreBookingId?: string;
   /** Offer the days he has closed too: a handyman choosing may open one, a held place may not. */
   openClosed?: boolean;
+  /** The soonest a day may start: when the customer can still be told in time, unless given. */
+  notBefore?: Date;
 }
 
 /**
  * The days these handymen could do the job on, best first: the least added driving, an empty day
- * counting as driving more, then the day with most of his work on it, then the sooner. Every one
- * starts late enough to tell her in time. A job longer than one working day has none.
+ * counting as driving more, then the day with most of his work on it, then the sooner. None starts
+ * before `notBefore`. A job longer than one working day has none.
  */
 export async function flexibleDays(
   scope: BusinessScope,
@@ -80,7 +82,7 @@ export async function flexibleDays(
     .from(jobs)
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, search.jobId)));
-  const earliest = new Date(now.getTime() + FLEXIBLE_DAY_NOTICE_HOURS * 3_600_000);
+  const earliest = search.notBefore ?? new Date(now.getTime() + FLEXIBLE_DAY_NOTICE_HOURS * 3_600_000);
   const { newDayCostMinutes } = await readDayPlanSettings(scope);
   const nearbyBands = [await loadFlexConfig(scope), DEFAULT_FLEX_CONFIG].flatMap(
     (config) => config.tiers.find((rule) => rule.tier === 'pick_a_day')?.routeBands ?? [],

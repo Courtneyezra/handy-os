@@ -1,0 +1,53 @@
+/* The ask of an earlier time. It sits on the dark booked screen and above the booked hub alike. */
+.eq-earlier {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 16px;
+  border: 2px solid var(--amber-400);
+  border-radius: 18px;
+  background: var(--slate-900);
+  color: var(--white);
+  text-align: left;
+}
+.eq-earlier h3,
+.eq-earlier p,
+.eq-earlier-said {
+  margin: 0;
+}
+.eq-earlier h3 {
+  font-size: 18px;
+  font-weight: 800;
+}
+.eq-earlier p {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.eq-earlier .eq-earlier-terms {
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.eq-earlier button {
+  min-height: 48px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+}
+.eq-earlier-yes {
+  border: 0;
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.eq-earlier-no {
+  border: 1.5px solid var(--slate-500);
+  background: transparent;
+  color: var(--white);
+}
+.eq-earlier button:disabled {
+  opacity: 0.6;
+}
+.eq-earlier-said {
+  font-size: 15px;
+  font-weight: 700;
+}

@@ -1,13 +1,15 @@
 /**
  * A job on his Feed, as one card of fixed height (the founder's design of 24 Nov 2026): one a payment
- * has just booked to him ("Booked for you"), one paid for and up for grabs, or one paid for with no day
- * yet, which he takes by picking one ("Pick your day").
+ * has just booked to him ("Booked for you"), one paid for and up for grabs, one paid for with no day
+ * yet, which he takes by picking one ("Pick your day"), or a flexible job of his he has a free time
+ * to do sooner ("Earlier time free").
  *
  * The photo or video fills the card and everything else floats over it. A sheet rests low, and a tap
  * on the picture clears it away and brings it back. He moves sideways, by swipe, between page one
  * (the job, his pay and day, and its pictures; it does not pull up), one slide for each part, and a
- * last slide: his booking with the way to hand it back, the claim, or the days to pick from. The picture runs across with
- * the next one beside it; the sheet stays put and its words change in place, and one bar pinned to
+ * last slide: his booking with the way to hand it back, the claim, or the days to pick from; on a
+ * flexible job with a free time inside two days, also the times to ask its customer about, or the ask
+ * waiting for their answer (`Gap.tsx`). The picture runs across with the next one beside it; the sheet stays put and its words change in place, and one bar pinned to
  * the card fills as he goes. A part's slide pulls up for the rest of what is known about it.
  *
  * Nothing on it is priced or timed (the captain, December 2026), and he is shown his pay, never the
@@ -21,6 +23,7 @@ import { useApiClient } from '../../api/hooks';
 import { DropSheet } from '../FeedPicks';
 import { CardMedia, mediaFor } from './CardMedia';
 import { ClaimFoot, HandBackFoot, JobSlide, PayWords, PickFoot } from './Confirm';
+import { GapAsked, GapFoot } from './Gap';
 import { CARD_LABELS, partName, reducedMotion, usePostUpdate, type FeedCardKind } from './shared';
 import './job-card.css';
 
@@ -118,18 +121,19 @@ const SLOP_PX = 10;
 
 /**
  * Why a job is on his Feed now: a payment booked it to him and he may still hand it back, it is paid
- * for and his to claim, or it has no day yet and he has one he could take it on. Null for every other post. A booked job goes when his time to hand it
- * back passes, whether or not the Feed has been read since.
+ * for and his to claim, it has no day yet and he has one he could take it on, or he has an earlier time
+ * to ask its customer about or an ask running. Null for every other post. A booked job goes when his
+ * time to hand it back passes, whether or not the Feed has been read since.
  */
 export function jobToAct(post: FeedPostView, now: Date): FeedCardKind | null {
   const picks = post.picks;
   if (post.kind !== 'job' || post.parts.length === 0 || !picks) return null;
   const until = picks.yourClaim?.handBackUntil;
   // Inclusive, as the API judges a hand-back.
-  if (picks.action === 'hand_back') return until && now <= new Date(until) ? 'hand_back' : null;
+  if (picks.action === 'hand_back' && until && now <= new Date(until)) return 'hand_back';
   if (picks.action === 'claim' && picks.day) return 'claim';
   if (picks.action === 'pick' && picks.flexible?.days.length) return 'pick';
-  return null;
+  return picks.gap ? 'gap' : null;
 }
 
 type Sheet = 'rest' | 'up' | 'clear';
@@ -188,7 +192,13 @@ export function JobCard({
       ? 'hand_back'
       : shown.action === 'pick'
         ? 'pick'
-        : 'claim';
+        : shown.action === 'claim'
+          ? 'claim'
+          : 'gap';
+  const gap = phase === 'idle' ? (picks.gap ?? null) : null;
+  /** They turned the last slide's foot from the job's own choice to the times they can offer. */
+  const [offering, setOffering] = useState(false);
+  const offeringGap = Boolean(gap?.times.length) && (offering || kind === 'gap');
   /** The day he tapped; until he does, or once it has gone, the best of those offered. */
   const [tapped, setTapped] = useState<string | null>(null);
   const days = kind === 'pick' ? (shown.flexible?.days ?? []) : [];
@@ -258,7 +268,7 @@ export function JobCard({
   const names = [
     'The job',
     ...parts.map((line, index) => `Part ${index + 1} of ${parts.length}: ${partName(line)}`),
-    kind === 'claim' ? 'Check and claim' : kind === 'pick' ? CARD_LABELS.pick : 'Your booking',
+    kind === 'claim' ? 'Check and claim' : kind === 'hand_back' ? 'Your booking' : CARD_LABELS[kind],
   ];
 
   // ---- the gestures: sideways moves between slides, up and down on the sheet raises and lowers it.
@@ -562,19 +572,42 @@ export function JobCard({
             ) : (
               <>
                 <JobSlide post={post} picks={shown} kind={kind} chosen={chosen} />
-                {kind === 'pick' && chosen ? (
-                  <PickFoot
-                    days={days}
-                    chosen={chosen}
-                    busy={phase !== 'idle'}
-                    refused={refused}
-                    onChoose={setTapped}
-                    onTake={claimNow}
-                  />
-                ) : kind === 'claim' ? (
-                  <ClaimFoot busy={phase !== 'idle'} refused={refused} onClaim={claimNow} />
+                {offeringGap ? (
+                  <div className="fj-foot">
+                    <GapFoot postId={post.id} times={gap!.times} />
+                    {kind !== 'gap' && (
+                      <button type="button" className="fj-swap" onClick={() => setOffering(false)}>
+                        Back
+                      </button>
+                    )}
+                  </div>
                 ) : (
-                  <HandBackFoot claim={shown.yourClaim!} onHandBack={() => setHandingBack(true)} />
+                  <>
+                    {gap?.asked && (
+                      <div className="fj-foot">
+                        <GapAsked asked={gap.asked} />
+                      </div>
+                    )}
+                    {kind === 'pick' && chosen ? (
+                      <PickFoot
+                        days={days}
+                        chosen={chosen}
+                        busy={phase !== 'idle'}
+                        refused={refused}
+                        onChoose={setTapped}
+                        onTake={claimNow}
+                      />
+                    ) : kind === 'claim' ? (
+                      <ClaimFoot busy={phase !== 'idle'} refused={refused} onClaim={claimNow} />
+                    ) : kind === 'hand_back' ? (
+                      <HandBackFoot claim={shown.yourClaim!} onHandBack={() => setHandingBack(true)} />
+                    ) : null}
+                    {Boolean(gap?.times.length) && (
+                      <button type="button" className="fj-swap" onClick={() => setOffering(true)}>
+                        You are free sooner: ask the customer
+                      </button>
+                    )}
+                  </>
                 )}
               </>
             )}

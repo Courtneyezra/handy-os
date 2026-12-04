@@ -104,6 +104,11 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.notification',
     /^.+ is running about .+ late today and may not be able to fit your visit in\. Handy will be in touch about it\.$/,
   ),
+  /** An earlier time a handyman has free, asked of a flexible booking's customer. */
+  earlier_time_ask: fixedSms(
+    'system.notification',
+    /^.+ is free earlier and can do your job on [^\n]+, arriving [^\n]+\. To take that time, say yes here by [\d.]+[ap]m today: https?:\/\/\S+\n\nIf you do not, nothing changes\. Your price stays the same\.$/,
+  ),
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
    * them. The gate also asks a reason to text (a refused number, or one that has texted us).

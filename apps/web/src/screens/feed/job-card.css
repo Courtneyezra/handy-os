@@ -611,6 +611,20 @@
   height: 94%;
 }
 
+/* Turns the foot between the job's own choice and the earlier times that can be asked about. */
+.fj-swap {
+  align-self: center;
+  min-height: 40px;
+  border: none;
+  background: none;
+  color: var(--amber-400);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Handing back is there to find, not to be pushed: outlined, where the claim's slide would be. */
 .fj-handback {
   width: 100%;

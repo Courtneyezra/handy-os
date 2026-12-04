@@ -1,7 +1,8 @@
 /**
  * The Feed: his jobs, one to a screen, each the job card (`feed/JobCard.tsx`). It carries a job a
- * payment has just booked to him ("Booked for you") and the paid jobs up for grabs, and nothing to
- * price or time (the captain, December 2026). With neither, it says he is up to date.
+ * payment has just booked to him ("Booked for you"), the paid jobs up for grabs and his flexible
+ * jobs he could do sooner, and nothing to price or time (the captain, December 2026). With none, it
+ * says he is up to date.
  */
 import type { FeedPostView } from '@handy-os/contracts';
 import { useInfiniteQuery } from '@tanstack/react-query';

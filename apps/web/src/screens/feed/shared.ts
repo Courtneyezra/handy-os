@@ -5,15 +5,17 @@ import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 type FeedPages = InfiniteData<FeedView, string | null>;
 
 /**
- * Why a job is on his Feed: a payment has just booked it to him, it is paid for and his to claim, or it
- * is paid for with no day yet and his to take by picking one.
+ * Why a job is on his Feed: a payment has just booked it to him, it is paid for and his to claim, it
+ * is paid for with no day yet and his to take by picking one, or it is a flexible job whose customer he
+ * can ask about an earlier time.
  */
-export type FeedCardKind = 'hand_back' | 'claim' | 'pick';
+export type FeedCardKind = 'hand_back' | 'claim' | 'pick' | 'gap';
 
 export const CARD_LABELS: Record<FeedCardKind, string> = {
   hand_back: 'Booked for you',
   claim: 'Up for grabs',
   pick: 'Pick your day',
+  gap: 'Earlier time free',
 };
 
 export type FlexibleDay = NonNullable<NonNullable<FeedPostView['picks']>['flexible']>['days'][number];
@@ -21,6 +23,14 @@ export type FlexibleDay = NonNullable<NonNullable<FeedPostView['picks']>['flexib
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
 const LONG = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
 const SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' });
+const UK_CLOCK = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  hour: 'numeric',
+  minute: '2-digit',
+  hourCycle: 'h12',
+});
+/** "1:30pm", by the UK clock. */
+export const ukClock = (instant: string) => UK_CLOCK.format(new Date(instant)).replace(/\s/g, '');
 /** "Tuesday". */
 export const weekdayName = (day: string) => LONG.format(at(day));
 /** "Tue 8". */
