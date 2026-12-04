@@ -394,7 +394,7 @@ export const PROPOSED_TEMPLATES: Readonly<
   /**
    * A tenant a landlord or Ben has just added: {{1}} their first name, {{2}} the landlord's or
    * manager's name, {{3}} the home. It says that the landlord sees their repair messages, which
-   * they must be told. Nothing sends it until Meta has approved these words.
+   * they must be told. Nothing sends it unless `comms.approved_templates` names it.
    */
   [TENANT_WELCOME_TEMPLATE]: {
     body: 'Hi {{1}}, this is Handy Services. {{2}} has asked us to look after repairs at {{3}}. When something needs fixing, message or call us on this number. Your landlord can see your repair messages.',
