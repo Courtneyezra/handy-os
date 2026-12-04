@@ -119,6 +119,12 @@ async function waitForTurn({ lockPath, meminfoPath, minAvailableMiB, waitMs, pol
   }
 }
 
+// SIGKILL on the wrapper cannot be caught, so the check's own process group watches a pipe the wrapper
+// holds open and ends itself when it closes. The shell starts that watcher before it becomes the check,
+// leaving no moment in which the wrapper can die and the check run on. The watcher must outlive a
+// request to stop, and must not hold the lock.
+const WATCHED = '(trap "" HUP INT TERM; read -r _ <&4; kill -KILL 0) >/dev/null 2>&1 3<&- & exec "$@" 4<&-';
+
 /** Starts the child with the highest out-of-memory score; its own children inherit it. */
 function spawnFirstToEnd(command, args, options) {
   const own = '/proc/self/oom_score_adj';
@@ -159,10 +165,10 @@ function supervise([command, ...args], limitMs, fd, { env, graceMs }) {
     const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     for (const signal of signals) process.on(signal, forward);
 
-    child = spawnFirstToEnd(command, args, {
+    child = spawnFirstToEnd('/bin/sh', ['-c', WATCHED, 'check', command, ...args], {
       detached: true,
       // The check holds the lock too, so the turn stays taken for as long as it is using memory.
-      stdio: ['ignore', 'inherit', 'inherit', ...(fd === null ? [] : [fd])],
+      stdio: ['ignore', 'inherit', 'inherit', fd ?? 'ignore', 'pipe'],
       env: fd === null ? env : { ...env, [HOLDING]: '1' },
     });
     const unlisten = () => signals.forEach((signal) => process.off(signal, forward));
@@ -173,11 +179,6 @@ function supervise([command, ...args], limitMs, fd, { env, graceMs }) {
     });
     if (child.pid === undefined) return;
 
-    // SIGKILL on this process cannot be caught. The watchdog sees its pipe close and ends the check.
-    const watchdog = spawn('/bin/sh', ['-c', 'read -r _; kill -KILL "-$1"', 'watchdog', String(child.pid)], {
-      detached: true,
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
     const limit = setTimeout(() => {
       overran = true;
       say(`still running after ${minutes(limitMs)}. Stopping it and everything it started.`);
@@ -189,7 +190,7 @@ function supervise([command, ...args], limitMs, fd, { env, graceMs }) {
       clearTimeout(force);
       unlisten();
       signalGroup(child.pid, 'SIGKILL');
-      watchdog.kill('SIGKILL');
+      child.stdio[4].destroy();
       if (overran) return resolve(OVERRAN);
       if (stopped) return resolve(exitCode(null, stopped));
       if (signal) {
