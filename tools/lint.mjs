@@ -16,7 +16,7 @@ for (const targets of halves) {
     ['--max-old-space-size=5120', 'node_modules/eslint/bin/eslint.js', ...targets, '--max-warnings', '0'],
     { stdio: 'inherit' },
   );
-  // A signal means something outside ended the half, usually for memory: starting the other adds to it.
+  // A signal means the half was cut off, usually for lack of memory: starting the other adds to it.
   if (result.signal) {
     console.error(`lint: ended by ${result.signal}. Not starting anything else.`);
     process.exit(128 + os.constants.signals[result.signal]);
