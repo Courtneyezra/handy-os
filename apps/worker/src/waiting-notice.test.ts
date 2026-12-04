@@ -18,8 +18,8 @@ import {
   setWaitingNoticeSetting,
 } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATES, partyActor, systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessScope } from '@handy-os/db';
+import { APPROVED_TEMPLATES, exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
+import { enqueueJob, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   realPostgres,
   seedTestBusinesses,
@@ -28,6 +28,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   raiseCommunicationRecovery,
+  raiseException,
   raisePaidWithoutDate,
   resolveException,
   type OpenException,
@@ -300,5 +301,66 @@ describe('the waiting notice', () => {
     } finally {
       await set('desk.waiting_notice.approver_minutes', 5);
     }
+  });
+
+  // The accepted plan for extra work found on site: "Alert Ben at once with the approved template
+  // `desk_approver_chase_v1`; today's 5-minute wait does not apply here."
+  async function foundWorkCard() {
+    const extraWorkId = randomUUID();
+    return within(async (scope) => {
+      const raised = await raiseException(scope, {
+        jobId: business.jobId,
+        kind: 'found_work',
+        reason: 'no_price',
+        context: { extraWorkId },
+        key: exceptionKey.foundWork(extraWorkId),
+        by,
+        at: now(),
+      });
+      await enqueueJob(
+        scope,
+        { type: 'extra.alert', payload: { exceptionId: raised.id }, dedupeKey: `extra.alert:${raised.id}` },
+        now(),
+      );
+      return exceptionKey.foundWork(extraWorkId);
+    });
+  }
+  const close = (key: string) =>
+    within((scope) =>
+      resolveException(scope, {
+        key,
+        resolution: 'cleared',
+        by: partyActor(business.parties.operator),
+        at: now(),
+      }),
+    );
+
+  it('tells Ben at once of extra work a handyman is waiting on', async () => {
+    at('2026-11-09T10:00:00Z');
+    const before = count();
+    const key = await foundWorkCard();
+    await tick();
+    expect(count()).toEqual({ ben: before.ben + 1, owner: before.owner });
+    expect(sentTo(BEN).at(-1)!.body).toBe(
+      `Hi Test, a customer thread is waiting on you: ${ORIGIN}/desk/needs. Open the desk to pick it up.`,
+    );
+    pass(30 * MINUTE);
+    await tick();
+    expect(count()).toEqual({ ben: before.ben + 1, owner: before.owner });
+    await close(key);
+  });
+
+  it('holds an extra’s alert raised at night until contact hours open', async () => {
+    at('2026-11-09T21:30:00Z');
+    const before = count();
+    const key = await foundWorkCard();
+    await tick();
+    at('2026-11-10T07:59:00Z');
+    await tick();
+    expect(count()).toEqual(before);
+    at('2026-11-10T08:00:00Z');
+    await tick();
+    expect(count()).toEqual({ ben: before.ben + 1, owner: before.owner });
+    await close(key);
   });
 });

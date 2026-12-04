@@ -3,6 +3,7 @@
  * handler does not compile.
  */
 import {
+  alertApprover,
   deliveryUnknownDue,
   escalateCallRecordingInScope,
   escalateInboundReceiptInScope,
@@ -36,6 +37,7 @@ import {
   type PayoutProvider,
 } from '@handy-os/money';
 import {
+  chaseFoundWork,
   completionBackstop,
   runDayMove,
   sendLateNotice,
@@ -76,6 +78,7 @@ import {
   type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
+import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -109,6 +112,8 @@ export interface HandlerDependencies {
   bridge?: BridgeDeps;
   /** The quote agent's model and routing (WP5). Absent, a redraft is retried until it is configured. */
   quoteAgent?: QuoteAgentLaneDeps;
+  /** The photo description route, for extra work a handyman photographed. */
+  describeMedia?: FoundWorkDeps['describe'];
   /**
    * Writes the quote message to the framework for the queued send (`quoteMessageComposer` in
    * @handy-os/agents), the same composer as every other delivery. Absent, the short fixed message goes.
@@ -139,6 +144,7 @@ export function queueHandlers({
   webBaseUrl,
   completionEvidence,
   quoteAgent,
+  describeMedia,
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -358,6 +364,24 @@ export function queueHandlers({
       return { versionId: result.drafted.versionId, created: result.drafted.created };
     },
     // Ben's notice, then the owner's, for a card that blocks a customer and is still open.
+    'extra.price': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      const transport = providers ?? comms?.providers;
+      return priceFoundWorkJob(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+        ...(transport ? { gate: { providers: transport } } : {}),
+      });
+    },
+    'extra.chase': (work, now) => chaseFoundWork(db, { businessId: work.businessId }, work.payload, now),
+    'extra.alert': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the extra work alert's transport is not configured");
+      return alertApprover(db, { businessId: work.businessId }, work.payload, {
+        providers: transport,
+        now: () => now,
+      });
+    },
     'desk.waiting_notice': (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error("the waiting notice's transport is not configured");

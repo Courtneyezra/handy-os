@@ -192,6 +192,8 @@ export interface QuoteAgentInput {
   }>;
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
+  /** Extra work a handyman found on site: only it is priced, beside the work the job's quote already has. */
+  foundWork?: { description: string; alreadyQuoted: readonly string[] };
   /** The handyman the draft is priced for and his days are read from. */
   handyman: string;
   /** Where the job is, as the tools read it (a postcode or an address line). */
@@ -427,6 +429,13 @@ function userPrompt(
         ]
       : []),
     ...(input.mediaAnalysis?.length ? [`What the photos show:\n${input.mediaAnalysis.join('\n')}`] : []),
+    ...(input.foundWork
+      ? [
+          `Extra work found on site, in the handyman's words:\n${input.foundWork.description}`,
+          `Already quoted and priced on this job:\n${input.foundWork.alreadyQuoted.map((line) => `- ${line}`).join('\n')}`,
+          'Draft lines for the extra work alone. Never list, change or repeat work already quoted.',
+        ]
+      : []),
     `Catalogue (ref | name | unit):\n${catalogue.map((c) => `${c.ref} | ${c.name} | ${c.unit}`).join('\n') || '(empty)'}`,
     `Similar past quotes:\n${
       past
@@ -791,6 +800,7 @@ export async function runQuoteAgent(
     const terms = searchTermsOf([
       JSON.stringify(input.brief),
       ...(input.intakeLines ?? []).map((l) => `${l.title} ${l.detail ?? ''}`),
+      input.foundWork?.description ?? '',
     ]);
     const searched = terms.length
       ? await call('materials_search', { terms }, () => tools.materials_search(terms))

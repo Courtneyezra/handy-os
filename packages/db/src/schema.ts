@@ -74,6 +74,7 @@ import {
   INSTANT_JUDGED_REASONS,
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
+  FOUND_WORK_BEN_REASONS,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
@@ -1699,20 +1700,21 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // Only the SKU auto-send actor and customer picks' system approval may bypass a person, each
-    // with its recorded authorization.
+    // Only the SKU auto-send actor, customer picks' system approval and the system's approval of extra
+    // work may bypass a person, each with its recorded authorization.
     check(
       'quote_versions_approver_check',
-      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true')`,
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true') or (${t.approvedBy} = 'agent:picks' and coalesce(${t.pricing}->>'picksSend', 'false') = 'true') or (${t.approvedBy} = 'agent:extra-work' and coalesce(${t.pricing}->>'extraWork', 'false') = 'true')`,
     ),
     check(
       'quote_versions_status_approver_check',
       sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held', 'revision') or ${t.approvedBy} is null)`,
     ),
-    // A held quote records either a time-envelope breach or a failed final contribution check.
+    // A held quote records a time-envelope breach or a failed final contribution check, or is Handy's
+    // price for extra work a handyman described, which waits for his send or the operator.
     check(
       'quote_versions_held_check',
-      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0) or coalesce((${t.pricing}->'economics' is not null and ${t.pricing}->'marginCheckPassed' = 'false'::jsonb), false)`,
+      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0) or coalesce((${t.pricing}->'economics' is not null and ${t.pricing}->'marginCheckPassed' = 'false'::jsonb), false) or coalesce(${t.pricing}->>'foundWork' = 'true', false)`,
     ),
     // An offer has somebody behind it: the handyman inside his time steps, or the operator outside them.
     check('quote_versions_offered_check', sql`${t.status} <> 'offered' or ${t.approvedBy} is not null`),
@@ -2176,9 +2178,10 @@ export const jobCompletions = pgTable(
 );
 
 /**
- * Extra work the handyman found on site. The price is a quote version (`offered` while it waits for
- * the customer, `held` when it is outside his time steps). Accepting it is what replaces the quote
- * that stands, and only then is the task created.
+ * Extra work the handyman found on site. He describes it, and it has no quote version until it is
+ * priced. The price is a quote version (`held` while it waits for him to send it or for the operator,
+ * `offered` while it waits for the customer). Accepting it is what replaces the quote that stands, and
+ * only then is the task created. Extra materials raised from a receipt carry no description.
  */
 export const extraWork = pgTable(
   'extra_work',
@@ -2186,12 +2189,21 @@ export const extraWork = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
-    quoteVersionId: uuid('quote_version_id').notNull(),
+    quoteVersionId: uuid('quote_version_id'),
     status: text('status', { enum: EXTRA_WORK_STATUSES }).notNull(),
-    /** The line key of the extra on that quote version. */
-    lineKey: text('line_key').notNull(),
-    /** The minutes the handyman stepped for the extra. */
-    minutes: integer('minutes').notNull(),
+    /** The line key of the extra's first line on that quote version. */
+    lineKey: text('line_key'),
+    /** The minutes the extra's own lines were priced at; 0 before it is priced. */
+    minutes: integer('minutes').notNull().default(0),
+    /** What the handyman said the extra work is. */
+    description: text('description'),
+    /** The documents of the photos he sent with it. */
+    photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
+    foundBy: uuid('found_by'),
+    /** How many times he has said Handy's reading was not right. */
+    corrections: integer('corrections').notNull().default(0),
+    /** Why the operator was asked to price it. Null while he has not been. */
+    benReason: text('ben_reason', { enum: FOUND_WORK_BEN_REASONS }),
     /** The booking's minutes when this was proposed. */
     bookedMinutes: integer('booked_minutes').notNull(),
     taskId: uuid('task_id'),
@@ -2221,10 +2233,21 @@ export const extraWork = pgTable(
     ),
     within('extra_work_task_fk', [t.businessId, t.taskId], [tasks.businessId, tasks.id]),
     within('extra_work_accepted_by_fk', [t.businessId, t.acceptedBy], [parties.businessId, parties.id]),
+    within('extra_work_found_by_fk', [t.businessId, t.foundBy], [parties.businessId, parties.id]),
     uniqueIndex('extra_work_open_key')
       .on(t.businessId, t.jobId)
-      .where(sql`${t.status} in ('proposed', 'held')`),
+      .where(sql`${t.status} in ('pricing', 'checking', 'proposed', 'held')`),
     oneOf('extra_work_status_check', t.status, EXTRA_WORK_STATUSES),
+    oneOf('extra_work_ben_reason_check', t.benReason, FOUND_WORK_BEN_REASONS),
+    // Only work somebody described may be without a price, and only before it reaches the customer.
+    check(
+      'extra_work_priced_check',
+      sql`(${t.quoteVersionId} is null) = (${t.lineKey} is null) and (${t.quoteVersionId} is not null or (${t.description} is not null and ${t.status} in ('pricing', 'held', 'declined', 'withdrawn')))`,
+    ),
+    check(
+      'extra_work_found_check',
+      sql`(${t.description} is null) = (${t.foundBy} is null) and (${t.description} is not null or ${t.status} not in ('pricing', 'checking')) and ${t.corrections} between 0 and 1`,
+    ),
     // No minutes at all only on extra work that is materials alone: a receipt above what the quote allowed.
     check('extra_work_minutes_check', sql`${t.minutes} >= 0 and ${t.bookedMinutes} > 0`),
     check(

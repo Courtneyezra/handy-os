@@ -20,6 +20,7 @@ import {
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
+  FOUND_WORK_BEN_REASONS,
   ERASURE_VERIFICATIONS,
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
@@ -1628,9 +1629,11 @@ export const EVENT_REGISTRY = {
         totalPence: pence,
         breaches: z.array(z.enum(ENVELOPE_BREACH_KINDS)),
         economicsFailed: z.literal(true).optional(),
+        /** Handy's price for extra work a handyman described, waiting for his send or the operator. */
+        foundWork: z.literal(true).optional(),
       })
-      .refine((value) => value.breaches.length > 0 || value.economicsFailed === true, {
-        message: 'A held quote records a time-envelope breach or a final contribution failure',
+      .refine((value) => value.breaches.length > 0 || value.economicsFailed === true || value.foundWork, {
+        message: 'A held quote records a time-envelope breach, a final contribution failure or found work',
       }),
   },
   'quote.version_declined': {
@@ -1965,7 +1968,35 @@ export const EVENT_REGISTRY = {
       feePence: z.literal(0),
     }),
   },
-  /** Extra work found on site. `standing` is proposed for the customer, or held for the operator. */
+  /** The handyman described extra work on site: Handy is asked to price it. */
+  'extra.work_found': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy priced the work described: the handyman's to send, or held for the operator. */
+  'extra.work_priced': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      quoteVersionId: id,
+      standing: z.enum(['checking', 'held']),
+    }),
+  },
+  /** The handyman said Handy's reading was not right, and gave it again: it is priced again. */
+  'extra.work_corrected': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, round: z.number().int().min(1) }),
+  },
+  /** The operator was asked to price it. */
+  'extra.work_sent_to_operator': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, reason: z.enum(FOUND_WORK_BEN_REASONS) }),
+  },
+  /** Extra work offered to the customer. `standing` is proposed for them, or held for the operator. */
   'extra.work_proposed': {
     subject: 'extra_work',
     version: 1,
@@ -1994,13 +2025,15 @@ export const EVENT_REGISTRY = {
   'extra.work_declined': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id }),
+    /** Absent when the operator declined it before it was priced. */
+    payload: z.strictObject({ quoteVersionId: id.optional() }),
   },
   /** Closed without the customer's answer: its quote version was replaced, or the job was finished. */
   'extra.work_withdrawn': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id }),
+    /** Absent when it was closed before it was priced. */
+    payload: z.strictObject({ quoteVersionId: id.optional() }),
   },
   'checkout.opened': {
     subject: 'checkouts',

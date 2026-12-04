@@ -47,6 +47,17 @@ import {
   proposeExtraWork,
   reportProgress,
 } from './job-progress';
+import {
+  chaseFoundWork,
+  correctFoundWork,
+  declineFoundWork,
+  extraWorkForHandyman,
+  foundWorkToPrice,
+  priceFoundWork,
+  recordFoundPrice,
+  reportFoundWork,
+  sendFoundWork,
+} from './found-work';
 import { reportRunningLate, sendLateNotice } from './running-late';
 import { confirmJobFile, prepareJobFile, type JobFileKind } from './job-files';
 import { documentStorageKey, memoryObjectStore, type MemoryObjectStore } from './storage';
@@ -1120,6 +1131,250 @@ it('requires a full service address before the handyman sets off', async () => {
 });
 
 // The accepted plan for a late job: one tap tells each of today's later customers once.
+// The captain, on the Feed: "handy ai or Ben will be the only entity pricing". The accepted plan for
+// extra work: the handyman describes and photographs it, Handy prices it, he sees the time and pay and
+// sends it, and Ben prices it when Handy cannot settle it.
+describe('extra work found on site', () => {
+  const FIND = 'Two more curtain rails are loose, in the back bedroom and the landing';
+  const RAILS = {
+    lineKey: 'drafted',
+    description: 'Refix two curtain rails',
+    category: 'general_fixing' as const,
+    minutes: 120,
+    materials: [],
+    assumptions: [],
+    confidence: 0.9,
+  };
+
+  /** A booked job the handyman is on, on a Monday of its own. */
+  async function onSiteJob(day: string) {
+    await confirmMonday(day);
+    const { jobId, versionId } = await quotedJob();
+    const bookingId = await book(jobId, day, 'am', 90);
+    await arrive(jobId);
+    return { jobId, versionId, bookingId };
+  }
+
+  const find = (jobId: string, photoIds: string[] = []) => {
+    vi.setSystemTime(Date.now() + 1);
+    return reportFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), description: FIND, photoIds },
+      NOW,
+    );
+  };
+  const handyPrices = (extraWorkId: string, round = 0, over: Partial<typeof RAILS> = {}) =>
+    recordFoundPrice(t.db, seeded.first, { extraWorkId, round, lines: [{ ...RAILS, ...over }] }, NOW);
+  const chase = (extraWorkId: string, round = 0) =>
+    chaseFoundWork(t.db, seeded.first, { extraWorkId, round }, NOW);
+  const send = (jobId: string, extraWorkId: string) =>
+    sendFoundWork(t.db, seeded.first, { jobId, byPartyId: handyman(), extraWorkId }, notices());
+  const notRight = (jobId: string, extraWorkId: string, description?: string) =>
+    correctFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), extraWorkId, ...(description ? { description } : {}) },
+      NOW,
+    );
+  const bensPrice = (extraWorkId: string, minutes: number, byPartyId = seeded.first.parties.operator) =>
+    priceFoundWork(
+      t.db,
+      seeded.first,
+      {
+        extraWorkId,
+        byPartyId,
+        lines: [{ title: 'Refix two curtain rails', category: 'general_fixing', minutes, parts: [] }],
+      },
+      notices(),
+    );
+  const reading = (jobId: string) =>
+    withBusiness(t.db, seeded.first, (scope) => extraWorkForHandyman(scope, jobId));
+  const card = async (extraWorkId: string) =>
+    (
+      await t.admin<{ reason: string; resolution: string | null }>(
+        `select reason, resolution from exceptions where public_key = $1`,
+        [`found_work:${extraWorkId}`],
+      )
+    )[0] ?? null;
+  const queued = (type: string, extraWorkId: string) =>
+    t.admin<{ wait: number }>(
+      `select extract(epoch from run_at - $3::timestamptz)::int as wait from queue.jobs
+        where type = $1 and payload->>'extraWorkId' = $2 order by run_at`,
+      [type, extraWorkId, NOW.toISOString()],
+    );
+  const toCustomer = () =>
+    providers.messaging.sent.filter((message) => message.to === seeded.first.customerPhone).length;
+  const bookedMinutes = async (bookingId: string) =>
+    (await t.admin<{ minutes: number }>(`select minutes from bookings where id = $1`, [bookingId]))[0]!
+      .minutes;
+
+  it('saves his words and photos, asks Handy once, and gives Ben two minutes', async () => {
+    const { jobId } = await onSiteJob('2028-03-06');
+    const photoId = (await upload(jobId, 'extra_work_photo', null)).documentId;
+    const first = await find(jobId, [photoId]);
+    expect(first.status).toBe('pricing');
+    expect(await find(jobId)).toEqual(first);
+    expect(await t.admin(`select count(*)::int as n from extra_work where job_id = $1`, [jobId])).toEqual([
+      { n: 1 },
+    ]);
+    expect(await queued('extra.price', first.extraWorkId)).toEqual([{ wait: 0 }]);
+    expect(await queued('extra.chase', first.extraWorkId)).toEqual([{ wait: 120 }]);
+    const toPrice = await withBusiness(t.db, seeded.first, (scope) =>
+      foundWorkToPrice(scope, { extraWorkId: first.extraWorkId, round: 0 }),
+    );
+    expect(toPrice).toMatchObject({ description: FIND, photos: [{ documentId: photoId }] });
+    expect(await reading(jobId)).toMatchObject({ status: 'pricing', withBen: false, photoCount: 1 });
+  });
+
+  it('refuses a photo that is not one of this find’s', async () => {
+    const { jobId } = await onSiteJob('2028-01-10');
+    const task = (await jobTasks(jobId))[0]!;
+    const before = (await photo(jobId, task.id, 'before')).documentId;
+    await expect(find(jobId, [before])).rejects.toMatchObject({ code: 'invalid' });
+    expect(await t.admin(`select id from extra_work where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('shows him Handy’s time and pay, and asks the customer only when he sends it', async () => {
+    const { jobId, bookingId } = await onSiteJob('2028-01-17');
+    const { extraWorkId } = await find(jobId);
+    const before = toCustomer();
+    expect(await handyPrices(extraWorkId)).toBe('checking');
+    expect(toCustomer()).toBe(before);
+    expect(await card(extraWorkId)).toBeNull();
+    // Two hours of general fixing is £120 on the price card, less £9 on this three-line job: £111.
+    // His 45% labour share of that is £49.95, paid in whole pounds.
+    const shown = await reading(jobId);
+    expect(shown).toMatchObject({
+      status: 'checking',
+      canCorrect: true,
+      priced: { title: 'Refix two curtain rails', minutes: 120, parts: [], payPence: 5000 },
+    });
+    expect(JSON.stringify(shown)).not.toContain('11100');
+    // He is not asked to accept it before it is sent.
+    await expect(
+      acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
+    ).rejects.toMatchObject({ code: 'waiting_for_operator' });
+
+    expect(await send(jobId, extraWorkId)).toEqual({ extraWorkId, status: 'proposed' });
+    const offer = await offerOf(extraWorkId);
+    expect(offer.added).toBe(11100);
+    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    expect(
+      await t.admin(
+        `select v.approved_by from extra_work e join quote_versions v on v.id = e.quote_version_id
+          where e.id = $1`,
+        [extraWorkId],
+      ),
+    ).toEqual([{ approved_by: 'agent:extra-work' }]);
+    // A second tap asks nothing new.
+    await send(jobId, extraWorkId);
+    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    // The first price sent stands.
+    await expect(bensPrice(extraWorkId, 60)).rejects.toMatchObject({ code: 'out_of_order' });
+
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(await bookedMinutes(bookingId)).toBe(90 + offer.minutes);
+    expect(offer.minutes).toBe(120);
+  });
+
+  it('asks Ben when a check every quote gets holds the extra, measured on its own lines', async () => {
+    const { jobId } = await onSiteJob('2028-01-24');
+    const { extraWorkId } = await find(jobId);
+    const before = toCustomer();
+    // Nine hours of general fixing is past the £500 line on its own.
+    expect(await handyPrices(extraWorkId, 0, { minutes: 540 })).toBe('held');
+    expect(await card(extraWorkId)).toEqual({ reason: 'checks', resolution: null });
+    expect(toCustomer()).toBe(before);
+    const shown = await reading(jobId);
+    expect(shown).toMatchObject({ status: 'held', withBen: true });
+    expect(shown?.priced).toBeUndefined();
+    await expect(send(jobId, extraWorkId)).rejects.toMatchObject({ code: 'waiting_for_operator' });
+  });
+
+  it('asks Ben after the wait, and still takes Handy’s price if it is sent first', async () => {
+    const { jobId } = await onSiteJob('2028-01-31');
+    const { extraWorkId } = await find(jobId);
+    const cardId = await chase(extraWorkId);
+    expect(cardId).toBeTruthy();
+    expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: null });
+    expect(
+      await t.admin(
+        `select count(*)::int as n from queue.jobs where type = 'extra.alert' and payload->>'exceptionId' = $1`,
+        [cardId],
+      ),
+    ).toEqual([{ n: 1 }]);
+    expect(await chase(extraWorkId)).toBeNull();
+    expect(await reading(jobId)).toMatchObject({ status: 'pricing', withBen: true });
+
+    expect(await handyPrices(extraWorkId)).toBe('checking');
+    await send(jobId, extraWorkId);
+    expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: 'cleared' });
+    await expect(bensPrice(extraWorkId, 60)).rejects.toMatchObject({ code: 'out_of_order' });
+  });
+
+  it('prices it again after one correction, and hands the second to Ben', async () => {
+    const { jobId } = await onSiteJob('2028-02-07');
+    const { extraWorkId } = await find(jobId);
+    await handyPrices(extraWorkId);
+    expect(await notRight(jobId, extraWorkId, 'One curtain rail, on the landing')).toEqual({
+      extraWorkId,
+      status: 'pricing',
+    });
+    expect(await queued('extra.price', extraWorkId)).toHaveLength(2);
+    // A price for the words he has since changed is dropped.
+    expect(await handyPrices(extraWorkId, 0)).toBeNull();
+    expect(await handyPrices(extraWorkId, 1, { minutes: 60 })).toBe('checking');
+    expect(await reading(jobId)).toMatchObject({
+      canCorrect: false,
+      description: 'One curtain rail, on the landing',
+      priced: { minutes: 60 },
+    });
+    expect(await notRight(jobId, extraWorkId)).toEqual({ extraWorkId, status: 'held' });
+    expect(await card(extraWorkId)).toEqual({ reason: 'corrected', resolution: null });
+  });
+
+  it('sends Ben’s price straight to the customer, and only Ben may give one', async () => {
+    const { jobId, bookingId } = await onSiteJob('2028-02-14');
+    const { extraWorkId } = await find(jobId);
+    await chase(extraWorkId);
+    await expect(bensPrice(extraWorkId, 90, handyman())).rejects.toBeInstanceOf(PermissionDeniedError);
+    const priced = await bensPrice(extraWorkId, 90);
+    expect(await extraStatus(extraWorkId)).toBe('proposed');
+    const offer = await offerOf(extraWorkId);
+    expect(priced.pricePence).toBe(offer.added);
+    expect(texts(offerText('Refix two curtain rails', offer))).toHaveLength(1);
+    expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: 'approved' });
+    // Handy's price arrives late and changes nothing.
+    expect(await handyPrices(extraWorkId)).toBeNull();
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(await bookedMinutes(bookingId)).toBe(180);
+  });
+
+  it('leaves the booking as it was when Ben turns it down', async () => {
+    const { jobId, versionId, bookingId } = await onSiteJob('2028-02-21');
+    const { extraWorkId } = await find(jobId);
+    await handyPrices(extraWorkId, 0, { minutes: 540 });
+    await declineFoundWork(t.db, seeded.first, { extraWorkId, byPartyId: seeded.first.parties.operator });
+    expect(await extraStatus(extraWorkId)).toBe('declined');
+    expect(await card(extraWorkId)).toEqual({ reason: 'checks', resolution: 'declined' });
+    expect(await bookedMinutes(bookingId)).toBe(90);
+    const standing = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    expect(standing?.current?.id).toBe(versionId);
+  });
+
+  it('withdraws a find nobody priced when the job is finished, and clears Ben’s card', async () => {
+    const { jobId } = await onSiteJob('2028-02-28');
+    const { extraWorkId } = await find(jobId);
+    await chase(extraWorkId);
+    await photographAll(jobId);
+    await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
+    expect(await extraStatus(extraWorkId)).toBe('withdrawn');
+    expect(await card(extraWorkId)).toEqual({ reason: 'no_price', resolution: 'cleared' });
+    expect(await handyPrices(extraWorkId)).toBeNull();
+  });
+});
+
 describe('running late', () => {
   /** A Monday in March 2027, 9.30am in the UK: before the clocks go forward. */
   const halfNine = (day: string) => new Date(`${day}T09:30:00Z`);

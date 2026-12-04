@@ -26,6 +26,9 @@
  * given to the one person holding the role (operator, owner). With no number, or nobody to hold it,
  * the notice is skipped: the card is still on the desk.
  *
+ * Extra work a handyman is waiting on (a `found_work` card) is the one card Ben is told of at once
+ * (`alertApprover`, queued as `extra.alert`): the same template, inside contact hours, with no wait.
+ *
  * Proved by apps/worker/src/waiting-notice.test.ts.
  */
 import {
@@ -170,10 +173,15 @@ export type WaitingNoticeSkipped =
 export type WaitingNoticeResult =
   { outcome: 'skipped'; reason: WaitingNoticeSkipped } | { outcome: 'sent' | 'not_sent'; result: SendResult };
 
+interface Addressed {
+  skip: null;
+  partyId: string;
+  variables: { '1': string; '2': string };
+  body: string;
+}
+
 /** What the handler read before sending: why nothing goes, or who is told and in what words. */
-type Prepared =
-  | { skip: WaitingNoticeSkipped }
-  | { skip: null; partyId: string; variables: { '1': string; '2': string }; body: string };
+type Prepared = { skip: WaitingNoticeSkipped } | Addressed;
 
 /** The party a notice goes to: whoever holds the number, else the one holder of the role, given it. */
 async function recipientOf(scope: BusinessScope, phone: string, role: Role): Promise<string | null> {
@@ -224,12 +232,8 @@ export async function sendWaitingNotice(
   const now = (deps.now ?? (() => new Date()))();
   const step = STEPS[input.step];
   const prepared = await withBusiness(db, context, async (scope): Promise<Prepared> => {
-    const [row] = await scope.tx
-      .select({ key: exceptions.publicKey, resolvedAt: exceptions.resolvedAt })
-      .from(exceptions)
-      .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, input.exceptionId)));
-    const open = row && !row.resolvedAt ? await openException(scope, row.key) : null;
-    if (!open || open.id !== input.exceptionId) return { skip: 'dealt_with' as const };
+    const open = await stillOpen(scope, input.exceptionId);
+    if (!open) return { skip: 'dealt_with' as const };
     if (!blocksCustomer(open)) return { skip: 'not_blocking' as const };
     if (open.kind === 'held' && open.context.recovery?.approvalInProgress)
       return { skip: 'being_approved' as const };
@@ -250,29 +254,48 @@ export async function sendWaitingNotice(
       );
       return { skip: 'deferred' as const };
     }
-    const phone = await phoneOf(scope, input.step, wait);
-    const partyId = phone ? await recipientOf(scope, phone, step.role) : null;
-    if (!partyId) return { skip: 'no_recipient' as const };
-    const [party] = await scope.tx
-      .select({ name: parties.displayName })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
-    const origin = await originOf(scope);
-    const variables = {
-      '1': firstNameOf(party?.name) ?? 'there',
-      // A link to his queue and nothing of the customer's. With no public origin set, where to look.
-      '2': origin ? `${origin}${DESK_PATH}` : 'see Needs me',
-    };
-    return {
-      skip: null,
-      partyId,
-      variables,
-      body: APPROVED_TEMPLATES[step.template]!.body.replace(
-        /\{\{(\d+)\}\}/g,
-        (_, slot: string) => variables[slot as keyof typeof variables] ?? '',
-      ),
-    };
+    return addressed(scope, input.step, wait);
   });
+  return deliver(db, context, input, prepared, deps);
+}
+
+/** Who a step's notice goes to and what it says, or why it cannot go. */
+async function addressed(
+  scope: BusinessScope,
+  step: WaitingNoticeStep,
+  wait: WaitingNoticeSettings,
+): Promise<Prepared> {
+  const phone = await phoneOf(scope, step, wait);
+  const partyId = phone ? await recipientOf(scope, phone, STEPS[step].role) : null;
+  if (!partyId) return { skip: 'no_recipient' };
+  const [party] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  const origin = await originOf(scope);
+  const variables = {
+    '1': firstNameOf(party?.name) ?? 'there',
+    // A link to his queue and nothing of the customer's. With no public origin set, where to look.
+    '2': origin ? `${origin}${DESK_PATH}` : 'see Needs me',
+  };
+  return {
+    skip: null,
+    partyId,
+    variables,
+    body: APPROVED_TEMPLATES[STEPS[step].template]!.body.replace(
+      /\{\{(\d+)\}\}/g,
+      (_, slot: string) => variables[slot as keyof typeof variables] ?? '',
+    ),
+  };
+}
+
+async function deliver(
+  db: Database,
+  context: BusinessContext,
+  input: { exceptionId: string; step: WaitingNoticeStep },
+  prepared: Prepared,
+  deps: GateDeps,
+): Promise<WaitingNoticeResult> {
   if (prepared.skip !== null) return { outcome: 'skipped', reason: prepared.skip };
   const result = await sendMessage(
     db,
@@ -283,10 +306,52 @@ export async function sendWaitingNotice(
       toPartyId: prepared.partyId,
       channel: 'whatsapp',
       body: prepared.body,
-      template: { id: step.template, variables: prepared.variables },
+      template: { id: STEPS[input.step].template, variables: prepared.variables },
       idempotencyKey: waitingNoticeKey(input.exceptionId, input.step),
     },
     deps,
   );
   return { outcome: result.outcome === 'sent' ? 'sent' : 'not_sent', result };
+}
+
+/** The open card with this id, or null once it has been dealt with. */
+async function stillOpen(scope: BusinessScope, exceptionId: string): Promise<OpenException | null> {
+  const [row] = await scope.tx
+    .select({ key: exceptions.publicKey, resolvedAt: exceptions.resolvedAt })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, exceptionId)));
+  const open = row && !row.resolvedAt ? await openException(scope, row.key) : null;
+  return open?.id === exceptionId ? open : null;
+}
+
+/**
+ * The handler of `extra.alert`: tell Ben now of a card a handyman is waiting on. Outside contact
+ * hours it puts itself back on the clock for the opening.
+ */
+export async function alertApprover(
+  db: Database,
+  context: BusinessContext,
+  input: { exceptionId: string },
+  deps: GateDeps,
+): Promise<WaitingNoticeResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const prepared = await withBusiness(db, context, async (scope): Promise<Prepared> => {
+    if (!(await stillOpen(scope, input.exceptionId))) return { skip: 'dealt_with' };
+    if (!isWithinClock(now, CONTACT_HOURS)) {
+      const at = addWorkingMinutes(now, 0, CONTACT_HOURS);
+      await enqueueJob(
+        scope,
+        {
+          type: 'extra.alert',
+          payload: input,
+          dedupeKey: `extra.alert:${input.exceptionId}:at:${at.toISOString()}`,
+          runAt: at,
+        },
+        now,
+      );
+      return { skip: 'deferred' };
+    }
+    return addressed(scope, 'approver', await readWaitingNoticeSettings(scope));
+  });
+  return deliver(db, context, { ...input, step: 'approver' }, prepared, deps);
 }

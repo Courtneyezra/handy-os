@@ -41,6 +41,7 @@ const PHRASE: Record<ExceptionKind, [string, string]> = {
   complaint: ['1 complaint', 'complaints'],
   unassigned: ['1 job nobody has taken', 'jobs nobody has taken'],
   outside_guardrails: ['1 quote outside the limits', 'quotes outside the limits'],
+  found_work: ['1 extra on site waiting for a price', 'extras on site waiting for a price'],
   refund: ['1 refund', 'refunds'],
   unallocated_payment: ['1 payment to place', 'payments to place'],
   paid_without_date: ['1 paid job with no date', 'paid jobs with no date'],

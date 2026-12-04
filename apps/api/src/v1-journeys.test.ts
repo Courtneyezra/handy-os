@@ -63,7 +63,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   prepareJobFile,
-  proposeExtraWork,
+  recordFoundPrice,
   reportProgress,
   setContractorProfile,
   raiseIfNothingToBook,
@@ -754,18 +754,35 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             break;
           }
           case 'handyman_extra': {
-            const extra = await proposeExtraWork(
+            const found = await ask('jobExtraWork', 'handyman', {
+              description: 'There is a hole behind the unit that needs boarding over',
+            });
+            expect(found.status, `${journey.id}: ${await found.clone().text()}`).toBe(200);
+            extraWorkId = ((await found.json()) as { extraWorkId: string }).extraWorkId;
+            // The worker's pricing run is proved in apps/worker; here its draft goes to the price writer.
+            await recordFoundPrice(
               t.db,
               business,
               {
-                jobId: fixture.jobId,
-                byPartyId: handyman,
-                line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+                extraWorkId,
+                round: 0,
+                lines: [
+                  {
+                    lineKey: 'drafted',
+                    description: 'Board over the hole',
+                    category: 'general_fixing',
+                    minutes: 20,
+                    materials: [],
+                    confidence: 0.9,
+                    assumptions: [],
+                  },
+                ],
               },
-              { ...notices, quoteLinkUrl: (token) => `${API}/q/${token}` },
+              NOW,
             );
-            expect(extra.status).toBe('proposed');
-            extraWorkId = extra.extraWorkId;
+            expect((await page()).extraWork).toBeNull();
+            const sent = await ask('jobExtraWorkSend', 'handyman', { extraWorkId });
+            expect(sent.status, `${journey.id}: ${await sent.clone().text()}`).toBe(200);
             expect((await page()).extraWork?.extraWorkId).toBe(extraWorkId);
             break;
           }

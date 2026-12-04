@@ -18,7 +18,13 @@ import type {
   ExceptionResolution,
   RefundReason,
 } from '@handy-os/contracts';
-import { EXCEPTION_REASON, isUuid, partyActor, refundAssignee } from '@handy-os/contracts';
+import {
+  type FoundWorkPriceRequest,
+  EXCEPTION_REASON,
+  isUuid,
+  partyActor,
+  refundAssignee,
+} from '@handy-os/contracts';
 import {
   enqueueJob,
   DuplicateEventError,
@@ -48,6 +54,8 @@ import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider 
 import { SlotUnavailableError } from '@handy-os/scheduling';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
+  declineFoundWork,
+  priceFoundWork,
   approveUnsentQuote,
   assignByOperator,
   closeUnsentQuote,
@@ -145,6 +153,36 @@ function heldVersionOf(open: OpenException<'held'>, seen: string | undefined): s
   if (!held || !seen) throw new DeskActionError(400, 'bad_request');
   if (held !== seen) throw new DeskActionError(409, 'stale');
   return held;
+}
+
+/**
+ * The operator prices extra work a handyman described, and it goes to the customer. Once a price has
+ * been sent, Handy's through the handyman included, the card is stale.
+ */
+export async function priceFoundWorkCard(
+  db: Database,
+  principal: Principal,
+  exceptionId: string,
+  input: FoundWorkPriceRequest,
+  notices: ExtraWorkNotices | null,
+): Promise<{ versionId: string; pricePence: number }> {
+  const open = await withBusiness(db, principal, (scope) => openException(scope, exceptionId));
+  if (open?.kind !== 'found_work') throw new DeskActionError(404, 'not_found');
+  try {
+    const priced = await priceFoundWork(
+      db,
+      principal,
+      { extraWorkId: open.context.extraWorkId, byPartyId: principal.partyId, lines: input.lines },
+      notices,
+    );
+    return { versionId: priced.versionId, pricePence: priced.pricePence };
+  } catch (error) {
+    if (error instanceof JobCommandError && error.code === 'out_of_order')
+      throw new DeskActionError(409, 'stale');
+    const mapped = badRequest(error);
+    if (mapped) throw mapped;
+    throw error;
+  }
 }
 
 /** Change the lines of a price held for a check. The new price waits on the same job's card. */
@@ -330,6 +368,21 @@ export async function resolveDeskException(
   if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
+  if (open.kind === 'found_work') {
+    // Pricing it is its own route (`priceFoundWorkCard`): here it can only be turned down.
+    if (resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
+    try {
+      await declineFoundWork(db, principal, {
+        extraWorkId: open.context.extraWorkId,
+        byPartyId: principal.partyId,
+      });
+    } catch (error) {
+      const mapped = badRequest(error);
+      if (mapped) throw mapped;
+      throw error;
+    }
+    return { id: exceptionId, outcome: 'resolved' };
+  }
   if (open.kind === 'outside_guardrails') {
     if (resolution !== 'approved' && resolution !== 'declined') throw new DeskActionError(400, 'bad_request');
     const decision = resolution === 'approved' ? 'approve' : 'decline';

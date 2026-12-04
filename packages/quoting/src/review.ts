@@ -119,6 +119,29 @@ export async function quoteReviewReasons(
   );
 }
 
+/**
+ * Why Handy's price for extra work found on site is the operator's to check: every quote's check,
+ * read from the extra's own lines and the handyman's words for it.
+ */
+export async function foundWorkReviewReasons(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  addedLineKeys: readonly string[],
+  words: string,
+): Promise<ReviewReason[]> {
+  const lines = version.lines.filter((line) => addedLineKeys.includes(line.lineKey));
+  return reviewReasons({
+    pricePence: lines.reduce((sum, line) => sum + line.linePence, 0),
+    moneyLinePence: await loadReviewLinePence(scope),
+    lines,
+    onSiteMinutes: longestPickMinutes(lines, []),
+    dayMinutes: SLOT_CAPACITY_MIN.full_day,
+    surveyNeeded: (version.pricing as { surveyNeeded?: unknown }).surveyNeeded === true,
+    separateJobs: lines.length,
+    customerWords: [words],
+  });
+}
+
 /** The most the customer would pay booking the price now, whichever either-or option they keep. */
 export async function dearestPickPence(scope: BusinessScope, version: QuoteVersionView): Promise<number> {
   const prices: number[] = [];
