@@ -56,7 +56,7 @@ const booking = (n: number, title: string, bookedDay: string) => ({
   jobId: uuid(n),
   title,
   district: 'NG3',
-  stage: 'booked' as const,
+  stage: 'scheduled' as const,
   progress: null,
   bookedDay,
   flag: null,
@@ -142,6 +142,7 @@ describe('whose turn', () => {
       customerName: 'Test Note Customer',
       firstInboundAt: minutesAgo(20),
       firstHumanContactAt: null,
+      elapsedMinutes: 20,
       workingMinutes: 20,
       overdue: true,
     };
