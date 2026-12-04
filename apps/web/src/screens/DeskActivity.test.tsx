@@ -11,6 +11,8 @@ import { answer, refusal, renderApp, type Answers } from '../test/harness';
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
 describe('live conversations', () => {
+  // The home's latest list also carries what others did, for Today's Activity panel (HAO-269); this
+  // block is still the desk's own doing.
   it('renders what the desk did on its own at /desk/activity, five at a time', async () => {
     const kinds = ['scoped', 'quote_drafted', 'quote_sent', 'offered', 'booked', 'chased'] as const;
     renderApp({
@@ -20,15 +22,27 @@ describe('live conversations', () => {
         ...answer(
           'deskHome',
           emptyDeskHome({
-            done: kinds.map((kind, index) => ({
-              id: uuid(700 + index),
-              at: minutesAgo(10 + index * 60),
-              kind,
-              jobId: uuid(800 + index),
-              title: `Done job ${index}`,
-              district: 'NG1',
-              handymanName: kind === 'offered' || kind === 'booked' ? 'Test Handyman 1' : null,
-            })),
+            done: [
+              {
+                id: uuid(699),
+                at: minutesAgo(1),
+                kind: 'customer_wrote',
+                jobId: null,
+                customerPartyId: uuid(500),
+                title: 'No job yet',
+                district: null,
+                handymanName: null,
+              },
+              ...kinds.map((kind, index) => ({
+                id: uuid(700 + index),
+                at: minutesAgo(10 + index * 60),
+                kind,
+                jobId: uuid(800 + index),
+                title: `Done job ${index}`,
+                district: 'NG1',
+                handymanName: kind === 'offered' || kind === 'booked' ? 'Test Handyman 1' : null,
+              })),
+            ],
           }),
         ),
       },
@@ -43,12 +57,13 @@ describe('live conversations', () => {
     expect(within(section).getAllByRole('listitem')).toHaveLength(6);
   });
 
-  it('is linked from the top of the overview and from More', async () => {
+  it('is linked from the foot of Latest on the overview and from More', async () => {
     renderApp({
       at: '/desk',
       answers: { ...ME, ...answer('deskExceptions', { items: [] }), ...answer('deskHome', emptyDeskHome()) },
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Latest' }));
     const links = screen.getAllByRole('link', { name: 'Live conversations' });
     expect(links.length).toBe(2);
     for (const link of links) expect(link).toHaveAttribute('href', '/desk/activity');

@@ -26,7 +26,7 @@ import {
   ESCALATIONS,
   EXCEPTION_URGENCY,
   HANDYMAN_NOTICE_REFUSAL,
-  INFORMATIONAL_EXCEPTION_REASONS,
+  NOTE_HOLD_REASONS,
   exceptionKey,
   refundAssignee,
   systemActor,
@@ -56,9 +56,9 @@ import {
   isNull,
   like,
   lt,
+  ne,
   not,
   notExists,
-  notInArray,
   sql,
 } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD, type CaseFile } from './case-file';
@@ -676,17 +676,25 @@ export async function listOpenExceptions(scope: BusinessScope): Promise<OpenExce
 }
 
 /**
- * Which open cards of these jobs hold their completion and invoice. A business notice does not, nor
- * does a notice the handyman may not have had, unsent or of unknown delivery: neither says anything
- * about the work, and the card stays open for Ben. Nor does the completion check's own card: counted,
- * it would fail the check for as long as it stood.
+ * Which open cards of these jobs hold their completion and invoice. A note (`NOTE_HOLD_REASONS`)
+ * does not, nor does a notice the handyman may not have had, unsent or of unknown delivery: neither
+ * asks anything of Ben about the work, and the card stays open for him to see. Nor does the completion
+ * check's own card: counted, it would fail the check for as long as it stood.
  */
 const holdsCompletion = (scope: BusinessScope, jobIds: readonly string[]) =>
   and(
     eq(exceptions.businessId, scope.businessId),
     inArray(exceptions.jobId, [...jobIds]),
     isNull(exceptions.resolvedAt),
-    notInArray(exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS, COMPLETION_CARD]),
+    ne(exceptions.reason, COMPLETION_CARD),
+    // `isNoteItem`, over the stored row: a note carrying a message to decide still holds.
+    not(
+      and(
+        eq(exceptions.kind, 'held'),
+        inArray(exceptions.reason, [...NOTE_HOLD_REASONS]),
+        sql`${exceptions.context}->'recovery' is null and ${exceptions.context}->'turnId' is null`,
+      )!,
+    ),
     not(
       and(
         eq(exceptions.kind, 'message_unsent'),

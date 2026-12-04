@@ -1,15 +1,13 @@
 /**
- * The quotes gone quiet, on Ben's Today: not booked, followed up and not answered. They are watched,
- * so nothing here asks him for anything; a row opens its job.
+ * The words for the quotes gone quiet, on Ben's Today: not booked, followed up and not answered. They
+ * are watched, so nothing about one asks him for anything.
  */
 import {
-  QUOTE_QUIET_WATCH_DAYS,
   type HomeQuietQuote,
   type QuoteFollowUpStep,
   type QuoteStop,
   type QuoteStopReason,
 } from '@handy-os/contracts';
-import { dayTimeLabel } from '../lib/format';
 
 const STOP_WORDS: Record<QuoteStopReason, string> = {
   no_days: 'no day to book',
@@ -83,47 +81,6 @@ function followUpWords(steps: readonly QuoteFollowUpStep[]): string {
   return `${said.charAt(0).toUpperCase()}${said.slice(1)} sent`;
 }
 
-export function QuietQuotes({
-  quotes,
-  open,
-  onJob,
-}: {
-  quotes: readonly HomeQuietQuote[];
-  /** What is on the stage now. */
-  open: string | null;
-  onJob: (jobId: string) => void;
-}) {
-  if (!quotes.length) return null;
-  return (
-    <section aria-label="Quiet quotes" className="hb-group hb-quiet">
-      <h3 className="hb-label">
-        Quiet quotes <span className="hb-mono">{quotes.length}</span>
-      </h3>
-      <ul className="hb-list">
-        {quotes.map((quote) => (
-          <li key={quote.jobId}>
-            <button
-              type="button"
-              className="hb-row"
-              aria-current={open === quote.jobId ? 'true' : undefined}
-              onClick={() => onJob(quote.jobId)}
-            >
-              <span className="hb-dot hb-dot-ring" aria-hidden="true" />
-              <span className="hb-row-main">
-                <span className="hb-row-about hb-watch">Watch</span>
-                <span className="hb-row-title">{quote.title}</span>
-                <span className="hb-row-about">
-                  {[quote.district, `Quoted ${dayTimeLabel(quote.quotedAt)}`].filter(Boolean).join(' · ')}
-                </span>
-                <span className="hb-row-about">
-                  {`${quote.stop ? stopWords(quote.stop) : REACH_WORDS[quote.reach]} · ${followUpWords(quote.followUps)}`}
-                </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="hb-empty">{`Clears when they book or reply, or after ${QUOTE_QUIET_WATCH_DAYS} days.`}</p>
-    </section>
-  );
-}
+/** Why a quiet quote is watched, in a row's words: how far they got, and what has been sent since. */
+export const quietWords = (quote: HomeQuietQuote): string =>
+  `${quote.stop ? stopWords(quote.stop) : REACH_WORDS[quote.reach]} · ${followUpWords(quote.followUps)}`;

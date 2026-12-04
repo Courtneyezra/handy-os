@@ -155,7 +155,8 @@ export const HomeJudgement = z.strictObject({
 export type HomeJudgement = z.infer<typeof HomeJudgement>;
 
 /**
- * What the system did on its own, read from the event record.
+ * What happened, read from the event record: what the system did on its own, and what customers and
+ * handymen did.
  *
  *   scoped          the desk marked a case scoped
  *   quote_drafted   a quote was drafted
@@ -163,6 +164,12 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *   offered         a job was offered to a handyman
  *   booked          a customer booked and paid
  *   chased          a customer was followed up
+ *   enquiry         a new enquiry arrived
+ *   customer_wrote  a customer wrote; messages in a row are one item, at the newest
+ *   customer_called  a customer rang; calls in a row are one item, at the newest
+ *   set_off         a handyman set off
+ *   arrived         a handyman arrived
+ *   finished        a handyman signed the job off
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -171,6 +178,12 @@ export const HOME_DONE_KINDS = [
   'offered',
   'booked',
   'chased',
+  'enquiry',
+  'customer_wrote',
+  'customer_called',
+  'set_off',
+  'arrived',
+  'finished',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
@@ -179,16 +192,19 @@ export const HomeDone = z.strictObject({
   id,
   at,
   kind: z.enum(HOME_DONE_KINDS),
-  jobId: id,
+  /** Null for a message or a call from a customer who has no job yet. */
+  jobId: id.nullable(),
+  /** The customer whose message or call has no job, so the desk can open their record. */
+  customerPartyId: id.optional(),
   title,
   district: HomeDistrict.nullable(),
-  /** The handyman an offer or a booking names. */
+  /** The handyman an offer, a booking or a step of the visit names. */
   handymanName: z.string().nullable(),
 });
 export type HomeDone = z.infer<typeof HomeDone>;
 
-/** The most done-for-you items one answer carries, newest first. */
-export const HOME_DONE_LIMIT = 50;
+/** The most of these items one answer carries, newest first. */
+export const HOME_DONE_LIMIT = 200;
 
 /**
  * The stages of the home's one flow bar, in order. Each live job is in at most one:
@@ -208,7 +224,7 @@ export type FlowStage = (typeof FLOW_STAGES)[number];
 /**
  * Whose move it is on a job, as a fixed rule over its stage: `you` when it is on Ben's list, the
  * desk while it scopes or places it, the handyman who holds it, or the customer once a quote is
- * with them.
+ * with them, or while the desk's question to them has no answer.
  */
 export const HOME_TURNS = ['you', 'desk', 'handyman', 'customer'] as const;
 export type HomeTurn = (typeof HOME_TURNS)[number];
@@ -223,6 +239,16 @@ export const HomeFlowJob = z.strictObject({
   turn: z.enum(HOME_TURNS),
   /** On Ben's list: an offer ran out with nobody holding it, or the customer was kept waiting. */
   stuck: z.boolean(),
+  /**
+   * Since when whoever's turn it is has had it: the customer's first message not yet answered, the
+   * desk's last word to the customer, when the handyman was given the job. Absent on a booked job,
+   * which is known by its day.
+   */
+  waitingSince: at.optional(),
+  /** The newest thing on the job's record. */
+  lastAt: at.optional(),
+  /** Money has been taken for it. */
+  paid: z.boolean().optional(),
 });
 export type HomeFlowJob = z.infer<typeof HomeFlowJob>;
 
@@ -365,6 +391,8 @@ export const DeskHomeView = z.strictObject({
   proposals: z.array(HomeProposal),
   judgement: z.array(HomeJudgement),
   done: z.array(HomeDone),
+  /** How far back `done` goes when the limit cut it short; null when it holds the whole week. */
+  doneSince: at.nullable().optional(),
   /** Red first, then amber, then the fullest week. */
   team: z.array(HomeHandyman),
   /** Live jobs nobody holds. */

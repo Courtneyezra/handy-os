@@ -17,17 +17,24 @@ export async function openDeskCard(
   matches: (within: Page | Locator) => Locator,
 ): Promise<Locator> {
   await page.goto('/desk');
-  const jobs = page.getByRole('button', { name: /^Jobs/ });
-  const rows = page.getByRole('list', { name: 'Waiting on you' }).getByRole('button');
-  const openJobs = async () => {
-    await jobs.tap();
+  const activity = page.getByRole('button', { name: /^Activity/ });
+  const waiting = page.getByRole('region', { name: 'Waiting on you', exact: true });
+  // The invoices and the settings stand in the same list and bring up no customer's cards.
+  const rows = waiting
+    .getByRole('list')
+    .getByRole('button')
+    .filter({ hasNotText: /Opening invoices|Settings to co-sign/ });
+  const openActivity = async () => {
+    await activity.tap();
     await expect(rows.first()).toBeVisible();
+    const rest = waiting.getByRole('button', { name: /^Show all/ });
+    if ((await rest.count()) > 0) await rest.tap();
   };
-  await openJobs();
+  await openActivity();
   const total = await rows.count();
   const card = deskCard(page);
   for (let index = 0; index < total; index += 1) {
-    if (index > 0) await openJobs();
+    if (index > 0) await openActivity();
     await rows.nth(index).tap();
     await expect(card).toBeVisible();
     for (const fold of ['details.dv-older', 'details.dv-more']) {

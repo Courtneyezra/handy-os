@@ -5,6 +5,7 @@
 import { unreachableNotices } from '@handy-os/comms';
 import {
   INSURANCE_WARNING_DAYS,
+  isNoteItem,
   isWatchItem,
   QUOTE_REACHES,
   type DeskBriefView,
@@ -172,9 +173,10 @@ export async function deskBrief(
 ): Promise<DeskBriefView> {
   const window = briefWindow(now);
   const queue = await exceptionsQueue(scope, now, extras);
-  // A watch (a late start) clears itself: the brief lists what needs Ben.
+  // The brief lists what needs Ben: neither a watch, which clears itself, nor a note.
   const listed = queue.items.filter(
-    (item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }),
+    (item) =>
+      !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }) && !isNoteItem(item),
   );
   const items = listed.map((item) => ({
     id: item.id,

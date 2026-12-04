@@ -1,25 +1,28 @@
 /**
- * The three panels beside Today's card: Jobs (what waits on Ben, what moves without him, the week's
- * booked work), the team's week, and what the desk did on its own. Each row opens on the stage.
+ * The two panels beside Today's card: Activity (what waits on Ben, what moves without him and what
+ * happened lately, under tabs he can sort) and the team's week. Each row opens on the stage.
  */
-import type { DeskHomeView, ExceptionsView, HomeFlowJob, HomeHandyman } from '@handy-os/contracts';
+import type { DeskHomeView, ExceptionsView, HomeHandyman } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { usePost } from '../api/hooks';
-import { plural, spanLabel } from '../lib/format';
+import { dayTimeLabel } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
-import { DONE_WORDS } from './DeskActivity';
-import { QuietQuotes } from './DeskQuietQuotes';
 import {
-  isGrave,
-  movingOf,
-  noDaysLeft,
-  rowWord,
-  stackTitle,
-  type LanedStack,
+  ACTIVITY_SORTS,
+  ACTIVITY_TABS,
+  activityGroups,
+  type ActivityGroup,
+  type ActivityReads,
+  type ActivityRow,
   type Nudge,
-} from './deskStacks';
+  type Opens,
+} from './activityRows';
+import { noDaysLeft } from './deskStacks';
+
+/** A group longer than this shows this many rows until he asks for the rest. */
+const GROUP_SHOWN = 8;
 
 /** A read as a panel needs it. */
 export interface Read<T> {
@@ -57,53 +60,6 @@ const Dot = ({ tone }: { tone?: 'warn' | 'danger' | 'ok' | 'ring' }) => (
   <span className={`hb-dot${tone ? ` hb-dot-${tone}` : ''}`} aria-hidden="true" />
 );
 
-/** One row: a status dot, a name, a dim word or two, and a figure in mono. */
-function Row({
-  tone,
-  title,
-  about,
-  age,
-  open,
-  onClick,
-}: {
-  tone?: 'warn' | 'danger' | 'ok' | 'ring';
-  title: string;
-  about?: string;
-  age?: string;
-  open?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" className="hb-row" aria-current={open ? 'true' : undefined} onClick={onClick}>
-      <Dot tone={tone} />
-      <span className="hb-row-main">
-        <span className="hb-row-title">{title}</span>
-        {about && <span className="hb-row-about">{about}</span>}
-      </span>
-      {age && <span className="hb-mono">{age}</span>}
-    </button>
-  );
-}
-
-/** A group that folds to its count and opens on a press. */
-function Fold({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section aria-label={title} className="hb-group">
-      <h3>
-        <button type="button" className="hb-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <span className="hb-label">{title}</span>
-          <span className="hb-mono">{count}</span>
-          <span className="hb-caret" aria-hidden="true">
-            ›
-          </span>
-        </button>
-      </h3>
-      {open && children}
-    </section>
-  );
-}
-
 export function NudgeButton({ item }: { item: Pick<Nudge, 'jobId' | 'handyman'> }) {
   const act = usePost('deskNudgeHandyman', { jobId: item.jobId }, ['deskHome']);
   const [said, setSaid] = useState<string | null>(null);
@@ -131,197 +87,209 @@ export function NudgeButton({ item }: { item: Pick<Nudge, 'jobId' | 'handyman'> 
   );
 }
 
-function JobRows({
-  jobs,
-  says,
-  tone,
-  onJob,
-}: {
-  jobs: readonly HomeFlowJob[];
-  says: (job: HomeFlowJob) => string;
-  tone?: (job: HomeFlowJob) => 'warn' | 'ok' | 'ring';
-  onJob: (jobId: string) => void;
-}) {
-  return (
-    <ul className="hb-list">
-      {jobs.map((job) => (
-        <li key={job.jobId}>
-          <Row
-            tone={tone?.(job) ?? 'ring'}
-            title={job.title}
-            about={[job.district, says(job)].filter(Boolean).join(' · ')}
-            onClick={() => onJob(job.jobId)}
-          />
-        </li>
-      ))}
-    </ul>
-  );
+/** One of the values listed, kept for this browser; the first when none is kept or storage is shut. */
+function useRemembered<T extends string>(
+  name: string,
+  values: readonly (readonly [T, string])[],
+): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const kept = window.localStorage.getItem(name);
+      return values.find(([one]) => one === kept)?.[0] ?? values[0]![0];
+    } catch {
+      return values[0]![0];
+    }
+  });
+  const keep = (next: T) => {
+    setValue(next);
+    try {
+      window.localStorage.setItem(name, next);
+    } catch {
+      // Storage is shut in this browser: the choice lasts as long as the screen does.
+    }
+  };
+  return [value, keep];
 }
 
-function Moving({ view, now, onJob }: { view: DeskHomeView; now: Date; onJob: (jobId: string) => void }) {
-  const { nudges, withHandyman, withCustomer, scoping, total, booked } = movingOf(view);
-  const groups = [
-    {
-      title: 'With a handyman',
-      jobs: withHandyman,
-      says: (job: HomeFlowJob) => (job.holder ? `${job.holder} to approve the quote` : 'Offered round'),
-    },
-    {
-      title: withCustomer.length === 1 ? 'Quote with a customer' : 'Quotes with customers',
-      jobs: withCustomer,
-      says: (job: HomeFlowJob) =>
-        job.holder ? `${job.holder} · waiting on the customer` : 'Waiting on the customer',
-    },
-    {
-      title: 'Being scoped by the desk',
-      jobs: scoping,
-      says: (job: HomeFlowJob) =>
-        job.turn === 'customer' ? 'Waiting on the customer' : 'The desk is replying',
-    },
-  ];
-  return (
+const isOpen = (opens: Opens, open: string | null): boolean =>
+  opens.kind === 'card' || opens.kind === 'note'
+    ? opens.key === open
+    : opens.kind === 'job'
+      ? opens.jobId === open
+      : opens.kind === 'invoices' && open === 'invoices';
+
+function Item({
+  row,
+  open,
+  onOpen,
+}: {
+  row: ActivityRow;
+  open: string | null;
+  onOpen: (opens: Opens) => void;
+}) {
+  const { opens } = row;
+  const inside = (
     <>
-      <Fold title="Moving on its own" count={total}>
-        {total === 0 && <p className="hb-empty">Nothing in flight.</p>}
-        {nudges.length > 0 && (
-          <>
-            <h4>{`Waiting on a handyman · ${nudges.length}`}</h4>
-            <ul className="hb-list">
-              {nudges.map((item) => (
-                <li key={item.jobId} className="hb-nudge">
-                  <Row
-                    tone="ring"
-                    title={item.title}
-                    about={`${item.handyman.name} · ${spanLabel(new Date(item.waitingSince), now)}`}
-                    onClick={() => onJob(item.jobId)}
-                  />
-                  <NudgeButton item={item} />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {groups
-          .filter((group) => group.jobs.length)
-          .map((group) => (
-            <div key={group.title}>
-              <h4>{`${group.title} · ${group.jobs.length}`}</h4>
-              <JobRows jobs={group.jobs} says={group.says} onJob={onJob} />
-            </div>
-          ))}
-      </Fold>
-      <Fold title="Booked · this week" count={booked.length}>
-        {booked.length === 0 && <p className="hb-empty">Nothing booked this week.</p>}
-        <JobRows
-          jobs={booked}
-          says={(job) => job.holder ?? 'Nobody holds it'}
-          tone={(job) => (job.stuck ? 'warn' : 'ok')}
-          onJob={onJob}
-        />
-      </Fold>
+      <Dot tone={row.tone} />
+      <span className="hb-row-main">
+        <span className="hb-row-title" title={row.title}>
+          {row.title}
+        </span>
+        <span className="hb-row-about">{row.about}</span>
+      </span>
+      <span className="hb-mono">{row.time}</span>
     </>
   );
+  return (
+    <li className={row.nudge ? 'hb-nudge' : undefined}>
+      {opens ? (
+        <button
+          type="button"
+          className="hb-row"
+          aria-current={isOpen(opens, open) ? 'true' : undefined}
+          onClick={() => onOpen(opens)}
+        >
+          {inside}
+        </button>
+      ) : (
+        <div className="hb-row hb-still">{inside}</div>
+      )}
+      {row.nudge && <NudgeButton item={row.nudge} />}
+    </li>
+  );
 }
 
-export function JobsPanel({
+/** A group under a header that folds it; a long one shows its first rows until he asks for all. */
+function Group({
+  group,
+  open,
+  onOpen,
+  children,
+}: {
+  group: ActivityGroup;
+  open: string | null;
+  onOpen: (opens: Opens) => void;
+  /** Said under the header, above the rows. */
+  children?: ReactNode;
+}) {
+  const [folded, setFolded] = useState(false);
+  const [all, setAll] = useState(false);
+  const shown = all ? group.rows : group.rows.slice(0, GROUP_SHOWN);
+  return (
+    <section aria-label={group.title} className={`hb-group${group.mine ? ' hb-mine' : ''}`}>
+      <h3>
+        <button type="button" className="hb-fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+          <span className="hb-label">{group.title}</span>
+          <span className="hb-mono">{group.rows.length}</span>
+          <span className="hb-caret" aria-hidden="true">
+            ›
+          </span>
+        </button>
+      </h3>
+      {!folded && (
+        <>
+          {children}
+          {shown.length > 0 && (
+            <ul className="hb-list" aria-label={group.title}>
+              {shown.map((row) => (
+                <Item key={row.key} row={row} open={open} onOpen={onOpen} />
+              ))}
+            </ul>
+          )}
+          {shown.length < group.rows.length && (
+            <button type="button" className="hb-all" onClick={() => setAll(true)}>
+              {`Show all ${group.rows.length}`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function ActivityPanel({
   queue,
-  stacks,
   home,
+  cards,
+  notes,
   settings,
   open,
   now,
-  onCard,
-  onInvoices,
-  onJob,
-}: {
+  onOpen,
+}: Pick<ActivityReads, 'cards' | 'notes' | 'settings'> & {
   queue: Read<ExceptionsView>;
-  stacks: readonly LanedStack[];
-  home: DeskHomeView | undefined;
-  /** The key of the settings card, when settings wait for Ben. */
-  settings: string | null;
+  home: Read<DeskHomeView>;
   /** What is on the stage now. */
   open: string | null;
   now: Date;
-  onCard: (key: string) => void;
-  onInvoices: () => void;
-  onJob: (jobId: string) => void;
+  onOpen: (opens: Opens) => void;
 }) {
-  const items = queue.data?.items ?? [];
-  // A customer who already has a card is shown once, on the card.
-  const carded = new Set([...items.map((item) => item.conversationId), ...stacks.map((stack) => stack.key)]);
-  const overdue = (queue.data?.leads ?? []).filter(
-    (lead) => !lead.firstHumanContactAt && !carded.has(lead.conversationId),
+  const [tab, setTab] = useRemembered('hs-desk-activity-tab', ACTIVITY_TABS);
+  const [sort, setSort] = useRemembered('hs-desk-activity-sort', ACTIVITY_SORTS);
+  const view = home.data;
+  const groups = activityGroups(tab, sort, { home: view, queue: queue.data, cards, notes, settings }, now);
+  const queueState = queue.isPending ? (
+    <Loading label="Loading what needs you" />
+  ) : (
+    queue.isError && !queue.data && <Failed what="what needs you" onRetry={() => void queue.refetch()} />
   );
-  const about = [
-    queue.data ? `${stacks.length} waiting on you` : null,
-    home ? `${movingOf(home).total} moving` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const homeState = home.isPending ? (
+    <Loading label="Loading the activity" />
+  ) : (
+    !view && <Failed what="the activity" onRetry={() => void home.refetch()} />
+  );
   return (
-    <Panel label="Jobs" title="Jobs" about={about} className="hb-jobs">
+    <Panel
+      label="Activity"
+      title="Activity"
+      about={queue.data && `${cards.length} waiting on you`}
+      className="hb-activity"
+    >
+      <div className="hb-tabs" role="group" aria-label="View">
+        {ACTIVITY_TABS.map(([value, words]) => (
+          <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>
+            {words}
+          </button>
+        ))}
+      </div>
+      {tab === 'latest' ? (
+        <p className="hb-sort">Sorted by Newest first</p>
+      ) : (
+        <label className="hb-sort">
+          Sort by
+          <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
+            {ACTIVITY_SORTS.map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="hb-scroll">
-        <section aria-label="Waiting on you" className="hb-group">
-          <h3 className="hb-label">Waiting on you</h3>
-          {queue.isPending ? (
-            <Loading label="Loading what needs you" />
-          ) : queue.isError && !queue.data ? (
-            <Failed what="what needs you" onRetry={() => void queue.refetch()} />
-          ) : (
-            <>
-              <Row title="Opening invoices" open={open === 'invoices'} onClick={onInvoices} />
-              {settings && (
-                <Row
-                  tone="warn"
-                  title="Settings to co-sign"
-                  open={open === settings}
-                  onClick={() => onCard(settings)}
-                />
-              )}
-              {overdue.length > 0 && (
-                <>
-                  <h4>Waiting for a first reply</h4>
-                  <ul className="hb-list">
-                    {overdue.map((lead) => (
-                      <li key={lead.conversationId} className="hb-row hb-still">
-                        <Dot tone={lead.overdue ? 'danger' : 'warn'} />
-                        <span className="hb-row-main">
-                          <span className="hb-row-title">{lead.customerName}</span>
-                          <span className="hb-row-about">{`Waiting ${lead.workingMinutes} working minutes`}</span>
-                        </span>
-                        <span className="hb-row-about">{lead.overdue ? 'Overdue' : 'New'}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {stacks.length === 0 && overdue.length === 0 && <p className="hb-empty">Nothing needs you.</p>}
-              {stacks.length > 0 && (
-                <ul className="hb-list" aria-label="Waiting on you">
-                  {stacks.map((stack) => {
-                    const first = stack.items[0]!;
-                    return (
-                      <li key={stack.key}>
-                        <Row
-                          tone={isGrave(first) ? 'danger' : 'warn'}
-                          title={stackTitle(stack.items)}
-                          about={rowWord(stack)}
-                          age={spanLabel(new Date(first.since), now)}
-                          open={open === stack.key}
-                          onClick={() => onCard(stack.key)}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </>
-          )}
-        </section>
-        {home && (
+        {(tab === 'stage' || tab === 'handyman') && queueState}
+        {groups.map((group) => (
+          <Group key={`${tab}:${group.key}`} group={group} open={open} onOpen={onOpen}>
+            {group.mine && (
+              <>
+                {queueState}
+                {queue.data && group.rows.every((row) => row.opens?.kind === 'invoices') && (
+                  <p className="hb-empty">Nothing needs you.</p>
+                )}
+              </>
+            )}
+          </Group>
+        ))}
+        {homeState}
+        {tab === 'latest' && view && (
           <>
-            <QuietQuotes quotes={home.quietQuotes} open={open} onJob={onJob} />
-            <Moving view={home} now={now} onJob={onJob} />
+            {view.done.length === 0 && <p className="hb-empty">Nothing has happened this week.</p>}
+            {view.doneSince && (
+              <p className="hb-empty">{`Goes back to ${dayTimeLabel(view.doneSince)}. Older activity is not listed.`}</p>
+            )}
+            <p className="hb-live">
+              <Link href="/desk/activity">Live conversations</Link>
+            </p>
           </>
         )}
       </div>
@@ -426,48 +394,6 @@ export function TeamPanel({
               <i /> Off
             </span>
           </p>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-export const activityLine = (item: DeskHomeView['done'][number]): string =>
-  `${DONE_WORDS[item.kind](item.handymanName)} · ${item.title}`;
-
-export function ActivityPanel({ home, now }: { home: Read<DeskHomeView>; now: Date }) {
-  const view = home.data;
-  const done = view?.done ?? [];
-  return (
-    <Panel
-      label="Activity"
-      title="Activity"
-      about={<Link href="/desk/activity">Live conversations</Link>}
-      className="hb-activity"
-    >
-      {home.isPending ? (
-        <Loading label="Loading the activity" />
-      ) : (
-        !view && <Failed what="the activity" onRetry={() => void home.refetch()} />
-      )}
-      {view && done.length === 0 && <p className="hb-empty">Nothing done for you yet.</p>}
-      {done.length > 0 && (
-        // The list is laid out from the bottom up, so the newest stays in view without a scroll.
-        <div
-          className="hb-feed"
-          tabIndex={0}
-          role="group"
-          aria-label={plural(done.length, 'thing') + ' done'}
-        >
-          <ul>
-            {done.map((item, index) => (
-              <li key={item.id} className={index < 3 ? undefined : index < 7 ? 'hb-older' : 'hb-oldest'}>
-                <Dot tone={item.kind === 'booked' ? 'ok' : undefined} />
-                <span title={activityLine(item)}>{activityLine(item)}</span>
-                <span className="hb-mono">{spanLabel(new Date(item.at), now)}</span>
-              </li>
-            ))}
-          </ul>
         </div>
       )}
     </Panel>

@@ -23,6 +23,7 @@ import type {
 import {
   type FoundWorkPriceRequest,
   EXCEPTION_REASON,
+  isNoteItem,
   isUuid,
   partyActor,
   refundAssignee,
@@ -373,7 +374,14 @@ export async function resolveDeskException(
   }
   // Approving a held price sends it. Closed any other way, its draft would have no card to send it from.
   if (isHeldPrice(open)) throw new DeskActionError(400, 'bad_request');
-  if (open.kind === 'held' && !note) throw new DeskActionError(400, 'bad_request');
+  // A note asks nothing of Ben, so Got it closes it with nothing to write.
+  const { recovery, turnId } = open.context as { recovery?: unknown; turnId?: unknown };
+  if (
+    open.kind === 'held' &&
+    !note &&
+    !isNoteItem({ kind: open.kind, reason: open.reason, recovery, turnId })
+  )
+    throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'complaint' && !note?.trim()) throw new DeskActionError(400, 'bad_request');
   if (open.kind === 'found_work') {
     // Pricing it is its own route (`priceFoundWorkCard`): here it can only be turned down.

@@ -726,8 +726,8 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto('/desk');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   // One column at a time (ruling 98): each panel opens from its header above the card.
-  await page.getByRole('button', { name: /^Jobs/ }).tap();
-  await expect(page.getByRole('region', { name: 'Jobs' })).toBeVisible();
+  await page.getByRole('button', { name: /^Activity/ }).tap();
+  await expect(page.getByRole('region', { name: 'Activity', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back to cards' }).tap();
   await page.getByRole('button', { name: /^Team/ }).tap();
   await expect(page.getByRole('region', { name: 'Team this week' })).toBeVisible();
