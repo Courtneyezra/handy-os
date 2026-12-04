@@ -95,8 +95,8 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
-(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1` and
-`quote_ready_picks_v3` on 4 Dec 2026. They are "proposed" purposes in code
+(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1`,
+`quote_ready_picks_v3` and `extra_work_ask_v1` on 4 Dec 2026. They are "proposed" purposes in code
 (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
 only with `"approved": true`.
 
@@ -114,7 +114,8 @@ only with `"approved": true`.
   "quote_reminder_day3_v1": { "id": "HX3b0874e7cbc3624a56537997bf3b3c0b", "approved": true },
   "week_confirm_v1": { "id": "HX7503dfb26ae4e2182de05a9bbf6a87f8", "approved": true },
   "visit_running_late_v1": { "id": "HX42ccad21909f7d33a44d90faeb696133", "approved": true },
-  "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true }
+  "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true },
+  "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true }
 }
 ```
 
@@ -155,8 +156,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `visit_running_late_v1` (a handyman running late) is **approved by Meta as utility**. A map without
   it sends those words by SMS to a customer outside her window.
 - `extra_work_ask_v1` (extra or changed work waiting for the customer's answer, with a **See the
-  change** button) is **not yet submitted**. Submit it as utility and add it once Meta approves; until
-  then the ask goes by SMS to a customer outside their window.
+  change** button) is **approved by Meta as utility**. A map without it sends the ask by SMS to a
+  customer outside their window.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
