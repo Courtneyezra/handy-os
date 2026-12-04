@@ -124,6 +124,7 @@ import {
   clearPaymentFailed,
   readCancellationPolicy,
   raiseComplaint,
+  noteBookableDates,
   raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
@@ -1361,17 +1362,12 @@ const windowOnPage = (window: CustomerWindow & { byDate: string | null }, diary:
 
 /**
  * A customer with a quote to book and no day to book it on is Ben's (gap 9): the card is raised the
- * first time the page has no day, and cleared once it has one again.
+ * first time the page has no day, and cleared once it has one again. Reading the page again does not
+ * raise a card Ben closed.
  */
 async function keepBen(scope: BusinessScope, jobId: string, versionId: string, hasDates: boolean, now: Date) {
   if (!hasDates) await raiseNoBookableDates(scope, { jobId, versionId, by: QUOTE_PAGE, at: now });
-  else
-    await resolveException(scope, {
-      key: exceptionKey.noBookableDates(versionId),
-      resolution: 'cleared',
-      by: QUOTE_PAGE,
-      at: now,
-    });
+  else await noteBookableDates(scope, { versionId, by: QUOTE_PAGE, at: now });
 }
 
 /** Whether the version's Pick a Day is priced by route bands: it then offers only the days stored with one. */

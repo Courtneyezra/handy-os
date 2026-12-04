@@ -500,6 +500,14 @@ function contextOf(item: ExceptionItem, now: Date): Context {
                 her page and she cannot pay until this is decided.
               </p>
               {item.recovery && <blockquote>{item.recovery.request}</blockquote>}
+              {item.recovery?.alsoAsked && (
+                <>
+                  <p>Closing this card also settles what else she said about the work:</p>
+                  {item.recovery.alsoAsked.map((asked, index) => (
+                    <blockquote key={index}>{asked}</blockquote>
+                  ))}
+                </>
+              )}
             </div>
           ),
           stopped:

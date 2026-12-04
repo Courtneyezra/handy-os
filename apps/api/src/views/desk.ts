@@ -53,7 +53,7 @@ import {
   loadCurrentQuoteVersions,
   loadQuoteVersion,
 } from '@handy-os/quoting';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
 import {
   foundWorkForOperator,
   readUnsentQuotes,
@@ -804,6 +804,33 @@ export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [
   lateStarts,
 ];
 
+/** Each card with when its customer last wrote or rang in, read once for the whole queue. */
+async function withLastHeard(scope: BusinessScope, items: ExceptionItem[]): Promise<ExceptionItem[]> {
+  const asked = [...new Set(items.flatMap((item) => item.customerPartyId ?? []))];
+  if (!asked.length) return items;
+  const { conversations, turns } = schema;
+  const rows = await scope.tx
+    .select({ partyId: conversations.partyId, at: max(turns.occurredAt) })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.direction, 'inbound'),
+        inArray(conversations.partyId, asked),
+      ),
+    )
+    .groupBy(conversations.partyId);
+  const heard = new Map(rows.map((row) => [row.partyId, row.at]));
+  return items.map((item) => {
+    const at = item.customerPartyId ? heard.get(item.customerPartyId) : undefined;
+    return at ? { ...item, customerHeardAt: at.toISOString() } : item;
+  });
+}
+
 /**
  * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
  * equal on both keep a stable order, by id. `extras` are read after the table and ranked with it.
@@ -818,7 +845,7 @@ export async function exceptionsQueue(
     items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
-    items,
+    items: await withLastHeard(scope, items),
     refundLimitPence: await readRefundLimit(scope),
     leads: await speedToLead(scope, now),
     runningFine: await runningFine(

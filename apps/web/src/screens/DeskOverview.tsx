@@ -30,7 +30,7 @@ import {
 } from './DeskCard';
 import { SettingsToCosign } from './DeskExceptions';
 import { activityLine, ActivityPanel, JobsPanel, TeamPanel, workingThisWeek } from './DeskRails';
-import { movingOf, orderedStacks, stackTitle } from './deskStacks';
+import { arrivalsOf, movingOf, orderedStacks, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
@@ -66,7 +66,11 @@ export function DeskOverview() {
   const stacks = queue.data ? orderedStacks(queue.data.items) : [];
   const forBen = proposals.data?.proposals.filter((proposal) => proposal.signer === 'ben') ?? [];
   const settings: PileCard | null = forBen.length
-    ? { key: SETTINGS, stamp: forBen.map((one) => one.id).join(), title: 'Settings to co-sign' }
+    ? {
+        key: SETTINGS,
+        arrivals: Object.fromEntries(forBen.map((one) => [one.id, 0])),
+        title: 'Settings to co-sign',
+      }
     : null;
   // Both reads settle before the pile is first laid, so the settings do not arrive as a new card.
   const cards: PileCard[] | undefined =
@@ -75,7 +79,7 @@ export function DeskOverview() {
           ...(settings ? [settings] : []),
           ...stacks.map((stack) => ({
             key: stack.key,
-            stamp: stack.items[0]!.id,
+            arrivals: arrivalsOf(stack.items),
             title: stackTitle(stack.items),
           })),
         ]

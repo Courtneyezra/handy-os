@@ -23,7 +23,8 @@
  * desk decided nothing, a guard refused, the pass keeps failing or never settles. The watch does not
  * ask which path dropped it; it raises one card per conversation (`raiseCustomerWaiting`) naming the
  * latest stalled turn still waiting and the intake's last word on it (`turn.intake_settled`, ./desk-queue.ts).
- * A conversation with that card open gets no second one until Ben closes it. A card the desk's own
+ * A conversation with that card open gets no second one, and a person's close of it covers every
+ * message that had arrived by then. A card the desk's own
  * reply overtook, or one raised for a thanks the desk chose not to answer, is cleared on the next pass.
  *
  * It runs on its own clock in production (./production.ts), not inside the desk's pass, so a pass that
@@ -50,7 +51,7 @@ import {
 import { DEFAULT_OFFER_CLOCK } from '@handy-os/orchestration';
 import { isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { optOutsOfParty } from '@handy-os/identity';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, lte, ne, or, sql } from 'drizzle-orm';
 import { roleOf } from './desk-intake';
 
 const { conversations, eventOutbox, events, exceptions, partyIdentifiers, turns } = schema;
@@ -377,11 +378,12 @@ async function queueState(scope: BusinessScope, turnId: string): Promise<string>
 /**
  * Whether Ben's desk shows the turn: a card on its conversation (or its job) raised since it arrived
  * (bar a stall card the watch itself cleared), an open one that names it, or the message held for
- * Ben to put on a job.
+ * Ben to put on a job. Or whether a person has already closed it.
  */
 async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Promise<boolean> {
   if (visible.held.has(turn.id) || visible.open.some((row) => !isStallCard(row) && names(row, turn.id)))
     return true;
+  if (await closedByPersonSince(scope, turn)) return true;
   const about = turn.jobId
     ? or(eq(exceptions.conversationId, turn.conversationId), eq(exceptions.jobId, turn.jobId))
     : eq(exceptions.conversationId, turn.conversationId);
@@ -405,6 +407,30 @@ async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Pr
     )
     .limit(1);
   return !!since;
+}
+
+/**
+ * Whether a person closed the conversation's stall card after the turn arrived. There is one such card
+ * a conversation, so a message that came while it was open never had its own: their close covers it
+ * too, or the next pass puts the same card back. A message after the close is new.
+ */
+async function closedByPersonSince(scope: BusinessScope, turn: Waiting): Promise<boolean> {
+  const [closed] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .innerJoin(events, and(eq(events.businessId, exceptions.businessId), eq(events.subjectId, exceptions.id)))
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.conversationId, turn.conversationId),
+        eq(exceptions.reason, 'communication_customer_waiting'),
+        like(exceptions.resolvedBy, 'party:%'),
+        eq(events.type, 'exception.resolved'),
+        gt(events.seq, turn.seq),
+      ),
+    )
+    .limit(1);
+  return !!closed;
 }
 
 /**

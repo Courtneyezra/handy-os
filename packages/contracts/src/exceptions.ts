@@ -479,6 +479,8 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
+    /** On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed it. */
+    daysReturned: z.literal(true).optional(),
     /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
     review: z
       .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
