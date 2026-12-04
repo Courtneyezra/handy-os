@@ -1,0 +1,502 @@
+// @vitest-environment jsdom
+/**
+ * The approved desk layout (the card panels change): every card that needs Ben and every opened job
+ * is read the same way, a label and the wait, what he decides, up to three facts, the thing itself,
+ * its buttons, and the bar of Chat, Call and More. One test a layout; no stored word reaches the page.
+ */
+import {
+  API_ROUTES,
+  type DeskHomeView,
+  type ExceptionItem,
+  type HomeHandyman,
+  type JobSheet,
+} from '@handy-os/contracts';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, unassigned, uuid } from '../test/fixtures';
+import { answer, renderApp, type Answers } from '../test/harness';
+
+const base = {
+  job: job(7, { title: 'Repair the garden fence', area: 'Nottingham NG2' }),
+  customerName: 'Priya Example',
+  since: minutesAgo(90),
+  urgency: 50,
+  assignee: 'desk' as const,
+};
+const held = (
+  reason: string,
+  over: Partial<Extract<ExceptionItem, { kind: 'held' }>> = {},
+): ExceptionItem => ({
+  ...base,
+  id: `held:${reason}`,
+  kind: 'held',
+  reason,
+  ...over,
+});
+
+const ravi: HomeHandyman = {
+  partyId: uuid(901),
+  name: 'Ravi Example',
+  week: ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'].map((day, index) => ({
+    day,
+    am: index === 2,
+    pm: index === 2,
+    off: index === 4,
+  })) as HomeHandyman['week'],
+  bookedPercent: 20,
+  bookedPence: 0,
+  customers: [],
+};
+
+const booked: Partial<JobSheet> = {
+  job: job(7, { title: 'Repair the garden fence', stage: 'scheduled', area: 'Nottingham NG2' }),
+  lead: { partyId: uuid(901), name: 'Ravi Example', assignedAt: minutesAgo(200) },
+  booking: { days: ['2026-11-10'], slot: 'am', movable: true, dayMovable: true, move: null },
+  desk: { quote: null, paidPence: 4900, refundedPence: 0, leftPence: 37100 },
+};
+
+const sheetOf = (over: Partial<JobSheet> = booked) =>
+  answer('jobSheet', sheet({ viewer: 'desk', ...over }), { jobId: uuid(7) });
+
+function open(
+  items: ExceptionItem[],
+  more: Answers = {},
+  home: DeskHomeView = emptyDeskHome({ team: [ravi] }),
+) {
+  return renderApp({
+    at: '/desk',
+    answers: {
+      ...answer('me', meAs('operator', 'Test Operator')),
+      ...answer('deskExceptions', { items }),
+      ...answer('deskHome', home),
+      ...answer('settingProposals', { proposals: [] }),
+      ...sheetOf(),
+      ...more,
+    },
+  });
+}
+
+const needs = () => screen.findByRole('region', { name: 'Needs you' });
+const text = (root: Element, selector: string) =>
+  [...root.querySelectorAll(selector)].map((node) => node.textContent);
+const facts = (card: Element) =>
+  [...card.querySelectorAll('.dp-facts > div')].map(
+    (row) => `${row.querySelector('dt')!.textContent}: ${row.querySelector('dd')!.textContent}`,
+  );
+const buttons = (card: Element) => text(card, '.dp-buttons :is(button, a)');
+const bar = (card: Element) => text(card, '.dp-bar :is(button, a)');
+const label = (card: Element) => card.querySelector('.hb-card-meta .hb-chip')!.textContent;
+const decision = (card: Element) => card.querySelector('.dp-decision')!.textContent;
+/** A stored word is lower case joined by underscores, or a dotted event name. */
+const RAW = /[a-z]+_[a-z_]+|\b[a-z]+\.[a-z]+_[a-z]+\b/;
+
+/** The card once its reads have answered. */
+async function settled(expected: string[]) {
+  const card = await needs();
+  await expect.poll(() => facts(card)).toEqual(expected);
+  expect(card.textContent).not.toMatch(RAW);
+  return card;
+}
+
+describe('the cards that need Ben, one layout each', () => {
+  it('a reply to approve: the wait and who holds the job, their words, the reply, send or not', async () => {
+    open([
+      held('customer_waiting', {
+        recovery: {
+          sourceId: 'turn:fence',
+          failureKind: 'customer_waiting',
+          nextAction: 'inspect_and_answer',
+          conversationId: uuid(61),
+          customerPartyId: uuid(500),
+          request: 'Can the new panel match the others?',
+          originalMessage: 'The old panel is green. Will the new one look the same?',
+          outgoingMessage: 'Yes, we will match them.',
+          outgoingStatus: null,
+          reason: null,
+          evidence: [],
+          control: 'desk',
+          contactStopped: false,
+          sendProposed: true,
+          notification: 'not_recorded',
+          acknowledgement: 'not_recorded',
+        },
+      }),
+    ]);
+    const card = await settled(['Waiting: 1h', 'Handyman: Ravi Example']);
+    expect(label(card)).toBe('Reply to approve');
+    expect(card.querySelector('.hb-card-meta .hb-mono')).toHaveTextContent('1h');
+    expect(card.querySelector('.hb-card-title')).toHaveTextContent('Priya Example · Nottingham NG2');
+    expect(decision(card)).toBe('Send this reply?');
+    const wrote = within(card).getByRole('region', { name: 'Priya wrote' });
+    expect(wrote).toHaveTextContent('The old panel is green. Will the new one look the same?');
+    expect(wrote).toHaveTextContent('Can the new panel match the others?');
+    expect(within(card).getByRole('textbox', { name: /Reply to send/ })).toHaveValue(
+      'Yes, we will match them.',
+    );
+    expect(buttons(card)).toEqual(['Send reply', 'Don’t send it']);
+    expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
+  });
+
+  // Closing a frozen quote's card settles every change held on it, so the card lists them first.
+  it('a quote on hold: what they said, and the other things closing the card settles', async () => {
+    open([
+      held('quote_frozen', {
+        recovery: {
+          sourceId: 'turn:fence',
+          failureKind: 'unresolved_hold',
+          nextAction: 'inspect_and_answer',
+          conversationId: uuid(61),
+          customerPartyId: uuid(500),
+          request: 'Can you add the side gate as well?',
+          alsoAsked: ['And paint the new panels.'],
+          originalMessage: null,
+          outgoingMessage: null,
+          outgoingStatus: null,
+          reason: null,
+          evidence: [],
+          control: 'desk',
+          contactStopped: false,
+          sendProposed: false,
+          notification: 'not_recorded',
+          acknowledgement: 'not_recorded',
+        },
+      }),
+    ]);
+    const card = await settled(['Quote: Hidden', 'Priya can pay: Not until you decide']);
+    expect(decision(card)).toBe('Does this change the work?');
+    const wrote = within(card).getByRole('region', { name: 'Priya wrote' });
+    expect(wrote).toHaveTextContent('Can you add the side gate as well?');
+    expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
+  });
+
+  // Filmed work may take agreed work off as well as add to it; neither reads as having no price.
+  it('extra work that takes agreed work off is not shown as unpriced', async () => {
+    open([
+      {
+        ...base,
+        id: `found_work:${uuid(880)}`,
+        kind: 'found_work',
+        reason: 'checks',
+        handymanName: 'Ravi Example',
+        description: 'The second panel is sound and can stay.',
+        video: null,
+        videoWords: null,
+        questions: [],
+        agreed: [
+          { lineKey: 'line_1', title: 'Replace the first panel', pricePence: 21000 },
+          { lineKey: 'line_2', title: 'Replace the second panel', pricePence: 21000 },
+        ],
+        removeLineKeys: ['line_2'],
+        photos: [],
+        estimate: [],
+      },
+    ]);
+    const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: Changes agreed work']);
+    expect(decision(card)).toBe('What should this change cost?');
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
+      'Take off: Replace the second panel',
+    );
+  });
+
+  it('a call to make: when they rang, by when, what they sent, ring or say it is done', async () => {
+    const { calls } = open(
+      [
+        held('call_task', {
+          since: minutesAgo(20),
+          callTask: {
+            dueAt: '2026-10-06T11:00:00.000Z',
+            outOfHours: false,
+            mediaCount: 0,
+            formFields: [],
+            conversationId: uuid(61),
+            customerPartyId: uuid(500),
+            contact: [{ kind: 'phone', value: '+447700900123' }],
+            message: 'The gate will not shut.',
+            media: [],
+          },
+        }),
+      ],
+      answer(
+        'deskLeadCall',
+        { bridgeId: uuid(77), status: 'ringing_assignee' },
+        { conversationId: uuid(61) },
+      ),
+    );
+    const card = await settled([
+      'Rang: 20 min ago',
+      'Ring by: Tue 6 Oct, 12:00',
+      'Job: Repair the garden fence',
+    ]);
+    expect(label(card)).toBe('Ring them');
+    expect(decision(card)).toBe('Ring Priya back');
+    expect(within(card).getByRole('region', { name: 'What they sent' })).toHaveTextContent(
+      'The gate will not shut.',
+    );
+    expect(buttons(card)).toEqual(['Call Priya', 'Done, I rang']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Call Priya' }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({ path: API_ROUTES.deskLeadCall.path.replace(':conversationId', uuid(61)) }),
+    );
+  });
+
+  it('a price to check: the total, the work, why it is checked, and Handy’s lines', async () => {
+    open([
+      held('quote_review', {
+        review: {
+          versionId: uuid(88),
+          reasons: ['over_money_line'],
+          totalPence: 42000,
+          lines: [{ lineKey: 'panel', description: 'Replace two fence panels', minutes: 180, pence: 42000 }],
+        },
+      }),
+    ]);
+    const card = await settled([
+      'Total: £420.00',
+      'Work: 3h',
+      'Checked because: at or over the price check line',
+    ]);
+    expect(label(card)).toBe('Price to check');
+    expect(decision(card)).toBe('Send this price?');
+    expect(within(card).getByRole('region', { name: 'Handy’s price' })).toHaveTextContent(
+      'Replace two fence panels£420.00',
+    );
+    expect(buttons(card)).toEqual(['Send at £420.00']);
+    expect(within(card).getByText('Change the price')).toBeVisible();
+  });
+
+  it('a paid job nobody took: what is paid, the day, how long, who is free, give or offer again', async () => {
+    const full: HomeHandyman = {
+      ...ravi,
+      partyId: uuid(902),
+      name: 'Sam Example',
+      week: ravi.week.map((day) => ({ ...day, am: true, pm: true })),
+    };
+    open(
+      [{ ...unassigned(7, 120, [], 'unclaimed'), customerName: 'Priya Example' }],
+      {},
+      emptyDeskHome({ team: [full, ravi] }),
+    );
+    const card = await settled(['Paid: £49.00', 'Day: Tue 10 Nov, morning', 'Up for grabs: 2h']);
+    expect(label(card)).toBe('Paid, nobody took it');
+    expect(decision(card)).toBe('Who should do this?');
+    expect(within(card).getByRole('region', { name: 'Free this week' })).toHaveTextContent(
+      'Ravi ExampleTue, Thu',
+    );
+    expect(within(card).getByRole('region', { name: 'Free this week' })).not.toHaveTextContent('Sam');
+    expect(buttons(card)).toEqual(['Give it to this handyman', 'Offer it round again']);
+  });
+
+  it('a booked day now shut: the booking and with whom, move it or he still goes', async () => {
+    open([held('date_clash')]);
+    const card = await settled(['Booked: Tue 10 Nov, morning', 'With: Ravi Example']);
+    expect(label(card)).toBe('Booked day shut');
+    expect(decision(card)).toBe('Ravi is off on the booked day');
+    expect(buttons(card)).toEqual(['Ravi will still go']);
+    await userEvent.click(within(card).getByRole('button', { name: 'More' }));
+    expect(within(card).getByText('Move the booking')).toBeVisible();
+  });
+
+  it('a complaint: what is paid and refunded, who did it, the refund and the close', async () => {
+    open([{ ...base, id: `complaint:${uuid(1)}`, kind: 'complaint', reason: 'complaint', refundedPence: 0 }]);
+    const card = await settled(['Paid: £49.00', 'Refunded: £0.00', 'Done by: Ravi Example']);
+    expect(label(card)).toBe('Complaint');
+    expect(decision(card)).toBe('Put this right with Priya');
+    expect(buttons(card)).toEqual(['Close, no refund']);
+    await userEvent.type(within(card).getByRole('textbox', { name: 'Refund, in pounds' }), '45');
+    expect(buttons(card)).toEqual(['Refund £45.00', 'Close, no refund']);
+  });
+
+  it('money that is wrong: the new total against what was paid, ring or settle', async () => {
+    open([
+      { ...base, id: `below_paid:${uuid(2)}`, kind: 'below_paid', proposedTotalPence: 3000, paidPence: 4900 },
+    ]);
+    const card = await settled(['New total: £30.00', 'Paid: £49.00', 'Accepted: No']);
+    expect(label(card)).toBe('Extra below paid');
+    expect(decision(card)).toBe('Settle the new total with Priya');
+    expect(buttons(card)).toEqual(['Call Priya', 'Close, it is settled']);
+  });
+
+  it('a message that did not arrive: who, when and why, ring them or say they were told', async () => {
+    open([{ ...base, id: `message_unsent:${uuid(3)}`, kind: 'message_unsent', reason: 'outside_window' }]);
+    const card = await settled(['To: Priya Example', 'Tried: Tue 6 Oct, 9:30', 'Why: WhatsApp is closed']);
+    expect(label(card)).toBe('Not delivered');
+    expect(decision(card)).toBe('Priya did not get a message');
+    expect(buttons(card)).toEqual(['Call Priya', 'Done, I told Priya']);
+  });
+
+  it('something good to know: one Got it that clears it and says so, with no words asked for', async () => {
+    const { calls } = open(
+      [held('lead_flag', { leadFlagNotes: ['They asked whether we paint fences.'] })],
+      answer(
+        'resolveException',
+        { id: 'held:lead_flag', outcome: 'resolved' },
+        { exceptionId: 'held:lead_flag' },
+      ),
+    );
+    const card = await settled(['Waiting: 1h', 'Handyman: Ravi Example']);
+    expect(label(card)).toBe('Question for you');
+    expect(card).toHaveTextContent('They asked whether we paint fences.');
+    expect(within(card).queryByRole('textbox')).toBeNull();
+    expect(buttons(card)).toEqual(['Got it']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Got it' }));
+    expect(await within(card).findByText('Cleared.')).toBeVisible();
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      resolution: 'cleared',
+      note: 'Got it.',
+    });
+  });
+
+  it('a reason nobody has named reads as a reply, and the stored word is never shown', async () => {
+    open([held('a_brand_new_reason')]);
+    const card = await settled(['Waiting: 1h', 'Handyman: Ravi Example']);
+    expect(label(card)).toBe('Reply');
+    expect(decision(card)).toBe('Decide what happens next');
+  });
+
+  it('a withheld number has nobody to chat to or ring, so it has no bar', async () => {
+    open([
+      held('withheld_call', { job: null, conversationId: uuid(61), callWords: 'Call me about the shed.' }),
+    ]);
+    const card = await settled(['Rang: 1h ago', 'Number: Withheld']);
+    expect(buttons(card)).toEqual(['Done']);
+    expect(bar(card)).toEqual([]);
+  });
+
+  // A call's turn carries its whole transcript; the card keeps the short box the chat shows.
+  it('a card whose customer last rang shows the call in short, not its transcript', async () => {
+    const thread = {
+      conversationId: uuid(61),
+      jobId: uuid(7),
+      control: 'desk' as const,
+      held: false,
+      by: null,
+      since: null,
+      partyId: uuid(500),
+      stop: null,
+    };
+    const transcript = 'Customer: The back gate will not shut.\nHandyman: I can look on Friday.';
+    open(
+      [held('call_fit_uncertain', { conversationId: uuid(61) })],
+      answer(
+        'deskThread',
+        {
+          ...thread,
+          messages: [
+            {
+              id: 'turn-call',
+              at: minutesAgo(90),
+              direction: 'inbound',
+              writer: { kind: 'customer', name: 'Priya' },
+              body: transcript,
+              call: {
+                state: 'ended',
+                customer: 'Priya',
+                durationSeconds: 240,
+                summary: 'Her back gate will not shut.',
+                lines: null,
+              },
+            },
+          ],
+        },
+        { conversationId: uuid(61) },
+      ),
+    );
+    const card = await settled(['Waiting: 1h', 'Read as: Unclear']);
+    const call = await within(card).findByRole('region', { name: 'Call with Priya' });
+    expect(call).toHaveTextContent('4 min');
+    expect(call).toHaveTextContent('Her back gate will not shut.');
+    expect(card).not.toHaveTextContent('I can look on Friday.');
+  });
+});
+
+describe('an opened job, in the same layout', () => {
+  const nudges = emptyDeskHome({
+    proposals: [
+      {
+        kind: 'nudge',
+        jobId: uuid(7),
+        title: 'Repair the garden fence',
+        district: 'NG2',
+        handyman: { partyId: uuid(901), name: 'Ravi Example' },
+        waitingSince: minutesAgo(50),
+      },
+    ],
+  });
+  const openJob = async (over: Partial<JobSheet>) => {
+    open([], sheetOf(over), nudges);
+    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Repair the garden fence/ }));
+    return screen.findByRole('region', { name: 'Job' });
+  };
+  const stageOf = (card: HTMLElement) =>
+    within(card).getByRole('list', { name: 'Stage' }).querySelector('[aria-current="step"]')!.textContent;
+
+  it('a booked job: its stage, the day, the handyman, what is paid, and moving it', async () => {
+    const card = await openJob(booked);
+    await expect
+      .poll(() => facts(card))
+      .toEqual(['Day: Tue 10 Nov, morning', 'Handyman: Ravi Example', 'Paid so far: £49.00']);
+    expect(label(card)).toBe('Booked');
+    expect(stageOf(card)).toBe('Booked');
+    expect(decision(card)).toBe('Booked with Ravi');
+    expect(within(card).getByRole('region', { name: 'Getting in' })).toHaveTextContent(
+      'Side gate is unlocked.',
+    );
+    expect(within(card).getAllByText('Move the booking')[0]).toBeVisible();
+    expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
+    expect(card.textContent).not.toMatch(RAW);
+  });
+
+  it('a quote with the customer: its total, when it went and was first opened, and its lines', async () => {
+    const card = await openJob({
+      ...booked,
+      job: job(7, { title: 'Repair the garden fence', stage: 'quoted' }),
+      booking: null,
+      desk: {
+        quote: {
+          totalPence: 42000,
+          lines: [{ description: 'Replace two fence panels', pence: 42000 }],
+          sentAt: '2026-10-05T08:00:00.000Z',
+          openedAt: null,
+          followUps: 1,
+        },
+        paidPence: 0,
+        refundedPence: 0,
+        leftPence: null,
+      },
+    });
+    await expect
+      .poll(() => facts(card))
+      .toEqual(['Quote: £420.00', 'Sent: Mon 5 Oct, 9:00', 'First opened: Not yet']);
+    expect(label(card)).toBe('With customer');
+    expect(stageOf(card)).toBe('Quoted');
+    expect(within(card).getByRole('region', { name: 'Follow-ups' })).toHaveTextContent('1 follow-up sent.');
+    expect(buttons(card)).toEqual(['Got it']);
+    expect(card.textContent).not.toMatch(RAW);
+  });
+
+  it('a drafted price nobody has been sent stands at Priced, with the draft to see', async () => {
+    const card = await openJob({
+      ...booked,
+      job: job(7, { title: 'Repair the garden fence', stage: 'chat_scoping' }),
+      booking: null,
+      desk: {
+        quote: {
+          totalPence: 42000,
+          lines: [{ description: 'Replace two fence panels', pence: 42000 }],
+          sentAt: null,
+          openedAt: null,
+          followUps: 0,
+        },
+        paidPence: 0,
+        refundedPence: 0,
+        leftPence: null,
+      },
+    });
+    await expect.poll(() => label(card)).toBe('Being priced');
+    expect(stageOf(card)).toBe('Priced');
+    expect(buttons(card)).toEqual(['See the draft']);
+    expect(card.textContent).not.toMatch(RAW);
+  });
+});

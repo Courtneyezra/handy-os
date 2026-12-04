@@ -223,7 +223,7 @@ export function DeskOverview() {
       {narrow && !note && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
-        {beside && <ConversationSide of={beside} canDecide={canDecide} onClose={() => setTalking(false)} />}
+        {beside && <ConversationSide of={beside} onClose={() => setTalking(false)} />}
       </div>
       {/* The place of the box where Ben will ask the desk to act. */}
       <div className="hb-foot" aria-hidden="true" />

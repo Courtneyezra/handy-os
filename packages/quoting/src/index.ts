@@ -133,7 +133,7 @@ export {
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
 export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
-export { quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
+export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
 export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,

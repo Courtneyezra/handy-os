@@ -104,7 +104,7 @@ function Fold({ title, count, children }: { title: string; count: number; childr
   );
 }
 
-function NudgeButton({ item }: { item: Nudge }) {
+export function NudgeButton({ item }: { item: Pick<Nudge, 'jobId' | 'handyman'> }) {
   const act = usePost('deskNudgeHandyman', { jobId: item.jobId }, ['deskHome']);
   const [said, setSaid] = useState<string | null>(null);
   if (said)

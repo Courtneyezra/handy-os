@@ -7,7 +7,14 @@
  * who has only been offered the job sees the work and the area, and nothing that says whose home
  * it is. Anyone else is told there is no such job.
  */
-import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
+import type {
+  EventActorKind,
+  JobDeskFacts,
+  JobSheet,
+  JobStage,
+  JobViewer,
+  ProgressStep,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, phonesOfParties, type Principal } from '@handy-os/identity';
 import {
@@ -16,6 +23,14 @@ import {
   signDocumentRead,
   type ObjectStore,
 } from '@handy-os/orchestration';
+import { refundedOnJob } from '@handy-os/desk';
+import { invoiceBalance, liveInvoiceId } from '@handy-os/money';
+import {
+  loadCurrentQuoteVersions,
+  loadPriceLock,
+  quoteFirstSentAt,
+  quoteFollowUpsSent,
+} from '@handy-os/quoting';
 import { extraVisitsOfJob } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
@@ -54,6 +69,29 @@ const recordedOrder = (table: typeof tasks | typeof documents, name: 'tasks' | '
   );
 
 const ACTOR_KINDS: Record<string, EventActorKind> = { party: 'person', agent: 'agent', system: 'system' };
+
+async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promise<JobDeskFacts> {
+  const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
+  const invoiceId = await liveInvoiceId(scope, jobId);
+  const invoice = invoiceId ? await invoiceBalance(scope, invoiceId) : null;
+  return {
+    quote: version
+      ? {
+          totalPence: version.totalPence,
+          lines: version.lines.map((line) => ({
+            description: line.description,
+            pence: line.labourPence + line.materialsPence + line.adjustmentPence,
+          })),
+          sentAt: (await quoteFirstSentAt(scope, version.id))?.toISOString() ?? null,
+          openedAt: (await loadPriceLock(scope, version.id, now)).openedAt?.toISOString() ?? null,
+          followUps: (await quoteFollowUpsSent(scope, jobId, version.id)).size,
+        }
+      : null,
+    paidPence: invoice?.paidPence ?? 0,
+    refundedPence: await refundedOnJob(scope, jobId),
+    leftPence: invoice?.outstandingPence ?? null,
+  };
+}
 
 /** How the principal stands to the job, or null when it is none of theirs. */
 async function viewerOf(
@@ -240,6 +278,7 @@ export async function jobSheet(
           : null,
       }
     : null;
+  sheet.desk = await deskFacts(scope, jobId, now);
   sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
   const recorded = await scope.tx
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })

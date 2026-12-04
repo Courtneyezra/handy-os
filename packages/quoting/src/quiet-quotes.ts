@@ -31,6 +31,21 @@ export interface UnbookedQuote {
   stop: QuoteStop | null;
 }
 
+/** The first send of a version's link that reached the customer. */
+function firstArrival(versionId: string, tries: Awaited<ReturnType<typeof sendTurnsByKey>>) {
+  const [first] = quoteLinkSendKeys(versionId)
+    .flatMap((key) => tries.get(key) ?? [])
+    .filter((send) => send.status === 'sent' || send.status === 'delivered')
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  return first;
+}
+
+/** When a version's link first reached the customer, or null while it has not. */
+export async function quoteFirstSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
+  const tries = await sendTurnsByKey(scope, quoteLinkSendKeys(versionId));
+  return firstArrival(versionId, tries)?.at ?? null;
+}
+
 /**
  * The approved quotes, on jobs still open and not booked, whose link first reached the customer from
  * `from` up to, not including, `until`. Newest first.
@@ -61,10 +76,7 @@ export async function unbookedQuotesSent(
   );
   const out: UnbookedQuote[] = [];
   for (const quote of standing) {
-    const [first] = quoteLinkSendKeys(quote.versionId)
-      .flatMap((key) => tries.get(key) ?? [])
-      .filter((send) => send.status === 'sent' || send.status === 'delivered')
-      .sort((a, b) => a.at.getTime() - b.at.getTime());
+    const first = firstArrival(quote.versionId, tries);
     if (!first || first.at < from || first.at >= until) continue;
     const page = await quotePageStepsOf(scope, quote.versionId);
     // The payment can be on the record before the job moves on to accepted.
