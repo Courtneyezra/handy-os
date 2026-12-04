@@ -16,13 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadCaseFile } from '@handy-os/desk';
-import {
-  approveOrEditQuote,
-  decideQuoteLines,
-  deliverApprovedQuote,
-  draftAgentQuote,
-  loadQuoteForJob,
-} from '@handy-os/quoting';
+import { decideQuoteLines, deliverApprovedQuote, draftAgentQuote, loadQuoteForJob } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import { leadAgentFor } from './lead-agent';
 
@@ -122,22 +116,18 @@ async function sentQuote(): Promise<{ jobId: string; quoteId: string; versionId:
     flexDays: {},
     attemptKey: `test:${jobId}`,
   });
-  const approved = await approveOrEditQuote(t.db, business, {
-    versionId: draft.versionId,
-    byPartyId: business.parties.contractor,
-  });
   const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
   expect(
     await deliverApprovedQuote(t.db, business, {
       jobId,
       quoteId: quote!.quoteId,
-      versionId: approved.versionId,
+      versionId: draft.versionId,
       providers: createFakeProviders(),
       publicSiteOrigin: 'https://quotes.example.invalid',
       now: now(),
     }),
   ).toBe(true);
-  return { jobId, quoteId: quote!.quoteId, versionId: approved.versionId };
+  return { jobId, quoteId: quote!.quoteId, versionId: draft.versionId };
 }
 
 it("reads each line's answer: unanswered until the customer chooses, then accepted or declined", async () => {

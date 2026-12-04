@@ -46,7 +46,6 @@ import { HandymanStatements } from './screens/HandymanStatements';
 import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
-import { QuoteApproval } from './screens/QuoteApproval';
 import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
@@ -281,13 +280,7 @@ function ScreenRoutes({
           <HandymanStatements />
         </Gate>
       </Route>
-      <Route path="/jobs/:jobId/quote">
-        {({ jobId }) => (
-          <Gate me={me} route="handymanQuote">
-            <QuoteApproval jobId={jobId} />
-          </Gate>
-        )}
-      </Route>
+      <Route path="/jobs/:jobId/quote">{({ jobId }) => <Redirect to={`/jobs/${jobId}`} replace />}</Route>
       <Route path="/jobs/:jobId/messages">
         {({ jobId }) => (
           <Gate me={me} route="handymanThread">

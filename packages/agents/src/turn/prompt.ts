@@ -98,7 +98,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote'>): string[] {
           : [];
   const revision = quote.revising
     ? [
-        'quote revision: they asked for a change to the work, and we have redone their quote with it for their handyman to check. Once he has approved it, the new link is sent to them here. Their link still works for the quote as it was, and they can book on it meanwhile. Say plainly that we are getting their quote redone with the change and will send the new link here; give no figure and promise no time, and never say it has been updated.',
+        'quote revision: they asked for a change to the work, and we have redone their quote with it for a check. Once it has passed, the new link is sent to them here. Their link still works for the quote as it was, and they can book on it meanwhile. Say plainly that we are getting their quote redone with the change and will send the new link here; give no figure and promise no time, and never say it has been updated.',
       ]
     : [];
   const checking = quote.checking

@@ -2,12 +2,15 @@
  * A QUOTE NEVER SENT: a draft that has stood past `QUOTE_UNSENT_AFTER_HOURS` goes on Ben's queue,
  * and he sends it or closes it. Nothing here sends one by itself.
  *
+ * Handymen price no quote, so a draft or revision once put to one to approve goes on the queue at
+ * once: nobody else is looking at it. A revision is only ever one of those.
+ *
  * A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked
  * at again. The watch reads the quotes themselves, so it finds such a draft whatever left it behind.
  * A price held for its check is left to that card, which offers no Close; Ben's Send of a big or
  * complex draft that was never held is its check.
  *
- *   watchUnsentQuotes    raises one `quote_not_sent` card for each such draft, and closes a card whose
+ *   watchUnsentQuotes    raises one `quote_not_sent` card for each such quote, and closes a card whose
  *                        quote has since been sent, closed or replaced
  *   readUnsentQuote      where a card's quote stands now (`UNSENT_QUOTE_STATES`)
  *   readUnsentQuotes     the same for a screen's cards at once, locking nothing
@@ -24,7 +27,14 @@ import {
   type UnsentQuoteState,
 } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  queueSchema,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   hasPendingQuoteInput,
   listOpenExceptions,
@@ -57,7 +67,7 @@ import {
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { eligibleForJob } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, lte, or } from 'drizzle-orm';
 import { liveLead, liveLeads } from './assignments';
 import { openSentJob } from './picks';
 
@@ -78,7 +88,7 @@ export interface UnsentQuoteStanding {
 
 /** Whether a version is one Ben may still have to send: not replaced, closed, or held for its check. */
 const maySend = (version: QuoteVersionView) =>
-  (version.status === 'draft' || version.status === 'approved') && !awaitsRelease(version);
+  ['draft', 'revision', 'approved'].includes(version.status) && !awaitsRelease(version);
 
 const jobFacts = {
   id: jobs.id,
@@ -229,12 +239,25 @@ export async function watchUnsentQuotes(
     const awaitingDecision = new Set(
       openCards.filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
     );
+    // The notice that asked a handyman to approve a version is the record that one was asked.
+    const asked = await scope.tx
+      .select({ payload: queueSchema.queueJobs.payload })
+      .from(queueSchema.queueJobs)
+      .where(
+        and(
+          eq(queueSchema.queueJobs.businessId, scope.businessId),
+          eq(queueSchema.queueJobs.type, 'handyman.notify'),
+          like(queueSchema.queueJobs.dedupeKey, 'handyman.quote_to_approve:%'),
+        ),
+      );
+    const askedOfHandymen = asked.map((row) => (row.payload as { subjectId: string }).subjectId);
     const drafts = await scope.tx
       .select({
         versionId: quoteVersions.id,
         jobId: quotes.jobId,
         createdAt: quoteVersions.createdAt,
         pricing: quoteVersions.pricing,
+        status: quoteVersions.status,
       })
       .from(quoteVersions)
       .innerJoin(
@@ -244,15 +267,23 @@ export async function watchUnsentQuotes(
       .where(
         and(
           eq(quoteVersions.businessId, scope.businessId),
-          eq(quoteVersions.status, 'draft'),
-          lte(quoteVersions.createdAt, new Date(now.getTime() - QUOTE_UNSENT_AFTER_HOURS * HOUR)),
+          or(
+            eq(quoteVersions.status, 'revision'),
+            and(
+              eq(quoteVersions.status, 'draft'),
+              or(
+                lte(quoteVersions.createdAt, new Date(now.getTime() - QUOTE_UNSENT_AFTER_HOURS * HOUR)),
+                inArray(quoteVersions.id, askedOfHandymen),
+              ),
+            ),
+          ),
         ),
       )
       .orderBy(asc(quoteVersions.createdAt), asc(quoteVersions.id));
     let raised = 0;
     for (const draft of drafts) {
       if (carded.has(draft.versionId) || awaitingDecision.has(draft.jobId)) continue;
-      if (awaitsRelease({ status: 'draft', pricing: draft.pricing })) continue;
+      if (awaitsRelease({ status: draft.status, pricing: draft.pricing })) continue;
       await raiseException(scope, {
         key: exceptionKey.quoteNotSent(draft.versionId),
         kind: 'held',
@@ -277,8 +308,8 @@ export type UnsentQuoteSend =
 
 /**
  * Ben's Send. On a job nobody holds the draft goes out as Handy's price, as a new draft does, so the
- * customer's page offers it the same way. On a job a handyman holds, Ben approves it in his own name.
- * An approved version whose link has not gone needs only delivering.
+ * customer's page offers it the same way. On a job a handyman holds, and for a revision, Ben approves
+ * it in his own name. An approved version whose link has not gone needs only delivering.
  */
 export async function approveUnsentQuote(
   db: Database,
@@ -318,7 +349,8 @@ export async function approveUnsentQuote(
       retry: state === 'not_gone',
     } as const;
     if (state === 'not_gone') return approved;
-    if (await liveLead(scope, version.jobId)) return { ...approved, outcome: 'for_lead' } as const;
+    if (version.status === 'revision' || (await liveLead(scope, version.jobId)))
+      return { ...approved, outcome: 'for_lead' } as const;
     await sendAsHandysPrice(scope, version, input.byPartyId, now);
     return approved;
   });
@@ -326,7 +358,8 @@ export async function approveUnsentQuote(
   // The price writer's own transaction: it keeps the card an economics refusal raises.
   const decision = await approveOrEditQuote(db, context, input, now);
   if (decision.status !== 'approved') return { outcome: 'refused', reason: 'price_held' };
-  return { ...first, outcome: 'approved' };
+  // On a held job the approval writes a successor that pays whoever holds it; the link is its own.
+  return { ...first, versionId: decision.versionId, outcome: 'approved' };
 }
 
 async function sendAsHandysPrice(

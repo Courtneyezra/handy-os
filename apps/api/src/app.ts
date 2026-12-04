@@ -34,8 +34,6 @@ import {
   API_ROUTES,
   BenCallFacts,
   HandymanMessageRequest,
-  HandymanQuoteDecisionRequest,
-  type TimeChangeReason,
   JobReceiptRequest,
   ManualPayoutRequest,
   CisVerificationRequest,
@@ -62,7 +60,7 @@ import {
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
-import { databaseReady, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { databaseReady, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   businessOfInvitationToken,
   can,
@@ -96,23 +94,15 @@ import {
   WorkGalleryError,
   requireJobFileLead,
   JobCommandError,
-  instantPageStart,
   proposeExtraWork,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
-  approveOrEditQuote,
   previewManualQuote,
   startManualQuote,
   ManualQuoteConflictError,
-  deliverApprovedQuote,
   type QuoteMessageComposer,
   JobNotFoundError,
-  loadPricingSettings,
-  loadQuoteVersion,
-  previewQuoteEdit,
-  sendQuoteBack,
-  flagVisitNeeded,
   QuoteEditRejectedError,
   QuoteEconomicsError,
   QuoteVersionNotFoundError,
@@ -216,9 +206,9 @@ import {
 import { jobDates, handymanDay } from './views/day';
 import { handymanInbox } from './views/inbox';
 import { withThreadMedia } from './views/thread-media';
-import { handymanWork, type DraftQuoteSource } from './views/handyman';
+import { handymanWork } from './views/handyman';
 import { me } from './views/me';
-import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
+import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
@@ -238,8 +228,6 @@ export interface AppOptions {
    * a test adds one. The table is always read; these do not replace it.
    */
   exceptionSources?: readonly ExceptionSource[];
-  /** Which of a handyman's jobs have a draft quote waiting for him. The drafts on record, when not given. */
-  draftQuotes?: DraftQuoteSource;
   /**
    * What places a bridged call. Absent, `placeCall` answers 503: the host has not handed a voice
    * provider in, and nothing is dialled.
@@ -367,61 +355,10 @@ function refusalOf(error: unknown): Response | null {
   return null;
 }
 
-function editOf(body: unknown): {
-  versionId: string;
-  edit?: unknown;
-  sendToBen?: string[];
-  timeReasons?: Record<string, TimeChangeReason>;
-} {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
-  const record = { ...(body as Record<string, unknown>) };
-  const { versionId } = record;
-  delete record.versionId;
-  if (typeof versionId !== 'string' || !isUuid(versionId)) throw new RouteRefusal(400, 'rejected');
-  // The lines he sends to Ben are not a change to the quote's inputs: they are held apart from the edit.
-  const sent = HandymanQuoteDecisionRequest.shape.sendToBen.safeParse(record.sendToBen);
-  if (!sent.success) throw new RouteRefusal(400, 'rejected');
-  delete record.sendToBen;
-  // Why a time is far from the usual one is a note on the change, not a change to the inputs.
-  const why = HandymanQuoteDecisionRequest.shape.timeReasons.safeParse(record.timeReasons);
-  if (!why.success) throw new RouteRefusal(400, 'rejected');
-  delete record.timeReasons;
-  const timeReasons = why.data
-    ? Object.fromEntries(why.data.map((item) => [item.lineKey, item.reason]))
-    : undefined;
-  return {
-    versionId,
-    ...(Object.keys(record).length ? { edit: record } : {}),
-    ...(sent.data ? { sendToBen: [...new Set(sent.data)] } : {}),
-    ...(timeReasons ? { timeReasons } : {}),
-  };
-}
-
-async function sendLink(
-  db: Database,
-  principal: Principal,
-  delivery: AppOptions['delivery'],
-  now: Date,
-  link: { status: string; quoteId: string; versionId: string; jobId: string },
-): Promise<boolean> {
-  if (link.status !== 'approved' || !delivery) return false;
-  return deliverApprovedQuote(db, principal, {
-    providers: delivery.providers,
-    publicSiteOrigin: delivery.publicSiteOrigin,
-    now: delivery.now?.() ?? now,
-    quoteId: link.quoteId,
-    versionId: link.versionId,
-    jobId: link.jobId,
-    ...(delivery.compose ? { compose: delivery.compose } : {}),
-    pageStart: instantPageStart,
-  });
-}
-
 export function createApp(options: AppOptions): Hono<Env> {
   const {
     auth,
     exceptionSources = [],
-    draftQuotes = jobsWithDraftQuotes,
     calls,
     quotePage,
     providers,
@@ -543,7 +480,7 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   serve('me', ({ scope, principal }) => me(scope, principal));
   serve('handymanWork', ({ scope, principal, requestUrl }) =>
-    handymanWork(scope, principal.partyId, draftQuotes, photos, requestUrl),
+    handymanWork(scope, principal.partyId, photos, requestUrl),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
@@ -1073,139 +1010,6 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('handymanQuote', async ({ scope, principal, params }) => {
     const { jobId } = params;
     return isUuid(jobId) ? quoteForHandyman(scope, principal.partyId, jobId) : null;
-  });
-
-  /**
-   * The version and edit a quote decision or preview names, once the version is the one standing
-   * on his job and any receipt photo in it is uploaded. Refuses as the decision always has.
-   */
-  const standingEdit = async (principal: Principal, jobId: string, body: unknown) => {
-    const parsed = editOf(body);
-    const gate = await withBusiness(auth.db, principal, (scope) =>
-      standingForLead(scope, principal.partyId, jobId, parsed.versionId),
-    );
-    if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-    if (gate.state === 'stale')
-      throw new StaleQuoteVersionError(parsed.versionId, gate.status, 'the version that stands');
-    await requireReceiptObjects(auth.db, principal, jobId, parsed.edit, photos);
-    return {
-      versionId: parsed.versionId,
-      byPartyId: principal.partyId,
-      ...(parsed.edit ? { edit: parsed.edit } : {}),
-      ...(parsed.sendToBen ? { sentToOperator: parsed.sendToBen } : {}),
-      ...(parsed.timeReasons ? { timeReasons: parsed.timeReasons } : {}),
-    };
-  };
-
-  const quoteDecision = API_ROUTES.handymanQuoteDecision;
-  app.post(quoteDecision.path, async (c) => {
-    const principal = c.get('principal');
-    if (!quoteDecision.anyOf.some((capability) => can(principal, capability)))
-      return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const now = auth.now?.() ?? new Date();
-    try {
-      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
-      const decision = await approveOrEditQuote(auth.db, principal, edit);
-      const sent = await sendLink(auth.db, principal, delivery, now, decision);
-      const payPence = await withBusiness(auth.db, principal, async (scope) => {
-        const version = await loadQuoteVersion(scope, decision.versionId);
-        if (!version) throw new QuoteVersionNotFoundError(decision.versionId);
-        const { settings } = await loadPricingSettings(scope);
-        return payOf(version, settings.handymanLabourSharePercent);
-      });
-      return c.json(quoteDecision.response.parse({ status: decision.status, payPence, sent }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** His pay for an edit before he decides it, priced as the decision prices it. Writes nothing. */
-  const quotePreview = API_ROUTES.handymanQuotePreview;
-  app.post(quotePreview.path, async (c) => {
-    const principal = c.get('principal');
-    if (!quotePreview.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    try {
-      const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
-      const preview = await previewQuoteEdit(auth.db, principal, edit);
-      return c.json(
-        quotePreview.response.parse({
-          payPence: preview.payPence,
-          needsBen: preview.status === 'held',
-          welcomeGift: preview.welcomeGift,
-        }),
-      );
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** He sends the draft back with his note: the quote agent redrafts it, and the redraft comes back to him. */
-  const sendBack = API_ROUTES.handymanQuoteSendBack;
-  app.post(sendBack.path, async (c) => {
-    const principal = c.get('principal');
-    if (!sendBack.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const body = sendBack.body.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
-    try {
-      const gate = await withBusiness(auth.db, principal, (scope) =>
-        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
-      );
-      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-      if (gate.state === 'stale')
-        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
-      await sendQuoteBack(auth.db, principal, {
-        versionId: body.data.versionId,
-        byPartyId: principal.partyId,
-        reason: body.data.reason,
-        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
-        note: body.data.note,
-      });
-      return c.json(sendBack.response.parse({ status: 'redrafting' }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
-  });
-
-  /** He must see the job before he quotes it: a card goes to Ben, who decides, and the draft waits. */
-  const visit = API_ROUTES.handymanQuoteVisit;
-  app.post(visit.path, async (c) => {
-    const principal = c.get('principal');
-    if (!visit.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
-    const { jobId } = c.req.param();
-    if (!isUuid(jobId)) return refuse(404, 'not_found');
-    const body = visit.body.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
-    try {
-      const gate = await withBusiness(auth.db, principal, (scope) =>
-        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
-      );
-      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
-      if (gate.state === 'stale')
-        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
-      await flagVisitNeeded(auth.db, principal, {
-        versionId: body.data.versionId,
-        byPartyId: principal.partyId,
-        why: body.data.why,
-        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
-      });
-      return c.json(visit.response.parse({ status: 'with_ben' }));
-    } catch (error) {
-      const refused = refusalOf(error);
-      if (refused) return refused;
-      throw error;
-    }
   });
 
   const message = API_ROUTES.handymanMessage;

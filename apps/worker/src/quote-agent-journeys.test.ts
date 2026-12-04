@@ -2,18 +2,19 @@ import { jobFieldKey, replayPriceFactors, type PriceFactorBasis } from '@handy-o
 /**
  * The quote agent's drafts (WP5) on the production path: the desk's quoting lane
  * (`draftScopedQuote`) with the business switched to the quote agent, the queue's redraft, the
- * price writer and the handyman's approval. Scripted model answers and fakes only; the routing
+ * price writer. Scripted model answers and fakes only; the routing
  * sidecar answers from recorded vroom-express answers (`fixtures/vroom-quote-journeys.json`).
  */
 import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -33,10 +34,11 @@ import {
   decideHeldQuote,
   loadQuoteVersion,
   loadPriceFactors,
-  recordQuoteClarification,
-  sendQuoteBack,
   setHandymanRateCard,
   setQuotingSetting,
+  setCostAssumptions,
+  DEFAULT_COST_ASSUMPTIONS,
+  DEFAULT_REVIEW_LINE_PENCE,
   type FlexOptions,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -46,6 +48,53 @@ import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import type { QueueWork } from './queue';
+
+/** A draft that waits: Handy's price goes as its draft lands unless it is over the line Ben checks first. */
+async function heldForBen<T>(db: TestDatabase['db'], business: SeededBusiness, drafting: () => Promise<T>) {
+  const reviewLine = (pence: number) =>
+    withBusiness(db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.review_line_pence', pence, systemActor('test')),
+    );
+  await reviewLine(10_000);
+  try {
+    return await drafting();
+  } finally {
+    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
+  }
+}
+
+/**
+ * A redraft queued while a handyman could still answer a draft: nothing queues one now, and one
+ * already waiting is still run.
+ */
+async function queueRedraft(
+  db: TestDatabase['db'],
+  business: SeededBusiness,
+  versionId: string,
+  text: string,
+) {
+  await withBusiness(db, business, async (scope) => {
+    const view = (await loadQuoteVersion(scope, versionId))!;
+    await scope.tx.execute(
+      sql`update quote_versions
+          set clarification = ${text}, clarified_by = ${partyActor(business.parties.contractor)}
+          where business_id = ${scope.businessId} and id = ${versionId}`,
+    );
+    await appendEvent(scope, {
+      type: 'quote.clarified',
+      actor: systemActor('test'),
+      subjectId: versionId,
+      jobId: view.jobId,
+      payload: { quoteId: view.quoteId, versionNo: view.versionNo },
+      idempotencyKey: `test:clarified:${versionId}`,
+    });
+    await enqueueJob(scope, {
+      type: 'quote.redraft',
+      payload: { jobId: view.jobId, versionId },
+      dedupeKey: `quote.redraft:${versionId}`,
+    });
+  });
+}
 
 // These journeys exercise routing and diary changes with viable synthetic contractor costs.
 const addTestHandyman: typeof createTestHandyman = async (db, business, input) => {
@@ -184,7 +233,7 @@ async function holdJob(jobId: string): Promise<void> {
 }
 
 describe('the WP5 journeys on the quote agent door', () => {
-  it('recovers an infeasible bundle discount before storing a queued redraft and approving it', async () => {
+  it('recovers an infeasible bundle discount before storing a queued redraft and sending it', async () => {
     const proofDb = await createTestDatabase();
     try {
       const proofBusiness = (await seedTestBusinesses(proofDb.db)).first;
@@ -255,11 +304,8 @@ describe('the WP5 journeys on the quote agent door', () => {
           explanation: 'Complete the invented fixing work.',
         }),
       });
-      const initial = await draftWithQuoteAgent(
-        proofDb.db,
-        proofBusiness,
-        { jobId },
-        { client, vroom: null, now: () => NOW },
+      const initial = await heldForBen(proofDb.db, proofBusiness, () =>
+        draftWithQuoteAgent(proofDb.db, proofBusiness, { jobId }, { client, vroom: null, now: () => NOW }),
       );
       const sourceId = initial.drafted!.versionId;
       const load = (id: string) =>
@@ -267,12 +313,12 @@ describe('the WP5 journeys on the quote agent door', () => {
       // Two hours of 'other' at Handy's £67.
       expect((await load(sourceId))!.totalPence).toBe(13_400);
       await setBundle(true);
-      await sendQuoteBack(proofDb.db, proofBusiness, {
-        versionId: sourceId,
-        byPartyId: contractor,
-        reason: 'other',
-        note: 'Please redraft this same invented two-hour scope.',
-      });
+      await queueRedraft(
+        proofDb.db,
+        proofBusiness,
+        sourceId,
+        'Please redraft this same invented two-hour scope.',
+      );
       const queued = await proofDb.admin<{ id: string; payload: { jobId: string; versionId: string } }>(
         "select id,payload from queue.jobs where type='quote.redraft' and payload->>'versionId'=$1",
         [sourceId],
@@ -307,17 +353,8 @@ describe('the WP5 journeys on the quote agent door', () => {
       );
       expect(replayPriceFactors(basis).totalPence).toBe(redraft.totalPence);
       expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 13_400 });
-      await expect(
-        approveOrEditQuote(
-          proofDb.db,
-          proofBusiness,
-          {
-            versionId: redraft.id,
-            byPartyId: contractor,
-          },
-          NOW,
-        ),
-      ).resolves.toMatchObject({ status: 'approved' });
+      // The viable redraft goes out as it lands.
+      expect(redraft.status).toBe('approved');
     } finally {
       await proofDb.close();
     }
@@ -659,35 +696,33 @@ describe('the WP5 journeys on the quote agent door', () => {
         priced: false,
       });
       await holdJob(jobId);
-      const first = await draftAgentQuote(
-        t.db,
-        business,
-        {
-          jobId,
-          pricedForPartyId: null,
-          lines: [
-            {
-              lineKey: 'tap',
-              description: 'Repair the tap',
-              category: 'plumbing_minor',
-              minutes: 90,
-              materials: [],
-              confidence: 0.9,
-              assumptions: [],
-            },
-          ],
-          openQuestions: [],
-          explanation: 'Repair the tap',
-          flexDays: {},
-          attemptKey: randomUUID(),
-        },
-        NOW,
+      const first = await heldForBen(t.db, business, () =>
+        draftAgentQuote(
+          t.db,
+          business,
+          {
+            jobId,
+            pricedForPartyId: null,
+            lines: [
+              {
+                lineKey: 'tap',
+                description: 'Repair the tap',
+                category: 'plumbing_minor',
+                minutes: 90,
+                materials: [],
+                confidence: 0.9,
+                assumptions: [],
+              },
+            ],
+            openQuestions: [],
+            explanation: 'Repair the tap',
+            flexDays: {},
+            attemptKey: randomUUID(),
+          },
+          NOW,
+        ),
       );
-      await recordQuoteClarification(t.db, business, {
-        versionId: first.versionId,
-        byPartyId: business.parties.operator,
-        text: 'Valve confirmed.',
-      });
+      await queueRedraft(t.db, business, first.versionId, 'Valve confirmed.');
       const before = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId));
       const newerInput = async () =>
         withBusiness(t.db, business, async (scope) => {
@@ -823,39 +858,37 @@ describe('the WP5 journeys on the quote agent door', () => {
             }
           : output,
     });
-    const first = await draftScopedQuote(
-      t.db,
-      business,
-      {
-        jobId,
-        lines: [
-          {
-            lineId: 'tap',
-            title: 'Repair the tap',
-            category: 'plumbing_minor',
-            assumptions: ['Isolation valve works'],
-            notIncluded: ['Pipe replacement'],
-          },
-          {
-            lineId: 'shelf',
-            title: 'Fit a shelf',
-            category: 'carpentry',
-            assumptions: ['Customer supplies the shelf'],
-            notIncluded: ['Painting'],
-          },
-        ],
-      },
-      {
-        llm: createFakeModel(),
-        runner: createFakeRunner(async () => {}),
-        quoteAgent: { client, now: () => NOW },
-      },
+    const first = await heldForBen(t.db, business, () =>
+      draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          lines: [
+            {
+              lineId: 'tap',
+              title: 'Repair the tap',
+              category: 'plumbing_minor',
+              assumptions: ['Isolation valve works'],
+              notIncluded: ['Pipe replacement'],
+            },
+            {
+              lineId: 'shelf',
+              title: 'Fit a shelf',
+              category: 'carpentry',
+              assumptions: ['Customer supplies the shelf'],
+              notIncluded: ['Painting'],
+            },
+          ],
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client, now: () => NOW },
+        },
+      ),
     );
-    await recordQuoteClarification(t.db, business, {
-      versionId: first.versionId,
-      byPartyId: business.parties.operator,
-      text: 'Both tasks are confirmed.',
-    });
+    await queueRedraft(t.db, business, first.versionId, 'Both tasks are confirmed.');
     const handlers = queueHandlers({
       db: t.db,
       payments: createFakePaymentProvider(),
@@ -961,7 +994,7 @@ describe('the WP5 journeys on the quote agent door', () => {
           business,
           {
             versionId: draft.versionId,
-            byPartyId: handyman,
+            byPartyId: business.parties.operator,
             edit: { lines: [{ lineKey: 'tap', minutes: 75 }] },
           },
           NOW,
@@ -1138,18 +1171,23 @@ describe('the WP5 journeys on the quote agent door', () => {
       },
       NOW,
     );
+    const reserve = (reserveBps: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps }, systemActor('test')),
+      );
+    // With the whole price reserved the longer edit falls short of its costs, so it is held.
+    if (minutes === 180) await reserve(10_000);
     let edited = await approveOrEditQuote(
       t.db,
       business,
       {
         versionId: draft.versionId,
-        byPartyId: handyman,
+        byPartyId: business.parties.operator,
         edit: { lines: [{ lineKey: 'tap', minutes }] },
-        // The longer edit he passes to Ben; the time alone would leave it his.
-        ...(minutes === 180 ? { sentToOperator: ['tap'] } : {}),
       },
       NOW,
     );
+    if (minutes === 180) await reserve(DEFAULT_COST_ASSUMPTIONS.reserveBps);
     if (minutes === 180) {
       expect(edited.status).toBe('held');
       const handler = queueHandlers({
@@ -1283,34 +1321,36 @@ describe('the WP5 journeys on the quote agent door', () => {
         jobId,
       });
     });
-    const draft = await draftAgentQuote(
-      t.db,
-      business,
-      {
-        jobId,
-        pricedForPartyId: selected,
-        lines: [
-          {
-            lineKey: 'tap',
-            description: 'Repair the kitchen tap',
-            category: 'plumbing_minor',
-            minutes: 90,
-            materials: [],
-            assumptions: [],
-            confidence: 0.9,
-          },
-        ],
-        openQuestions: [],
-        explanation: 'Repair the tap.',
-        flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s route' }] },
-        attemptKey: `refresh:${jobId}`,
-      },
-      NOW,
+    const draft = await heldForBen(t.db, business, () =>
+      draftAgentQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          pricedForPartyId: selected,
+          lines: [
+            {
+              lineKey: 'tap',
+              description: 'Repair the kitchen tap',
+              category: 'plumbing_minor',
+              minutes: 90,
+              materials: [],
+              assumptions: [],
+              confidence: 0.9,
+            },
+          ],
+          openQuestions: [],
+          explanation: 'Repair the tap.',
+          flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s route' }] },
+          attemptKey: `refresh:${jobId}`,
+        },
+        NOW,
+      ),
     );
     const decision = await approveOrEditQuote(
       t.db,
       business,
-      { versionId: draft.versionId, byPartyId: assigned },
+      { versionId: draft.versionId, byPartyId: business.parties.operator },
       NOW,
     );
     const queued = await t.admin<{ id: string; payload: { versionId: string } }>(

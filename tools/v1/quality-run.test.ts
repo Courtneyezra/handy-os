@@ -2,7 +2,7 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { QuoteApprovalResult } from '@handy-os/contracts';
+import { z } from 'zod';
 import { enableSpendMeter, noteModelCall, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
 import { FakeModelClient } from '@handy-os/agents/testing';
 import { readLedger, SpendGuard, capsFrom, noSpendFlags } from '@handy-os/evals';
@@ -11,6 +11,9 @@ import { QUALITY_SCENARIOS } from './quality-scenarios';
 import { GatewayFirstClient } from '@handy-os/agents';
 import { AnthropicModelClient, GatewayModelClient } from '@handy-os/agents/testing';
 import { guardedClient, qualityMain } from './quality-live';
+
+/** The answer's shape, for the calls whose accounting is under test. */
+const Reply = z.object({ status: z.string(), payPence: z.number(), sent: z.boolean() });
 
 const dirs: string[] = [];
 function dir() {
@@ -212,7 +215,7 @@ it.each([false, true])('books provider spend even when the output fails: %s', as
     effort: 'medium' as const,
     system: 'fixture',
     user: 'fixture',
-    schema: QuoteApprovalResult,
+    schema: Reply,
   };
   try {
     if (fails) await expect(client.structured(call)).rejects.toThrow('incomplete');
@@ -270,7 +273,7 @@ it('books each round of the lead agent tool loop through the same guard, and a r
     system: 'fixture',
     messages: [{ role: 'user' as const, text: 'Hi' }],
     tools: [],
-    final: QuoteApprovalResult,
+    final: Reply,
   };
   try {
     expect(client.step).toBeTypeOf('function');
@@ -361,7 +364,7 @@ it('an unpriced call stops before another model request and retains the accounti
     effort: 'medium' as const,
     system: 'fixture',
     user: 'fixture',
-    schema: QuoteApprovalResult,
+    schema: Reply,
   };
   try {
     await expect(client.structured(call)).rejects.toThrow('Unpriced');
@@ -409,7 +412,7 @@ it.each([
         effort: 'medium' as const,
         system: 'fixture',
         user: 'fixture',
-        schema: QuoteApprovalResult,
+        schema: Reply,
       };
       await expect(client.structured(call)).rejects.toThrow('Unpriced');
       await client.structured(call);
@@ -462,7 +465,7 @@ it.each([false, true])(
           effort: 'medium',
           system: 'fixture',
           user: 'fixture',
-          schema: QuoteApprovalResult,
+          schema: Reply,
         });
         return observed;
       },
@@ -531,7 +534,7 @@ it('books both safely priced fallback responses once and disables opaque standby
         effort: 'medium',
         system: 'fixture',
         user: 'fixture',
-        schema: QuoteApprovalResult,
+        schema: Reply,
       });
       expect(response.output).toEqual({ status: 'approved', payPence: 100, sent: true });
       return observed;

@@ -3,11 +3,9 @@ import { readHandymanThread } from '@handy-os/comms';
 import type { HandymanInboxView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
-import { listHeldQuoteVersions } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
-import { jobsWithDraftQuotes } from './quotes';
 
 const { assignments, documents } = schema;
 
@@ -33,14 +31,6 @@ export async function handymanInbox(
     scope,
     held.map((row) => row.jobId),
   );
-  // The same test his work list makes: a draft stands on a job not yet quoted, and Ben holds none of it.
-  const unquoted = held
-    .map((row) => row.jobId)
-    .filter((jobId) => ['enquiry', 'scoping', 'chat_scoping'].includes(records.get(jobId)?.card.stage ?? ''));
-  const drafted = unquoted.length ? await jobsWithDraftQuotes(scope, partyId, unquoted) : new Set<string>();
-  const withBen = drafted.size
-    ? new Set((await listHeldQuoteVersions(scope)).map((version) => version.jobId))
-    : new Set<string>();
   const conversations: HandymanInboxView['conversations'] = [];
   for (const assignment of held) {
     if (conversations.some((row) => row.jobId === assignment.jobId)) continue;
@@ -89,7 +79,6 @@ export async function handymanInbox(
       photoUrl: signed ? absoluteObjectUrl(requestUrl, signed) : null,
       lastMessage,
       needsReply,
-      ...(drafted.has(assignment.jobId) && !withBen.has(assignment.jobId) ? { quoteToCheck: true } : {}),
     });
   }
   conversations.sort(

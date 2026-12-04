@@ -4,8 +4,8 @@
  *
  * For tests only. Everyone and everything here is invented, like the seed it builds on. The quote
  * is made the way a real one is: drafted by the engine from a scripted estimate (a fake model, no
- * network), or by the quote agent's path with its explanation and date tiers (WP5), then approved
- * by the job's handyman through the one price writer.
+ * network), or by the quote agent's path with its explanation and date tiers (WP5), and approved
+ * by the system as the draft lands, or by Ben where it is over the line a person checks first.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor, type JobStage } from '@handy-os/contracts';
@@ -16,10 +16,12 @@ import { assignRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
   createQuoteLink,
+  DEFAULT_REVIEW_LINE_PENCE,
   draftAgentQuote,
   draftQuoteFromIntake,
   loadQuoteVersion,
   setQuoteFlexDays,
+  setQuotingSetting,
   setHandymanRateCard,
   type FlexDays,
 } from '@handy-os/quoting';
@@ -108,7 +110,7 @@ export async function seedFixtureCustomer(
 export interface QuoteFixture {
   jobId: string;
   quoteId: string;
-  /** The version that stands: approved, unless the fixture was asked to leave the draft. */
+  /** The version that stands: approved, unless the fixture was asked to hold it for Ben. */
   versionId: string;
   /** The quote link's token. */
   token: string;
@@ -127,15 +129,15 @@ export async function seedQuoteFixture(
     /** The job's customer: the seeded one, a returning customer, unless another is given. */
     customer?: string;
     title?: string;
-    approve?: boolean;
     /** The stage the job stands at, `quoted` unless given. The desk opens a job at `enquiry`. */
     stage?: JobStage;
     /**
-     * False: nobody holds the job, as under customer picks. The draft is then neither approved by a
-     * handyman nor offered to one: the system approves it (customer picks) and its link
-     * is queued to go (`quote.send_link`).
+     * False: nobody holds the job, as under customer picks. Either way the system approves the draft
+     * and queues its link to go (`quote.send_link`).
      */
     lead?: boolean;
+    /** The price is over the line a person checks first, so the draft waits for Ben. */
+    heldForBen?: boolean;
     assumptions?: string[];
     reviewNote?: string;
     notIncluded?: string[];
@@ -216,6 +218,11 @@ export async function seedQuoteFixture(
     return id;
   });
 
+  const reviewLine = (pence: number) =>
+    withBusiness(db, seeded, (scope) =>
+      setQuotingSetting(scope, 'quoting.review_line_pence', pence, FIXTURES),
+    );
+  if (options.heldForBen) await reviewLine(10_000);
   const drafted = options.choice
     ? await draftAgentQuote(
         db,
@@ -300,11 +307,17 @@ export async function seedQuoteFixture(
           retryDelayMs: 0,
         },
       );
-  const versionId =
-    options.approve === false || options.lead === false
-      ? drafted.versionId
-      : (await approveOrEditQuote(db, seeded, { versionId: drafted.versionId, byPartyId: options.handyman }))
-          .versionId;
+  if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
+  let versionId = drafted.versionId;
+  // A price over the review line waits for Ben, so on a job somebody holds he checks and approves it.
+  if (!options.heldForBen && options.lead !== false) {
+    const landed = await withBusiness(db, seeded, (scope) => loadQuoteVersion(scope, versionId));
+    if (landed!.status === 'draft')
+      ({ versionId } = await approveOrEditQuote(db, seeded, {
+        versionId,
+        byPartyId: seeded.parties.operator,
+      }));
+  }
   const link = await withBusiness(db, seeded, (scope) =>
     createQuoteLink(scope, { quoteId: drafted.quoteId, by: FIXTURES }),
   );

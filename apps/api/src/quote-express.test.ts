@@ -332,7 +332,7 @@ describe('page interactions', () => {
       seeded.first,
       {
         versionId: first.versionId,
-        byPartyId: handyman,
+        byPartyId: seeded.first.parties.operator,
         edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
       },
       NOW,

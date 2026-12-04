@@ -1,9 +1,6 @@
-/**
- * The handyman's existing job conversations; unsupported team and held-message paths stay hidden.
- * A customer whose quote is drafted and waiting for him carries the way into the quote check.
- */
+/** The handyman's existing job conversations; unsupported team and held-message paths stay hidden. */
 import type { HandymanConversation } from '@handy-os/contracts';
-import { Avatar, OutlineIcon, WorkGroup } from '@handy-os/ui';
+import { Avatar, WorkGroup } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -50,15 +47,6 @@ function Conversation({ row, now }: { row: HandymanConversation; now: Date }) {
         </span>
         {row.needsReply && <span className="hs-inbox-dot" aria-label="Needs a reply" />}
       </Link>
-      {row.quoteToCheck && (
-        <Link href={`/jobs/${row.jobId}`} className="hq-drafted compact">
-          <span>Your quote to {row.customerName} is drafted</span>
-          Open quote
-          <OutlineIcon>
-            <path d="M9 6l6 6-6 6" />
-          </OutlineIcon>
-        </Link>
-      )}
     </li>
   );
 }
