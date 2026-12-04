@@ -23,6 +23,7 @@ import { CardsSkeleton } from '../ui/skeleton';
 import { Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
 import { SHUTS_WORK, WEEK_LAPSED } from './MyDiary';
+import { visitsOf } from './WeekStrip';
 
 /** The hours a weekday nobody has written yet starts from: a normal trade day. */
 const DEFAULT_HOURS = { startTime: '08:00', endTime: '17:00' };
@@ -138,7 +139,7 @@ function useDiaryChange(
       </p>
       <ul className="hs-stack">
         {pending.clashes.map((clash) => (
-          <li key={clash.jobId}>
+          <li key={`${clash.jobId}:${clash.day}`}>
             {`${dayWords(clash.day)}, ${SLOT_WORDS[clash.slot]}: ${clash.title} (${standingOf(clash)})`}
           </li>
         ))}
@@ -242,9 +243,6 @@ function calendarDays(today: string): string[] {
     .map((day) => day.toISOString().slice(0, 10));
 }
 
-const jobDays = (job: AssignedJobCard): string[] =>
-  job.bookingDays?.length ? job.bookingDays : job.bookingDay ? [job.bookingDay] : [];
-
 /**
  * His own diary as one calendar of weekdays. Each day is a card in two halves, the morning on top
  * and the afternoon below: green is open for customers to book, amber is booked, dark is off. A tap
@@ -321,7 +319,11 @@ function DiaryCalendar({
 
   const days = calendarDays(today);
   const booked = days.flatMap((day) =>
-    jobs.filter((job) => jobDays(job).includes(day)).map((job) => ({ day, job })),
+    jobs.flatMap((job) =>
+      visitsOf(job)
+        .filter((visit) => visit.days.includes(day))
+        .map(({ slot }) => ({ day, job, slot })),
+    ),
   );
   return (
     <div className="hs-cal-wrap">
@@ -333,12 +335,10 @@ function DiaryCalendar({
       <ul className="hs-cal" aria-label="Calendar">
         {days.map((day) => {
           const kind = kindNow(day);
-          const here = booked.filter((item) => item.day === day).map((item) => item.job);
+          const here = booked.filter((item) => item.day === day);
           // Each half of the card: booked work shows over what he has open, and open over off.
           const half = (slot: 'am' | 'pm') =>
-            here.some(
-              (job) => job.bookingSlot === slot || (job.bookingSlot !== 'am' && job.bookingSlot !== 'pm'),
-            )
+            here.some((item) => item.slot === slot || (item.slot !== 'am' && item.slot !== 'pm'))
               ? 'booked'
               : kind === 'full' || kind === slot
                 ? 'free'
@@ -356,7 +356,7 @@ function DiaryCalendar({
             <li key={day}>
               {here[0] ? (
                 // A day with work on it opens the job; its hours are not changed by a stray tap.
-                <Link href={`/jobs/${here[0].jobId}`} className={className} aria-label={words}>
+                <Link href={`/jobs/${here[0].job.jobId}`} className={className} aria-label={words}>
                   {date}
                 </Link>
               ) : (
@@ -402,15 +402,11 @@ function DiaryCalendar({
       )}
       {booked.length > 0 && (
         <ul className="hs-daylist" aria-label="Jobs booked">
-          {booked.map(({ day, job }) => (
+          {booked.map(({ day, job, slot }) => (
             <li key={`${day}:${job.jobId}`}>
               <Link href={`/jobs/${job.jobId}`}>
                 <b>{job.title}</b>
-                <small>
-                  {[dayWords(day), job.bookingSlot ? SLOT_WORDS[job.bookingSlot] : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
+                <small>{[dayWords(day), slot ? SLOT_WORDS[slot] : null].filter(Boolean).join(' · ')}</small>
               </Link>
             </li>
           ))}

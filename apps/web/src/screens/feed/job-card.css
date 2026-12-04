@@ -1,6 +1,6 @@
-/* The job card: a job he can price or claim, in one card of fixed height. The photo or video fills
-   it; the dots, the running total and the sheet float over it. Slate and amber, like the rest of the
-   handyman's app; the tape is the quote check's own (quote-review.css). */
+/* The job card: a job booked to him or up for grabs, in one card of fixed height. The photo or video
+   fills it; the progress bar and the sheet float over it. Slate and amber, like the rest of the
+   handyman's app. */
 .fj {
   background: var(--slate-900);
   color: var(--white);
@@ -216,8 +216,7 @@
   font-weight: 700;
 }
 
-/* The sections: one bar for each slide across the head of the sheet, filled as he goes, with his
-   total so far. They sit in the place a "Part 1 of 3" line would have been, on every slide. */
+/* The head of the sheet, on every slide: it holds the slides by name, which are not drawn. */
 .fj-top {
   flex: none;
   display: flex;
@@ -283,26 +282,10 @@
   background: var(--slate-600);
   transition: background 0.18s ease;
 }
-/* A part he has timed: green. */
-.fj-dot.timed i {
-  background: #4ade80;
-}
 /* The section he is on: amber, and a little taller. */
 .fj-dot[aria-current] i {
   height: 7px;
   background: var(--amber-400);
-}
-.fj-total {
-  flex: none;
-  margin: 0;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--slate-700);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* The sheet: rests low, pulls up for the detail, and is cleared away by a tap on the picture. At
@@ -558,45 +541,32 @@
   content: '\00d7';
   color: var(--slate-400);
 }
-.fj-handy {
-  color: var(--slate-300);
-}
-/* His time, over the tape: what is under the pointer while he drags, then his time with a tick. */
-.fj-time {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 36px;
+
+/* Why the job is on his Feed, above its name. */
+.fj-kind {
   margin: 0;
-  font-size: 24px;
+  font-size: 11px;
   font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber-400);
 }
-.fj-time small {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--slate-300);
-}
-.fj-time .fj-tick {
-  width: 22px;
-  height: 22px;
-  color: #4ade80;
-  animation: fj-pop 0.25s ease-out both;
-}
-.fj-tape {
-  flex: none;
-}
-.fj-tape .hq-tapewrap {
-  margin: 0 -16px;
-}
-.fj-tape .hq-tape.locked {
-  opacity: 1;
+/* Handing back is there to find, not to be pushed: outlined, where the claim's slide would be. */
+.fj-handback {
+  width: 100%;
+  min-height: 48px;
+  border: 1.5px solid var(--amber-400);
+  border-radius: 999px;
+  background: none;
+  color: var(--amber-400);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
-/* Page one: the job, where it is, and its parts with their sizes. No tape. */
+/* Page one: the job, where it is, and its parts with their sizes. */
 .fj-meta {
   display: flex;
   align-items: baseline;
@@ -623,28 +593,6 @@
 }
 .fj-sheet[data-state='up'] .fj-meta span {
   display: block;
-}
-.fj-hook {
-  display: flex;
-  flex-direction: column;
-  margin: 10px 0 0;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--white);
-}
-.fj-hook b {
-  font-size: 24px;
-  line-height: 30px;
-  font-weight: 800;
-  color: #4ade80;
-  letter-spacing: -0.01em;
-}
-.fj-hook span {
-  color: var(--slate-300);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .fj-strip {
   display: flex;
@@ -768,46 +716,6 @@
   font-weight: 700;
   line-height: 20px;
   text-align: center;
-  color: var(--amber-400);
-}
-
-.fj-fix {
-  margin: 10px 0 0;
-  padding: 12px;
-  border: 1px solid var(--amber-400);
-  border-radius: 12px;
-  font-size: 14px;
-  line-height: 20px;
-}
-.fj-fix span {
-  font-weight: 800;
-  color: var(--amber-400);
-}
-.fj-fix-go {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  background: rgb(251 191 36 / 0.14);
-  font: inherit;
-  color: var(--white);
-  text-align: left;
-  cursor: pointer;
-}
-.fj-fix-go span {
-  grid-row: 1 / span 2;
-  font-size: 22px;
-}
-.fj-fix-go b {
-  font-size: 14px;
-  line-height: 20px;
-}
-.fj-fix-go small {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 700;
   color: var(--amber-400);
 }
 .fj-row {
@@ -1315,11 +1223,6 @@
 .fj-quote-sum-time b {
   font-size: 20px;
   font-weight: 800;
-}
-.fj-quote-sum-none {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
 }
 
 /* His materials, opened inside the quote. */

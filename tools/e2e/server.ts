@@ -317,6 +317,24 @@ await withBusiness(database.db, business, async (scope) => {
     await photos.receive(asked.url.split('/').at(-1)!, png, 'image/png');
     await confirmWorkExample(scope, { documentId: asked.documentId, caption, by }, photos);
   }
+  // One clip marked as the business's own work, so the page has a reel: the drawn test pattern.
+  const clip = await readFile(new URL('./media/synthetic-pattern.mp4', import.meta.url));
+  const reel = await prepareWorkExample(
+    scope,
+    {
+      contentType: 'video/mp4',
+      byteLength: clip.byteLength,
+      sha256: createHash('sha256').update(clip).digest('hex'),
+      by,
+    },
+    photos,
+  );
+  await photos.receive(reel.url.split('/').at(-1)!, clip, 'video/mp4');
+  await confirmWorkExample(
+    scope,
+    { documentId: reel.documentId, caption: 'A fixture clip of work', real: true, by },
+    photos,
+  );
   // The business's own photos, only when a local run names them: HANDY_E2E_HERO_IMAGE and
   // HANDY_E2E_TEAM_IMAGE are JPEG paths outside the repository, read into this in-memory database
   // for a founder's look at the page and gone when the server stops. Nothing of them is committed,
@@ -373,7 +391,13 @@ await withBusiness(database.db, business, async (scope) => {
   await setQuoteVideos(
     scope,
     [
-      { wistiaId: 'fixture0v1', aspect: 4 / 3, caption: 'A fixture testimonial video' },
+      {
+        wistiaId: 'fixture0v1',
+        aspect: 4 / 3,
+        caption: 'A fixture testimonial video',
+        // No real Wistia file: a journey that watches it move answers this address itself.
+        previewUrl: 'https://embed-ssl.wistia.com/deliveries/fixture-preview.mp4',
+      },
       { wistiaId: 'fixture0v2', aspect: 1, caption: 'A fixture floor restoration video' },
     ],
     by,
@@ -412,7 +436,7 @@ await withBusiness(database.db, business, async (scope) => {
 });
 // Her own photos and video on one customer-picks job, shown on its quote page.
 await addCustomerMedia(database.db, business, photos, customerPage.jobs.unsure);
-// The handymen's Feed: invented posts with times, reactions and comments on them.
+// The handymen's Feed: invented posts, as the desk lists them.
 // HANDY_E2E_JOBS_ONLY=1 leaves them out, for looking at the job cards alone in a preview; no journey sets it.
 const feed =
   process.env.HANDY_E2E_JOBS_ONLY === '1'
@@ -477,6 +501,7 @@ const picksContext = {
   app,
   origin,
   now,
+  rival: picksHandymen.rival,
   photos,
   payments: fake,
   paymentSecret: secret,

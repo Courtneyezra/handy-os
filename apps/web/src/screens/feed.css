@@ -1,5 +1,5 @@
-/* The handyman Feed: one post to a screen, snapping as he scrolls. The tape is the quote check's
-   (quote-review.css); everything here is the post round it. */
+/* The handyman Feed: one job to a screen, snapping as he scrolls. The job card's own styles are
+   feed/job-card.css. */
 .hs-handyman:has(.hf-feed) > .hs-body {
   padding: 0;
   gap: 0;
@@ -32,8 +32,7 @@
 }
 
 /* Until a photo or a video's first frame is there, its place shimmers. */
-.hf-media,
-.hf-media .hs-media-swipe li {
+.hf-media {
   background: linear-gradient(100deg, var(--slate-800) 30%, var(--slate-700) 50%, var(--slate-800) 70%) 0 0 /
     200% 100%;
   animation: hf-shimmer 1.4s linear infinite;
@@ -49,44 +48,6 @@
   flex: 1;
   min-height: 0;
 }
-.hf-media .hs-media-hero,
-.hf-media .hs-media.hs-media-swipe {
-  height: 100%;
-}
-.hf-media .hs-media {
-  margin: 0;
-  list-style: none;
-}
-.hf-media .hs-media-swipe li {
-  overflow: hidden;
-}
-.hf-media .hs-media-t img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  touch-action: pan-x pan-y;
-  will-change: transform;
-}
-.hf-media.zoomed .hs-media-swipe {
-  overflow: hidden;
-}
-.hf-media .hs-media-count {
-  display: none;
-}
-.hf-media .hs-media-dots {
-  bottom: 10px;
-}
-.hf-media .hs-media-dots i:only-child {
-  display: none;
-}
-.hf-media .hs-media-dots i {
-  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.6);
-  transition: width 0.15s ease;
-}
-.hf-media .hs-media-dots .on {
-  width: 18px;
-  border-radius: 999px;
-}
 
 .hf-panel {
   flex: none;
@@ -94,165 +55,6 @@
   flex-direction: column;
   gap: 8px;
   padding: 6px var(--hf-gutter) 14px;
-}
-.hf-title::first-letter,
-.hf-line span::first-letter {
-  text-transform: uppercase;
-}
-.hf-title {
-  margin: 0;
-  height: 22px;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 22px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The comment row. */
-.hf-crow {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-}
-.hf-count {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 8px 0 0;
-  border: 0;
-  background: none;
-  color: var(--slate-300);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-}
-button.hf-count,
-.hf-teaser,
-.hf-react {
-  cursor: pointer;
-}
-.hf-blur,
-.hf-teaser {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  color: var(--slate-300);
-}
-.hf-blur {
-  filter: blur(5px);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.hf-blur b,
-.hf-teaser b {
-  color: var(--white);
-}
-.hf-teaser {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-}
-.hf-react {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--slate-600);
-  border-radius: 999px;
-  background: none;
-  color: var(--slate-200);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  transition:
-    color 0.15s,
-    border-color 0.15s,
-    background 0.15s;
-}
-.hf-glyph {
-  flex: none;
-  display: block;
-}
-.hf-react[aria-pressed='true'] {
-  border-color: var(--amber-400);
-  background: rgb(251 191 36 / 0.12);
-  color: var(--amber-400);
-}
-.hf-crow.in .hf-teaser {
-  animation: hf-unblur 0.35s ease-out both;
-}
-.hf-crow.in .hf-react {
-  animation: hf-fade 0.25s ease-out both;
-}
-
-/* The lines of a job, in a window that never grows: the one he is on in the middle, the next
-   rising into its place when he lets go. */
-.hf-lines {
-  position: relative;
-  height: 94px;
-  overflow: hidden;
-  padding: 29px 0;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent);
-}
-.hf-lines::-webkit-scrollbar {
-  display: none;
-}
-.hf-line {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  min-height: 36px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--slate-300);
-  font: inherit;
-  font-size: 14px;
-  line-height: 18px;
-  text-align: left;
-  opacity: 0.4;
-  scroll-snap-align: center;
-  transition:
-    opacity 0.35s ease,
-    color 0.35s ease;
-}
-.hf-line.active {
-  color: var(--amber-400);
-  font-weight: 700;
-  opacity: 1;
-}
-/* A long line is read in full: up to two lines of words, never cut on one. */
-.hf-line span {
-  flex: 1;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.hf-line b {
-  flex: none;
-  min-width: 44px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 /* The pull at the top of the Feed: the Handy hand in a disc, drawn down by his finger and turning
    while the Feed is read. */
@@ -315,175 +117,8 @@ button.hf-count,
     animation: none;
   }
 }
-/* A job he has timed: no tape, a post like any other. It comes in as the tape goes. */
-.hf-settled {
-  gap: 10px;
-  padding-top: 12px;
-  animation: hf-fade 0.35s ease-out both;
-}
-/* One figure: how far over or under he was, and what that is measured against. */
-.hf-result {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.hf-result b {
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1;
-  /* Over or under is a fact, not a fault: only being close is marked. */
-  color: var(--white);
-  font-variant-numeric: tabular-nums;
-}
-.hf-result.near b {
-  color: #4ade80;
-}
-.hf-result small {
-  min-width: 0;
-  font-size: 13px;
-  color: var(--slate-400);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hf-reacts {
-  display: flex;
-  gap: 8px;
-}
-.hf-reacts .hf-react {
-  min-height: 40px;
-  padding: 0 14px;
-  font-size: 14px;
-  gap: 8px;
-}
-.hf-talk {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--slate-200);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-}
-.hf-talk span {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.hf-talk b {
-  color: var(--white);
-}
-.hf-talk small {
-  font-size: 13px;
-  color: var(--slate-400);
-}
-.hf-say {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 1px solid var(--slate-600);
-  border-radius: 999px;
-  background: var(--slate-900);
-  color: var(--slate-400);
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-/* In the Feed a video is watched, not driven: a tap opens it full screen with the phone's own controls. */
-.hf-media .hs-media-play {
-  display: none;
-}
 
-/* Above the tape: his time while he drags, then everyone's along it. Always the same height. */
-.hf-strip {
-  position: relative;
-  height: 32px;
-  margin: 0 calc(-1 * var(--hf-gutter));
-  overflow: hidden;
-}
-.hf-big {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-.hf-panel .hq-tapewrap {
-  margin: 0 calc(-1 * var(--hf-gutter));
-}
-.hf-panel .hq-tape.locked {
-  opacity: 1;
-}
-
-/* A face: his photo, or his initial. */
-.hf-av {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--slate-500);
-  color: var(--white);
-  font-size: 12px;
-  font-weight: 700;
-}
-.hf-av.you {
-  background: var(--amber-400);
-  color: var(--slate-900);
-}
-.hf-av img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* A tip from Handy: words, no tape. */
-.hf-card {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 12px;
-  padding: 24px var(--hf-gutter);
-  background: var(--slate-800);
-}
-.hf-card h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 800;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-.hf-card p {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--slate-200);
-}
-.hf-from {
-  align-self: flex-start;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--amber-400);
-  color: var(--slate-900);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-/* Comments, in a sheet from the bottom. */
+/* A sheet from the bottom: the hand-back and drop warnings. */
 .hf-sheetwrap {
   position: fixed;
   inset: 0;
@@ -524,81 +159,6 @@ button.hf-count,
   font-size: 22px;
   cursor: pointer;
 }
-.hf-sheet ul {
-  list-style: none;
-  margin: 0;
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow-y: auto;
-  min-height: 60px;
-}
-.hf-sheet li {
-  display: flex;
-  gap: 10px;
-}
-.hf-sheet li div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.hf-sheet li small {
-  font-size: 12px;
-  color: var(--slate-300);
-}
-.hf-sheet li small b {
-  font-size: 13px;
-  color: var(--white);
-}
-.hf-sheet li p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.hf-sheet form {
-  display: flex;
-  gap: 8px;
-  padding: 10px 14px 14px;
-  border-top: 1px solid var(--slate-700);
-}
-.hf-sheet input {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--slate-600);
-  border-radius: 999px;
-  background: var(--slate-900);
-  color: var(--white);
-  font: inherit;
-  /* 16px: iOS zooms the page into anything smaller. */
-  font-size: 16px;
-}
-.hf-sheet form button {
-  min-width: 64px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--amber-400);
-  color: var(--slate-900);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.hf-sheet form button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.hf-sheet-err {
-  margin: 0;
-  padding: 0 16px 12px;
-  font-size: 13px;
-  color: var(--bad-line);
-}
 .hf-feed :is(button, input):focus-visible,
 .hf-sheet :is(button, input):focus-visible {
   outline: 3px solid var(--white);
@@ -609,32 +169,6 @@ button.hf-count,
   .hf-feed {
     max-width: 480px;
     margin: 0 auto;
-  }
-}
-@keyframes hf-unblur {
-  from {
-    filter: blur(5px);
-  }
-  to {
-    filter: blur(0);
-  }
-}
-@keyframes hf-fade {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes hf-grow {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
   }
 }
 @keyframes hf-sheetup {
@@ -653,14 +187,13 @@ button.hf-count,
     animation-duration: 0.01s !important;
   }
   /* A placeholder that loops must stop, not loop a hundred times a second. */
-  .hf-media,
-  .hf-media .hs-media-swipe li {
+  .hf-media {
     animation: none !important;
   }
 }
 
-/* Customer picks: one bar under the tape, in thumb reach; the price form and the drop warning are
-   sheets over the post. Navy and amber, like the rest of the Feed. */
+/* Customer picks: the materials block, the chips and the words on the hand-back and drop sheet.
+   Navy and amber, like the rest of the Feed. */
 .hp-bar {
   display: flex;
   flex-direction: column;
@@ -687,11 +220,6 @@ button.hf-count,
 .hp-bar.quiet {
   border-color: var(--slate-600);
   background: none;
-}
-.hp-bar.in,
-.hp-bar.won {
-  border-color: #4ade80;
-  background: rgb(74 222 128 / 0.08);
 }
 .hp-paid {
   display: inline-block;
@@ -830,7 +358,7 @@ button.hf-count,
   color: #4ade80;
 }
 
-/* The Feed with nothing left to price or claim. */
+/* The Feed with nothing booked for him or up for grabs. */
 .hf-waiting {
   display: flex;
   flex-direction: column;

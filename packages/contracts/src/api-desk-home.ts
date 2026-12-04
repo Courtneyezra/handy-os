@@ -23,7 +23,8 @@ const count = z.number().int().nonnegative();
 const pence = z.number().int().nonnegative();
 const percent = z.number().int().min(0).max(100);
 const reasonWord = z.string().regex(/^[a-z][a-z0-9_]*$/);
-const title = z.string().max(200);
+// No limit: a job's title is all its quote lines, and one refused title fails the whole read.
+const title = z.string();
 
 /** A postcode district: the outward half alone (`NG7`), never a full postcode. */
 export const HomeDistrict = z.string().regex(/^[A-Z]{1,2}\d[A-Z\d]?$/);

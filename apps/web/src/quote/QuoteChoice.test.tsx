@@ -811,6 +811,8 @@ describe('the job status page', () => {
           pricePence: 3_000,
           totalPence: 21_400,
           otherWorkChanged: false,
+          later: null,
+          noDay: false,
           lines: [...booked.quote!.lines, line('patch', 'Paint a patch', 3_000)],
         },
       }),

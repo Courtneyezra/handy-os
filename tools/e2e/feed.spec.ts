@@ -1,15 +1,13 @@
 /**
- * The handymen's Feed on an iPhone. It is his inbox (the founder, 24 Nov 2026): only the jobs he can
- * time or claim are on it, and with none it says he is up to date. The posts of finished jobs timed
- * for the guessing, and Handy's tips, are parked, so the first test no longer plays them: it shows the
- * waiting Feed, and Ben still posting a tip and taking a post down from the desk.
+ * The handymen's Feed on an iPhone. It carries a job a payment has just booked to him ("Booked for
+ * you") and the paid jobs up for grabs, and nothing to price or time (the captain's approved plan,
+ * December 2026). With neither it says he is up to date.
  *
- * The second test plays customer picks on the same Feed, as a handyman of its own (picks-fixtures.ts).
- * A job he can time or claim is the job card: the picture fills it, page one says what it would pay
- * him, he swipes through a slide for each part, timing each on the tape, and the last slide is his
- * times (a paid job ends on the same card, claimed by sliding). He names no price. He times a job
- * nobody has booked, then claims two paid jobs and drops them from their own pages. Everything is the
- * real code on the fixture server.
+ * The first test shows that waiting Feed, and Ben's list of posts, where he takes one down. The
+ * second plays customer picks as a handyman of its own (picks-fixtures.ts): the job booked for him
+ * leads his Feed and leaves when his time to hand it back ends; he hands it back; he claims a job up
+ * for grabs by sliding; he drops it from its own page. Everything is the real code on the fixture
+ * server.
  *
  * The posts are invented (feed-fixtures.ts, picks-fixtures.ts). The first test signs in as the preview
  * handyman, whose Feed no other spec plays.
@@ -27,7 +25,7 @@ async function shot(page: Page, info: TestInfo, step: string) {
 }
 const postOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-test('a handyman with nothing to time or claim is told why, and Ben posts to the Feed and takes a post down', async ({
+test('a handyman with nothing booked or up for grabs is told why, and Ben takes a post down', async ({
   page,
 }, info) => {
   await signInAs(page, 'handyman', '/');
@@ -43,7 +41,7 @@ test('a handyman with nothing to time or claim is told why, and Ben posts to the
     /^\d*Me/,
   ]);
 
-  // Nothing here is his to time or claim: the finished jobs and the tip the fixture holds are parked.
+  // Nothing here is booked for him or up for grabs, whatever the fixture's Feed holds.
   const waiting = page.getByRole('region', { name: 'Waiting for jobs' });
   // The fixture's handyman is approved and insured but not matched on the trades of the jobs that are
   // up, so the Feed says that, and how to open more of them, not that he is up to date.
@@ -58,27 +56,18 @@ test('a handyman with nothing to time or claim is told why, and Ben posts to the
   expect(Math.abs(box.y + box.height - bar.y)).toBeLessThanOrEqual(1);
   await shot(page, info, 'feed-01-up-to-date');
 
-  // Ben posts a tip and takes the shelves down: the desk's Feed is as it was.
+  // Ben's list: no form to post by hand, and he takes the shelves down.
   await signInAs(page, 'operator', '/desk');
   await page.getByLabel('More pages').tap();
   await page.getByRole('link', { name: 'Feed', exact: true }).tap();
   await expect(page).toHaveURL('/desk/feed');
-  const form = page.getByRole('form', { name: 'Post to the Feed' });
-  await form.getByLabel('Title').fill('Silicone: cut the nozzle small');
-  await form.getByLabel('The tip').fill('A small bead you can tool beats a big one you have to scrape back.');
-  await form.getByRole('button', { name: 'Post to the Feed' }).tap();
-  await expect(form.getByRole('status')).toHaveText('Posted.');
-  await expect(page.getByRole('listitem', { name: 'Silicone: cut the nozzle small' })).toBeVisible();
   const shelves = page.getByRole('listitem', { name: 'Put up three floating shelves' });
+  await expect(shelves).toBeVisible();
+  await expect(page.getByRole('form')).toHaveCount(0);
   await shelves.getByRole('button', { name: 'Take down' }).tap();
   await shelves.getByRole('button', { name: 'Take it down' }).tap();
   await expect(shelves).toHaveCount(0);
   await shot(page, info, 'feed-02-desk');
-
-  // A tip is not a job: the handyman's Feed is still his inbox, and still clear.
-  await signInAs(page, 'handyman', '/feed');
-  await expect(page.getByRole('region', { name: 'Waiting for jobs' })).toBeVisible();
-  await expect(postOf(page, 'Silicone: cut the nozzle small')).toHaveCount(0);
 });
 
 /** Scroll the Feed until the post's card is on the page (older posts load as he reaches the bottom). */
@@ -131,21 +120,15 @@ async function readAll(page: Page) {
     .toBe(true);
 }
 
-/**
- * Time the part he is on, a quarter of an hour a press, and let go. The card ticks and moves on to
- * the next slide by itself.
- */
-async function timePart(card: Locator, slide: number, quarters: number) {
-  await expect(card).toHaveAttribute('data-slide', String(slide));
-  const tape = card.getByRole('slider');
-  await expect(tape).toHaveAttribute('aria-valuetext', 'Not set');
-  await tape.focus();
-  for (let press = 0; press < quarters; press += 1) await tape.press('ArrowRight');
-  await tape.press('Enter');
-  await expect(card).toHaveAttribute('data-slide', String(slide + 1));
+/** Swipe from page one across the job's two parts to its last slide. */
+async function toLastSlide(page: Page, card: Locator) {
+  for (const slide of ['1', '2', '3']) {
+    await swipe(page, card, 'on');
+    await expect(card).toHaveAttribute('data-slide', slide);
+  }
 }
 
-test('a handyman times a job without pricing it, then claims paid jobs and drops them', async ({
+test('a handyman hands back the job booked for him, then claims one up for grabs and drops it', async ({
   page,
   request,
 }, info) => {
@@ -155,123 +138,122 @@ test('a handyman times a job without pricing it, then claims paid jobs and drops
   await signInAs(page, 'picks', '/feed');
   const tabs = page.getByRole('navigation', { name: 'Your app' });
 
-  // 1. A job nobody has booked. Page one: the picture fills the card, with the job and what it
-  // would pay him over it. No tape, no parts list, and nothing to press.
-  const open = await reach(page, jobs.open.title);
-  const pageOne = open.getByRole('group', { name: 'The job' });
-  await expect(pageOne).toContainText(/Around £\d+(\.\d\d)?/);
-  await expect(pageOne).toContainText('Not booked yet');
-  await expect(open.getByRole('list', { name: 'Pictures of the job' }).getByRole('button')).not.toHaveCount(
+  // 1. The job a payment booked for him is first, though it was posted before the others. Page one:
+  // the picture fills the card, with the job, his pay and her day over it.
+  const mine = page.getByRole('article').first();
+  await expect(mine).toHaveAccessibleName(jobs.booked.title);
+  const pageOne = mine.getByRole('group', { name: 'The job' });
+  await expect(pageOne).toContainText('Booked for you');
+  await expect(pageOne).toContainText(/£\d+(\.\d\d)? for you/);
+  await expect(pageOne).toContainText('Sat 10 Oct, morning');
+  await expect(mine).not.toContainText(`£${paidPence.booked / 100}`);
+  await expect(mine.getByRole('list', { name: 'Pictures of the job' }).getByRole('button')).not.toHaveCount(
     0,
   );
-  await expect(open.getByRole('list', { name: 'Parts' })).toHaveCount(0);
-  await expect(open.getByRole('slider')).toHaveCount(0);
-  await expect(open.getByRole('button', { name: /^(Send|Slide to send|Show more detail)$/ })).toHaveCount(0);
+  await expect(mine.getByRole('list', { name: 'Parts' })).toHaveCount(0);
+  await expect(mine.getByRole('slider')).toHaveCount(0);
+  await expect(
+    mine.getByRole('button', { name: /^(Hand it back|Slide to claim|Show more detail)$/ }),
+  ).toHaveCount(0);
   // The card is one height on every slide: the screen between the top bar and the tabs.
   const height = async () => {
-    const box = (await open.boundingBox())!;
+    const box = (await mine.boundingBox())!;
     expect(Math.abs(box.y + box.height - (await tabs.boundingBox())!.y)).toBeLessThanOrEqual(1);
     return box.height;
   };
   const tall = await height();
   await page.waitForTimeout(400);
-  await shot(page, info, 'picks-01-page-one');
+  await shot(page, info, 'picks-01-booked');
 
-  // A swipe carries the picture across and brings the first part: its name and the tape, resting low.
-  await swipe(page, open, 'on');
-  await expect(open).toHaveAttribute('data-slide', '1');
-  const sheet = open.getByRole('region', { name: 'Job details' });
+  // A swipe carries the picture across and brings the first part, resting low, with nothing to time.
+  await swipe(page, mine, 'on');
+  await expect(mine).toHaveAttribute('data-slide', '1');
+  const sheet = mine.getByRole('region', { name: 'Job details' });
   const resting = (await sheet.boundingBox())!.height;
-  await expect(open.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Not set');
+  await expect(mine.getByRole('slider')).toHaveCount(0);
   expect(await height()).toBe(tall);
   // A tap on the picture clears the sheet away, and another brings it back.
-  await open.getByRole('button', { name: /Clear the details away/ }).tap({ position: { x: 190, y: 150 } });
+  await mine.getByRole('button', { name: /Clear the details away/ }).tap({ position: { x: 190, y: 150 } });
   await expect(sheet).toBeHidden();
-  await open.getByRole('button', { name: 'Bring the details back' }).tap({ position: { x: 190, y: 150 } });
+  await mine.getByRole('button', { name: 'Bring the details back' }).tap({ position: { x: 190, y: 150 } });
   await expect(sheet).toBeVisible();
   // Every part pulls up for what else is known about it, and goes back down.
-  await open.getByRole('button', { name: 'Show more detail' }).tap();
+  await mine.getByRole('button', { name: 'Show more detail' }).tap();
   await expect(sheet).toHaveAttribute('data-state', 'up');
-  await open.getByRole('button', { name: 'Show less' }).tap();
+  await mine.getByRole('button', { name: 'Show less' }).tap();
   await expect(sheet).toHaveAttribute('data-state', 'rest');
-  // A plain tap on the tape sets nothing, and the card stays where it is.
-  await open.getByRole('slider').tap();
-  await page.waitForTimeout(900);
-  await expect(open).toHaveAttribute('data-slide', '1');
-  await expect(open.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Not set');
-  // The resting sheet is the same height for every part, whatever its words.
-  await timePart(open, 1, 4);
-  expect((await sheet.boundingBox())!.height).toBe(resting);
-  await expect(open).toContainText('1h so far');
   await page.waitForTimeout(400);
   await shot(page, info, 'picks-02-part');
-  // He can swipe back to look, and the time he set is locked; forward again and the next part.
-  await swipe(page, open, 'back');
-  await expect(open).toHaveAttribute('data-slide', '1');
-  await expect(open.getByRole('slider')).toHaveAttribute('aria-disabled', 'true');
-  await swipe(page, open, 'on');
-  await timePart(open, 2, 6);
-  expect(await height()).toBe(tall);
-
-  // The last slide is his times beside Handy's. No price to set or send, and nothing to slide.
-  const times = open.getByRole('group', { name: 'Your times' });
-  await expect(times.locator('.fj-quote-lines li')).toHaveText([/1h/, /1h 30m/]);
-  await expect(times).toContainText('Handy said');
-  await expect(times).toContainText('Not booked yet.');
-  // A paid job may be booked straight to one handyman, so the screen promises him no message.
-  await expect(times).not.toContainText('message the handymen');
-  await expect(times.getByRole('slider')).toHaveCount(0);
-  await expect(times.getByRole('radio')).toHaveCount(0);
-  await expect(times.getByRole('button', { name: /Slide to/ })).toHaveCount(0);
-  await expect(open).not.toContainText('so far');
+  // The resting sheet is the same height for every part, whatever its words.
+  await swipe(page, mine, 'on');
+  await expect(mine).toHaveAttribute('data-slide', '2');
+  expect((await sheet.boundingBox())!.height).toBe(resting);
+  await swipe(page, mine, 'on');
+  const booking = mine.getByRole('group', { name: 'Your booking' });
+  await expect(booking).toContainText("Ravi's job");
+  await expect(booking.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Sat 10 Oct, morning/);
+  await expect(booking).toContainText('No penalty if you hand it back by Wed 7 Oct, 12:00.');
+  await expect(booking.getByRole('slider')).toHaveCount(0);
+  await expect(booking.getByRole('button', { name: /Slide to|Accept|Keep/ })).toHaveCount(0);
   expect(await height()).toBe(tall);
   await page.waitForTimeout(400);
-  await shot(page, info, 'picks-03-your-times');
-  // A job he has timed is no longer in his inbox the next time he opens it.
-  await page.goto('/feed');
-  await reach(page, jobs.claimFeed.title);
-  await expect(postOf(page, jobs.open.title)).toHaveCount(0);
+  await shot(page, info, 'picks-03-your-booking');
 
-  // 2. A paid job: the same card. Page one has his pay and her day, never what she paid, and nothing
-  // there claims it: he swipes across its parts to the last slide.
+  // He taps nothing to keep it: when his time to hand it back ends it leaves the Feed, left open.
+  await page.evaluate(() => localStorage.setItem('iphone-now', '2026-10-07T11:01:00Z'));
+  await expect(postOf(page, jobs.booked.title).getByText('Booked for you')).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('iphone-now'));
+  await page.goto('/feed');
+
+  // Inside his time he hands it back, with no penalty, from its last slide.
+  const again = page.getByRole('article').first();
+  await expect(again).toHaveAccessibleName(jobs.booked.title);
+  await toLastSlide(page, again);
+  await again.getByRole('button', { name: 'Hand it back' }).tap();
+  const handBack = again.getByRole('dialog', { name: 'Hand it back' });
+  await expect(handBack).toContainText('there is no penalty');
+  await page.waitForTimeout(500);
+  await shot(page, info, 'picks-04-hand-back');
+  await handBack.getByRole('button', { name: 'Hand it back', exact: true }).tap();
+  await expect(handBack).toHaveCount(0);
+  await expect(postOf(page, jobs.booked.title).getByText('Booked for you')).toHaveCount(0);
+
+  // 2. A job up for grabs: the same card. Page one has his pay and her day, never what she paid, and
+  // nothing there claims it: he swipes across its parts to the last slide.
+  await page.goto('/feed');
   const paid = await reach(page, jobs.claimFeed.title);
   await expect(paid).toHaveAttribute('data-slide', '0');
   const first = paid.getByRole('group', { name: 'The job' });
+  await expect(first).toContainText('Up for grabs');
   await expect(first).toContainText(/£\d+(\.\d\d)? for you/);
   await expect(first).toContainText('Fri 9 Oct, morning');
-  await expect(first).not.toContainText('Around');
   await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
   await expect(paid.getByRole('button', { name: /Claim this job|Slide to claim/ })).toHaveCount(0);
   await page.waitForTimeout(400);
-  await shot(page, info, 'picks-05-claimable');
-  // Its parts need no times: three swipes and he is on the claim.
-  for (const slide of ['1', '2', '3']) {
-    await swipe(page, paid, 'on');
-    await expect(paid).toHaveAttribute('data-slide', slide);
-  }
+  await shot(page, info, 'picks-05-up-for-grabs');
+  await toLastSlide(page, paid);
   const claim = paid.getByRole('group', { name: 'Check and claim' });
   await expect(claim).toContainText("Ravi's job");
   await expect(claim.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Fri 9 Oct, morning/);
+  await expect(claim.getByRole('slider')).toHaveCount(0);
   await expect(paid).not.toContainText(`£${paidPence.claimFeed / 100}`);
   await page.waitForTimeout(400);
   await shot(page, info, 'picks-06-check-and-claim');
   await slideTo(page, claim, 'Slide to claim');
   await expect(paid.getByText('Claimed', { exact: true })).toBeVisible();
   await expect(postOf(page, jobs.claimFeed.title)).toHaveCount(0);
-  // The second paid job he times first, and claims from the same slide: his pay again, never what she paid.
+  // The second claims from the same slide.
   const second = await reach(page, jobs.claimPage.title);
-  await swipe(page, second, 'on');
-  await timePart(second, 1, 3);
-  await timePart(second, 2, 5);
+  await toLastSlide(page, second);
   const lastSlide = second.getByRole('group', { name: 'Check and claim' });
-  await expect(lastSlide.locator('.fj-quote-lines li')).toHaveText([/45 min$/, /1h 15m$/]);
   await expect(lastSlide.locator('.fj-quote-sum')).toHaveText(/You earn£\d+(\.\d\d)?Thu 8 Oct, afternoon/);
   await expect(second).not.toContainText(`£${paidPence.claimPage / 100}`);
   await slideTo(page, lastSlide, 'Slide to claim');
   await expect(second.getByText('Claimed', { exact: true })).toBeVisible();
   await expect(postOf(page, jobs.claimPage.title)).toHaveCount(0);
 
-  // 3. He gives both paid jobs back from their own pages. Each starts inside 48 hours, so the sheet warns him.
+  // 3. He gives both claimed jobs back from their own pages. Each starts inside 48 hours, so the
+  // sheet warns him.
   for (const job of [jobs.claimFeed, jobs.claimPage]) {
     await page.goto(`/jobs/${job.jobId}`);
     await page.getByRole('button', { name: 'Drop this job' }).tap();
@@ -284,9 +266,9 @@ test('a handyman times a job without pricing it, then claims paid jobs and drops
     await warning.getByRole('button', { name: 'Drop it' }).tap();
     await expect(page.getByRole('button', { name: 'Drop this job' })).toHaveCount(0);
   }
-  // Barred for a week: the jobs are back up for others, and neither is in his inbox to claim.
+  // Barred for a week: nothing is up for grabs to him, and the job nobody booked was never his to see.
   await signInAs(page, 'picks', '/feed');
   await readAll(page);
-  await expect(postOf(page, jobs.claimFeed.title)).toHaveCount(0);
-  await expect(postOf(page, jobs.claimPage.title)).toHaveCount(0);
+  for (const job of Object.values(jobs)) await expect(postOf(page, job.title)).toHaveCount(0);
+  await expect(page.getByRole('slider')).toHaveCount(0);
 });

@@ -38,6 +38,8 @@ import {
   ukParts,
   type DayCapacity,
   type HalfDay,
+  heldExtraVisits,
+  type ExtraVisit,
 } from '@handy-os/scheduling';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import {
@@ -90,6 +92,8 @@ interface OpenJob extends JobFacts {
   bookingStatus?: 'held' | 'confirmed' | null;
   bookedStartMinute?: number;
   bookedStartDay?: string;
+  /** The later visits its accepted extra work was given: their time is not spread over the booked days. */
+  extraVisits?: Pick<ExtraVisit, 'days' | 'slot' | 'minutes'>[];
 }
 
 interface PackedDay {
@@ -189,22 +193,31 @@ function pack(
   const placed = new Map<string, { jobs: OpenJob[]; plan: DayPlan }>();
   const used = new Map<string, number>();
   const shapes = new Map(diary.map((day) => [day.day, shapeOf(day, now)]));
+  const put = (day: string, job: OpenJob) => {
+    const shape = shapes.get(day);
+    if (!shape) return;
+    const jobs = [...(placed.get(day)?.jobs ?? []), job];
+    placed.set(day, { jobs, plan: planDay(jobs.map(toStop), drive, settings, shape) });
+  };
   for (const job of work) {
-    const share = job.bookedDays.length;
-    for (const day of job.bookedDays) {
-      const shape = shapes.get(day);
-      if (!shape) continue;
-      const jobs = [
-        ...(placed.get(day)?.jobs ?? []),
-        {
+    const extras = job.extraVisits ?? [];
+    const extraMinutes = extras.reduce((sum, visit) => sum + visit.minutes, 0);
+    const booked = Math.max(0, job.durationMinutes - extraMinutes);
+    const payFor = (minutes: number) =>
+      extras.length ? Math.round((job.payPence * minutes) / (booked + extraMinutes)) : job.payPence;
+    const spread = (days: readonly string[], minutes: number, rest: Partial<OpenJob>) => {
+      for (const day of days)
+        put(day, {
           ...job,
+          ...rest,
           bookedStartMinute: job.bookedStartDay === day ? job.bookedStartMinute : undefined,
-          durationMinutes: Math.min(FULL_DAY_WORK_MINUTES, Math.ceil(job.durationMinutes / share)),
-          payPence: Math.round(job.payPence / share),
-        },
-      ];
-      placed.set(day, { jobs, plan: planDay(jobs.map(toStop), drive, settings, shape) });
-    }
+          durationMinutes: Math.min(FULL_DAY_WORK_MINUTES, Math.ceil(minutes / days.length)),
+          payPence: Math.round(payFor(minutes) / days.length),
+        });
+    };
+    spread(job.bookedDays, booked, {});
+    for (const visit of extras)
+      spread(visit.days, visit.minutes, { bookedHalf: visit.slot === 'full_day' ? 'day' : visit.slot });
   }
   const ordered = work
     .filter((job) => !job.bookedDays.length)
@@ -444,6 +457,10 @@ async function loadOpenWork(
       job.bookedDays = row.days;
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
       job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
+    }
+    for (const visit of await heldExtraVisits(scope, partyId)) {
+      const job = byJob.get(visit.jobId);
+      if (job) job.extraVisits = [...(job.extraVisits ?? []), visit];
     }
   }
   for (const job of byJob.values()) {

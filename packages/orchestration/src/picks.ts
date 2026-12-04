@@ -92,10 +92,10 @@ import {
   SlotUnavailableError,
   ukDay,
   ukInstant,
-  collectionTripMinutes,
+  diaryMinutes,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
-import { and, asc, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { assignLead, bookPaidDay, releaseLead } from './assignments';
 import { readHandBackMinutes } from './settings';
 import { shownPost } from './feed-kept';
@@ -250,7 +250,7 @@ export async function notEligibleFor(
 }
 
 /**
- * Whether he holds this job or may take it now: who, of the handymen, the Feed sends its customer's
+ * Whether he holds this job or may claim it now: who, of the handymen, the Feed sends its customer's
  * photos and videos to (docs/compliance/dpia.md, section 2).
  */
 export async function holdsOrMayTake(
@@ -267,9 +267,7 @@ export async function holdsOrMayTake(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job || job.closedAt || (await jobAwaitsReview(scope, jobId))) return false;
   const claim = await liveClaimOf(scope, jobId);
-  if (claim) {
-    if (claim.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
-  } else if (!isOpenStage(job.stage)) return false;
+  if (claim?.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
   return (await eligibleHandymen(scope, jobId, now)).some((handyman) => handyman.partyId === partyId);
 }
 
@@ -524,12 +522,7 @@ export async function instantDays(
  */
 async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const diary = await picksDiary(
-    scope,
-    jobId,
-    onSiteMinutes(kept) + (await collectionTripMinutes(scope, version)),
-    now,
-  );
+  const diary = await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe })
     .from(jobs)
@@ -1142,6 +1135,23 @@ export async function claimJob(
 const mayHandBack = ({ handBackUntil }: Pick<ClaimRow, 'handBackUntil'>, now: Date) =>
   handBackUntil !== null && now <= handBackUntil;
 
+/** The jobs a payment booked him that are still his to hand back with no penalty. */
+export async function jobsToHandBack(scope: BusinessScope, partyId: string, now: Date): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ jobId: jobClaims.jobId })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.contractorPartyId, partyId),
+        eq(jobClaims.status, 'claimed'),
+        // Inclusive, as `mayHandBack` is.
+        gte(jobClaims.handBackUntil, now),
+      ),
+    );
+  return rows.map((row) => row.jobId);
+}
+
 /**
  * He gives back a job he holds from a claim. Handed back within the time a payment's booking gave him,
  * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed. After
@@ -1334,6 +1344,7 @@ export async function feedPicksOf(
   if (yourClaim) {
     state = 'claimed';
     why = 'held_by_you';
+    if (claim && mayHandBack(claim, now) && !job.closedAt) action = 'hand_back';
   } else if (claimable) {
     state = 'claimable';
     if (!eligible) {
@@ -1348,7 +1359,7 @@ export async function feedPicksOf(
     if (!eligible) {
       state = 'unavailable';
       why = 'not_eligible';
-    } else action = 'time';
+    }
   } else {
     state = 'taken';
     why = 'taken';

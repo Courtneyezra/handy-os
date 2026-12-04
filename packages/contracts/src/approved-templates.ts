@@ -206,6 +206,7 @@ export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
 export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 /** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
 export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
+export const VISIT_RUNNING_LATE_TEMPLATE = 'visit_running_late_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -421,6 +422,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Hi {{1}}, a reminder that you're booked with {{2}} tomorrow, {{3}}, arriving {{4}}. We'll message you when he sets off.",
     category: 'utility',
     variables: { '1': 'name', '2': 'handyman', '3': 'day', '4': 'arrival' },
+  },
+  /**
+   * The handyman is running late today: {{1}} the customer's first name, {{2}} the handyman's first
+   * name, {{3}} how late, {{4}} the arrival window moved by it. Inside the window, and by text, the
+   * same words go. Needs Meta's approval: not submitted.
+   */
+  [VISIT_RUNNING_LATE_TEMPLATE]: {
+    body: 'Hi {{1}}, {{2}} is running about {{3}} late today. Your new arrival time is {{4}}. Sorry for the wait.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'handyman', '3': 'time', '4': 'arrival' },
   },
 };
 

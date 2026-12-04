@@ -50,6 +50,62 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
+// The approved quote page: AXA's mark under the price and on the cover card, video thumbnails that
+// move on their own, and work pictures with no label.
+test('the quote page shows its cover, moves its video thumbnails and shows unlabelled work pictures', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  // The fixture videos name no real Wistia media: the drawn test pattern answers for the preview.
+  await page.route('https://embed-ssl.wistia.com/deliveries/fixture-preview.mp4', (route) =>
+    route.fulfill({ path: 'tools/e2e/media/synthetic-pattern.mp4', contentType: 'video/mp4' }),
+  );
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  const price = page.getByRole('region', { name: 'Your price' });
+  await expect(price.getByRole('img', { name: 'AXA' })).toBeVisible();
+  const gamble = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'A cheap handyman is a gamble.' }) })
+    .last();
+  await gamble.getByText('You’re covered').scrollIntoViewIfNeeded();
+  await expect(gamble.getByRole('img', { name: 'AXA' })).toBeVisible();
+  await shot(page, info, 'showcase-01-cover');
+
+  const moves = async (video: Locator) => {
+    // Centred, not merely in view: a reel plays only while most of it is on screen.
+    await video.evaluate((element) => {
+      (element as unknown as { scrollIntoView(to: { block: 'center' }): void }).scrollIntoView({
+        block: 'center',
+      });
+    });
+    await expect
+      .poll(() =>
+        video.evaluate((element) => {
+          const player = element as unknown as { paused: boolean; muted: boolean; currentTime: number };
+          return !player.paused && player.muted && player.currentTime > 0;
+        }),
+      )
+      .toBe(true);
+  };
+  await moves(page.getByLabel('Our work: A fixture clip of work'));
+  await shot(page, info, 'showcase-02-reel');
+  const testimonial = page
+    .getByTestId('wistia-frame')
+    .filter({ has: page.getByRole('button', { name: 'Play video: A fixture testimonial video' }) });
+  await testimonial.scrollIntoViewIfNeeded();
+  await moves(testimonial.locator('video'));
+  await shot(page, info, 'showcase-03-testimonial');
+
+  const work = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'The kind of work we do' }) })
+    .last();
+  await work.getByRole('img', { name: 'A retiled splashback' }).scrollIntoViewIfNeeded();
+  await expect(work).not.toContainText(/example|illustration/i);
+  await shot(page, info, 'showcase-04-work');
+});
+
 test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
@@ -329,13 +385,17 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   const bones = page.locator('.ex-bone');
   expect(await bones.count()).toBeGreaterThan(0);
   for (const bone of await bones.all()) await still(bone);
-  await still(page.locator('.ex-skeleton-dot'));
+  const ring = page.locator('.ex-load-mark svg');
+  await still(ring);
+  await still(page.locator('.ex-load-mark img'));
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(bones.first()).not.toHaveCSS('animation-name', 'none');
+  await expect(ring).not.toHaveCSS('animation-name', 'none');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   release();
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
   await page.unroute('**/public/v1/quotes/*/open');
+  await still(page.locator('.ex-arrive'));
   await still(page.locator('.ex-gift-sweep'));
   for (const tile of await page.locator('.ex-gift-tile').all()) await still(tile);
   await expect(page.locator('.ex-toast')).toBeVisible();
@@ -377,6 +437,11 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
   await page.goto(`/quote/${fixture.welcome.token}`);
   await expect(page.getByRole('status')).toContainText('Opening your quote');
   await expect(page.locator('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+  // The mark has to be drawn while the quote is still on its way.
+  const mark = page.locator('.ex-load-mark img');
+  await expect
+    .poll(() => mark.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth))
+    .toBeGreaterThan(0);
   await shot(page, info, 'welcome-01-loading');
   release();
 

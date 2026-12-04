@@ -174,8 +174,8 @@ function renderQuote(
       harness.cancels += 1;
       return next();
     },
-    acceptExtraWork: async ({ extraWorkId }) => {
-      harness.answers.push(`accept:${extraWorkId}`);
+    acceptExtraWork: async ({ extraWorkId, later }) => {
+      harness.answers.push(`accept:${extraWorkId}${later ? ` on ${later.day} ${later.slot}` : ''}`);
       if (options.answerFail) throw options.answerFail;
       return next();
     },
@@ -573,6 +573,8 @@ describe('the customer’s quote', () => {
           },
         ],
         totalPence: 40_000,
+        later: null,
+        noDay: false,
       },
     });
     const answered = view({ state: 'accepted', dates: [], checkout: null, booking, extraWork: null });
@@ -620,6 +622,8 @@ describe('the customer’s quote', () => {
           },
         ],
         totalPence: 18_500,
+        later: null,
+        noDay: false,
       },
     });
     const harness = renderQuote([paidInFull], { answerFail: new QuoteFailure(409, 'below_paid') });
@@ -630,6 +634,104 @@ describe('the customer’s quote', () => {
     expect(screen.queryByText(/could not record your answer/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Extra work' })).toBeInTheDocument();
     expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
+  });
+
+  // A bug fixed: the last free day going while the card was open told her to try again in a moment.
+  it('says nothing was added when the day for extra work is gone by the time they say yes', async () => {
+    const user = userEvent.setup();
+    renderQuote(
+      [
+        view({
+          state: 'accepted',
+          dates: [],
+          checkout: null,
+          handymanName: 'Sam',
+          booking: {
+            days: ['2026-10-07'],
+            slot: 'am',
+            paidPence: 6900,
+            balancePence: 13500,
+            invoiceUrl: null,
+          },
+          extraWork: {
+            extraWorkId: EXTRA_ID,
+            title: 'Board over the hole',
+            pricePence: 12_000,
+            otherWorkChanged: false,
+            lines: [
+              {
+                key: 'board_over_the_hole',
+                answer: null,
+                description: 'Board over the hole',
+                pricePence: 12_000,
+                includesMaterials: false,
+                notIncluded: [],
+              },
+            ],
+            totalPence: 32_000,
+            later: { day: '2026-10-14', slot: 'am' },
+            noDay: false,
+          },
+        }),
+      ],
+      { answerFail: new QuoteFailure(409, 'no_day') },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Yes, do the extra · £320 in all' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The extra work was not added, as there is no free day for it. Nothing has changed.',
+    );
+  });
+
+  // The accepted plan for extra work: a later day for it is shown before the customer accepts.
+  it.each([
+    {
+      name: 'accepts the later day it showed for extra work the booked visit cannot hold',
+      later: { day: '2026-10-14', slot: 'am' as const },
+      noDay: false,
+      says: 'It does not fit the visit already booked, which stays as it is. Only the extra work would be done on Wed 14 Oct, morning, by Sam.',
+      answers: [`accept:${EXTRA_ID} on 2026-10-14 am`],
+    },
+    {
+      name: 'offers no yes for extra work there is no free day for',
+      later: null,
+      noDay: true,
+      says: 'Sam has no free day for it in the next four weeks, so it cannot be added here yet.',
+      answers: [],
+    },
+  ])('$name', async ({ later, noDay, says, answers }) => {
+    const user = userEvent.setup();
+    const harness = renderQuote([
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        handymanName: 'Sam',
+        booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+        extraWork: {
+          extraWorkId: EXTRA_ID,
+          title: 'Board over the hole',
+          pricePence: 12_000,
+          otherWorkChanged: false,
+          lines: [
+            {
+              key: 'board_over_the_hole',
+              answer: null,
+              description: 'Board over the hole',
+              pricePence: 12_000,
+              includesMaterials: false,
+              notIncluded: [],
+            },
+          ],
+          totalPence: 32_000,
+          later,
+          noDay,
+        },
+      }),
+    ]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(extra).toHaveTextContent(says);
+    await user.click(within(extra).getByRole('button', { name: 'Yes, do the extra · £320 in all' }));
+    await waitFor(() => expect(harness.answers).toEqual(answers));
   });
 
   it('says when the quote is being updated, and when it is not registered for VAT', async () => {

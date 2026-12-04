@@ -1947,9 +1947,8 @@ export function createV1Door(
           post.title,
           post.district,
           ...post.parts.map((p) => p.title),
-          // A paid job to claim shows his pay; one nobody has booked yet, about what it would pay.
-          picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
-          picks?.action === 'time' ? `Around £${(picks.handyPayPence / 100).toFixed(0)}` : null,
+          // A job up for grabs, or booked for him, shows his pay; an unbooked one, nothing of it.
+          picks && picks.action !== 'none' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
           picks?.urgent ? 'URGENT' : null,
           picks?.day ?? null,
         ]
@@ -1959,11 +1958,7 @@ export function createV1Door(
           shown,
           media: post.media.length,
           parts: post.parts.length,
-          revealed: post.revealed,
           realMinutes: post.actualMinutes,
-          guessesSeen: post.parts.reduce((n, p) => n + p.guesses.length, 0),
-          reactions: 0,
-          comments: post.commentCount,
           action: picks?.action ?? 'none',
         };
       }

@@ -1025,6 +1025,32 @@ describe('the handyman approves or edits', () => {
   });
 });
 
+// Intent (ruled 3 Dec 2026): the materials trip comes at the same price. The mark is the diary's alone. The engine's collection fee, which reads a
+// field of the same name, is never fed it, so a marked line costs what it did.
+describe('the materials trip mark and the collection fee', () => {
+  it('charges no collection fee when a marked quote is edited with the fee switched on', async () => {
+    const { versionId } = await draftedJob();
+    expect((await version(seeded.first, versionId)).lines.map((l) => l.requiresMaterialCollection)).toEqual([
+      true,
+      false,
+    ]);
+    const { settings } = await withBusiness(t.db, seeded.first, loadPricingSettings);
+    try {
+      await setPricingSetting(seeded.first, 'decomposedPricingEnabled', true);
+      const decision = await approveOrEditQuote(t.db, seeded.first, {
+        versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
+      });
+      const edited = await version(seeded.first, decision.versionId);
+      expect(edited.pricing).toMatchObject({ priceBuckets: { materialCollectionPence: 0 } });
+      expect(edited.lines[0]!.requiresMaterialCollection).toBe(true);
+    } finally {
+      await setPricingSetting(seeded.first, 'decomposedPricingEnabled', settings.decomposedPricingEnabled);
+    }
+  });
+});
+
 describe('a preview of his edit', () => {
   const handyman = () => seeded.first.parties.contractor;
   const written = async () =>

@@ -35,6 +35,7 @@ import {
   lockedBooking,
   openMoveOf,
   requestBookingMove,
+  ukDay,
   type BookingMove,
   type BookingRow,
 } from '@handy-os/scheduling';
@@ -142,7 +143,9 @@ async function dayMoveFor(
   if (!standing || standing.status !== 'confirmed') throw new JobMoveRefusedError(job.id, 'not_booked');
   await lockDiary(scope, standing.contractorPartyId);
   const booking = await lockedBooking(scope, standing.id);
-  if (booking.status !== 'confirmed' || (await bookingStart(scope, booking)) <= now)
+  // Lateness is known on the day, so it may ask after the booked hour; not once a first day is worked.
+  const lateToday = input.reason === 'running_late' && booking.firstDay === ukDay(now);
+  if (booking.status !== 'confirmed' || (!lateToday && (await bookingStart(scope, booking)) <= now))
     throw new JobMoveRefusedError(job.id, 'not_booked');
   // The picker reads the days of the handyman who holds the booking: he must still hold the job.
   if (booking.moveKind === 'handyman' || (await liveLeadOf(scope, job.id)) !== booking.contractorPartyId)

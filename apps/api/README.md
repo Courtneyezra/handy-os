@@ -184,15 +184,16 @@ hidden on the customer's page while unset.
 - **Google reviews** (`quoting.reviews`): the business's overall Google rating, its review count, its
   Google profile link and up to six reviews, copied from Google as they appear there. Never a
   handyman's. Cleared, the setting holds `false` and the section is hidden.
-- **Work gallery** (`quoting.work_gallery`): up to twelve example photos or short videos, each a
+- **Work gallery** (`quoting.work_gallery`): up to twelve photos or short videos, each a
   `work_example` document in the one object store with a caption. Uploaded as his photo is (a signed
   upload bound to type, size and sha256; JPEG, PNG or WebP up to 8 MB, MP4 or WebM up to 60 MB). The
-  page labels them as examples under "The kind of work we do" and never ties one to the handyman. An
-  item marked `real` is the business's own work and is labelled as "Our work" instead; a video so
-  marked is shown as a reel under "See us at work": muted and looping, loaded only near the screen,
-  and still until tapped when reduced motion is asked for. A file with no web-sized copy is served at
-  `/public/v1/quotes/:token/work/:documentId`, which redirects to a short-lived signed read and answers
-  404 for a file that is not in the gallery.
+  page shows them under "The kind of work we do" with their captions and no label, and never ties one
+  to the handyman. A video marked `real` is the business's own work and is shown as a reel under "See
+  us at work": muted and looping its preview clip, loaded only near the screen, the whole clip heard
+  from a tap on its speaker, and still until tapped when reduced motion is asked for. A file with no
+  web-sized copy is served at `/public/v1/quotes/:token/work/:documentId`, and a video's preview clip
+  at `/public/v1/quotes/:token/work/:documentId/preview`; each redirects to a short-lived signed read
+  and answers 404 for a file that is not in the gallery.
 - **Team** (`quoting.team`): up to eight people on the price card, each a first name, a short role and
   a `team_photo` document. Never a rating, a job count or a check per person.
 - **Videos** (`quoting.videos`): up to four Wistia videos, each a media id, the shape of its frame, a
@@ -213,8 +214,10 @@ handyman's photo or scene, or a team member's photo is confirmed, `@handy-os/orc
 `image-variants.ts` reads it back once and stores web-sized WebP copies beside it (`IMAGE_VARIANTS`
 in `@handy-os/contracts`: 1600 and 800 pixels wide for the hero, 800 for a scene in the body of the
 page, 600 for a gallery tile or a face; never enlarged, turned upright and with the metadata
-dropped), recorded on the document row with a `document.variants_made` event. A file the encoder
-cannot read keeps none, and its confirm still succeeds. The customer's own photos of their job are
+dropped), recorded on the document row with a `document.variants_made` event. A gallery video gets
+its first frame as that poster and, beside it, a preview clip (`VIDEO_CLIP`: its first five seconds,
+480 pixels wide at most, no sound), both made with ffmpeg inside the confirm. A file the encoder
+cannot read keeps no copy, and its confirm still succeeds. The customer's own photos of their job are
 served as they sent them.
 
 The page points at a copy by an address that carries the copy's own sha256,
@@ -225,8 +228,8 @@ copies in the process (`src/page-image-cache.ts`). It is `private` because the a
 link's token. The hero comes with a `heroImageSrcSet` so a phone takes the 800 pixel copy.
 
 A photo confirmed before copies existed has none: the page then points at its old address, which
-redirects to the original as before, until `pnpm exec tsx tools/images/backfill-variants.ts
---business <uuid>` makes them. Proved by `src/quote-page.test.ts` ("shows web-sized copies of its
+redirects to the original as before. A video without its preview clip moves with the whole upload.
+`pnpm exec tsx tools/images/backfill-variants.ts --business <uuid>` makes what is missing. Proved by `src/quote-page.test.ts` ("shows web-sized copies of its
 photos", and the team strip's test for a team member's face) and `@handy-os/orchestration`
 `image-variants.test.ts`.
 

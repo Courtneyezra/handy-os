@@ -1,23 +1,17 @@
 /**
- * The job card's last slide (the founder, 24 Nov 2026).
- *
- *   Check and claim   on a paid job: the job as Handy hands it over with his name on it, his pay and
- *                     the customer's booked day (never the price she paid), claimed by sliding. It
- *                     needs no times.
- *   Your times        on a job nobody has booked yet: each part and the time he set, Handy's own time
- *                     beside it once his is set for good, and the materials. Nothing to send: no
- *                     handyman prices a job.
+ * What the job card says about the job as his: his pay and the customer's booked day on page one, and
+ * on the last slide (the founder, 24 Nov 2026) the job as Handy hands it over, with a slide to claim
+ * one up for grabs or the way to hand back one just booked to him. Never the price she paid.
  */
 import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRoute } from '../../api/hooks';
 import handyMark from '../../assets/handy-mark.png';
-import { MaterialsBlock, SLOT_WORDS, dayOf, pounds } from '../FeedPicks';
-import { timeWords } from '../QuoteTape';
-import { hoursWords, partName, soldMinutes } from './shared';
+import { HandBackNote, MaterialsBlock, SLOT_WORDS, dayOf, pounds, useHandBack } from '../FeedPicks';
+import { CARD_LABELS, partName, type FeedCardKind } from './shared';
 
 /** A paid job in his words: his pay and the customer's booked day. Never the price she paid. */
-export function ClaimWords({ picks }: { picks: FeedPicksView }) {
+export function PayWords({ picks }: { picks: FeedPicksView }) {
   return (
     <p className="fj-pay">
       {picks.urgent && <span className="hp-paid">Urgent</span>}
@@ -136,15 +130,6 @@ function SlideTo({ words, busy, onDone }: { words: string; busy: boolean; onDone
   );
 }
 
-/** A time the way he would say it: 150 is "2½ hours", 45 is "45 minutes". */
-function spokenTime(minutes: number): string {
-  if (minutes < 60) return `${minutes} minutes`;
-  const whole = Math.floor(minutes / 60);
-  const part = { 0: '', 15: '¼', 30: '½', 45: '¾' }[minutes % 60];
-  if (part === undefined) return hoursWords(minutes);
-  return `${whole}${part} ${whole === 1 && part === '' ? 'hour' : 'hours'}`;
-}
-
 /** The materials, folded under their total at cost. */
 function MaterialsFold({ costPence, children }: { costPence: number; children: ReactNode }) {
   return (
@@ -184,158 +169,79 @@ function MaterialsFold({ costPence, children }: { costPence: number; children: R
   );
 }
 
-/**
- * The last slide of a job nobody has booked yet: the times he set, for the guessing, and Handy's beside
- * them once his are set for good. A part still without a time takes him back to it in one tap.
- */
-export function TimesSlide({
+/** A job just booked to him: until when it goes back free, and the button that asks first. */
+export function HandBackFoot({
+  claim,
+  onHandBack,
+}: {
+  claim: NonNullable<FeedPicksView['yourClaim']>;
+  onHandBack: () => void;
+}) {
+  const handBack = useHandBack(claim.handBackUntil);
+  return (
+    <div className="fj-foot">
+      {handBack.open && <HandBackNote until={claim.handBackUntil!} />}
+      <button type="button" className="fj-handback" onClick={onHandBack}>
+        {handBack.open ? 'Hand it back' : 'Drop this job'}
+      </button>
+    </div>
+  );
+}
+
+/** The last slide of the card: the job as Handy hands it over, its parts, materials, pay and day. */
+export function JobSlide({
   post,
   picks,
-  times,
-  onTime,
+  kind,
 }: {
   post: FeedPostView;
   picks: FeedPicksView;
-  times: readonly (number | null)[];
-  /** Take him to a part's slide, by its place in the post, to set its time. */
-  onTime: (index: number) => void;
+  kind: FeedCardKind;
 }) {
   const me = useRoute('me');
   const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
-  const missing = post.parts.filter((_, index) => times[index] == null);
-  const total = soldMinutes(post.parts, times);
   const { materials } = picks;
   return (
     <div className="fj-body">
-      <div className="fj-quote">
+      <div className="fj-quote" role="group" aria-label="Your job">
         <p className="fj-quote-brand">
           <img src={handyMark} alt="" />
-          <b>{first ? `${first}'s times` : 'Your times'}</b>
+          <b>{first ? `${first}'s job` : 'Your job'}</b>
+          <span>
+            {[CARD_LABELS[kind], picks.priority && 'Priority', picks.urgent && 'urgent']
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
         </p>
         <p className="fj-quote-job">{post.title}</p>
         <ol className="fj-quote-lines">
-          {post.parts.map((part, index) => (
+          {post.parts.map((part) => (
             <li key={part.part}>
-              <span>
-                {partName(part)}
-                {part.estimateMinutes != null && (
-                  <small>Handy said {timeWords(part.estimateMinutes).toLowerCase()}</small>
-                )}
-              </span>
-              <b>{times[index] != null ? hoursWords(times[index]) : 'No time'}</b>
+              <span>{partName(part)}</span>
             </li>
           ))}
         </ol>
         {materials.lines.length > 0 && (
           <MaterialsFold costPence={materials.costPence}>
-            <MaterialsBlock materials={materials} paid={false} />
+            <MaterialsBlock materials={materials} paid />
           </MaterialsFold>
         )}
-        <div className="fj-quote-sum" aria-live="polite">
+        <div className="fj-quote-sum">
           <i className="fj-quote-sum-who" aria-hidden="true">
             {(first ?? 'H').slice(0, 1).toUpperCase()}
           </i>
-          {total === 0 ? (
-            <p className="fj-quote-sum-none">No time yet</p>
-          ) : (
-            <>
-              <p className="fj-quote-sum-cap">Your time for the job</p>
-              <p className="fj-quote-sum-time">
-                <b>{spokenTime(total)}</b>
-              </p>
-            </>
+          <p className="fj-quote-sum-cap">You earn</p>
+          <p className="fj-quote-sum-pay">{pounds(picks.handyPayPence)}</p>
+          {picks.day && (
+            <p className="fj-quote-sum-time">
+              <b>
+                {dayOf(picks.day)}
+                {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
+              </b>
+            </p>
           )}
         </div>
       </div>
-      {missing.length > 0 ? (
-        // One tap takes him to the first part with no time (the founder, 24 Nov 2026), not a line telling him to swipe.
-        <button
-          type="button"
-          className="fj-fix fj-fix-go"
-          onClick={() => onTime(post.parts.indexOf(missing[0]!))}
-        >
-          <span aria-hidden="true">←</span>
-          <b>
-            {missing.length === 1
-              ? `${partName(missing[0]!)} still needs a time`
-              : `${missing.length} parts still need a time`}
-          </b>
-          <small>{missing.length === post.parts.length ? 'Go to the start' : 'Go and set it'}</small>
-        </button>
-      ) : (
-        <p className="fj-fix" role="note">
-          Not booked yet.
-        </p>
-      )}
     </div>
-  );
-}
-
-/**
- * The last slide of a paid job (the founder, 24 Nov 2026): the job as Handy hands it over, his pay and
- * the day she booked, and a slide to claim. No button on page one: he swipes across to get here.
- */
-export function ClaimSlide({
-  post,
-  picks,
-  times,
-  busy,
-  refused,
-  onClaim,
-}: {
-  post: FeedPostView;
-  picks: FeedPicksView;
-  times: readonly (number | null)[];
-  busy: boolean;
-  refused: string | null;
-  onClaim: () => void;
-}) {
-  const me = useRoute('me');
-  const first = me.data?.displayName.trim().split(/\s+/)[0] ?? null;
-  const { materials } = picks;
-  return (
-    <>
-      <div className="fj-body">
-        <div className="fj-quote" role="group" aria-label="Your job">
-          <p className="fj-quote-brand">
-            <img src={handyMark} alt="" />
-            <b>{first ? `${first}'s job` : 'Your job'}</b>
-            <span>
-              {['Paid', picks.priority && 'Priority', picks.urgent && 'urgent'].filter(Boolean).join(' · ')}
-            </span>
-          </p>
-          <p className="fj-quote-job">{post.title}</p>
-          <ol className="fj-quote-lines">
-            {post.parts.map((part, index) => (
-              <li key={part.part}>
-                <span>{partName(part)}</span>
-                {times[index] != null && <b>{hoursWords(times[index])}</b>}
-              </li>
-            ))}
-          </ol>
-          {materials.lines.length > 0 && (
-            <MaterialsFold costPence={materials.costPence}>
-              <MaterialsBlock materials={materials} paid />
-            </MaterialsFold>
-          )}
-          <div className="fj-quote-sum">
-            <i className="fj-quote-sum-who" aria-hidden="true">
-              {(first ?? 'H').slice(0, 1).toUpperCase()}
-            </i>
-            <p className="fj-quote-sum-cap">You earn</p>
-            <p className="fj-quote-sum-pay">{pounds(picks.handyPayPence)}</p>
-            {picks.day && (
-              <p className="fj-quote-sum-time">
-                <b>
-                  {dayOf(picks.day)}
-                  {picks.slot ? `, ${SLOT_WORDS[picks.slot]}` : ''}
-                </b>
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-      <ClaimFoot busy={busy} refused={refused} onClaim={onClaim} />
-    </>
   );
 }

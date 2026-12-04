@@ -39,7 +39,7 @@ import {
   transferBooking,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, inArray } from 'drizzle-orm';
 import { JobNotFoundError } from './matcher';
 
 const { assignments, jobClaims, jobs } = schema;
@@ -114,6 +114,23 @@ export async function liveLead(scope: BusinessScope, jobId: string): Promise<str
       ),
     );
   return lead?.contractorPartyId ?? null;
+}
+
+/** The jobs among these that a handyman holds as lead. */
+export async function liveLeads(scope: BusinessScope, jobIds: readonly string[]): Promise<Set<string>> {
+  if (!jobIds.length) return new Set();
+  const rows = await scope.tx
+    .select({ jobId: assignments.jobId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        inArray(assignments.jobId, [...jobIds]),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  return new Set(rows.map((row) => row.jobId));
 }
 
 export interface AssignLeadOptions {

@@ -58,6 +58,7 @@ import {
   imageVariantStorageKey,
   THUMB_IMAGE_VARIANT,
   SCENE_IMAGE_VARIANT,
+  VIDEO_CLIP_VARIANT,
   VIDEO_POSTER_VARIANT,
   type ImageVariantName,
   type ImageVariants,
@@ -138,6 +139,7 @@ import {
   signDocumentRead,
   type ObjectStore,
   workExampleRead,
+  workPreviewRead,
   workGalleryFiles,
   heroImageFile,
   teamFiles,
@@ -236,6 +238,7 @@ import {
 } from '@handy-os/quoting';
 import {
   dateChangePicker,
+  extraVisitsOfJob,
   holdDateChange,
   confirmDateChange,
   DateChangeFeeChangedError,
@@ -253,7 +256,7 @@ import {
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
-  collectionTripMinutes,
+  diaryMinutes,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
@@ -525,8 +528,9 @@ async function extraWorkOnPage(
   scope: BusinessScope,
   jobId: string,
   choices: QuoteChoices,
+  now: Date,
 ): Promise<QuotePageView['extraWork']> {
-  const offer = await pendingExtraWork(scope, jobId);
+  const offer = await pendingExtraWork(scope, jobId, now);
   return offer
     ? {
         extraWorkId: offer.extraWorkId,
@@ -535,6 +539,8 @@ async function extraWorkOnPage(
         otherWorkChanged: offer.otherWorkChanged,
         lines: linesOnPage(offer.version, await choices.lineAnswersOf(scope, offer.version)),
         totalPence: offer.totalPence,
+        later: offer.later,
+        noDay: offer.noDay,
       }
     : null;
 }
@@ -724,6 +730,8 @@ interface ShowcaseUrls {
   copy: (documentId: string, variants: ImageVariants, name: ImageVariantName) => string | null;
   /** The original behind a gallery file or a team photo, for a file with no web-sized copy. */
   original: (documentId: string, of: 'gallery' | 'team') => string;
+  /** A gallery video's muted preview clip, where this surface moves its thumbnails with one. */
+  preview?: (documentId: string) => string;
 }
 
 /**
@@ -775,7 +783,11 @@ async function showcaseParts(
             // A photo is its own still; a video's one copy is its poster.
             const poster =
               file.media === 'video' ? urls.copy(file.documentId, file.variants, VIDEO_POSTER_VARIANT) : null;
+            const preview =
+              file.variants.some((variant) => variant.name === VIDEO_CLIP_VARIANT) &&
+              urls.preview?.(file.documentId);
             return {
+              ...(preview ? { previewUrl: preview } : {}),
               url:
                 (file.media === 'photo' && urls.copy(file.documentId, file.variants, THUMB_IMAGE_VARIANT)) ||
                 urls.original(file.documentId, 'gallery'),
@@ -806,6 +818,8 @@ async function showcaseOnPage(
       copy: (documentId, variants, name) => variantUrl(apiBase, token, documentId, variants, name),
       original: (documentId, of) =>
         `${apiBase}${(of === 'team' ? QUOTE_PAGE_ROUTES.teamPhoto : QUOTE_PAGE_ROUTES.workExample).replace(':token', token).replace(':documentId', documentId)}`,
+      preview: (documentId) =>
+        `${apiBase}${QUOTE_PAGE_ROUTES.workPreview.replace(':token', token).replace(':documentId', documentId)}`,
     })),
     ...(hero
       ? heroSizes
@@ -1153,6 +1167,7 @@ async function pageBody(
     const invoiceToken = await invoicePdfTokenOfJob(scope, standing.jobId);
     const visit = await visitOnPage(scope, standing.jobId, standing.stage);
     const fees = await invoiceFeePence(scope, standing.jobId);
+    const extraVisits = kept ? await extraVisitsOfJob(scope, standing.jobId) : [];
     const balancePence = extended
       ? Math.max(0, extended.totalPence + fees - balance.paidPence)
       : balance.outstandingPence;
@@ -1180,12 +1195,13 @@ async function pageBody(
       booking: {
         days: kept?.days ?? [],
         slot: kept?.slot ?? null,
+        ...(extraVisits.length ? { extraVisits: extraVisits.map(({ days, slot }) => ({ days, slot })) } : {}),
         paidPence: balance.paidPence,
         balancePence,
         invoiceUrl: invoiceToken ? `${apiBase}${invoicePdfPath(invoiceToken)}` : null,
         balancePayUrl: balancePence === balance.outstandingPence ? visit.balancePayUrl : null,
       },
-      extraWork: await extraWorkOnPage(scope, standing.jobId, choices),
+      extraWork: await extraWorkOnPage(scope, standing.jobId, choices, now),
       visit: visit.visit,
       photos: visit.photos,
       completion: visit.completion,
@@ -1242,9 +1258,8 @@ async function pageBody(
   const held = booking?.status === 'held' && booking.holdExpiresAt > now ? booking : null;
   const firstDay = addDays(ukDay(now), 1);
   const { accepted } = await answersOf(scope, choices, version);
-  const minutes =
-    onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
-    (await collectionTripMinutes(scope, version));
+  const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
+  const minutes = await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines);
   // Nobody holds the job yet (customer picks): its days are every eligible handyman's.
   const diary = !payable
     ? NO_DIARY
@@ -1506,11 +1521,14 @@ async function startCheckout(
     accepted,
     inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
   );
-  const minutes =
-    onSiteMinutes(picked.version.lines.filter((line) => accepted.includes(line.lineKey))) +
-    (await collectionTripMinutes(scope, picked.version)) +
-    (gift?.minutes ?? 0) +
-    (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? [])));
+  const keptLines = picked.version.lines.filter((line) => accepted.includes(line.lineKey));
+  const minutes = await diaryMinutes(
+    scope,
+    onSiteMinutes(keptLines) +
+      (gift?.minutes ?? 0) +
+      (await optionMinutes(scope, picked.version, optionsToAdd(picked.version, request.options ?? []))),
+    keptLines,
+  );
   // The same dates the page offered: kept to the customer's window.
   const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
@@ -1738,6 +1756,9 @@ const ROUTES = {
   ),
   workExample: new RegExp(
     `^${QUOTE_PAGE_ROUTES.workExample.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
+  ),
+  workPreview: new RegExp(
+    `^${QUOTE_PAGE_ROUTES.workPreview.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
   ),
   customerMedia: new RegExp(
     `^${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', '([A-Za-z0-9_-]+)').replace(':documentId', '([0-9a-fA-F-]{36})')}$`,
@@ -2051,14 +2072,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     }
     const { version: picked, accepted, charged } = chosen;
     const window = await windowOf(scope, jobId, now);
+    const keptLines = picked.lines.filter((line) => accepted.includes(line.lineKey));
     const { dates, nextWorkingDay } = insideWindow(
-      await picksDiary(
-        scope,
-        jobId,
-        onSiteMinutes(picked.lines.filter((line) => accepted.includes(line.lineKey))) +
-          (await collectionTripMinutes(scope, picked)),
-        now,
-      ),
+      await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines), now),
       window,
     );
     const reach = priorityPlaces(
@@ -2721,11 +2737,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
-        const minutes =
-          onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
-          (await collectionTripMinutes(scope, version)) +
-          (gift?.minutes ?? 0) +
-          (await optionMinutes(scope, version, adding));
+        const keptLines = version.lines.filter((line) => accepted.includes(line.lineKey));
+        const minutes = await diaryMinutes(
+          scope,
+          onSiteMinutes(keptLines) + (gift?.minutes ?? 0) + (await optionMinutes(scope, version, adding)),
+          keptLines,
+        );
         const { dates, nextWorkingDay } = insideWindow(
           standing.handyman
             ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
@@ -2957,7 +2974,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       await answer(
         deps.db,
         { businessId },
-        { jobId: standing.jobId, byPartyId: standing.customerPartyId, extraWorkId: parsed.data.extraWorkId },
+        {
+          jobId: standing.jobId,
+          byPartyId: standing.customerPartyId,
+          extraWorkId: parsed.data.extraWorkId,
+          ...(decision === 'accept' ? { shownLater: parsed.data.later ?? null } : {}),
+        },
         deps.notices,
       );
     } catch (error) {
@@ -3167,14 +3189,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
   }
 
-  /** A gallery example, or the hero image when no example is named: a redirect to a short-lived signed read. */
-  async function workExample(token: string, documentId: string | null): Promise<Response> {
+  /**
+   * A gallery example (or, asked for, its preview clip), or the hero image when no example is named:
+   * a redirect to a short-lived signed read.
+   */
+  async function workExample(
+    token: string,
+    documentId: string | null,
+    read: typeof workExampleRead = workExampleRead,
+  ): Promise<Response> {
     const store = deps.photos;
     const signed = store
       ? await inBusinessOf(token, async (scope) =>
           (await standingOf(scope, token))
             ? documentId
-              ? workExampleRead(scope, documentId, store)
+              ? read(scope, documentId, store)
               : heroRead(scope, token, store)
             : null,
         )
@@ -3519,6 +3548,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
         name = 'quotes/work-example';
         return await workExample(work[1]!, work[2]!.toLowerCase());
+      }
+      const preview = ROUTES.workPreview.exec(pathname);
+      if (preview) {
+        if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'method_not_allowed' });
+        name = 'quotes/work-preview';
+        return await workExample(preview[1]!, preview[2]!.toLowerCase(), workPreviewRead);
       }
       const mine = ROUTES.customerMedia.exec(pathname);
       if (mine) {

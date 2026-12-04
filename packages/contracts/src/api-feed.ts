@@ -1,16 +1,16 @@
 /**
- * The handyman Feed: `GET /v1/feed` and what a handyman does on a post, and Ben's two desk commands.
+ * The handyman Feed: `GET /v1/feed`, a handyman's claim and drop, and Ben's two desk commands.
  *
- * A post is a finished job (posted by itself when its handyman marks it complete), a tip from Handy,
- * or a job Handy staged and timed on camera. On a job he guesses each part's time on the tape,
- * blind; once every part has his time the post is revealed to him: the real time against the total
- * of his parts, everyone's guesses on each part, the reactions and the comments. A tip has nothing to
- * guess, so it is revealed from the start. Nothing here scores him: there are no points.
+ * A post is a job (posted by itself once it is quoted), or a tip or staged job from Handy. A
+ * handyman's screen shows only a job a payment has just booked to him and a job up for grabs
+ * (`picks.action`, ./api-picks): nothing is priced or timed on it. A post's times, reactions and
+ * comments are kept and still read, and no route adds to them.
  *
  * What reaches the screen about a job is its title, its parts (the quote's lines as sold), its
- * postcode district and, for the desk and a handyman who holds the job or may take it, the customer's
- * photos and videos. Never the street, the customer's name, a price, or words the customer wrote
- * beyond the title and lines. About a handyman: his first name and his photo, when the business has one.
+ * postcode district and, for the desk and a handyman who holds the job or may claim it, the
+ * customer's photos and videos. Never the street, the customer's name, a price, or words the customer
+ * wrote beyond the title and lines. About a handyman: his first name and his photo, when the business
+ * has one.
  *
  * Customer picks adds `picks` to a job's post and the claim and drop routes (./api-picks).
  *
@@ -33,7 +33,7 @@ const at = z.iso.datetime();
 const count = z.number().int().nonnegative();
 const minutes = z.number().int().positive();
 
-/** A time on the tape, as a guess or as Handy's own timing of a staged job. */
+/** A time on the tape, as a stored guess or as Handy's own timing of a staged job. */
 export const FeedMinutes = z
   .number()
   .int()
@@ -65,20 +65,20 @@ export const FeedMedia = z.object({
 /** One guess on a part, or on the whole post, as the reveal shows it. */
 export const FeedGuessView = FeedPerson.extend({ minutes });
 
-/** One part to guess: a line of the job as it was sold, or the whole of a single-part post. */
+/** One part of a post: a line of the job as it was sold, or the whole of a single-part post. */
 export const FeedPartView = z.object({
   /**
-   * Its place in the post as posted, which a guess names. The one of an either-or pair the customer
+   * Its place in the post as posted, which a stored guess names. The one of an either-or pair the customer
    * passed over is not sent, so the numbers may skip: it is not the part's place in `parts`.
    */
   part: count,
   title: z.string(),
   /**
    * Set on an either-or option until the customer keeps one of the pair: the `part` it would
-   * replace. He times it too, and no total adds it.
+   * replace. No total adds it.
    */
   insteadOf: count.optional(),
-  /** His own time for this part, once set. Locked. */
+  /** His own stored time for this part. */
   yourMinutes: minutes.nullable(),
   /** Everyone's times for this part, his included. Empty until the post is revealed to him. */
   guesses: z.array(FeedGuessView),
@@ -127,28 +127,28 @@ export const FeedPostView = z.object({
   postedAt: at,
   /** Empty when the pictures are a customer's and the job is not his, nor his to take. */
   media: z.array(FeedMedia),
-  /** The parts to guess, in the quote's order. Empty on a tip. */
+  /** The job's parts, in the quote's order. Empty on a tip. */
   parts: z.array(FeedPartView),
-  /** How many handymen have set a time for every part: the "timed" count shown before he guesses. */
+  /** How many handymen have a time stored for every part. */
   timedBy: count,
-  /** He did this job himself: he cannot guess it, and it is revealed to him. */
+  /** He did this job himself: it is revealed to him. */
   yours: z.boolean(),
-  /** He has set a time for every part (always true on a tip, and on his own job). */
+  /** He has a time stored for every part (always true on a tip, and on his own job). */
   guessed: z.boolean(),
   /** The real time, the guesses, reactions and comments are shown to him. */
   revealed: z.boolean(),
   /** The real time, arrived to complete (or Handy's timing). Null until revealed, and on a tip. */
   actualMinutes: minutes.nullable(),
-  /** The total of his parts, compared with the real time. Null until he has guessed every part. */
+  /** The total of his stored times. Null until he has one for every part. */
   yourTotalMinutes: minutes.nullable(),
   /** Everyone's total, for those who timed every part, his included. Empty until revealed. */
   totals: z.array(FeedGuessView),
   /** Null until revealed. */
   reactions: z.object({ counts: FeedReactionCounts, yours: z.enum(FEED_REACTIONS).nullable() }).nullable(),
   commentCount: count,
-  /** The newest comment, once revealed: the teaser under the media. */
+  /** The newest comment, once revealed. */
   latestComment: FeedCommentView.nullable(),
-  /** Customer picks: what he can do with the job (time it or claim it). */
+  /** Customer picks: what he can do with the job (claim it, or hand it back). */
   picks: FeedPicksView.nullable().optional(),
   /** He said "Not for me" to this job, and why if he said: it is off his Feed. Null when he has not. */
   passed: z
@@ -170,16 +170,12 @@ export const FeedView = z.object({
 });
 export type FeedView = z.infer<typeof FeedView>;
 
-export const FeedGuessRequest = z.strictObject({ part: count, minutes: FeedMinutes });
 /** "Not for me" (`passed` true, with or without a reason), a reason after it, or Undo (`passed` false). */
 export const FeedPassRequest = z.strictObject({
   passed: z.boolean(),
   reason: z.enum(FEED_PASS_REASONS).nullable().default(null),
 });
 export type FeedPassRequest = z.infer<typeof FeedPassRequest>;
-export const FeedReactRequest = z.strictObject({ kind: z.enum(FEED_REACTIONS).nullable() });
-export const FeedCommentRequest = z.strictObject({ body: z.string().trim().min(1).max(500) });
-export const FeedCommentsView = z.object({ comments: z.array(FeedCommentView) });
 
 /**
  * Ben posts for Handy. Media are photos or videos uploaded first through `deskWorkExample` (the
@@ -203,31 +199,15 @@ export const DeskFeedPostRequest = z.discriminatedUnion('kind', [
 export type DeskFeedPostRequest = z.infer<typeof DeskFeedPostRequest>;
 
 export const FEED_ROUTES = {
-  /** The Feed, newest first, a page at a time: `?before=<next>&limit=<1..20>`. */
+  /**
+   * The Feed, newest first, a page at a time: `?before=<next>&limit=<1..20>`. A job just booked to the
+   * reading handyman leads his first page, over and above the limit.
+   */
   feed: {
     path: '/v1/feed',
     anyOf: ['feed.take_part', 'feed.manage'],
     query: ['before', 'limit'],
     response: FeedView,
-  },
-  /**
-   * Set his time for one part. On a job he is still quoting or claiming he may change it until he
-   * sends; otherwise it is locked once set: the same time again is accepted, another is a 409.
-   */
-  feedGuess: {
-    path: '/v1/feed/:postId/guess',
-    method: 'POST',
-    anyOf: ['feed.take_part'],
-    body: FeedGuessRequest,
-    response: FeedPostView,
-  },
-  /** Set, change or (with null) take back his one reaction. Only once the post is revealed to him. */
-  feedReact: {
-    path: '/v1/feed/:postId/reaction',
-    method: 'POST',
-    anyOf: ['feed.take_part'],
-    body: FeedReactRequest,
-    response: FeedPostView,
   },
   /** "Not for me" on a job's post, a reason after it, or Undo. The job leaves his Feed and its count. */
   feedPass: {
@@ -236,20 +216,6 @@ export const FEED_ROUTES = {
     anyOf: ['feed.take_part'],
     body: FeedPassRequest,
     response: FeedPostView,
-  },
-  /** The post's comments, oldest first. Only once the post is revealed to him. */
-  feedComments: {
-    path: '/v1/feed/:postId/comments',
-    anyOf: ['feed.take_part', 'feed.manage'],
-    response: FeedCommentsView,
-  },
-  /** Add a comment. Only once the post is revealed to him. */
-  feedComment: {
-    path: '/v1/feed/:postId/comments',
-    method: 'POST',
-    anyOf: ['feed.take_part', 'feed.manage'],
-    body: FeedCommentRequest,
-    response: FeedCommentsView,
   },
   /** Ben takes a post down: it leaves every handyman's Feed. */
   deskFeedTakeDown: {

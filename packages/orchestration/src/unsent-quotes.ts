@@ -10,6 +10,7 @@
  *   watchUnsentQuotes    raises one `quote_not_sent` card for each such draft, and closes a card whose
  *                        quote has since been sent, closed or replaced
  *   readUnsentQuote      where a card's quote stands now (`UNSENT_QUOTE_STATES`)
+ *   readUnsentQuotes     the same for a screen's cards at once, locking nothing
  *   approveUnsentQuote   Ben's Send, up to the approved version; the caller delivers its link
  *   noteUndeliverable    the card then offers only Close: the gate answers a refused key from record
  *   closeUnsentQuote     Ben's Close: the quote is declined and nothing is sent
@@ -24,24 +25,40 @@ import {
 } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { hasPendingQuoteInput, openException, raiseException, resolveException } from '@handy-os/desk';
-import { addressesOfParty, can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import {
+  hasPendingQuoteInput,
+  listOpenExceptions,
+  openException,
+  pendingQuoteInputs,
+  raiseException,
+  resolveException,
+  type OpenException,
+} from '@handy-os/desk';
+import {
+  addressesOfParties,
+  addressesOfParty,
+  can,
+  loadPrincipal,
+  PermissionDeniedError,
+} from '@handy-os/identity';
 import {
   approveOrEditQuote,
   awaitsRelease,
   declineUnsentQuote,
   instantPriceOf,
   loadQuoteVersion,
+  loadQuoteVersions,
   overrideInstantPrice,
   passUnheldPrice,
   quoteLinkWasSent,
+  quoteLinksWereSent,
   sendHandyPrice,
   StaleQuoteVersionError,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { eligibleForJob } from '@handy-os/scheduling';
-import { and, asc, eq, isNull, lte } from 'drizzle-orm';
-import { liveLead } from './assignments';
+import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { liveLead, liveLeads } from './assignments';
 import { openSentJob } from './picks';
 
 const { exceptions, jobs, quotes, quoteVersions } = schema;
@@ -59,9 +76,52 @@ export interface UnsentQuoteStanding {
   state: UnsentQuoteState;
 }
 
+/** Whether a version is one Ben may still have to send: not replaced, closed, or held for its check. */
+const maySend = (version: QuoteVersionView) =>
+  (version.status === 'draft' || version.status === 'approved') && !awaitsRelease(version);
+
+const jobFacts = {
+  id: jobs.id,
+  stage: jobs.stage,
+  closedAt: jobs.closedAt,
+  scopeVersion: jobs.scopeVersion,
+  customerPartyId: jobs.customerPartyId,
+};
+
+/** What a version's state turns on beyond its own rows, asked only as far as it takes to place it. */
+interface Questions {
+  workPending(): Promise<boolean>;
+  undeliverable(): Promise<boolean>;
+  reachable(): Promise<boolean>;
+  led(): Promise<boolean>;
+}
+
+async function stateOf(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  job: { stage: string; closedAt: Date | null; scopeVersion: number },
+  ask: Questions,
+  now: Date,
+): Promise<UnsentQuoteState> {
+  if (job.closedAt || ENDED.includes(job.stage)) return 'job_ended';
+  if (version.clarification != null) return 'sent_back';
+  if (job.scopeVersion !== version.scopeVersion || (await ask.workPending())) return 'work_changed';
+  if (await ask.undeliverable()) return 'undeliverable';
+  // Found before any send: the refusal would be final for this version.
+  if (!(await ask.reachable())) return 'no_address';
+  // Her page would offer a booking that nobody can take: the price writer holds a new price on the
+  // same check. A job a handyman holds has its handyman.
+  if (!(await ask.led()) && !(await eligibleForJob(scope, version.jobId, now)).length) return 'nobody_fits';
+  return version.status === 'approved' ? 'not_gone' : 'ready';
+}
+
+const undeliverable = (card: OpenException | null | undefined) =>
+  card?.kind === 'held' && !!card.context.unsentQuote?.undeliverable;
+
 /**
  * Where a version stands. Null once it has been sent, closed or replaced, while it is held for its
- * check, or when there is none.
+ * check, or when there is none. It locks the job and its customer (`hasPendingQuoteInput`), for the
+ * callers that write on the answer; a screen reads `readUnsentQuotes`.
  */
 export async function readUnsentQuote(
   scope: BusinessScope,
@@ -69,39 +129,68 @@ export async function readUnsentQuote(
   now: Date,
 ): Promise<UnsentQuoteStanding | null> {
   const version = await loadQuoteVersion(scope, versionId);
-  if (!version || (version.status !== 'draft' && version.status !== 'approved') || awaitsRelease(version))
-    return null;
+  if (!version || !maySend(version)) return null;
   if (version.status === 'approved' && (await quoteLinkWasSent(scope, version.id))) return null;
   const [job] = await scope.tx
-    .select({
-      stage: jobs.stage,
-      closedAt: jobs.closedAt,
-      scopeVersion: jobs.scopeVersion,
-      customerPartyId: jobs.customerPartyId,
-    })
+    .select(jobFacts)
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   if (!job) return null;
-  const state = async (): Promise<UnsentQuoteState> => {
-    if (job.closedAt || ENDED.includes(job.stage)) return 'job_ended';
-    if (version.clarification != null) return 'sent_back';
-    if (
-      job.scopeVersion !== version.scopeVersion ||
-      (await hasPendingQuoteInput(scope, version.jobId, version.id))
-    )
-      return 'work_changed';
-    const card = await openException(scope, exceptionKey.quoteNotSent(version.id));
-    if (card?.kind === 'held' && card.context.unsentQuote?.undeliverable) return 'undeliverable';
-    // Found before any send: the refusal would be final for this version.
-    const addresses = await addressesOfParty(scope, job.customerPartyId);
-    if (!addresses.some(({ kind }) => kind === 'phone_e164' || kind === 'email')) return 'no_address';
-    // Her page would offer a booking that nobody can take: the price writer holds a new price on the
-    // same check. A job a handyman holds has its handyman.
-    if (!(await liveLead(scope, version.jobId)) && !(await eligibleForJob(scope, version.jobId, now)).length)
-      return 'nobody_fits';
-    return version.status === 'approved' ? 'not_gone' : 'ready';
+  const ask: Questions = {
+    workPending: () => hasPendingQuoteInput(scope, version.jobId, version.id),
+    undeliverable: async () =>
+      undeliverable(await openException(scope, exceptionKey.quoteNotSent(version.id))),
+    reachable: async () => (await addressesOfParty(scope, job.customerPartyId)).length > 0,
+    led: async () => !!(await liveLead(scope, version.jobId)),
   };
-  return { version, state: await state() };
+  return { version, state: await stateOf(scope, version, job, ask, now) };
+}
+
+/**
+ * `readUnsentQuote` for every version on a screen, by version id: absent where that answers null.
+ * It locks nothing, and apart from asking who could take a job nobody holds, its queries do not
+ * grow with the number of versions.
+ */
+export async function readUnsentQuotes(
+  scope: BusinessScope,
+  versionIds: readonly string[],
+  now: Date,
+): Promise<Map<string, UnsentQuoteStanding>> {
+  const out = new Map<string, UnsentQuoteStanding>();
+  const loaded = [...(await loadQuoteVersions(scope, versionIds)).values()].filter(maySend);
+  const sent = await quoteLinksWereSent(
+    scope,
+    loaded.filter((version) => version.status === 'approved').map((version) => version.id),
+  );
+  const versions = loaded.filter((version) => !sent.has(version.id));
+  if (!versions.length) return out;
+  const jobIds = versions.map((version) => version.jobId);
+  const jobRows = await scope.tx
+    .select(jobFacts)
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)));
+  const pending = await pendingQuoteInputs(
+    scope,
+    versions.map((version) => ({ jobId: version.jobId, versionId: version.id })),
+  );
+  const cards = new Map((await listOpenExceptions(scope)).map((card) => [card.key, card]));
+  const addresses = await addressesOfParties(
+    scope,
+    jobRows.map((job) => job.customerPartyId),
+  );
+  const led = await liveLeads(scope, jobIds);
+  for (const version of versions) {
+    const job = jobRows.find((row) => row.id === version.jobId);
+    if (!job) continue;
+    const ask: Questions = {
+      workPending: async () => pending.has(version.id),
+      undeliverable: async () => undeliverable(cards.get(exceptionKey.quoteNotSent(version.id))),
+      reachable: async () => addresses.has(job.customerPartyId),
+      led: async () => led.has(version.jobId),
+    };
+    out.set(version.id, { version, state: await stateOf(scope, version, job, ask, now) });
+  }
+  return out;
 }
 
 /**

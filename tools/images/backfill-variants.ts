@@ -1,14 +1,14 @@
 /**
- * Make the web-sized copies (`IMAGE_VARIANTS` in @handy-os/contracts) of the photos one business
- * confirmed before copies were made on confirm: its work examples (the gallery's and the hero among
- * them), its handymen's quote-page photos and scenes, and its team's photos. Until it runs, the quote
- * page shows those photos' originals, as it did.
+ * Make the web-sized copies (`IMAGE_VARIANTS` and `VIDEO_CLIP` in @handy-os/contracts) that one
+ * business's confirmed files lack: of its work examples (the gallery's and the hero among them), a
+ * gallery video's poster and preview clip among those, of its handymen's quote-page photos and
+ * scenes, and of its team's photos. Until it runs, the quote page shows the originals, as it did.
  *
  *   DATABASE_URL=... FILE_STORE_ENDPOINT=... (the file store's four variables) \
  *     pnpm exec tsx tools/images/backfill-variants.ts --business <uuid>
  *
- * Safe to run again: a photo that has its copies is skipped. Prints what it made and what it could
- * not (a file the encoder cannot read keeps showing its original).
+ * Safe to run again: a file that has its copies is skipped. Prints what it made and what it could
+ * not (a file the encoder cannot read keeps showing its original). Videos need ffmpeg.
  */
 import { pathToFileURL } from 'node:url';
 import { isUuid, systemActor } from '@handy-os/contracts';

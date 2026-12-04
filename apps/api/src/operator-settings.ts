@@ -301,7 +301,7 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   availability(
     'scheduling.collection_minutes',
     'integer',
-    'minutes a job books on top when its price includes a materials collection trip (30)',
+    'minutes a job with parts we supply books on top for a materials trip (30)',
   ),
 ];
 

@@ -120,13 +120,7 @@ import {
   pricedLinesOfQuote,
   type PaymentTerms,
 } from '@handy-os/money';
-import {
-  dayCapacity,
-  dayFits,
-  eligibleForJob,
-  SLOT_CAPACITY_MIN,
-  collectionTripMinutes,
-} from '@handy-os/scheduling';
+import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN, diaryMinutes } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
@@ -421,6 +415,14 @@ const materialRefOf = (m: PricedMaterial): string =>
         ? `allowance:${m.name}`
         : `receipt:${m.name}`;
 
+/**
+ * Whether a line keeps diary time for a materials trip (`quote_lines.requires_material_collection`):
+ * it has a part we supply. A part the customer supplies needs none, nor does one already bought (a
+ * receipt). The mark is the diary's alone and never an input to a price.
+ */
+const suppliesParts = (materials: readonly PricedMaterial[]): boolean =>
+  materials.some((material) => !material.customerSupplies && !material.receiptDocumentId);
+
 const diffableOf = (
   line: Pick<
     QuoteLineView,
@@ -555,7 +557,7 @@ async function writeQuoteFlexDays(
           scope,
           input.days,
           input.pricedFor,
-          input.minutes + (await collectionTripMinutes(scope, version)),
+          await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
           now,
         );
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
@@ -913,7 +915,37 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       )
     : null;
   const pricedFor = v.pricedFor !== undefined ? v.pricedFor : (base?.pricedFor ?? null);
-  const alternatives = v.alternatives ?? [];
+  const answeredOf = (lineKey: string) =>
+    (v.preservedLines ?? base?.lines)?.find(
+      (line) => line.lineKey === lineKey && (line.status === 'accepted' || line.status === 'declined'),
+    );
+  // An answered line keeps its mark. So does every line of extra work found on site, and the line he
+  // adds takes none: its time is what the handyman sets.
+  const marked = <L extends LineToWrite>(line: L): L => {
+    const kept =
+      answeredOf(line.facts.lineKey) ??
+      (v.pricing.extraWork === true
+        ? (base?.lines.find((old) => old.lineKey === line.facts.lineKey) ?? {
+            requiresMaterialCollection: false,
+          })
+        : null);
+    const requiresMaterialCollection = kept
+      ? kept.requiresMaterialCollection
+      : suppliesParts(line.priced.materials);
+    return { ...line, priced: { ...line.priced, requiresMaterialCollection } };
+  };
+  const lines = v.lines.map(marked);
+  const alternatives = (v.alternatives ?? []).map(marked);
+  const tripLines = [
+    ...lines.map(({ priced, facts }) => ({
+      requiresMaterialCollection: priced.requiresMaterialCollection,
+      status: answeredOf(facts.lineKey)?.status ?? 'proposed',
+    })),
+    ...alternatives.map(({ priced }) => ({
+      requiresMaterialCollection: priced.requiresMaterialCollection,
+      status: 'proposed',
+    })),
+  ];
   const pairOf = (lineKey: string) =>
     alternatives.find((option) => option.insteadOf === lineKey)?.eitherOr ?? null;
   const minutesOf = ({ facts }: LineToWrite, eitherOr: string | null) => ({
@@ -933,15 +965,18 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     alternatives.map((option) => ({ ...minutesOf(option, option.eitherOr), status: 'proposed' as const })),
   );
   const reassigned = base && pricedFor !== base.pricedFor;
-  const trip = await collectionTripMinutes(scope, v);
+  const visitMinutes = await diaryMinutes(scope, minutes, tripLines);
   const changedDuration =
     base &&
-    minutes + trip !==
-      longestPickMinutes(
-        base.lines.filter((line) => line.status !== 'declined'),
-        base.alternatives,
-      ) +
-        (await collectionTripMinutes(scope, base));
+    visitMinutes !==
+      (await diaryMinutes(
+        scope,
+        longestPickMinutes(
+          base.lines.filter((line) => line.status !== 'declined'),
+          base.alternatives,
+        ),
+        [...base.lines, ...base.alternatives],
+      ));
   const inherited = flexDaysOf(base?.flexOptions);
   const flexDays =
     v.flexDays !== undefined
@@ -949,7 +984,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       : reassigned
         ? {}
         : changedDuration && inherited
-          ? await fittingFlexDays(scope, inherited, pricedFor, minutes + trip, v.at ?? new Date())
+          ? await fittingFlexDays(scope, inherited, pricedFor, visitMinutes, v.at ?? new Date())
           : inherited;
   if (
     base?.flexOptions &&
@@ -1150,7 +1185,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
   }
 
   // Each option sits straight after the line it would replace, so it takes that place if picked.
-  const rows = v.lines.flatMap((line) => {
+  const rows = lines.flatMap((line) => {
     const option = alternatives.find((other) => other.insteadOf === line.facts.lineKey);
     return [
       { ...line, eitherOr: option?.eitherOr ?? null, spare: false },
@@ -1158,9 +1193,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
     ];
   });
   for (const [position, { priced, facts, eitherOr, spare }] of rows.entries()) {
-    const preserved = (v.preservedLines ?? base?.lines)?.find(
-      (line) => line.lineKey === facts.lineKey && (line.status === 'accepted' || line.status === 'declined'),
-    );
+    const preserved = answeredOf(facts.lineKey);
     const lineId = randomUUID();
     await tx.insert(quoteLines).values({
       id: lineId,
@@ -2869,7 +2902,6 @@ const baseLinesOf = (version: QuoteVersionView): BaseLine[] =>
     notIncluded: l.notIncluded as string[],
     scopeSteps: Array.isArray(l.scopeSteps) ? (l.scopeSteps as string[]) : [],
     unresolved: l.unresolved,
-    requiresMaterialCollection: l.requiresMaterialCollection,
     aiLabourPence: l.aiLabourPence,
     labourPence: l.labourPence,
     materials: l.materials,
@@ -5603,7 +5635,10 @@ export async function reissueQuote(
             scope,
             flexDaysOf(base.flexOptions) ?? {},
             base.pricedFor,
-            longestPickMinutes(work, base.alternatives) + (await collectionTripMinutes(scope, base)),
+            await diaryMinutes(scope, longestPickMinutes(work, base.alternatives), [
+              ...work,
+              ...base.alternatives,
+            ]),
             now,
           ),
           flexDiscountBasisOf(base.flexOptions),

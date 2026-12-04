@@ -575,9 +575,9 @@ export function ExpressPage({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="cq-tw">
-        <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
-          <StickyHeader business={view.business} skin={shown.skin ?? null} outline />
+      <div className="cq-tw ex-ground">
+        <div className="ex ex-arrive min-h-screen bg-slate-50 font-sans relative text-slate-900">
+          <StickyHeader business={view.business} skin={shown.skin ?? null} express />
           <ValueHero view={shown}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
           <div className="relative z-30 -mt-20 mb-4 px-4">
             <div className="w-full max-w-lg mx-auto">
@@ -585,8 +585,9 @@ export function ExpressPage({
                 lockedUntil={rangeOnly ? null : view.priceLockedUntil}
                 totalPence={quote.totalPence}
                 calm={!firstVisit}
+                corner="var(--ex-corner)"
               >
-                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
+                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
                     <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
                     {!rangeOnly && (
@@ -839,6 +840,7 @@ export function ExpressPage({
             businessName={view.business.name}
             trust={view.trust}
             imageUrl={view.skin?.scenes?.guarantee}
+            express
           />
           <SocialProof view={view} />
           <Compare />

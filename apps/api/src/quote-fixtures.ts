@@ -159,8 +159,8 @@ export async function seedQuoteFixture(
       doorOption?: boolean | { category?: 'carpentry'; minutes?: number };
       /** The back door alone, without the tap and the shelves. */
       doorOnly?: boolean;
-      /** The job needs materials fetched: priced with a collection trip where the factors charge one. */
-      collection?: boolean;
+      /** The tap line alone, the one with a part we supply. */
+      tapOnly?: boolean;
     };
   },
 ): Promise<QuoteFixture> {
@@ -224,7 +224,10 @@ export async function seedQuoteFixture(
           jobId,
           pricedForPartyId: options.handyman,
           lines: [
-            ...CHOICE_LINES.slice(options.choice.doorOnly ? 2 : 0).map((line) =>
+            ...CHOICE_LINES.slice(
+              options.choice.doorOnly ? 2 : 0,
+              options.choice.tapOnly ? 1 : undefined,
+            ).map((line) =>
               line.lineKey !== 'line_1'
                 ? line
                 : {
@@ -243,7 +246,6 @@ export async function seedQuoteFixture(
               : []),
           ],
           openQuestions: [],
-          ...(options.choice.collection ? { pricingContext: { materialCollection: true } } : {}),
           explanation: options.choice.explanation,
           flexDays: {},
           attemptKey: `fixtures:${jobId}`,

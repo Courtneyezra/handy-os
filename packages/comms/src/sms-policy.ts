@@ -8,6 +8,7 @@ import {
   PROPOSED_TEMPLATES,
   QUOTE_READY_SMS_BODY,
   VIDEO_REQUEST_JOB_TEMPLATE,
+  VISIT_RUNNING_LATE_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   inboundHoldingBody,
@@ -80,9 +81,29 @@ export const APPROVED_SMS_TEMPLATES = {
   finished: fixedSms('system.notification', /^.+ has finished the work\.$/),
   extra_work_link: fixedSms(
     'system.notification',
-    /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\. Accept or decline it here: https?:\/\/\S+$/,
+    /^.+ has found extra work: .+, £[\d,.]+(?:, and the other work has been updated)?; new job total £[\d,.]+\. It waits for you to accept it before he starts\.(?: It does not fit the visit already booked, so only the extra work would be done on [^\n]+\.| There is no free day for it in the next four weeks yet\.)? Accept or decline it here: https?:\/\/\S+$/,
   ),
-  extra_work_approved: fixedSms('system.notification', /^.+ will do the extra work \(.+\)\.$/),
+  extra_work_approved: fixedSms(
+    'system.notification',
+    /^.+ will do the extra work \(.+\)(?: on a later visit, [^\n]+\. The visit already booked stays as it is)?\.$/,
+  ),
+  extra_visit_reminder: fixedSms(
+    'system.notification',
+    /^.+ will be back tomorrow, [^\n]+, to do the extra work you accepted\.$/,
+  ),
+  running_late: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[VISIT_RUNNING_LATE_TEMPLATE]!.body, body),
+  },
+  /** The two things a late handyman's customer is texted when the visit no longer fits his day. */
+  running_late_move: fixedSms(
+    'system.notification',
+    /^.+ is running about .+ late today and your visit no longer fits the rest of the day\. Please choose another day here: https?:\/\/\S+\n\nYour price and your deposit stay the same, and there is no fee\. Your booking stays as it is until you choose\.$/,
+  ),
+  running_late_no_day: fixedSms(
+    'system.notification',
+    /^.+ is running about .+ late today and may not be able to fit your visit in\. Handy will be in touch about it\.$/,
+  ),
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
    * them. The gate also asks a reason to text (a refused number, or one that has texted us).
@@ -94,7 +115,6 @@ export const APPROVED_SMS_TEMPLATES = {
         renderedFrom(words, body),
       ),
   },
-  booking_changed: fixedSms('system.notification', /^Your booking with .+ is now .+\.$/),
   extra_work_declined: fixedSms(
     'system.notification',
     /^The extra work was not added\. Your booking with .+ still stands\.$/,

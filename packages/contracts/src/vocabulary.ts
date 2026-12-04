@@ -685,12 +685,25 @@ export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 export const BOOKING_MOVE_KINDS = ['handyman', 'day'] as const;
 export type BookingMoveKind = (typeof BOOKING_MOVE_KINDS)[number];
 
-/** Why the desk is moving it: the business chose to, or the handyman gave notice that he cannot do it. */
-export const BOOKING_MOVE_REASONS = ['desk', 'handyman_notice'] as const;
+/**
+ * Why it is being moved: the business chose to, the handyman gave notice that he cannot do it, or he
+ * is running too late to fit it into his day.
+ */
+export const DESK_MOVE_REASONS = ['desk', 'handyman_notice'] as const;
+export type DeskMoveReason = (typeof DESK_MOVE_REASONS)[number];
+/** `running_late` is the system's alone: it lets a visit be moved after its start has passed. */
+export const BOOKING_MOVE_REASONS = [...DESK_MOVE_REASONS, 'running_late'] as const;
 export type BookingMoveReason = (typeof BOOKING_MOVE_REASONS)[number];
 
-/** How an open move ended: the new handyman has the place, or the customer chose the new day. */
-export const BOOKING_MOVE_OUTCOMES = ['handyman_changed', 'day_changed'] as const;
+/** How late a handyman can say he is running: 15, 30 or 60 minutes, or one of the longer waits. */
+export const RUNNING_LATE_MINUTES = [15, 30, 60, 90, 120, 180, 240] as const;
+export type RunningLateMinutes = (typeof RUNNING_LATE_MINUTES)[number];
+
+/**
+ * How an open move ended: the new handyman has the place, the customer chose the new day, or a
+ * handyman who was running late got there after all.
+ */
+export const BOOKING_MOVE_OUTCOMES = ['handyman_changed', 'day_changed', 'visit_kept'] as const;
 export type BookingMoveOutcome = (typeof BOOKING_MOVE_OUTCOMES)[number];
 
 /**

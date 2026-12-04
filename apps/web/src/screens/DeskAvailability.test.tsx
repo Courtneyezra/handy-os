@@ -397,6 +397,8 @@ describe('his own working days', () => {
               bookingDay: '2026-10-08',
               bookingDays: ['2026-10-08'],
               bookingSlot: 'am',
+              // The accepted plan: extra work that does not fit gets a later day of its own.
+              extraVisits: [{ days: ['2026-10-14'], slot: 'pm' }],
             }),
           ],
         }),
@@ -437,9 +439,13 @@ describe('his own working days', () => {
     const bookedDay = within(calendar).getByRole('link', { name: /^Thu 8 Oct, .*1 job booked$/ });
     expect(bookedDay).toHaveClass('t-booked', 'b-free');
     expect(bookedDay).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
-    const job = within(screen.getByRole('list', { name: 'Jobs booked' })).getByRole('link');
+    const [job, later] = within(screen.getByRole('list', { name: 'Jobs booked' })).getAllByRole('link');
     expect(job).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
     expect(job).toHaveTextContent('Fit a worktopThu 8 Oct · morning');
+    expect(later).toHaveTextContent('Fit a worktopWed 14 Oct · afternoon');
+    expect(within(calendar).getByRole('link', { name: /^Wed 14 Oct, .*1 job booked$/ })).toHaveClass(
+      'b-booked',
+    );
   });
 
   it('is reached from Me, not from his top bar, on his own screen', async () => {

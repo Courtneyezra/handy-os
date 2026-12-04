@@ -832,7 +832,7 @@ describe('the quote behind a link', () => {
     );
   });
 
-  it('gives a gallery video its poster at the page’s cacheable image address', async () => {
+  it('gives a gallery video its poster at the page’s cacheable image address, and its preview clip', async () => {
     const photos = memoryObjectStore({ durability: 'stored' });
     routes = createQuotePageRoutes({
       db: t.db,
@@ -874,6 +874,7 @@ describe('the quote behind a link', () => {
         caption: 'Laying a new floor',
         real: true,
         posterUrl: expect.stringMatching(new RegExp(`^${base}/images/${reelId}/[a-f0-9]{64}\\.webp$`)),
+        previewUrl: `${base}/work/${reelId}/preview`,
       },
       { url: `${base}/work/${darkId}`, media: 'video', caption: 'Plastering a ceiling', real: true },
     ]);
@@ -884,6 +885,11 @@ describe('the quote behind a link', () => {
     expect(Buffer.from(new Uint8Array(await poster.arrayBuffer()).subarray(8, 12)).toString('latin1')).toBe(
       'WEBP',
     );
+    // The preview is a signed read of the clip's own copy; a video with none is not served one.
+    const preview = await routes(new Request(view.workGallery![0]!.previewUrl!));
+    expect(preview.status).toBe(302);
+    expect(preview.headers.get('location')).toContain(`${API}/object-reads/`);
+    expect((await routes(new Request(`${base}/work/${darkId}/preview`))).status).toBe(404);
   });
 
   it('shows the business’s team on the price card in its order, hidden while empty, and never across businesses', async () => {
@@ -1472,7 +1478,8 @@ describe('book and pay in one step', () => {
       status: 'held',
       slot: 'am',
       days: [WED],
-      minutes: 180,
+      // Three hours of work, and 30 minutes for a trip for the tap's cartridge.
+      minutes: 210,
       // The customer did it, through their link.
       held_by: `party:${seeded.first.parties.customer}`,
     });
@@ -3546,7 +3553,8 @@ describe('the welcome gift', () => {
     // The customer pays the quote's deposit: the gift adds nothing to it.
     expect(started.amountPence).toBe(6_900);
     expect(await one(`select minutes from bookings where job_id = $1`, [jobId])).toEqual({
-      minutes: 180 + 45,
+      // The work's 180, the gift's 45 and the materials trip, which stops at the half day.
+      minutes: 240,
     });
     expect(
       await one(`select welcome_gift->>'skuId' as sku from checkouts where job_id = $1`, [jobId]),
@@ -3917,26 +3925,31 @@ describe('a handyman whose diary is only typed days', () => {
   });
 });
 
-// Keeping room in each day: a trip to collect materials has time in the diary, and costs no more.
-describe('a quote whose price includes a collection trip', () => {
-  const door = async (collection: boolean) => {
+// Intent (ruled 3 Dec 2026): every job with parts we supply, such as a tap, keeps 30 minutes in the
+// diary for a materials trip, at the same price.
+describe('a quote with parts we supply', () => {
+  /** The tap, whose cartridge we supply: alone, or beside shelves and a door that need no part of ours. */
+  const job = async (tapMinutes: number, tapOnly = true) => {
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
-    return seedQuoteFixture(t.db, seeded.first, {
+    const fixture = await seedQuoteFixture(t.db, seeded.first, {
       handyman,
-      choice: { explanation: 'The sticking back door.', doorOnly: true, collection, now: NOW },
+      tapMinutes,
+      choice: { explanation: 'The dripping tap.', tapOnly, now: NOW },
     });
+    return { handyman, ...fixture };
   };
-  const collectionMinutes = (minutes: number) =>
-    withBusiness(t.db, seeded.first, (scope) =>
-      setAvailabilitySetting(scope, 'scheduling.collection_minutes', minutes, systemActor('test')),
-    );
-  const bookedMinutes = async (fixture: QuoteFixture) => {
+  const booked = async (fixture: QuoteFixture, declined?: string[]) => {
     // Past Priority's 48 hours, so an ordinary booking.
-    const started = await checkout(fixture.token, { ...DEPOSIT, day: '2026-10-12' });
-    const [row] = await t.admin<{ minutes: number }>(`select minutes from bookings where job_id = $1`, [
-      fixture.jobId,
-    ]);
-    return { minutes: row!.minutes, started };
+    const started = await checkout(fixture.token, {
+      ...DEPOSIT,
+      day: '2026-10-12',
+      ...(declined ? { declined } : {}),
+    });
+    const [row] = await t.admin<{ minutes: number; slot: string }>(
+      `select minutes, slot from bookings where job_id = $1`,
+      [fixture.jobId],
+    );
+    return { ...row!, started };
   };
   const chargesATrip = () =>
     withBusiness(t.db, seeded.first, (scope) =>
@@ -3956,27 +3969,96 @@ describe('a quote whose price includes a collection trip', () => {
       ),
     );
 
-  it('books 30 minutes more than the work, at the price it was quoted', async () => {
+  it('books a two-hour tap job for two and a half hours, at the same price with the collection fee on', async () => {
+    const plain = (await page((await job(120)).token, 'open')).quote!;
     await chargesATrip();
-    const fixture = await door(true);
-    await collectionMinutes(0);
-    const without = (await page(fixture.token, 'open')).quote!;
-    await collectionMinutes(30);
-    const withTrip = (await page(fixture.token)).quote!;
-    expect(withTrip.totalPence).toBe(without.totalPence);
-    const { minutes } = await bookedMinutes(fixture);
-    expect(minutes).toBe(withTrip.estimatedMinutes + 30);
+    const fixture = await job(120);
+    const quote = (await page(fixture.token, 'open')).quote!;
+    expect(quote.totalPence).toBe(plain.totalPence);
+    expect(quote.estimatedMinutes).toBe(120);
+    expect((await booked(fixture)).minutes).toBe(150);
     // What matching and customer picks read of the job says the same.
     expect(await withBusiness(t.db, seeded.first, (scope) => jobNeeds(scope, fixture.jobId))).toMatchObject({
-      minutes,
-      tripMinutes: 30,
+      minutes: 150,
     });
   });
 
-  it('books only the work where the price includes no trip', async () => {
-    await chargesATrip();
-    const fixture = await door(false);
-    const quote = (await page(fixture.token, 'open')).quote!;
-    expect((await bookedMinutes(fixture)).minutes).toBe(quote.estimatedMinutes);
+  it('books only the work where she leaves out the line with our part', async () => {
+    const fixture = await job(120, false);
+    await page(fixture.token, 'open');
+    // The shelves' 90 minutes and the door's 45.
+    expect((await booked(fixture, ['line_1'])).minutes).toBe(135);
+  });
+
+  it('still offers and books a four-hour job as a half day', async () => {
+    const fixture = await job(240);
+    const view = await page(fixture.token, 'open');
+    expect(view.dates.find((d) => d.day === '2026-10-12')?.slots).toEqual(['am', 'pm']);
+    expect(await booked(fixture)).toMatchObject({ minutes: 240, slot: 'am' });
+  });
+
+  it('keeps as many minutes as the business sets', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setAvailabilitySetting(scope, 'scheduling.collection_minutes', 45, systemActor('test')),
+    );
+    const fixture = await job(120);
+    await page(fixture.token, 'open');
+    expect((await booked(fixture)).minutes).toBe(165);
+  });
+
+  // The booking's four hours had no room for the trip. Extra work makes it a longer job, which has.
+  it('counts the trip in full once extra work makes a four-hour job longer', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      const { token, jobId, handyman } = await job(240);
+      const notices = { providers: texting, now: () => now };
+      const telling = createQuotePageRoutes({
+        db: t.db,
+        payments,
+        paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+        publicBaseUrl: `${API}/`,
+        webBaseUrl: WEB,
+        now: () => now,
+        onError: (error) => errors.push(error),
+        documents,
+        notices,
+      });
+      const started = await checkout(token, { ...DEPOSIT, day: '2026-10-12' });
+      const reference = referenceOf(started.payUrl);
+      payments.settlePayment(reference, minutesOn(4));
+      now = minutesOn(5);
+      const delivery = payments.webhookFor(reference, SECRET, now);
+      await telling(
+        new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+          method: 'POST',
+          body: delivery.rawBody,
+          headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        }),
+      );
+      for (const step of ['on_my_way', 'arrived'] as const)
+        await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+      const proposed = await proposeExtraWork(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          byPartyId: handyman,
+          line: { title: 'Board over the hole', category: 'general_fixing', minutes: 60 },
+        },
+        { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+      );
+      const accepted = await telling(
+        new Request(`${API}${path('acceptExtraWork', token)}`, {
+          method: 'POST',
+          body: JSON.stringify({ extraWorkId: proposed.extraWorkId }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      expect(accepted.status).toBe(200);
+      expect(await one(`select minutes from bookings where job_id = $1`, [jobId])).toEqual({ minutes: 330 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

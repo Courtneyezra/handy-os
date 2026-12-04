@@ -1,14 +1,15 @@
-/** What the Feed's posts and the job card both stand on: a time in his words, the buzz, the post put back. */
+/** What the Feed and the job card both stand on: the two kinds of card, the buzz, the post put back. */
 import type { FeedPostView, FeedView } from '@handy-os/contracts';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 
 type FeedPages = InfiniteData<FeedView, string | null>;
 
-/** A time in hours and minutes, never in days: the real time and his total sit side by side. */
-export const hoursWords = (minutes: number): string => {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours === 0 ? `${rest} min` : rest ? `${hours}h ${rest}m` : `${hours}h`;
+/** Why a job is on his Feed: a payment has just booked it to him, or it is paid for and his to claim. */
+export type FeedCardKind = 'hand_back' | 'claim';
+
+export const CARD_LABELS: Record<FeedCardKind, string> = {
+  hand_back: 'Booked for you',
+  claim: 'Up for grabs',
 };
 
 type Part = FeedPostView['parts'][number];
@@ -16,10 +17,6 @@ type Part = FeedPostView['parts'][number];
 /** A part's name, saying so when it is the either-or option for the part before it. */
 export const partName = (part: Part): string =>
   part.insteadOf === undefined ? part.title : `Or: ${part.title}`;
-
-/** The minutes over a post's parts, an either-or option left out: one of the pair is done. */
-export const soldMinutes = (parts: readonly Part[], times: readonly (number | null | undefined)[]): number =>
-  parts.reduce((sum, part, at) => (part.insteadOf === undefined ? sum + (times[at] ?? 0) : sum), 0);
 
 /** A short buzz where the phone can give one (Android; iOS gives a web page none). */
 export const buzz = (ms: number) => {

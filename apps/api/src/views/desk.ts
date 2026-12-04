@@ -53,7 +53,7 @@ import {
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { readUnsentQuote, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { readUnsentQuotes, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { openQuestionsOf } from './quotes';
 import { speedToLead } from './speed-to-lead';
@@ -295,25 +295,43 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     string,
     NonNullable<Extract<ExceptionItem, { kind: 'held' }>['unsentQuote']>
   >();
+  const standings = await readUnsentQuotes(
+    scope,
+    open.flatMap((row) =>
+      row.kind === 'held' && row.context.unsentQuote ? [row.context.unsentQuote.versionId] : [],
+    ),
+    now,
+  );
+  const unsentJobIds = [...standings.values()].map((standing) => standing.version.jobId);
+  const leadNames = new Map(
+    unsentJobIds.length
+      ? (
+          await scope.tx
+            .select({ jobId: assignments.jobId, name: parties.displayName })
+            .from(assignments)
+            .innerJoin(
+              parties,
+              and(
+                eq(parties.businessId, assignments.businessId),
+                eq(parties.id, assignments.contractorPartyId),
+              ),
+            )
+            .where(
+              and(
+                eq(assignments.businessId, scope.businessId),
+                inArray(assignments.jobId, unsentJobIds),
+                eq(assignments.role, 'lead'),
+                isNull(assignments.releasedAt),
+              ),
+            )
+        ).map((lead) => [lead.jobId, lead])
+      : [],
+  );
   for (const row of open) {
     if (row.kind !== 'held' || !row.context.unsentQuote) continue;
-    const standing = await readUnsentQuote(scope, row.context.unsentQuote.versionId, now);
+    const standing = standings.get(row.context.unsentQuote.versionId);
     if (!standing) continue;
-    const [lead] = await scope.tx
-      .select({ name: parties.displayName })
-      .from(assignments)
-      .innerJoin(
-        parties,
-        and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
-      )
-      .where(
-        and(
-          eq(assignments.businessId, scope.businessId),
-          eq(assignments.jobId, standing.version.jobId),
-          eq(assignments.role, 'lead'),
-          isNull(assignments.releasedAt),
-        ),
-      );
+    const lead = leadNames.get(standing.version.jobId);
     const openQuestions = openQuestionsOf(standing.version.openQuestions);
     unsentQuotes.set(row.key, {
       draftedAt: row.context.unsentQuote.draftedAt,

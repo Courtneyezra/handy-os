@@ -41,7 +41,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   made its lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number, the day is booked in his diary and its dated confirmation names him. His notice
   says until when he may hand it back (`picks.hand_back_minutes`, 60 by default, fixed on the claim
-  as the payment lands). Handed back in time (`dropClaim`), it goes up on the Feed to claim with no
+  as the payment lands). Until then their Feed leads with it, to them alone, as theirs to hand back
+  (`readFeed` and `jobsToHandBack`; proved by `apps/api/src/feed-pictures.test.ts`). Handed back in time (`dropClaim`), it goes up on the Feed to claim with no
   bar and every other eligible handyman alerted; after that, giving it back is a dropped claim.
   No job is booked straight to a barred handyman: other diaries are tried first, and where only his
   has room the job goes up to claim. `instant-booking-claimed`.
@@ -79,14 +80,13 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 
 A re-price that changes Handy's price (`apps/worker/src/quote-reprice.ts`) brings the job's live Feed post to the new version's lines, each either-or option after the line it
 would replace (`reviseJobPost`, `feed_post.revised`):
-the one case a post's parts change. A guess already set stays where it is, by position. A re-price
-that charges the same touches neither.
+the one case a post's parts change. A guess made before handymen stopped timing jobs stays
+where it is, by position. A re-price that charges the same touches neither.
 
 ### Once the customer keeps one of an either-or pair
 
 The post shows and counts the one kept (`shownPost` in `feed-kept.ts`): the other is not sent, the
-kept one is named plainly, totals and a title made from the parts follow it, and only the parts
-shown need a time. The stored parts do not change; the pick is read from the quote's lines each time.
+kept one is named plainly, and totals and a title made from the parts follow it. The stored parts do not change; the pick is read from the quote's lines each time.
 Proved by `apps/api/src/picks-kept-lines.test.ts`.
 
 ## Matching, and what proves each
@@ -134,6 +134,27 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 `assignment.released`, `assignment.pay_released`, `job_claim.opened`, `job_claim.changed`, `assignment.made`,
 `booking.handyman_changed`, `task.assignee_changed`, `booking.moved`, `booking.move_closed`. Proved by
 `apps/api/src/job-move.test.ts`.
+
+## Extra work and a handyman running late
+
+**Extra work never moves the visit under way** (`job-progress.ts`; where it goes is scheduling's
+`placeExtraWork`). A morning visit may run on into an afternoon that holds nothing else, and the day
+is then held in full. When the visit cannot hold it, or too little of today is left for it, only the
+extra gets a later day with the same handyman, kept on the accepted extra work. The customer is shown
+that day and part of the day on the text and the page before they answer; an answer to a visit that
+has since changed is refused, and nothing is accepted while there is no free day in the next four
+weeks. The job is sized whole with its materials trip, but never grows by less than the extra work's
+own minutes, and wherever they go they must leave the [room between jobs](../scheduling/README.md).
+Proved by `src/progress.test.ts`.
+
+**Running late** (`running-late.ts`). The handyman says how late once. Today's customers from that
+visit on are each told: the new arrival time where the visit still fits his hours, moved only by the
+delay that reaches it (scheduling's `lateDay`, which counts 15 minutes of driving before each
+later visit), otherwise the date picker with no fee, which stays usable after the booked hour. Where there is no picker (not paid online, a longer job part done, or a
+later visit for extra work) they are told Handy will be in touch and Ben has a `late_no_day` card.
+The same tap again sends nothing more; a different one replaces what has not gone; a customer he has
+reached is not told. Setting off for a visit he had been too late for withdraws the ask. Proved by
+`src/progress.test.ts` and `apps/api/src/job-move.test.ts`.
 
 ## The quote wait
 

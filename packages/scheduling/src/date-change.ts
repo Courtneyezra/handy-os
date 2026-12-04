@@ -58,6 +58,16 @@ export async function bookingStart(scope: BusinessScope, booking: BookingRow): P
   return ukInstant(booking.firstDay, opening);
 }
 
+/**
+ * Whether a booked start has gone by for good. A visit his lateness has pushed out of his day stays
+ * hers to move after the hour she booked, for as long as that ask is open.
+ */
+export const startPassed = (
+  booking: Pick<BookingRow, 'moveKind' | 'moveReason'>,
+  start: Date,
+  now: Date,
+): boolean => start <= now && !(booking.moveKind === 'day' && booking.moveReason === 'running_late');
+
 export async function backfillBookingStarts(scope: BusinessScope): Promise<void> {
   const rows = await scope.tx
     .select()
@@ -140,7 +150,7 @@ async function bookedJob(scope: BusinessScope, jobId: string) {
 export async function dateChangePicker(scope: BusinessScope, jobId: string, now: Date = new Date()) {
   const booking = await bookedJob(scope, jobId);
   const start = await bookingStart(scope, booking);
-  if (start <= now) throw new BookingNotConfirmedError(booking.id);
+  if (startPassed(booking, start, now)) throw new BookingNotConfirmedError(booking.id);
   const dates = openDays(
     await capacityOverDays(
       scope,
@@ -179,7 +189,7 @@ export async function holdDateChange(
   await lockDiary(scope, standing.contractorPartyId);
   const original = await lockedBooking(scope, standing.id);
   if (
-    (await bookingStart(scope, original)) <= now ||
+    startPassed(original, await bookingStart(scope, original), now) ||
     (input.day === original.firstDay && input.slot === original.slot)
   )
     throw new SlotUnavailableError(input.day, input.slot);
@@ -271,7 +281,7 @@ export async function confirmDateChange(
   if (
     held.holdExpiresAt <= now ||
     current.minutes !== held.minutes ||
-    (await bookingStart(scope, current)) <= now
+    startPassed(current, await bookingStart(scope, current), now)
   )
     throw new SlotUnavailableError(held.firstDay, held.slot);
   const capacities = await capacityOverDays(
