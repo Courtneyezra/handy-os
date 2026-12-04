@@ -24,7 +24,6 @@ const summary = (pricedBy: QuoteSummary['pricedBy']): QuoteSummary => ({
   link: 'https://quotes.invalid/q1',
   page: {
     kind: 'instant',
-    windowDays: 7,
     firstDay: '2026-12-02',
     dateOptions: [],
     checkFirst: false,

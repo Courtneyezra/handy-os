@@ -472,7 +472,7 @@ export interface IdealQuoteFacts {
   firstName: string | null;
   job: string | null;
   instant: boolean;
-  /** When an instant price can be done, in its page's words (`instantWhenWords` in @handy-os/quoting). */
+  /** When an instant price can start, in its page's words (`instantWhenWords` in @handy-os/quoting). */
   when: string | null;
   updated: boolean;
   link: string;

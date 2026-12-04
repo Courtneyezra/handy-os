@@ -38,7 +38,7 @@ const base = join(process.cwd(), 'eval-results', 'conversations-tests');
  */
 /** The quote as the turn's one message: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
-  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\nIt's a \*fixed price\* you can book now, done within 7 days\. No visit needed\.\n\n)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
+  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\nIt's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {

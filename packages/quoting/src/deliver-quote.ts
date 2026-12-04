@@ -14,8 +14,8 @@ import { instantPriceOf } from './picks';
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
  * The words lead with a fixed price she can book now, with no visit needed. When it can be done is said as her quote
- * page says it, from the page's first day (`instantWhenWords`): done within 7 days only while that day
- * is inside the week. The body carries the link and no price, and never a handyman's timing. A version that
+ * page says it: the earliest start, the page's first day (`instantWhenWords`), never a span of days the
+ * job is done within, since the page asks her to pick one. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v2`, for a quote with an instant price) once it is approved and configured;
@@ -39,7 +39,6 @@ import { instantPriceOf } from './picks';
  */
 import {
   exceptionKey,
-  HANDY_AI_WINDOW_DAYS,
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
   QUOTE_CALL_LINE,
@@ -126,9 +125,8 @@ export interface QuoteMessageFacts {
   /** The version carries an instant fixed price she can book now. */
   instant: boolean;
   /**
-   * With an instant price, when its page says the job can start (`InstantPageStart`): the words say
-   * done within the week only when the page does. Absent where the page's days were not read: the
-   * words then name no time for it.
+   * With an instant price, when its page says the job can start (`InstantPageStart`). Absent where
+   * the page's days were not read: the words then name no time for it.
    */
   start?: InstantPageStart;
   link: string;
@@ -149,10 +147,9 @@ export type QuoteMessageComposer = (facts: QuoteMessageFacts) => Promise<string>
 
 /**
  * When an instant price's page says the job can start (`instantPageStart` in
- * @handy-os/orchestration): the first day it offers to book, and whether that day keeps the promise
- * of done within `HANDY_AI_WINDOW_DAYS`; null when it offers no day.
+ * @handy-os/orchestration): the first day it offers to book; null when it offers no day.
  */
-export type InstantPageStart = { day: string; withinWindow: boolean } | null;
+export type InstantPageStart = { day: string } | null;
 
 /** Reads an instant price's page start for a version (`instantPageStart` in @handy-os/orchestration). */
 export type InstantPageStartReader = (
@@ -176,14 +173,12 @@ export const pageDayWords = (day: string): string => DAY_WORDS.format(new Date(`
 export const NO_DATES_ONLINE = 'no dates online yet';
 
 /**
- * When an instant price's job can be done, by the days its page offers: "done within 7 days" only
- * while its first day is inside the week, else "earliest start Mon 19 Oct", or `NO_DATES_ONLINE` when
- * it offers no day. Null where the page's days were not read.
+ * When an instant price's job can start, by the days its page offers: "earliest start Mon 19 Oct", or
+ * `NO_DATES_ONLINE` when it offers no day. Null where the page's days were not read.
  */
 export function instantWhenWords(start: InstantPageStart | undefined): string | null {
   if (start === undefined) return null;
   if (!start) return NO_DATES_ONLINE;
-  if (start.withinWindow) return `done within ${HANDY_AI_WINDOW_DAYS} days`;
   return `earliest start ${pageDayWords(start.day)}`;
 }
 
