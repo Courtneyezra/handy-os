@@ -1,7 +1,7 @@
 /**
  * A message that names neither of a customer's live jobs (ruling 277): while the desk has asked the
- * customer which job it is about, the message waits for their answer and is not on Ben's desk; an
- * unanswered one reaches him after a day.
+ * customer which job it is about, a message needing no scope review waits for their answer and is not
+ * on Ben's desk; an unanswered one reaches him after a day.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
