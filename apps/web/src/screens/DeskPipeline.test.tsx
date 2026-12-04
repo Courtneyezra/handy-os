@@ -173,6 +173,21 @@ describe('the pipeline tab', () => {
     expect(group('Booked')).toHaveTextContent('Test Handyman, Wed 7 Oct, morning');
   });
 
+  // A failed completion check is told apart by what happened, never by its stored reason.
+  it('names a job held on its completion check as the check’s own card does', async () => {
+    const held = (n: number, title: string, check: 'unhappy' | 'held' | 'unchecked') =>
+      card(n, 'on_hold', title, { hold: { kind: 'held', reason: 'completion_validation_failed', check } });
+    open('/desk/pipeline', [
+      held(31, 'Fix a sticking door', 'unhappy'),
+      held(32, 'Hang two shelves', 'held'),
+      held(33, 'Regrout a shower', 'unchecked'),
+    ]);
+    expect(await tile('Fix a sticking door')).toHaveTextContent('Not happy with the work');
+    expect(await tile('Hang two shelves')).toHaveTextContent('Held by another card');
+    expect(await tile('Regrout a shower')).toHaveTextContent('Finish not checked');
+    expect(group('On hold')).not.toHaveTextContent('Completion validation failed');
+  });
+
   it('draws the same jobs as a Flow, wider pipes for more of them, and remembers the choice', async () => {
     const first = open();
     await tile('Hang a mirror');

@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { dayWords, spanLabel, wordsOf } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
+import { COMPLETION_CHECK_LABELS } from './CompletionCheck';
 import { EXCEPTION_KIND_WORDS } from './DeskExceptions';
 import './desk-pipeline.css';
 
@@ -65,7 +66,8 @@ const UNASSIGNED_WORDS: Record<UnassignedReason, string> = {
 };
 
 /** Why a held card stopped, in words: never the reason's code. */
-function holdWords({ kind, reason }: NonNullable<PipelineCard['hold']>): string {
+function holdWords({ kind, reason, check }: NonNullable<PipelineCard['hold']>): string {
+  if (check) return COMPLETION_CHECK_LABELS[check];
   if (kind === 'unassigned' && reason && reason in UNASSIGNED_WORDS)
     return UNASSIGNED_WORDS[reason as UnassignedReason];
   if (kind === 'held' && reason) return wordsOf(reason);
