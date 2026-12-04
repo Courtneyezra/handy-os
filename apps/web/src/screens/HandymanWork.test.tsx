@@ -97,7 +97,7 @@ describe('the handyman’s work', () => {
         }),
       },
     });
-    expect(await screen.findByText('Nothing needs you. · today, fit a worktop')).toBeInTheDocument();
+    expect(await screen.findByText('Today, fit a worktop')).toBeInTheDocument();
     const card = within(section('Booked')).getByRole('link');
     expect(within(card).getByLabelText(today)).toHaveTextContent('Today');
     expect(card).toHaveTextContent('Afternoon');

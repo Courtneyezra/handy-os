@@ -5,7 +5,7 @@
  * For tests only. Everyone and everything here is invented, like the seed it builds on. The quote
  * is made the way a real one is: drafted by the engine from a scripted estimate (a fake model, no
  * network), or by the quote agent's path with its explanation and date tiers (WP5), and approved
- * by the system as the draft lands.
+ * by the system as the draft lands, or by Ben where it is over the line a person checks first.
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor, type JobStage } from '@handy-os/contracts';
@@ -14,6 +14,7 @@ import type { SeededBusiness } from '@handy-os/db/testing';
 import { setContractorProfile } from '@handy-os/orchestration';
 import { assignRole } from '@handy-os/identity';
 import {
+  approveOrEditQuote,
   createQuoteLink,
   DEFAULT_REVIEW_LINE_PENCE,
   draftAgentQuote,
@@ -109,7 +110,7 @@ export async function seedFixtureCustomer(
 export interface QuoteFixture {
   jobId: string;
   quoteId: string;
-  /** The version that stands, approved by the system as the draft landed. */
+  /** The version that stands: approved, unless the fixture was asked to hold it for Ben. */
   versionId: string;
   /** The quote link's token. */
   token: string;
@@ -307,10 +308,20 @@ export async function seedQuoteFixture(
         },
       );
   if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
+  let versionId = drafted.versionId;
+  // A price over the review line waits for Ben, so on a job somebody holds he checks and approves it.
+  if (!options.heldForBen && options.lead !== false) {
+    const landed = await withBusiness(db, seeded, (scope) => loadQuoteVersion(scope, versionId));
+    if (landed!.status === 'draft')
+      ({ versionId } = await approveOrEditQuote(db, seeded, {
+        versionId,
+        byPartyId: seeded.parties.operator,
+      }));
+  }
   const link = await withBusiness(db, seeded, (scope) =>
     createQuoteLink(scope, { quoteId: drafted.quoteId, by: FIXTURES }),
   );
-  return { jobId, quoteId: drafted.quoteId, versionId: drafted.versionId, token: link.token };
+  return { jobId, quoteId: drafted.quoteId, versionId, token: link.token };
 }
 
 /** The choice fixture's lines: the tap, the shelves and the back door, as the quote agent drafts them. */

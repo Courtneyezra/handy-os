@@ -955,7 +955,6 @@ describe('the materials trip mark on a quote line', () => {
 
   it('keeps the mark on a reissued quote', async () => {
     const { versionId } = await draft([tap(), shelves]);
-    await edit(versionId, []);
     const opened = new Date('2026-11-04T10:00:00Z');
     await withBusiness(t.db, seeded.first, async (scope) =>
       recordQuoteOpened(scope, (await loadQuoteVersion(scope, versionId))!, opened),
@@ -972,7 +971,6 @@ describe('the materials trip mark on a quote line', () => {
   // Extra work is found on site, and its time is what the handyman sets: no trip is added for it.
   it('marks no line added as extra work, and leaves the standing lines as they were', async () => {
     const { versionId } = await draft([shelves]);
-    await edit(versionId, []);
     const offered = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: seeded.first.parties.contractor,
