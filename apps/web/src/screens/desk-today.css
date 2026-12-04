@@ -2182,4 +2182,11 @@
     min-width: 44px;
     min-height: 44px;
   }
+  /* The desk's 36px field rule outweighs its 44px phone rule, so the card names its fields again. */
+  .hs-bens-desk .hq-card :is(.hs-field, select, input:not([type='checkbox'], [type='radio'], [type='file'])) {
+    min-height: 44px;
+  }
+  .hs-bens-desk .hq-card .hb-btn {
+    min-width: 44px;
+  }
 }
