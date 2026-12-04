@@ -422,6 +422,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* A row nothing opens is no button, and would else take the page's taller lines. */
+  line-height: normal;
 }
 .hs-bens-desk .hb-row-title {
   overflow: hidden;
@@ -1817,6 +1819,8 @@
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
   .hs-bens-desk :is(.hb-tabs button, .hb-all, .hb-live a),
+  /* Named in full: the sort box's own height would outrank the plain select below. */
+  .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
   .hs-bens-desk .hb-menu :is(a, button),
   .hs-bens-desk .dk-tabs button,

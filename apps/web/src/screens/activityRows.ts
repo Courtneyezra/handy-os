@@ -239,20 +239,42 @@ function entriesOf({ home, queue, cards, notes, settings }: ActivityReads): Entr
     ...cards.flatMap((stack) => stack.items.map((item) => item.conversationId)),
     ...cards.map((stack) => stack.key),
   ]);
+  /** The note stacks a waiting customer's row opens, so they are not listed again. */
+  const answered = new Set<string>();
   for (const lead of queue?.leads ?? []) {
     if (lead.firstHumanContactAt || carded.has(lead.conversationId)) continue;
-    out.push({
-      key: `lead:${lead.conversationId}`,
-      opens: null,
-      tone: lead.overdue ? 'danger' : 'warn',
+    const noted = notes.find((stack) =>
+      stack.items.some((item) => item.conversationId === lead.conversationId),
+    );
+    const waiting = `Waiting for a first reply · ${lead.workingMinutes} working minutes`;
+    const base = {
+      tone: lead.overdue ? ('danger' as const) : ('warn' as const),
       title: lead.customerName,
-      about: `Waiting for a first reply · ${lead.workingMinutes} working minutes`,
-      turn: 'you',
-      stage: 'new',
-      holder: null,
+      turn: 'you' as const,
       waitingSince: lead.firstInboundAt,
-      lastAt: lead.firstInboundAt,
       word: lead.overdue ? 'Overdue' : 'New',
+    };
+    if (!noted) {
+      out.push({
+        ...base,
+        key: `lead:${lead.conversationId}`,
+        opens: null,
+        about: waiting,
+        stage: 'new',
+        holder: null,
+        lastAt: lead.firstInboundAt,
+      });
+      continue;
+    }
+    answered.add(noted.key);
+    cover(noted);
+    const stack = stackEntry(noted, jobs);
+    out.push({
+      ...stack,
+      ...base,
+      key: noted.key,
+      opens: { kind: 'note', key: noted.key, title: stackTitle(noted.items) },
+      about: join(waiting, rowWord(noted)),
     });
   }
   if (queue)
@@ -286,7 +308,8 @@ function entriesOf({ home, queue, cards, notes, settings }: ActivityReads): Entr
   }
 
   for (const stack of notes) {
-    if (stack.items.every((item) => item.job && shown.has(item.job.jobId))) continue;
+    if (answered.has(stack.key) || stack.items.every((item) => item.job && shown.has(item.job.jobId)))
+      continue;
     cover(stack);
     const title = stackTitle(stack.items);
     out.push({
@@ -398,8 +421,8 @@ function latestGroups(home: DeskHomeView, now: Date): ActivityGroup[] {
 }
 
 /**
- * A tab's groups, each in the chosen order; an empty one is left out, except what waits on Ben, which
- * says so itself. Latest is always newest first.
+ * A tab's groups, each in the chosen order. An empty one is left out, except the five stages and what
+ * waits on Ben, which says so itself. Latest is always newest first.
  */
 export function activityGroups(
   tab: ActivityTab,

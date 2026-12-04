@@ -134,6 +134,32 @@ describe('whose turn', () => {
     const groups = read('turn', 'urgent', [{ ...complaint, customerPartyId: uuid(500) }, asked]);
     expect(titled(groups)).toEqual({ 'Waiting on you': ['Test Worktop Customer', 'Opening invoices'] });
   });
+
+  it('shows a customer still waiting for a first reply once, and opens her note from that row', () => {
+    const asked = note(1, null, 20);
+    const lead = {
+      conversationId: uuid(701),
+      customerName: 'Test Note Customer',
+      firstInboundAt: minutesAgo(20),
+      firstHumanContactAt: null,
+      workingMinutes: 20,
+      overdue: true,
+    };
+    const { cards, notes } = pileAndNotes([asked]);
+    const queue = { items: [asked], leads: [lead] };
+    const groups = activityGroups(
+      'turn',
+      'urgent',
+      { home: undefined, queue, cards, notes, settings: null },
+      NOW,
+    );
+    expect(titled(groups)).toEqual({ 'Waiting on you': ['Test Note Customer', 'Opening invoices'] });
+    expect(groups[0]!.rows[0]).toMatchObject({
+      about: 'Waiting for a first reply · 20 working minutes · work we don’t do',
+      time: 'Overdue',
+      opens: { kind: 'note', key: notes[0]!.key, title: 'Test Note Customer' },
+    });
+  });
 });
 
 describe('sorting', () => {

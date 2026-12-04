@@ -494,7 +494,8 @@ behind a header above the card. The top bar switches between two views, **Cards*
   card is shown on the card, a group folds under its header, and a long one shows eight rows until he
   asks for all.
   - **Whose turn**: **Waiting on you** (one row per customer in the order of the cards, with the
-    settings to co-sign, any lead with no first human contact and no card, and the opening invoices),
+    settings to co-sign, any lead with no first human contact and no card, whose row opens their note
+    when they have one and so lists it nowhere else, and the opening invoices),
     **Waiting on a handyman** (with a "Nudge" where a customer is kept waiting), **Waiting on a
     customer**, **The desk is on it**, **Booked this week** and **Good to know**. A quote
     [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
