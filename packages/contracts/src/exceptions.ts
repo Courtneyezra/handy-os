@@ -54,8 +54,33 @@ export const EXCEPTION_KINDS = [
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 
-/** Business notices visible at the desk that do not hold completion or invoicing. */
-export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'] as const;
+/**
+ * Held cards that ask nothing of Ben. The desk lists them in Activity under Good to know and never
+ * lays one on its pile; one closes with no written word; none holds a job's completion or invoice
+ * (HAO-269, "notes are activity").
+ */
+export const NOTE_HOLD_REASONS = [
+  'complaint_with_handyman',
+  'regulated_work',
+  'lead_flag',
+  'late_start',
+  'commercial_acceptance_pullback',
+] as const;
+
+/**
+ * True for a note. A held card that carries a message to decide (`recovery`, `turnId`) is a card
+ * whatever its reason.
+ */
+export const isNoteItem = (item: {
+  kind: string;
+  reason?: string | null;
+  recovery?: unknown;
+  turnId?: unknown;
+}): boolean =>
+  item.kind === 'held' &&
+  (NOTE_HOLD_REASONS as readonly string[]).includes(item.reason ?? '') &&
+  !item.recovery &&
+  !item.turnId;
 
 /** How the refusal on a `message_unsent` card begins when the message was a notice to the handyman. */
 export const HANDYMAN_NOTICE_REFUSAL = 'handyman_notice_';

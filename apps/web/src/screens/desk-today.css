@@ -291,16 +291,8 @@
   flex-direction: column;
   min-height: 0;
 }
-.hs-bens-desk .hb-jobs {
+.hs-bens-desk :is(.hb-team, .hb-activity) {
   flex: 1;
-}
-.hs-bens-desk .hb-team {
-  flex: 0 1 auto;
-  max-height: 65%;
-}
-.hs-bens-desk .hb-activity {
-  flex: 1 1 0;
-  min-height: 140px;
 }
 .hs-bens-desk .hb-panel-head {
   display: flex;
@@ -335,18 +327,57 @@
   /* Room for the focus ring of the rows at the edges. */
   padding: 3px;
 }
+.hs-bens-desk .hb-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin: 0 3px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--desk-bg-3);
+}
+.hs-bens-desk .hb-tabs button {
+  flex: 1 0 auto;
+  min-height: 26px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--desk-fg-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hs-bens-desk .hb-tabs button:hover {
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-tabs button[aria-pressed='true'] {
+  background: var(--desk-accent-dim);
+  color: var(--desk-fg-1);
+}
+.hs-bens-desk .hb-sort {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 4px 6px 0;
+  color: var(--desk-fg-3);
+  font-size: 11.5px;
+}
+.hs-bens-desk .hb-sort select {
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: var(--desk-radius-sm);
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-1);
+  font: inherit;
+}
 .hs-bens-desk .hb-group h3 {
   margin: 0;
-}
-.hs-bens-desk .hb-group > h3.hb-label {
-  padding: 6px 6px 4px;
-}
-.hs-bens-desk .hb-group h4 {
-  margin: 0;
-  padding: 6px 6px 2px 20px;
-  color: var(--desk-fg-3);
-  font-size: 11px;
-  font-weight: 400;
 }
 .hs-bens-desk .hb-list {
   display: flex;
@@ -359,7 +390,7 @@
 .hs-bens-desk .hb-row {
   display: grid;
   grid-template-columns: 6px minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   column-gap: 8px;
   width: 100%;
   min-height: 30px;
@@ -370,6 +401,12 @@
   color: var(--desk-fg-2);
   font-size: 12.5px;
   text-align: start;
+}
+.hs-bens-desk .hb-row > .hb-dot {
+  margin-top: 6px;
+}
+.hs-bens-desk .hb-row > .hb-mono {
+  margin-top: 2px;
 }
 .hs-bens-desk button.hb-row {
   cursor: pointer;
@@ -383,10 +420,10 @@
 /* The dim words drop under a long name rather than cut it short. */
 .hs-bens-desk .hb-row-main {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
+  flex-direction: column;
   min-width: 0;
+  /* A row nothing opens is no button, and would else take the page's taller lines. */
+  line-height: normal;
 }
 .hs-bens-desk .hb-row-title {
   overflow: hidden;
@@ -434,6 +471,9 @@
 .hs-bens-desk .hb-fold:hover {
   background: var(--desk-bg-3);
 }
+.hs-bens-desk .hb-mine .hb-fold .hb-label {
+  color: var(--desk-fg-1);
+}
 .hs-bens-desk .hb-caret {
   margin-inline-start: auto;
   color: var(--desk-fg-2);
@@ -449,29 +489,24 @@
   color: var(--desk-fg-3);
   font-size: 12.5px;
 }
-.hs-bens-desk .hb-quiet {
-  margin-top: 4px;
+.hs-bens-desk :is(.hb-all, .hb-live a) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 6px 4px 20px;
+  border: 0;
+  border-radius: var(--desk-radius-sm);
+  background: none;
+  color: var(--desk-accent-text);
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
 }
-/* A quiet quote says too much for one line, so its words stack and the dot stays by the first. */
-.hs-bens-desk .hb-quiet .hb-row {
-  align-items: start;
+.hs-bens-desk :is(.hb-all, .hb-live a):hover {
+  text-decoration: underline;
 }
-.hs-bens-desk .hb-quiet .hb-dot {
-  margin-top: 5px;
-}
-.hs-bens-desk .hb-quiet .hb-row-main {
-  flex-direction: column;
-  align-items: flex-start;
-}
-/* The note sits under the rows' words, past the dot. */
-.hs-bens-desk .hb-quiet .hb-empty {
-  padding-inline-start: 20px;
-  font-size: 11.5px;
-}
-.hs-bens-desk .hb-watch {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.hs-bens-desk .hb-live {
+  margin: 4px 0 0;
 }
 
 .hs-bens-desk .hb-man {
@@ -593,53 +628,6 @@
 .hs-bens-desk .hb-key .booked i {
   border-color: var(--desk-accent);
   background: var(--desk-accent);
-}
-
-/* Newest at the bottom, and the scroll starts there. */
-.hs-bens-desk .hb-feed {
-  display: flex;
-  flex: 1;
-  flex-direction: column-reverse;
-  min-height: 0;
-  overflow-y: auto;
-  margin-inline-start: 12px;
-  padding: 3px 6px 3px 10px;
-  border-inline-start: 1px solid var(--desk-line-1);
-  /* A line leaving at the top fades out instead of being cut through. */
-  mask-image: linear-gradient(to bottom, transparent, #000 12px);
-}
-.hs-bens-desk .hb-feed ul {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 7px;
-  margin: 0;
-  /* The height of the fade, so the oldest line scrolls clear of it. */
-  padding: 12px 0 0;
-  list-style: none;
-}
-.hs-bens-desk .hb-feed li {
-  display: grid;
-  grid-template-columns: 5px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 8px;
-  color: var(--desk-fg-1);
-  font-size: 12.5px;
-}
-.hs-bens-desk .hb-feed li > span:nth-child(2) {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.hs-bens-desk .hb-feed .hb-dot {
-  width: 5px;
-  height: 5px;
-}
-/* Older lines fade by colour, never by opacity, so each still reads at 4.5:1. */
-.hs-bens-desk .hb-feed li.hb-older {
-  color: var(--desk-fg-2);
-}
-.hs-bens-desk .hb-feed li.hb-oldest {
-  color: var(--desk-fg-3);
 }
 
 /* ---------------------------------------------------------------- the stage */
@@ -1776,23 +1764,12 @@
   .hs-bens-desk .hb-over > .hb-btn {
     align-self: flex-start;
   }
-  .hs-bens-desk .hb-over :is(.hb-team, .hb-activity) {
+  .hs-bens-desk .hb-over .hb-team {
     max-height: none;
   }
   .hs-bens-desk .hb-over .hb-activity {
     flex: none;
     max-height: calc(100dvh - 130px);
-  }
-  /* A touch screen has no hover to show a cut line's title, so the line wraps to be read whole. */
-  .hs-bens-desk .hb-feed li {
-    align-items: start;
-  }
-  .hs-bens-desk .hb-feed li > span:nth-child(2) {
-    overflow: visible;
-    white-space: normal;
-  }
-  .hs-bens-desk .hb-feed .hb-dot {
-    margin-top: 7px;
   }
   .hs-bens-desk .hb-stage {
     flex: 1;
@@ -1841,6 +1818,9 @@
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
+  .hs-bens-desk :is(.hb-tabs button, .hb-all, .hb-live a),
+  /* Named in full: the sort box's own height would outrank the plain select below. */
+  .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
   .hs-bens-desk .hb-menu :is(a, button),
   .hs-bens-desk .dk-tabs button,

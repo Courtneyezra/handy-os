@@ -130,8 +130,10 @@ tracker and the web form:
   handyman, offer it round again, take it to the founder or back), each sent to the API.
   A `lead_flag` card shows the note for that turn, when available (the lead's, or the desk's naming
   a question the quote, sent in its approved words, left unanswered), and leaves the
-  conversation running; Ben reads it and marks it done after dealing with it. The API projects
+  conversation running; Ben reads it and presses **Got it**. The API projects
   the note from the erasable case file, never from exception context or the event record.
+  The other [notes](#bens-desk-home) close the same way, with nothing to write; a late start has
+  nothing to press and clears itself when he sets off or the booking moves.
   For communication failure cards and their disposition requirements, see the
   [recovery guide](../../docs/comms-recovery.md). A message
   held because she has more than one live job and it names none, or asks to book again while her desk
@@ -484,18 +486,33 @@ behind a header above the card. The top bar switches between two views, **Cards*
   nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
   card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
   remembered in that browser, decides nothing, and its row brings it back.
-- **Jobs**: **Waiting on you**, one row per customer in the same order, with the opening invoices and
-  any lead with no first human contact and no card. **Moving on its own** (work with a handyman or a
-  customer, which the desk chases by itself, with a "Nudge" for a customer kept waiting on a
-  handyman) and **Booked · this week** fold to their counts. A job on Ben's list is not repeated there.
-- **Quiet quotes**, in the Jobs panel under Waiting on you while there is one: quotes
-  [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
-  answered. Each row says when the quote went, how far the customer got or why they stopped, and
-  which follow-ups went, and opens the job. It asks nothing of Ben.
-- **Team**: each handyman's Monday to Friday and booked share. One opens his card over the pile, where
-  the **Diary** tab changes his days; one with no day left this week says so.
-- **Activity**: what the desk did on its own, the newest at the bottom, linking to `/desk/activity`,
-  "Live conversations".
+- **Activity**, the right-hand panel: what waits on him, what moves without him and what happened
+  lately, headed by how many cards wait on him. It has four tabs: **Whose turn** (the first),
+  **Stage**, **Handyman** and **Latest**. The first three sort by **Most urgent** (the order of the
+  cards, then the longest wait), **Waiting longest** or **Newest first**; sorting never moves a card.
+  Each browser remembers the tab and the sort. A job is listed once on a tab, a customer who has a
+  card is shown on the card, a group folds under its header, and a long one shows eight rows until he
+  asks for all.
+  - **Whose turn**: **Waiting on you** (one row per customer in the order of the cards, with the
+    settings to co-sign, any lead with no first human contact and no card, whose row opens their note
+    when they have one and so lists it nowhere else, and the opening invoices),
+    **Waiting on a handyman** (with a "Nudge" where a customer is kept waiting), **Waiting on a
+    customer**, **The desk is on it**, **Booked this week** and **Good to know**. A quote
+    [followed up](../worker/README.md#follow-ups-to-a-quote-nobody-has-booked), not booked and not
+    answered waits on the customer, and its row says how far they got or why they stopped, and which
+    follow-ups went.
+  - **Stage**: new, chatting, quote being priced, quote with the customer and booked, including later
+    weeks. **Handyman**: nobody yet, then each handyman.
+  - **Latest**: this week's enquiries, customer messages and calls, what the desk did, and handymen
+    setting off, arriving and finishing, newest first. Messages in a row from one conversation are one
+    line. The list is capped, and says how far back it goes when it is cut. **Live conversations**
+    (`/desk/activity`, what the desk did on its own) is linked at its foot.
+- **Notes**, under Good to know: a complaint passed to the handyman, a question about work Handy does
+  not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
+  card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
+  them only in Activity, or under a customer's card when that customer has one.
+- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share. One opens his card
+  over the pile, where the **Diary** tab changes his days; one with no day left this week says so.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
   without him, the night, today's jobs and what needs him.
 

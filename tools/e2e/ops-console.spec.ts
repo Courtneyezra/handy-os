@@ -17,7 +17,7 @@ test('the desk bar leads the content, and metrics and autonomy sit under More, B
   await person(page, 'owner');
   await page.goto('/desk');
   const navigation = page.getByRole('navigation', { name: 'Desk', exact: true });
-  const panels = page.getByRole('button', { name: /^Jobs/ });
+  const panels = page.getByRole('button', { name: /^Activity/ });
   await expect(panels).toBeVisible();
   const navBox = (await navigation.boundingBox())!;
   const contentBox = (await panels.boundingBox())!;
@@ -148,7 +148,7 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await refund.getByRole('button', { name: 'Refund £1.00', exact: true }).tap();
   await expect(deskCard(page).getByRole('button', { name: 'Refund £1.00', exact: true })).toHaveCount(0);
   await page.reload();
-  await page.getByRole('button', { name: /^Jobs/ }).tap();
+  await page.getByRole('button', { name: /^Activity/ }).tap();
   const waiting = page.getByRole('region', { name: 'Waiting on you', exact: true });
   // The row that is always there once the queue has been read.
   await expect(waiting.getByRole('button', { name: 'Opening invoices' })).toBeVisible();

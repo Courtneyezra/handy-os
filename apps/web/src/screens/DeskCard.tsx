@@ -44,12 +44,13 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 });
 
-/** A note Ben opened over the pile: a job, a handyman, a customer, or the opening invoices. */
+/** What Ben opened over the pile: a job, a handyman, a customer, the opening invoices, or a note. */
 export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
   | { kind: 'handyman'; partyId: string }
   | { kind: 'customer'; jobId?: string; partyId?: string }
-  | { kind: 'invoices' };
+  | { kind: 'invoices' }
+  | { kind: 'note'; key: string; title: string };
 
 /**
  * Set when Ben opens a card from a panel, so that card takes the focus once. A card that paging or
@@ -1066,7 +1067,8 @@ export function DeskCard({
   onOpen,
   onClose,
 }: {
-  target: DeskCardTarget;
+  /** A note's card is the stack's own, drawn by the screen. */
+  target: Exclude<DeskCardTarget, { kind: 'note' }>;
   home: DeskHomeView | undefined;
   now: Date;
   canDecide: boolean;
