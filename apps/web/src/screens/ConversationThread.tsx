@@ -1,8 +1,9 @@
 import type { ThreadWhy } from '@handy-os/contracts';
-import { Message } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
+import { dayTimeLabel } from '../lib/format';
 import { Empty, Failed, Loading } from '../ui/states';
 import { PictureNotices } from './CustomerContextBadge';
+import { ThreadEntry } from './ThreadEntry';
 
 export function ConversationThread({ conversationId }: { conversationId: string }) {
   const thread = useRoute('deskThread', { conversationId });
@@ -13,10 +14,12 @@ export function ConversationThread({ conversationId }: { conversationId: string 
       {thread.data.why && <ConversationWhy why={thread.data.why} />}
       {thread.data.messages.length ? (
         thread.data.messages.map((message) => (
-          <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'} meta={message.at}>
-            {message.body}
-            {message.button && <small>{`Button: ${message.button}`}</small>}
-          </Message>
+          <ThreadEntry
+            key={message.id}
+            conversationId={conversationId}
+            message={message}
+            meta={dayTimeLabel(message.at)}
+          />
         ))
       ) : (
         <Empty title="No messages on this conversation" />

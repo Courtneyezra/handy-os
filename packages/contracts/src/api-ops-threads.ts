@@ -75,6 +75,26 @@ export const ThreadWhy = z.object({
 });
 export type ThreadWhy = z.infer<typeof ThreadWhy>;
 
+/** Who wrote a message. `agent` takes in every automatic message; `human` is a person on Handy's side. */
+export const ThreadWriter = z.object({
+  kind: z.enum(['customer', 'agent', 'human']),
+  /** A first name, or `Handy` for the agent; null where no name is held. */
+  name: z.string().nullable(),
+});
+export type ThreadWriter = z.infer<typeof ThreadWriter>;
+
+/** A call as the desk's chat shows it: one element, whoever rang whom. */
+export const ThreadCall = z.object({
+  state: z.enum(['in_progress', 'missed', 'ended']),
+  /** The customer's first name. */
+  customer: z.string().nullable(),
+  durationSeconds: z.number().int().min(0).nullable(),
+  summary: z.string().nullable(),
+  /** The transcript's turns with each speaker named; null when there is none or it names nobody. */
+  lines: z.array(z.object({ speaker: z.string(), said: z.string() })).nullable(),
+});
+export type ThreadCall = z.infer<typeof ThreadCall>;
+
 export const ConversationThreadView = ThreadView.extend({
   why: ThreadWhy.optional(),
   messages: z.array(
@@ -83,6 +103,9 @@ export const ConversationThreadView = ThreadView.extend({
       at: z.iso.datetime(),
       direction: z.enum(['inbound', 'outbound']),
       body: z.string(),
+      writer: ThreadWriter,
+      /** Set on a call, whose `body` is then its transcript. */
+      call: ThreadCall.optional(),
       /**
        * The label of the URL button the message carried when it went as a template. The quote's
        * link rides only in that button, so the words alone would read as sent without it.
@@ -91,6 +114,13 @@ export const ConversationThreadView = ThreadView.extend({
     }),
   ),
 });
+
+export type ConversationThreadView = z.infer<typeof ConversationThreadView>;
+export type ThreadMessage = ConversationThreadView['messages'][number];
+
+/** Ben opened a call that has no summary. `queued` is false when one was already asked for this way. */
+export const SummariseCallResult = z.object({ queued: z.boolean() });
+export type SummariseCallResult = z.infer<typeof SummariseCallResult>;
 
 /**
  * Ben marks the job's case scoped (PRD.md section 6, requirement 12): the second way past the gate.
@@ -132,6 +162,13 @@ export const OPS_THREAD_ROUTES = {
     path: '/v1/desk/threads/:conversationId',
     anyOf: ['approvals.decide'],
     response: ConversationThreadView,
+  },
+  deskSummariseCall: {
+    method: 'POST',
+    path: '/v1/desk/threads/:conversationId/calls/:turnId/summary',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: SummariseCallResult,
   },
   /** The thread of the job's customer. */
   deskJobThread: {

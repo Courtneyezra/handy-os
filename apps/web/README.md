@@ -628,6 +628,14 @@ anomalies and held cards are covered by `DeskExceptions.test.tsx`.
 The read-only discount tier viewer shows the effective configuration from the API;
 `OpsConfig.test.tsx` covers its values and absence of editing controls.
 
+## Who said what
+
+Wherever the desk shows a conversation, each message names its writer and says Customer, Agent or
+Human, each kind in its own colour (`screens/ThreadEntry.tsx`). A call is one element: who spoke, its
+length, a short summary and **Read the full call**, which opens the transcript with each speaker's
+name in its own column. Opening a call that has no summary asks for one. The handyman's job messages
+draw the same transcript lines (`ui/CallLines.tsx`). `ThreadEntry.test.tsx` covers the element.
+
 ## Conversation explanations
 
 Ben's conversation panel includes an expandable **Why the desk chose this** view for synthetic

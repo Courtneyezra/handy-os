@@ -281,6 +281,7 @@ export async function redactTurn(scope: BusinessScope, turnId: string, how: Reda
     .update(turns)
     .set({
       body: '',
+      callSummary: null,
       subject: null,
       media: [],
       lines: [],

@@ -897,6 +897,13 @@
       "when": 1796369877877,
       "tag": "0127_found_work_video",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1796387616342,
+      "tag": "0128_call_summary",
+      "breakpoints": true
     }
   ]
 }

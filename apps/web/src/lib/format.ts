@@ -131,6 +131,11 @@ export function durationLabel(seconds: number): string {
   return mins ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
+/** How long a call ran, as the chat says it: "45 sec", "4 min". */
+export function callLength(seconds: number): string {
+  return seconds < 60 ? `${seconds} sec` : `${Math.round(seconds / 60)} min`;
+}
+
 /** How a count moved against the period before: "2 more than the week before". */
 export function countComparison(now: number, before: number, period: 'week' | 'month'): string {
   const diff = now - before;
