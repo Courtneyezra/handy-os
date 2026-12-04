@@ -471,20 +471,18 @@ export async function deskTeamJobs(
   const pay = await payFor(scope, partyId, page.rows);
   return {
     ...page,
-    rows: page.rows.map(
-      (row): TeamJobRow => ({
-        jobId: row.jobId,
-        title: row.title,
-        district: row.district,
-        day: row.day,
-        outcome: row.outcome,
-        how: row.how,
-        beforeHandyPricing: row.beforeHandyPricing,
-        allowedMinutes: row.allowedMinutes,
-        takenMinutes: row.takenMinutes,
-        payPence: pay.get(row.jobId) ?? null,
-      }),
-    ),
+    rows: page.rows.map((row): TeamJobRow => ({
+      jobId: row.jobId,
+      title: row.title,
+      district: row.district,
+      day: row.day,
+      outcome: row.outcome,
+      how: row.how,
+      beforeHandyPricing: row.beforeHandyPricing,
+      allowedMinutes: row.allowedMinutes,
+      takenMinutes: row.takenMinutes,
+      payPence: pay.get(row.jobId) ?? null,
+    })),
   };
 }
 

@@ -1,6 +1,6 @@
 /**
- * Ben's one screen, in two views: the cards, and the pipeline of every live job (`DeskPipeline`). A
- * job pressed on the pipeline opens its card among the cards.
+ * Ben's one screen, in three views: the cards, the pipeline of every live job (`DeskPipeline`) and
+ * the team (`DeskTeam`). A job pressed on the pipeline or in the team opens its card among the cards.
  *
  * In the cards view, a pile of cards in the middle, one at a time; the team to the left; to the right
  * Activity: what waits on him, what moves without him, the notes that need nothing from him and what
@@ -37,6 +37,7 @@ import { DeskPipeline } from './DeskPipeline';
 import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
 import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
+import { DeskTeam } from './DeskTeam';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
 export { stacksOf } from './deskStacks';
@@ -57,12 +58,12 @@ export function DeskOverview() {
   const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const capabilities = me.data?.capabilities ?? [];
   const canManage = capabilities.includes('business.manage');
-  const canEdit = routeOpenTo('setHandymanAvailability', capabilities);
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
 
   const narrow = useMediaQuery(NARROW);
   const [location, go] = useLocation();
   const pipeline = location === '/desk/pipeline';
+  const team = /^\/desk\/team(?:\/([^/]+))?$/.exec(location);
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
@@ -91,7 +92,7 @@ export function DeskOverview() {
           })),
         ]
       : undefined;
-  const showing = !pipeline && !note && !(narrow && panel);
+  const showing = !pipeline && !team && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
@@ -132,6 +133,16 @@ export function DeskOverview() {
     else return;
     go('/desk');
   };
+  const openFromTeam = (jobId: string, exceptionId?: string) => {
+    const asking = stacks.find((one) => one.items.some((item) => item.id === exceptionId));
+    if (asking) openCard(asking.key);
+    else openNote({ kind: 'job', jobId });
+    go('/desk');
+  };
+  const openHandyman = (partyId: string) => {
+    setPanel(null);
+    go(`/desk/team/${partyId}`);
+  };
 
   useEffect(() => {
     // Escape shuts what lies over the card, one thing at a time; it never puts a card aside.
@@ -148,15 +159,13 @@ export function DeskOverview() {
   const onStage =
     note?.kind === 'job'
       ? note.jobId
-      : note?.kind === 'handyman'
-        ? note.partyId
-        : note?.kind === 'invoices'
-          ? 'invoices'
-          : note?.kind === 'note'
-            ? note.key
-            : note
-              ? null
-              : (top?.key ?? null);
+      : note?.kind === 'invoices'
+        ? 'invoices'
+        : note?.kind === 'note'
+          ? note.key
+          : note
+            ? null
+            : (top?.key ?? null);
 
   const panels: Record<PanelName, () => ReactElement> = {
     activity: () => (
@@ -171,13 +180,7 @@ export function DeskOverview() {
         onOpen={openRow}
       />
     ),
-    team: () => (
-      <TeamPanel
-        home={home}
-        open={onStage}
-        onHandyman={(partyId) => openNote({ kind: 'handyman', partyId })}
-      />
-    ),
+    team: () => <TeamPanel home={home} onHandyman={openHandyman} />,
   };
 
   /** A customer's cards or notes as one card, wherever it stands. */
@@ -214,10 +217,8 @@ export function DeskOverview() {
     ) : note ? (
       <DeskCard
         target={note}
-        home={home.data}
         now={now}
         canDecide={canDecide}
-        canEdit={canEdit}
         focus={focus}
         onOpen={openNote}
         onClose={() => setNote(null)}
@@ -282,6 +283,25 @@ export function DeskOverview() {
       <div className="hs-span hb-pipeline">
         <h1 className="hs-sr">Pipeline</h1>
         <DeskPipeline home={home} now={now} onOpen={openFromPipeline} />
+        {/* The place of the box where Ben will ask the desk to act. */}
+        <div className="hb-foot" aria-hidden="true" />
+      </div>
+    );
+
+  if (team)
+    return (
+      <div className="hs-span hb-team-tab">
+        <h1 className="hs-sr">Team</h1>
+        <DeskTeam
+          partyId={team[1] ?? null}
+          home={home.data}
+          now={now}
+          capabilities={capabilities}
+          onHandyman={openHandyman}
+          onList={() => go('/desk/team')}
+          onJob={openFromTeam}
+          onCard={(exceptionId, jobId) => openFromTeam(jobId, exceptionId)}
+        />
         {/* The place of the box where Ben will ask the desk to act. */}
         <div className="hb-foot" aria-hidden="true" />
       </div>

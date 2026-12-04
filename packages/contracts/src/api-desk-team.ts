@@ -98,7 +98,11 @@ export const TeamNowJob = z.strictObject({
   standing: z.enum(TEAM_STANDINGS),
   /** Ben's card about it; null for a job that needs nothing of him. */
   card: z
-    .strictObject({ exceptionId: z.string().min(1), kind: z.enum(EXCEPTION_KINDS), reason: z.string().nullable() })
+    .strictObject({
+      exceptionId: z.string().min(1),
+      kind: z.enum(EXCEPTION_KINDS),
+      reason: z.string().nullable(),
+    })
     .nullable(),
   /** Since when Ben's card or the customer's message has waited. */
   since: at.nullable(),

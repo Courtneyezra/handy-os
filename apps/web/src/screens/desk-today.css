@@ -525,12 +525,6 @@
 .hs-bens-desk .hb-man:hover {
   background: var(--desk-bg-3);
 }
-.hs-bens-desk .hb-man[aria-current='true'] {
-  background: var(--desk-accent-dim);
-}
-.hs-bens-desk .hb-man[aria-current='true'] .hb-mono {
-  color: var(--desk-fg-2);
-}
 .hs-bens-desk .hb-man-line {
   display: grid;
   grid-template-columns: 6px minmax(0, 1fr) 53px 34px;
@@ -1252,18 +1246,6 @@
   font-size: 12.5px;
   font-weight: 700;
 }
-.hs-bens-desk .dk-part {
-  display: grid;
-  gap: 8px;
-}
-.hs-bens-desk .dk-part > h3 {
-  margin: 0;
-  color: var(--desk-fg-3);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
 .hs-bens-desk :is(.dk-quiet, .dk-done) {
   margin: 0;
   color: var(--desk-fg-2);
@@ -1310,9 +1292,6 @@
   font-weight: 500;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.hs-bens-desk .dk-figures.dk-four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .hs-bens-desk .dk-thread {
   display: flex;
@@ -1366,25 +1345,6 @@
   font-weight: 500;
   text-decoration: none;
 }
-.hs-bens-desk .dk-flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.hs-bens-desk .dk-flags li {
-  padding: 3px 9px;
-  border-radius: var(--desk-radius-sm);
-  background: var(--desk-warn-dim);
-  color: var(--desk-warn);
-  font-size: 11.5px;
-}
-.hs-bens-desk .dk-flags li.dk-ok {
-  background: var(--desk-accent-dim);
-  color: var(--desk-accent-text);
-}
 .hs-bens-desk .dk-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1420,13 +1380,6 @@
   display: grid;
   align-content: start;
   gap: 8px;
-}
-.hs-bens-desk .dk-week-line {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 16px;
-  margin: 0;
 }
 .hs-bens-desk .dv-list {
   display: flex;
@@ -1841,9 +1794,6 @@
 }
 
 @media (max-width: 640px) {
-  .hs-bens-desk .dk-figures.dk-four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .hs-bens-desk .dk-timeline li {
     grid-template-columns: 1fr;
     gap: 2px;
