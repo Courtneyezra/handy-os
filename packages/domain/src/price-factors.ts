@@ -80,7 +80,8 @@ export type PriceFactorEntryName =
   | 'minimum_charge'
   | 'carried_forward'
   | 'reissue_uplift'
-  | 'economics_discount_limit';
+  | 'economics_discount_limit'
+  | 'typed_price';
 
 export type PriceFactorStage =
   'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
@@ -116,6 +117,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   carried_forward: 1,
   reissue_uplift: 1,
   economics_discount_limit: 1,
+  typed_price: 1,
 };
 
 /** What kind of account the job is booked under: a contract relationship, never a guess. */
@@ -296,6 +298,11 @@ export interface FactorLineInput {
   materials: readonly RateCardMaterial[];
   /** The category's minimum, as read when the quote was priced: the card's, else the market's. */
   categoryMinimumPence: number | null;
+  /**
+   * The operator's own price for the line, parts included: what the customer pays for it, whatever
+   * the card and the job's rules would make it. Labour is what is left after the parts' charge.
+   */
+  typedPricePence?: number;
 }
 
 // ---------------------------------------------------------------- output
@@ -451,12 +458,88 @@ export function areaOf(card: PriceCard, postcode: string | null): string | null 
   return best?.area ?? null;
 }
 
-export function priceWithFactors(
+/** Work of the same visit that this pricing does not price: it still counts towards the visit. */
+interface Beside {
+  minutes: number;
+  pence: number;
+}
+
+/**
+ * A typed line takes none of the job's rules, so the others are priced without it. Its time still
+ * makes the visit long, and its price still counts towards the minimum charge.
+ */
+function withTypedPrices(
   input: readonly FactorLineInput[],
   card: PriceCard,
   config: PriceFactorsConfig,
   factorInputs: PriceFactorInputs,
 ): FactoredPrice {
+  const typed = input.filter((line) => line.typedPricePence !== undefined);
+  const rest = priceWithFactors(
+    input.filter((line) => line.typedPricePence === undefined),
+    card,
+    config,
+    factorInputs,
+    {
+      minutes: typed.reduce((sum, line) => sum + Math.max(0, line.minutes), 0),
+      pence: typed.reduce((sum, line) => sum + line.typedPricePence!, 0),
+    },
+  );
+  let next = 0;
+  const lines = input.map((line): FactoredLinePrice => {
+    if (line.typedPricePence === undefined) return rest.lines[next++]!;
+    const materialsPence = lineMaterialsAtMarkup(line.materials, card.materialsMarkupBps);
+    return {
+      key: line.key,
+      baseLabourPence: labourAtRate(line.minutes, lineHourlyPence(card, line.category, factorInputs.area)),
+      labourPence: line.typedPricePence - materialsPence,
+      materialsCostPence: lineMaterialsCost(line.materials),
+      materialsPence,
+      adjustmentPence: 0,
+      totalPence: line.typedPricePence,
+    };
+  });
+  const entries = rest.entries.map((entry) => {
+    let at = 0;
+    return {
+      ...entry,
+      perLinePence: input.map((line) =>
+        line.typedPricePence === undefined ? (entry.perLinePence[at++] ?? 0) : 0,
+      ),
+    };
+  });
+  const perLinePence = input.map((line) => line.typedPricePence ?? 0);
+  const typedPence = perLinePence.reduce((sum, pence) => sum + pence, 0);
+  entries.push({
+    name: 'typed_price',
+    version: PRICE_FACTOR_VERSIONS.typed_price,
+    stage: 'protection',
+    appliesTo: 'total',
+    inputs: { lineKeys: typed.map((line) => line.key) },
+    effectPence: typedPence,
+    perLinePence,
+    label: `Typed price: ${formatPence(typedPence)}`,
+  });
+  return {
+    ...rest,
+    lines,
+    baseLabourPence: lines.reduce((sum, l) => sum + l.baseLabourPence, 0),
+    labourPence: lines.reduce((sum, l) => sum + l.labourPence, 0),
+    materialsPence: lines.reduce((sum, l) => sum + l.materialsPence, 0),
+    totalPence: lines.reduce((sum, l) => sum + l.totalPence, 0),
+    entries,
+  };
+}
+
+export function priceWithFactors(
+  input: readonly FactorLineInput[],
+  card: PriceCard,
+  config: PriceFactorsConfig,
+  factorInputs: PriceFactorInputs,
+  beside: Beside = { minutes: 0, pence: 0 },
+): FactoredPrice {
+  if (input.some((line) => line.typedPricePence !== undefined))
+    return withTypedPrices(input, card, config, factorInputs);
   for (const name of PRICE_FACTOR_NAMES) {
     const f = config[name];
     if (f?.enabled && f.version !== PRICE_FACTOR_VERSIONS[name])
@@ -659,7 +742,7 @@ export function priceWithFactors(
   let discountPence = 0;
   let discountPercent = 0;
   if (config.time_block.enabled) {
-    const minutes = input.reduce((sum, l) => sum + Math.max(0, l.minutes), 0);
+    const minutes = beside.minutes + input.reduce((sum, l) => sum + Math.max(0, l.minutes), 0);
     const block = [...config.time_block.blocks]
       .filter((b) => minutes >= b.minMinutes)
       .sort((a, b) => b.minMinutes - a.minMinutes)[0];
@@ -762,7 +845,7 @@ export function priceWithFactors(
   }
 
   // ------------------------------------------------ the minimum, the cap, rounding
-  const minimumTopUpPence = lines.length ? Math.max(0, card.minimumChargePence - total()) : 0;
+  const minimumTopUpPence = lines.length ? Math.max(0, card.minimumChargePence - beside.pence - total()) : 0;
   if (minimumTopUpPence > 0) lines[0]!.adjustmentPence += minimumTopUpPence;
   record(
     'minimum_charge',
