@@ -142,13 +142,32 @@ const signalGroup = (leader, signal) => {
 /** Runs the command in its own process group and leaves nothing of that group behind. */
 function supervise([command, ...args], limitMs, fd, { env, graceMs }) {
   return new Promise((resolve) => {
-    const child = spawnFirstToEnd(command, args, {
+    let child;
+    let overran = false;
+    let stopped = null;
+    let force;
+    const stop = (signal) => {
+      signalGroup(child.pid, signal);
+      force ??= setTimeout(() => signalGroup(child.pid, 'SIGKILL'), graceMs);
+    };
+    const forward = (signal) => {
+      stopped = signal;
+      stop(signal);
+    };
+    // Listening before the check starts: a signal in between would end this process and not the check.
+    // Its handler runs only once everything below has been set up.
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    for (const signal of signals) process.on(signal, forward);
+
+    child = spawnFirstToEnd(command, args, {
       detached: true,
       // The check holds the lock too, so the turn stays taken for as long as it is using memory.
       stdio: ['ignore', 'inherit', 'inherit', ...(fd === null ? [] : [fd])],
       env: fd === null ? env : { ...env, [HOLDING]: '1' },
     });
+    const unlisten = () => signals.forEach((signal) => process.off(signal, forward));
     child.on('error', (error) => {
+      unlisten();
       say(`could not start ${command}: ${error.message}`);
       resolve(1);
     });
@@ -159,30 +178,16 @@ function supervise([command, ...args], limitMs, fd, { env, graceMs }) {
       detached: true,
       stdio: ['pipe', 'ignore', 'ignore'],
     });
-
-    let overran = false;
-    let stopped = null;
-    let force;
-    const stop = (signal) => {
-      signalGroup(child.pid, signal);
-      force ??= setTimeout(() => signalGroup(child.pid, 'SIGKILL'), graceMs);
-    };
     const limit = setTimeout(() => {
       overran = true;
       say(`still running after ${minutes(limitMs)}. Stopping it and everything it started.`);
       stop('SIGTERM');
     }, limitMs);
-    const forward = (signal) => {
-      stopped = signal;
-      stop(signal);
-    };
-    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-    for (const signal of signals) process.on(signal, forward);
 
     child.on('exit', (code, signal) => {
       clearTimeout(limit);
       clearTimeout(force);
-      for (const name of signals) process.off(name, forward);
+      unlisten();
       signalGroup(child.pid, 'SIGKILL');
       watchdog.kill('SIGKILL');
       if (overran) return resolve(OVERRAN);
