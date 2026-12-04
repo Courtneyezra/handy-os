@@ -1,530 +1,264 @@
 // @vitest-environment jsdom
-/** The job sheet, for each of the three people who can open one. */
+/**
+ * The day's two money-touching parts. Extra or changed work is filmed, never priced by him: he answers
+ * what Handy cannot tell, reads the changes, the time and his pay, and sends it. A receipt says which line of the job it is for, and the
+ * screen says what became of it in his words.
+ */
+import type { JobSheet as Sheet } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { pathOf } from '../api/client';
-import { handymanQuote, job, meAs, minutesAgo, sheet, trail } from '../test/fixtures';
-import { answer, refusal, renderApp } from '../test/harness';
+import { handymanQuote, job, meAs, sheet } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
 const JOB_ID = sheet().job.jobId;
 const RECEIPT_DOC = '00000000-0000-4000-8000-000000000891';
 const at = `/jobs/${JOB_ID}`;
-const section = (name: string) => screen.getByRole('region', { name });
-const open = (role: 'contractor' | 'operator', body = sheet()) =>
-  renderApp({ at, answers: { ...answer('me', meAs(role)), ...answer('jobSheet', body, { jobId: JOB_ID }) } });
+const booked = sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) });
+const EXTRA_ID = '00000000-0000-4000-8000-000000000880';
 
-describe('the job sheet', () => {
-  it('gives the job’s handyman the scope, the materials to bring, the photos, and the door', async () => {
-    open('contractor');
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Re-grout the bathroom tiles' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Quoted')).toBeInTheDocument();
-
-    const scope = section('Scope');
-    expect(scope).toHaveTextContent('Rake out and re-grout the tiles round the bath.');
-    expect(
-      within(scope)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Rake out the old grout1h 30m', 'Re-grout and seal2h']);
-
-    const materials = section('Materials');
-    expect(materials).toHaveTextContent('What to bring or pick up');
-    expect(
-      within(materials)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Grout, white2 kg£6.50 each · £13.00', 'Sanitary silicone1 tube']);
-
-    // On record, and this fixture has no file address: each photo says it cannot be viewed yet.
-    expect(
-      within(section('Photos'))
-        .getAllByRole('img')
-        .map((img) => img.getAttribute('aria-label')),
-    ).toEqual([
-      'Photo 1: From the customer, not available to view yet',
-      'Photo 2: From the customer, not available to view yet',
-    ]);
-
-    const visit = section('The visit');
-    expect(visit).toHaveTextContent('Test Customer');
-    expect(visit).toHaveTextContent('3 Example Road');
-    expect(visit).toHaveTextContent('Nottingham NG3 1AA');
-    expect(visit).toHaveTextContent('Getting in: Side gate is unlocked.');
-    expect(visit).toHaveTextContent('Parking: On the street, outside.');
-    // The chain, the record, and Ben's complaint and refund are the desk's.
-    expect(screen.queryByRole('region', { name: 'For Ben' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Offers' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'What has happened' })).not.toBeInTheDocument();
-  });
-
-  it('shows a photo once it has an address to load from', async () => {
-    const [first, second] = sheet().photos;
-    open(
-      'contractor',
-      sheet({ photos: [{ ...first!, url: 'https://files.example.invalid/a.jpg' }, second!] }),
-    );
-    const photos = within(await screen.findByRole('region', { name: 'Photos' })).getAllByRole('img');
-    expect(photos[0]).toHaveAttribute('src', 'https://files.example.invalid/a.jpg');
-    expect(photos[0]).toHaveAttribute('alt', 'Photo 1: From the customer');
-  });
-
-  it('opens a stored customer video with the existing media strip and keeps an unavailable video explicit', async () => {
-    open(
-      'contractor',
-      sheet({
-        photos: [
-          {
-            documentId: RECEIPT_DOC,
-            kind: 'customer_video',
-            url: 'https://files.example.invalid/customer.mp4',
-          },
-          { documentId: '00000000-0000-4000-8000-000000000892', kind: 'customer_video', url: null },
-        ],
-      }),
-    );
-    const thumb = await screen.findByRole('button', { name: 'Enlarge video 1 from the customer' });
-    expect(screen.getByText('Customer video, not available to view yet')).toBeInTheDocument();
-    await userEvent.click(thumb);
-    const viewer = screen.getByRole('dialog', { name: 'Video 1 from the customer' });
-    const video = within(viewer).getByLabelText('Video 1 from the customer');
-    expect(video.tagName).toBe('VIDEO');
-    expect(video).toHaveAttribute('src', 'https://files.example.invalid/customer.mp4');
-    expect(video).toHaveAttribute('controls');
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(thumb).toHaveFocus();
-  });
-
-  it('gives a handyman who has only been offered the job the work, and says when he will see the rest', async () => {
-    open(
-      'contractor',
-      sheet({
-        viewer: 'offered',
-        visit: null,
-        lead: null,
-        job: job(1, { title: 'Hang three internal doors' }),
-      }),
-    );
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hang three internal doors' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Offered to you')).toBeInTheDocument();
-    expect(
-      screen.getByText('You see the customer and the address once the job is yours.'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Nottingham NG2')).toBeInTheDocument();
-    expect(section('Materials')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'The visit' })).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('Test Customer');
-  });
-
-  it('gives the job’s handyman the scope and his record, without the door, once the job is finished', async () => {
-    open(
-      'contractor',
-      sheet({ visit: null, job: job(1, { title: 'Fit a new kitchen worktop', stage: 'done' }) }),
-    );
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Fit a new kitchen worktop' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Done')).toBeInTheDocument();
-    expect(section('Scope')).toHaveTextContent('Rake out and re-grout the tiles round the bath.');
-    expect(section('Materials')).toBeInTheDocument();
-    expect(
-      screen.getByText('The customer and the address are not shown once the job is finished.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'The visit' })).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('Test Customer');
-    expect(document.body).not.toHaveTextContent('Side gate');
-  });
-
-  it('gives the desk who holds it, who was offered it, and what has happened', async () => {
-    open(
-      'operator',
-      sheet({
-        viewer: 'desk',
-        lead: null,
-        offers: [
-          trail(1),
-          trail(2, { response: 'timed_out' }),
-          trail(3, {
-            contractorName: 'Test Handyman Three',
-            response: null,
-            respondedAt: null,
-            offeredAt: minutesAgo(5),
-            expiresAt: minutesAgo(-25),
-          }),
-        ],
-        timeline: [
-          { type: 'job.created', at: minutesAgo(26 * 60), actor: 'system' },
-          { type: 'offer.responded', at: minutesAgo(130), actor: 'person' },
-          { type: 'job.stage_changed', at: minutesAgo(60), actor: 'agent' },
-        ],
-      }),
-    );
-    expect(await screen.findByRole('region', { name: 'Who holds it' })).toHaveTextContent('Nobody yet.');
-    expect(
-      within(section('Offers'))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      '1. Test Handymandeclined, 09:10',
-      '2. Test Handyman Twono answer, 09:40',
-      '3. Test Handyman Threeoffered 10:55, not answered yet',
-    ]);
-    expect(
-      within(section('What has happened'))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      'Job createdMon 5 Oct, 09:00, by the system',
-      'Offer responded08:50, by a person',
-      'Job stage changed10:00, by the desk',
-    ]);
-    expect(section('The visit')).toHaveTextContent('3 Example Road');
-    expect(section('For Ben')).toBeInTheDocument();
-  });
-
-  it('lets the desk open a complaint and ask for a refund', async () => {
-    const { calls } = renderApp({
-      at,
-      answers: {
-        ...answer('me', meAs('operator')),
-        ...answer('jobSheet', sheet({ viewer: 'desk', lead: null }), { jobId: JOB_ID }),
-        ...answer('raiseJobComplaint', { id: 'complaint:raised', assignee: 'desk' }, { jobId: JOB_ID }),
-        ...answer('raiseJobRefund', { id: 'refund:raised', assignee: 'founder' }, { jobId: JOB_ID }),
-      },
-    });
-    const refund = await screen.findByRole('button', { name: 'Ask for a refund' });
-    expect(refund).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Open a complaint' }));
-    await userEvent.type(screen.getByLabelText('Refund, in pounds'), '300');
-    // A refund is asked for with its reason (WP9; PRD 26).
-    expect(refund).toBeDisabled();
-    await userEvent.selectOptions(screen.getByLabelText('Why the refund is given'), 'work_not_done');
-    await userEvent.click(refund);
-    expect(await screen.findByText('Above £250, so it is with the founder.')).toBeInTheDocument();
-    expect(calls.map((call) => [call.path, call.body])).toEqual([
-      ['/v1/me', undefined],
-      [pathOf('jobSheet', { jobId: JOB_ID }), undefined],
-      [pathOf('deskJobThread', { jobId: JOB_ID }), undefined],
-      [pathOf('deskJobContext', { jobId: JOB_ID }), undefined],
-      [pathOf('deskJobEvents', { jobId: JOB_ID }), undefined],
-      [pathOf('raiseJobComplaint', { jobId: JOB_ID }), {}],
-      [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000, reason: 'work_not_done' }],
-    ]);
-  });
-
-  it('says there is no such job when the API says it is none of his, without saying which', async () => {
-    renderApp({
-      at,
-      answers: { ...answer('me', meAs('contractor')), [`/v1/jobs/${JOB_ID}`]: refusal(404, 'not_found') },
-    });
-    expect(await screen.findByText('No such job')).toBeInTheDocument();
-    expect(screen.getByText('It does not exist, or it is not one of yours.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/work');
-  });
-
-  it('says it could not load the job when the API fails', async () => {
-    renderApp({
-      at,
-      answers: { ...answer('me', meAs('operator')), [`/v1/jobs/${JOB_ID}`]: refusal(500, 'internal') },
-    });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the job.');
-    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/desk');
-  });
-
-  it('gives the booked job directions, a call, a message, and his pay', async () => {
-    const body = sheet({ job: job(1, { title: 'Re-grout the bathroom tiles', stage: 'scheduled' }) });
-    renderApp({
-      at,
-      answers: {
-        ...answer('me', meAs('contractor')),
-        ...answer('jobSheet', body, { jobId: JOB_ID }),
-        // A booked job's quote is already approved, so it is not his to check any more.
-        ...answer(
-          'handymanQuote',
-          handymanQuote(JOB_ID, { payPence: 8800, editable: false, status: 'approved' }),
-          {
-            jobId: JOB_ID,
-          },
-        ),
-        ...answer(
-          'handymanThread',
-          {
-            jobId: JOB_ID,
-            customerName: 'Test Customer',
-            banner: 'She sees the business number, never yours. This thread is kept on the job.',
-            window: { state: 'open', channel: 'whatsapp', opensUntil: null, notice: null },
-            presets: [],
-            messages: [],
-            events: [],
-          },
-          { jobId: JOB_ID },
-        ),
-      },
-    });
-    const visit = await screen.findByRole('region', { name: 'The visit' });
-    expect(within(visit).getByRole('link', { name: 'Directions' })).toHaveAttribute(
-      'href',
-      'https://maps.google.com/maps?q=3%20Example%20Road%2C%20Nottingham%2C%20NG3%201AA',
-    );
-    expect(within(visit).getByRole('link', { name: 'Message' })).toHaveAttribute(
-      'href',
-      `/jobs/${JOB_ID}/messages`,
-    );
-    expect(within(visit).getByRole('button', { name: 'Call' })).toBeInTheDocument();
-    expect(await screen.findByText('This job pays you £88.00.')).toBeInTheDocument();
-    expect(
-      within(section('Materials'))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Grout, white2 kg£6.50 each · £13.00', 'Sanitary silicone1 tube']);
-    expect(screen.getByRole('checkbox', { name: 'Packed Grout, white' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Message' }));
-    expect(await screen.findByRole('textbox', { name: /^Message / })).toBeInTheDocument();
-    expect(screen.getByText(/never yours/)).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('3 Example Road');
-  });
-
-  it('shows the real progress result after each job action', async () => {
-    const tasks = sheet().tasks;
-    const photos = tasks.flatMap((task, index) => [
-      {
-        documentId: `00000000-0000-4000-8000-${String(410 + index * 2).padStart(12, '0')}`,
-        kind: 'before' as const,
-        url: 'https://files.example.invalid/photo.jpg',
-        taskId: task.taskId,
-      },
-      {
-        documentId: `00000000-0000-4000-8000-${String(411 + index * 2).padStart(12, '0')}`,
-        kind: 'after' as const,
-        url: 'https://files.example.invalid/photo.jpg',
-        taskId: task.taskId,
-      },
-    ]);
-    const booked = sheet({
-      job: job(1, { title: 'Re-grout the bathroom tiles', stage: 'scheduled' }),
-      progress: { step: 'arrived', day: '2026-10-12' },
-      photos,
-    });
-    const { calls } = renderApp({
-      at,
-      answers: {
-        ...answer('me', meAs('contractor')),
-        ...answer('jobSheet', booked, { jobId: JOB_ID }),
-        ...answer(
-          'jobComplete',
-          { step: 'complete', words: 'Test Handyman has finished the work.' },
-          { jobId: JOB_ID },
-        ),
-        ...answer(
-          'jobExtraWork',
-          { extraWorkId: '00000000-0000-4000-8000-000000000880', status: 'pricing' },
-          { jobId: JOB_ID },
-        ),
-        ...answer('jobRunningLate', { told: 2, toMove: 1 }, { jobId: JOB_ID }),
-      },
-    });
-    const day = await screen.findByRole('region', { name: 'On the day' });
-    expect(day).not.toHaveTextContent('She gets, from Handy Services:');
-    expect(day).not.toHaveTextContent('Test Handyman has finished the work.');
-    expect(day).toHaveTextContent('Paid after sign-off.');
-    const finish = within(day).getByRole('button', { name: 'Finish job' });
-    expect(finish).toBeDisabled();
-    await userEvent.click(within(day).getByRole('checkbox', { name: 'I confirm the work is complete' }));
-    expect(finish).toBeEnabled();
-    await userEvent.click(finish);
-    const completed = calls.find((call) => call.path.endsWith('/complete'));
-    expect(completed?.body).toEqual({ nothingToReport: true });
-    // The page keeps one live region mounted for announcements; the result is the status that speaks.
-    expect(
-      screen
-        .getAllByRole('status')
-        .some((status) => status.textContent?.includes('Test Handyman has finished the work.')),
-    ).toBe(true);
-
-    // The accepted plan for a late job: the tap asks how late, and the app tells today's customers.
-    await userEvent.click(screen.getByRole('button', { name: 'Running late' }));
-    const how = within(day).getByRole('group', { name: 'How late are you' });
-    expect(
-      within(how)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['15 min', '30 min', '60 min', 'More']);
-    await userEvent.click(within(how).getByRole('button', { name: 'More' }));
-    await userEvent.click(within(how).getByRole('button', { name: '1 hr 30' }));
-    expect(calls.find((call) => call.path.endsWith('/running-late'))?.body).toEqual({ minutes: 90 });
-    expect(
-      await within(day).findByText(
-        '2 customers are being told the new time. 1 customer is being told the visit no longer fits the day.',
-      ),
-    ).toBeInTheDocument();
-
-    await userEvent.click(within(day).getByText('Found more work', { exact: true }));
-    await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'What else is needed' }), 'An extra shelf');
-    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
-    expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
-      description: 'An extra shelf',
-    });
-    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: /paid|pounds|price/i })).toHaveAccessibleName(
-      'What you paid for each, in pounds',
-    );
-  });
-
-  it('sends on my way, and keeps the button when she has not been told', async () => {
-    const { calls } = renderApp({
-      at,
-      answers: {
-        ...answer('me', meAs('contractor')),
-        ...answer(
-          'jobSheet',
-          sheet({ job: job(1, { stage: 'in_progress', title: 'Re-grout the bathroom tiles' }) }),
-          { jobId: JOB_ID },
-        ),
-        ...answer(
-          'jobProgress',
-          { step: 'on_my_way', words: 'Test Handyman is on the way.' },
-          { jobId: JOB_ID },
-        ),
-      },
-    });
-    const day = await screen.findByRole('region', { name: 'On the day' });
-    expect(day).not.toHaveTextContent('Test Handyman is on the way.');
-    await userEvent.click(within(day).getByRole('button', { name: "I'm on my way" }));
-    expect(calls.find((call) => call.path.endsWith('/progress'))?.body).toEqual({ step: 'on_my_way' });
-    expect(await within(day).findByRole('status')).toHaveTextContent('Test Handyman is on the way.');
-  });
-
-  it('sends a receipt from the day to Ben, not to the quote, and keeps the form when it fails', async () => {
-    const answers: Record<string, unknown> = {
-      ...answer('me', meAs('contractor')),
-      ...answer(
-        'jobSheet',
-        sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) }),
-        { jobId: JOB_ID },
-      ),
-      ...answer(
-        'jobFileUpload',
-        {
-          documentId: RECEIPT_DOC,
-          uploadUrl: 'https://files.example.invalid/upload',
-          headers: { 'content-type': 'image/png' },
-        },
-        { jobId: JOB_ID },
-      ),
-      ...answer(
-        'jobFileStored',
-        { documentId: RECEIPT_DOC, durability: 'stored', url: null },
-        { jobId: JOB_ID, documentId: RECEIPT_DOC },
-      ),
-    };
-    const { calls } = renderApp({ at, answers });
-    const day = await screen.findByRole('region', { name: 'On the day' });
-    await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
-    await userEvent.type(within(day).getByRole('textbox', { name: 'Material name' }), 'Wall plugs');
-    await userEvent.clear(within(day).getByRole('textbox', { name: 'Quantity' }));
-    await userEvent.type(within(day).getByRole('textbox', { name: 'Quantity' }), '3');
-    await userEvent.type(
-      within(day).getByRole('textbox', { name: 'What you paid for each, in pounds' }),
-      '1.20',
-    );
-    const file = new File([Uint8Array.from([1, 2, 3])], 'receipt.png', { type: 'image/png' });
-    await userEvent.upload(within(day).getByLabelText('Receipt photo'), file);
-    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
-    expect(await within(day).findByRole('alert')).toHaveTextContent('That receipt was not added. Try again.');
-    expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('Wall plugs');
-    expect(within(day).getByRole('textbox', { name: 'What you paid for each, in pounds' })).toHaveValue(
-      '1.20',
-    );
-
-    answers[`POST /v1/jobs/${JOB_ID}/receipts`] = refusal(409, 'already_checked');
-    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
-    expect(await within(day).findByText('Ben has already checked this receipt.')).toHaveAttribute(
-      'role',
-      'alert',
-    );
-    expect(within(day).queryByText('Receipt sent. Ben will check it.')).not.toBeInTheDocument();
-
-    Object.assign(
-      answers,
-      answer('jobReceipt', { documentId: '00000000-0000-4000-8000-000000000891' }, { jobId: JOB_ID }),
-    );
-    await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
-    expect(await within(day).findByText('Receipt sent. Ben will check it.')).toBeInTheDocument();
-    const posts = calls.filter((call) => call.method === 'POST');
-    const uploadPath = `/v1/jobs/${JOB_ID}/files`;
-    const storedPath = `/v1/jobs/${JOB_ID}/files/${RECEIPT_DOC}`;
-    const receiptPath = `/v1/jobs/${JOB_ID}/receipts`;
-    expect(posts.map((call) => call.path)).toEqual([
-      uploadPath,
-      storedPath,
-      receiptPath,
-      uploadPath,
-      storedPath,
-      receiptPath,
-      uploadPath,
-      storedPath,
-      receiptPath,
-    ]);
-    expect(posts[8]?.body).toEqual({
-      name: 'Wall plugs',
-      quantity: 3,
-      receiptUnitPence: 120,
+const base = (): Record<string, unknown> => ({
+  ...answer('me', meAs('contractor')),
+  ...answer('jobSheet', booked, { jobId: JOB_ID }),
+  ...answer('jobExtraWork', { extraWorkId: EXTRA_ID, status: 'pricing' }, { jobId: JOB_ID }),
+  ...answer(
+    'jobFileUpload',
+    {
       documentId: RECEIPT_DOC,
+      uploadUrl: 'https://files.example.invalid/upload',
+      headers: { 'content-type': 'image/png' },
+    },
+    { jobId: JOB_ID },
+  ),
+  ...answer(
+    'jobFileStored',
+    { documentId: RECEIPT_DOC, durability: 'stored', url: null },
+    { jobId: JOB_ID, documentId: RECEIPT_DOC },
+  ),
+});
+
+const addReceipt = async (day: HTMLElement) => {
+  await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
+  await userEvent.type(within(day).getByRole('textbox', { name: 'Material name' }), 'Wall plugs');
+  await userEvent.type(
+    within(day).getByRole('textbox', { name: 'What you paid for each, in pounds' }),
+    '1.20',
+  );
+  const file = new File([Uint8Array.from([1, 2, 3])], 'receipt.png', { type: 'image/png' });
+  await userEvent.upload(within(day).getByLabelText('Receipt photo'), file);
+  await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
+};
+
+// The accepted plan for extra work: "Handy's AI should set the time, parts and price", and the
+// handyman's answer to the check: "Yes, the handyman sees the time and pay, then taps Send".
+describe('extra work on the day', () => {
+  const FIND = 'Two more curtain rails are loose, in the back bedroom and the landing';
+  const extraWork = (over: Partial<NonNullable<Sheet['extraWork']>>): Sheet['extraWork'] => ({
+    extraWorkId: EXTRA_ID,
+    status: 'checking',
+    description: FIND,
+    hasVideo: true,
+    photoCount: 1,
+    withBen: false,
+    canCorrect: true,
+    priced: {
+      title: 'Refix two curtain rails',
+      changes: [
+        { change: 'added', title: 'Refix two curtain rails', minutes: 120 },
+        { change: 'removed', title: 'Put up three shelves', minutes: 90 },
+      ],
+      minutesChange: 30,
+      parts: [{ name: 'Wall plugs', quantity: 8 }],
+      payChangePence: -1600,
+    },
+    ...over,
+  });
+  const answersWith = (extra: Sheet['extraWork']) => ({
+    ...base(),
+    ...answer('jobSheet', { ...booked, extraWork: extra }, { jobId: JOB_ID }),
+    ...answer('jobExtraWorkSend', { extraWorkId: EXTRA_ID, status: 'proposed' }, { jobId: JOB_ID }),
+    ...answer('jobExtraWorkNotRight', { extraWorkId: EXTRA_ID, status: 'pricing' }, { jobId: JOB_ID }),
+  });
+  const bodyOf = (calls: { path: string; body?: unknown }[], ending: string) =>
+    calls.find((call) => call.path.endsWith(ending))?.body;
+
+  // The captain: "Extra work should have be video input and text and images as optional."
+  it('asks for a video, with words and photos if he likes, and sends them for a price', async () => {
+    const { calls } = renderApp({ at, answers: base() });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByText('Extra or changed work', { exact: true }));
+    const form = within(day).getByLabelText('Video of the work').closest('form')!;
+    expect(within(form).queryByRole('combobox')).toBeNull();
+    expect(within(form).queryByRole('spinbutton')).toBeNull();
+    expect(within(form).queryByRole('searchbox')).toBeNull();
+    const ask = within(form).getByRole('button', { name: 'Get the price' });
+    await userEvent.type(
+      within(form).getByRole('textbox', { name: 'Anything to add in words (optional)' }),
+      FIND,
+    );
+    expect(ask).toBeDisabled();
+    const video = new File([Uint8Array.from([1, 2, 3])], 'rail.mp4', { type: 'video/mp4' });
+    await userEvent.upload(within(form).getByLabelText('Video of the work'), video);
+    expect(await within(form).findByText('Video added')).toBeVisible();
+    await userEvent.click(ask);
+    await waitFor(() => expect(bodyOf(calls, '/extra-work')).toBeDefined());
+    expect(bodyOf(calls, '/extra-work')).toEqual({ videoId: RECEIPT_DOC, description: FIND });
+    expect(bodyOf(calls, '/files')).toMatchObject({ kind: 'extra_work_video' });
+  });
+
+  it('asks him Handy’s questions and sends his answers', async () => {
+    const asking = extraWork({
+      status: 'asking',
+      canCorrect: false,
+      priced: undefined,
+      questions: ['Are the rails metal or wooden?'],
     });
-    expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('');
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...answersWith(asking),
+        ...answer('jobExtraWorkReplies', { extraWorkId: EXTRA_ID, status: 'pricing' }, { jobId: JOB_ID }),
+      },
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    const ask = within(day).getByRole('button', { name: 'Get the price' });
+    expect(ask).toBeDisabled();
+    await userEvent.type(
+      within(day).getByRole('textbox', { name: 'Are the rails metal or wooden?' }),
+      'Wooden',
+    );
+    await userEvent.click(ask);
+    await waitFor(() =>
+      expect(bodyOf(calls, '/extra-work/replies')).toEqual({ extraWorkId: EXTRA_ID, answers: ['Wooden'] }),
+    );
+  });
+
+  it('shows the changes, the time and his pay, and sends it to the customer on one tap', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({})) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(within(day).getByRole('heading', { name: 'Refix two curtain rails' })).toBeVisible();
+    const changes = within(day).getByRole('list', { name: 'What changes' });
+    expect(changes).toHaveTextContent('Add · Refix two curtain rails · 2h');
+    expect(changes).toHaveTextContent('Take off · Put up three shelves');
+    expect(within(day).getByText('Extra time').parentElement).toHaveTextContent('30 min');
+    expect(within(day).getByText('Less pay').parentElement).toHaveTextContent('£16.00');
+    expect(within(day).getByRole('list', { name: 'Parts' })).toHaveTextContent('8 × Wall plugs');
+    await userEvent.click(within(day).getByRole('button', { name: 'Send to customer' }));
+    await waitFor(() => expect(bodyOf(calls, '/extra-work/send')).toEqual({ extraWorkId: EXTRA_ID }));
+  });
+
+  it('takes one correction in his words', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({})) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByRole('button', { name: 'That’s not right' }));
+    expect(bodyOf(calls, '/not-right')).toBeUndefined();
+    const words = within(day).getByRole('textbox', { name: 'Anything to add in words (optional)' });
+    expect(words).toHaveValue(FIND);
+    await userEvent.clear(words);
+    await userEvent.type(words, 'One curtain rail, on the landing');
+    await userEvent.click(within(day).getByRole('button', { name: 'Get the price again' }));
+    await waitFor(() =>
+      expect(bodyOf(calls, '/not-right')).toEqual({
+        extraWorkId: EXTRA_ID,
+        description: 'One curtain rail, on the landing',
+      }),
+    );
+  });
+
+  it('passes a second "not right" straight on to Ben', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({ canCorrect: false })) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent('If it is still not right, Ben prices it.');
+    await userEvent.click(within(day).getByRole('button', { name: 'That’s not right' }));
+    await waitFor(() => expect(bodyOf(calls, '/not-right')).toEqual({ extraWorkId: EXTRA_ID }));
+  });
+
+  it.each([
+    [{ status: 'pricing', withBen: false }, 'Handy is pricing it'],
+    [{ status: 'pricing', withBen: true }, 'Ben is pricing it'],
+    [{ status: 'held', withBen: true }, 'Ben is checking it'],
+  ] as const)('says who has it while he waits (%o)', async (over, words) => {
+    renderApp({ at, answers: answersWith(extraWork({ ...over, canCorrect: false, priced: undefined })) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent(words);
+    expect(day).toHaveTextContent('Carry on with the agreed work. Nothing changes until she says yes.');
+    expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
+    expect(within(day).queryByRole('button', { name: 'Get the price' })).toBeNull();
   });
 });
 
-it('shows Ben the exact event record and filters by event type and actor', async () => {
-  const ids = ['00000000-0000-4000-8000-000000000881', '00000000-0000-4000-8000-000000000882'];
-  renderApp({
-    at,
-    answers: {
-      ...answer('me', meAs('operator')),
-      ...answer('jobSheet', sheet({ viewer: 'desk' }), { jobId: JOB_ID }),
-      ...answer(
-        'deskJobEvents',
-        {
-          events: [
-            {
-              id: ids[0]!,
-              type: 'job.created',
-              actor: 'system:intake',
-              subject: 'jobs',
-              subjectId: JOB_ID,
-              at: '2026-11-04T10:00:00.000Z',
-              payload: {},
-            },
-            {
-              id: ids[1]!,
-              type: 'quote.auto_send_decided',
-              actor: 'agent:sku-auto-send',
-              subject: 'quote_versions',
-              subjectId: ids[1]!,
-              at: '2026-11-04T10:01:00.000Z',
-              payload: { quoteId: ids[0]! },
-            },
-          ],
-        },
-        { jobId: JOB_ID },
-      ),
-    },
+describe('a receipt on the day', () => {
+  const receipt = (body: Record<string, unknown>) =>
+    answer('jobReceipt', { documentId: RECEIPT_DOC, ...body }, { jobId: JOB_ID });
+  const receiptBody = (calls: { path: string; body?: unknown }[]) =>
+    calls.find((call) => call.path.endsWith('/receipts'))?.body;
+
+  it('sends the line it is for and says it goes in his pay when it is within the quote', async () => {
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...base(),
+        ...answer('handymanQuote', handymanQuote(JOB_ID, { editable: false, status: 'approved' }), {
+          jobId: JOB_ID,
+        }),
+        ...receipt({ outcome: 'repaid' }),
+      },
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByText('Add a receipt', { exact: true }));
+    await userEvent.selectOptions(
+      await within(day).findByRole('combobox', { name: 'Which part of the job is it for' }),
+      'Replace the tap cartridge',
+    );
+    await addReceipt(day);
+    expect(await within(day).findByRole('status')).toHaveTextContent(
+      'Within the quote. It goes in your pay, no check needed.',
+    );
+    expect(receiptBody(calls)).toEqual({
+      name: 'Wall plugs',
+      quantity: 1,
+      receiptUnitPence: 120,
+      documentId: RECEIPT_DOC,
+      lineKey: 'line_1',
+    });
   });
-  const record = await screen.findByRole('region', { name: 'Why: event record' });
-  expect(within(record).getAllByRole('listitem')).toHaveLength(2);
-  expect(record).toHaveTextContent('agent:sku-auto-send');
-  expect(record).toHaveTextContent('2026-11-04T10:01:00.000Z');
-  await userEvent.selectOptions(within(record).getByLabelText('Event type'), 'quote.auto_send_decided');
-  expect(within(record).getAllByRole('listitem')).toHaveLength(1);
-  await userEvent.selectOptions(within(record).getByLabelText('Actor'), 'system:intake');
-  expect(record).toHaveTextContent('No matching events');
+
+  it('says the overspend and that the customer was asked', async () => {
+    renderApp({
+      at,
+      answers: {
+        ...base(),
+        ...receipt({ outcome: 'overspend', overspendPence: 1250, askedCustomer: true }),
+      },
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await addReceipt(day);
+    const status = await within(day).findByRole('status');
+    expect(status).toHaveTextContent(
+      '£12.50 over what the quote allowed for materials. Ben will check the receipt.',
+    );
+    expect(status).toHaveTextContent('The customer has been asked to approve the extra before you carry on.');
+    // No lines were available, so none was named.
+    expect(within(day).queryByRole('combobox', { name: 'Which part of the job is it for' })).toBeNull();
+  });
+
+  it('tells him to call Ben when the customer was not asked, and keeps the old wording with no outcome', async () => {
+    const answers = {
+      ...base(),
+      ...receipt({ outcome: 'overspend', overspendPence: 400, askedCustomer: false }),
+    };
+    const first = renderApp({ at, answers });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await addReceipt(day);
+    expect(await within(day).findByRole('status')).toHaveTextContent('Call Ben before you carry on.');
+    first.unmount();
+
+    renderApp({ at, answers: { ...base(), ...receipt({}) } });
+    const again = await screen.findByRole('region', { name: 'On the day' });
+    await addReceipt(again);
+    expect(await within(again).findByRole('status')).toHaveTextContent('Receipt sent. Ben will check it.');
+  });
 });

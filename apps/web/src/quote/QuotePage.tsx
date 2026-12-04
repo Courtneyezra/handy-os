@@ -401,7 +401,12 @@ function Accepted({
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
-  const extra = view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null;
+  const extra = (
+    <>
+      {view.extraWork ? <ExtraWork view={view} client={client} onChanged={onChanged} /> : null}
+      {view.extraWorkRecord ? <ChangeRecord record={view.extraWorkRecord} /> : null}
+    </>
+  );
   if (view.visit === 'done' && booking)
     return (
       <Panel>
@@ -880,7 +885,66 @@ function InvoiceLink({ href }: { href: string }) {
   );
 }
 
-/** Extra work found on site: the new price, and the customer's answer before he starts it. */
+const priceChange = (pence: number) => (pence < 0 ? `${pounds(-pence)} less` : pounds(pence));
+
+type ShownChange = NonNullable<QuotePageView['extraWork']>['changes'][number];
+
+const CHANGE_WORDS = { added: 'Added', changed: 'Changed', removed: 'Taken off' } as const;
+
+/** Each line added, changed or taken off, and what it moves the price by. */
+function Changes({ changes }: { changes: readonly ShownChange[] }) {
+  return (
+    <ul aria-label="What changes" className="hs-stack">
+      {changes.map((change, index) => (
+        <li key={index} className="hs-row hs-sp">
+          <span>
+            <b>{CHANGE_WORDS[change.change]}</b> · {change.title}
+            {change.was && change.was !== change.title ? `, instead of ${change.was}` : ''}
+          </span>
+          <span>
+            {change.pricePence < 0 ? '−' : '+'}
+            {pounds(Math.abs(change.pricePence))}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The day in the UK, where the work is. */
+const answeredOn = (at: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Europe/London',
+  }).format(new Date(at));
+
+function WorkVideo({ url, label }: { url: string; label: string }) {
+  return (
+    <video className="hs-work-video" src={url} aria-label={label} controls playsInline preload="metadata" />
+  );
+}
+
+/** The changes the customer has already answered, kept for their record with the video of each. */
+function ChangeRecord({ record }: { record: NonNullable<QuotePageView['extraWorkRecord']> }) {
+  return (
+    <section aria-label="Changes to your job" className="hs-stack">
+      <h2>Changes to your job</h2>
+      {record.map((entry) => (
+        <Card key={entry.extraWorkId} tone="note" className="hs-stack">
+          <b>
+            {entry.outcome === 'accepted' ? 'You said yes' : 'You said no'} on {answeredOn(entry.at)}
+          </b>
+          <Changes changes={entry.changes} />
+          {entry.videoUrl && <WorkVideo url={entry.videoUrl} label={`Video of ${entry.title}`} />}
+        </Card>
+      ))}
+    </section>
+  );
+}
+
+/** Extra or changed work found on site: the new price, and the customer's answer before he starts it. */
 function ExtraWork({
   view,
   client,
@@ -906,15 +970,22 @@ function ExtraWork({
     onError: onChanged,
   });
   const name = view.handymanName ?? 'Your handyman';
+  // A change to agreed work, not only more of it, is worded as one.
+  const altered = extra.changes.some((change) => change.change !== 'added');
+  const fresh = new Set(extra.changes.map((change) => change.title));
   return (
     <section aria-label="Extra work" className="hs-stack">
       <Card tone="decision" className="hs-stack">
-        <h2>{name} has found something extra</h2>
+        <h2>
+          {name} {altered ? 'suggests a change to the work' : 'has found something extra'}
+        </h2>
         <p>
-          Extra work: {extra.title}, {pounds(extra.pricePence)}. He is at yours now. Nothing extra is done
-          until you say yes.
+          {altered ? 'Change to the work' : 'Extra work'}: {extra.title}, {priceChange(extra.pricePence)}. He
+          is at yours now. Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
           {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
         </p>
+        {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
+        {altered && <Changes changes={extra.changes} />}
         <p>
           {extra.later ? (
             <>
@@ -930,15 +1001,21 @@ function ExtraWork({
         <p>
           <span className="hs-tiny hs-mut">New fixed price</span> <b>{pounds(extra.totalPence)}</b>
           {view.quote ? <span className="hs-tiny hs-mut"> was {pounds(view.quote.totalPence)}</span> : null}
-          <span className="hs-tiny"> extra {pounds(extra.pricePence)}</span>
+          <span className="hs-tiny">
+            {' '}
+            {extra.pricePence < 0 ? 'less' : 'extra'} {pounds(Math.abs(extra.pricePence))}
+          </span>
         </p>
-        <ul aria-label="The job with the extra work" className="hs-stack">
+        <ul
+          aria-label={altered ? 'The job with the change' : 'The job with the extra work'}
+          className="hs-stack"
+        >
           {extra.lines
             .filter((line) => line.answer !== 'declined')
             .map((line, index) => (
               <li key={index} className="hs-row hs-sp">
                 <span>
-                  {line.description === extra.title ? <b>New · </b> : null}
+                  {fresh.has(line.description) ? <b>New · </b> : null}
                   {line.description}
                 </span>
                 <span>{pounds(line.pricePence)}</span>
@@ -955,16 +1032,16 @@ function ExtraWork({
           disabled={answer.isPending || extra.noDay}
           onClick={() => answer.mutate('accept')}
         >
-          Yes, do the extra · {pounds(extra.totalPence)} in all
+          {altered ? 'Yes, make the change' : 'Yes, do the extra'} · {pounds(extra.totalPence)} in all
         </Button>
         <Button variant="ghost" disabled={answer.isPending} onClick={() => answer.mutate('decline')}>
-          No, just the original work
+          {altered ? 'No, keep the work as agreed' : 'No, just the original work'}
         </Button>
         {view.business.whatsapp && (
           <a
             href={whatsappLink(
               view.business.whatsapp,
-              `I have a question about the extra work: ${extra.title}`,
+              `I have a question about the ${altered ? 'change to the' : 'extra'} work: ${extra.title}`,
             )}
             className="hs-btn hs-btn-line hs-grow"
           >

@@ -64,6 +64,18 @@ textarea.hs-field {
 }
 
 /* A fieldset is otherwise as wide as its widest row, and pushes a part's buttons off a phone. */
+.hs-work-video {
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 12px;
+  background: #000;
+}
+
+/* What Handy heard keeps its "Said:" and "Shown:" lines. */
+.hs-found-heard {
+  white-space: pre-line;
+}
+
 .hs-found-line {
   min-width: 0;
 }

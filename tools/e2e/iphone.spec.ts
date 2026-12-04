@@ -200,20 +200,33 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '05-handyman-on-way');
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
-  await page.getByText('Found more work', { exact: true }).tap();
-  await page.getByLabel('What else is needed').fill('Fit an extra shelf');
+  await page.getByText('Extra or changed work', { exact: true }).tap();
+  // Stand-in bytes under a video's type: nothing in this journey plays or reads them.
+  await page.getByLabel('Video of the work').setInputFiles({
+    name: 'synthetic.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('synthetic video of an extra shelf'),
+  });
+  await expect(page.getByText('Video added', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
   await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
-  const priced = await request.post('/__e2e/extra/price').then((response) => response.json());
-  expect(priced).toEqual({ standings: ['checking'] });
+  const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
+  expect(await door()).toEqual({ standings: ['asking'] });
+  await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');
+  await page.getByRole('button', { name: 'Get the price' }).tap();
+  await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
+  expect(await door()).toEqual({ standings: ['checking'] });
   await page.getByRole('button', { name: 'Send to customer' }).tap();
   await expect(page.getByText('Sent. She has a fixed price to accept.')).toBeVisible();
   await shot(page, info, '07-handyman-extra-work');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByText('At yours', { exact: true })).toBeVisible();
   await shot(page, info, 'customer-track-arrival');
+  await expect(page.getByLabel(/video of the work$/)).toBeVisible();
   await page.getByRole('button', { name: /Yes, do the extra/ }).tap();
   await expect(page.getByRole('region', { name: 'Extra work' })).toHaveCount(0);
+  // The record of the answer stays on the page, with its video.
+  await expect(page.getByRole('region', { name: 'Changes to your job' })).toContainText('You said yes');
   await shot(page, info, '08-customer-extra-work-accepted');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   // Generated single-pixel PNG: no customer photograph or external image host.

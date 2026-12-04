@@ -56,6 +56,7 @@ import {
   onSiteMinutes,
   StaleQuoteVersionError,
   withdrawOfferWithin,
+  type QuoteLineView,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import {
@@ -1359,6 +1360,7 @@ export async function declineExtraWork(
         toPartyId: '',
         preparedThrough: 0,
         name: '',
+        altered: false,
       };
     if (!open || open.status !== 'proposed') throw new JobCommandError('not_found');
     if (!notices) throw new JobCommandError('notices_not_configured');
@@ -1396,6 +1398,7 @@ export async function declineExtraWork(
       toPartyId: customerPartyId,
       preparedThrough: await customerInputSequence(scope, customerPartyId),
       name: lead?.name ?? 'Your handyman',
+      altered: answer.changes.some((change) => change.change !== 'added'),
     };
   };
   const plan = await withBusiness(db, context, answer).catch((error: unknown) => {
@@ -1412,7 +1415,7 @@ export async function declineExtraWork(
         toPartyId: plan.toPartyId,
         preparedThrough: plan.preparedThrough,
         jobId: input.jobId,
-        body: `The extra work was not added. Your booking with ${plan.name} still stands.`,
+        body: `${plan.altered ? 'The change to the agreed work was not made' : 'The extra work was not added'}. Your booking with ${plan.name} still stands.`,
         idempotencyKey: `extra.declined.notice:${plan.extraWorkId}`,
       },
       notices,

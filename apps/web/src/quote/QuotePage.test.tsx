@@ -553,6 +553,8 @@ describe('the customer’s quote', () => {
         extraWorkId: EXTRA_ID,
         title: 'Board over the hole',
         pricePence: 12_000,
+        videoUrl: null,
+        changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
         otherWorkChanged: true,
         lines: [
           {
@@ -591,6 +593,81 @@ describe('the customer’s quote', () => {
     expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]);
   });
 
+  // The captain: "We need to ascertain not only if addional work is found but agreed work is to change
+  // or remove", with the video kept "for records sake and customer to be transparent".
+  it('shows a change to agreed work with its video, and the record of one already answered', async () => {
+    renderQuote([
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        handymanName: 'Sam',
+        booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+        extraWork: {
+          extraWorkId: EXTRA_ID,
+          title: 'Replace the kitchen tap, and taking off Put up three shelves',
+          pricePence: -2_500,
+          videoUrl: 'https://api.example.invalid/video-1',
+          changes: [
+            {
+              change: 'changed',
+              title: 'Replace the kitchen tap',
+              was: 'Fix the dripping tap',
+              pricePence: 8_600,
+            },
+            { change: 'removed', title: 'Put up three shelves', pricePence: -11_100 },
+          ],
+          otherWorkChanged: false,
+          lines: [
+            {
+              key: 'replace_the_kitchen_tap',
+              answer: null,
+              description: 'Replace the kitchen tap',
+              pricePence: 17_900,
+              includesMaterials: false,
+              notIncluded: [],
+            },
+          ],
+          totalPence: 17_900,
+          later: null,
+          noDay: false,
+        },
+        extraWorkRecord: [
+          {
+            extraWorkId: '00000000-0000-4000-8000-000000000002',
+            outcome: 'declined',
+            at: '2026-10-07T09:30:00.000Z',
+            title: 'Board over the hole',
+            pricePence: 12_000,
+            changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
+            videoUrl: 'https://api.example.invalid/video-0',
+          },
+        ],
+      }),
+    ]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(within(extra).getByRole('heading', { name: 'Sam suggests a change to the work' })).toBeVisible();
+    expect(extra).toHaveTextContent('£25 less');
+    const changes = within(extra).getByRole('list', { name: 'What changes' });
+    expect(changes).toHaveTextContent(
+      'Changed · Replace the kitchen tap, instead of Fix the dripping tap+£86',
+    );
+    expect(changes).toHaveTextContent('Taken off · Put up three shelves−£111');
+    expect(within(extra).getByLabelText('Sam’s video of the work')).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/video-1',
+    );
+    expect(within(extra).getByRole('button', { name: 'Yes, make the change · £179 in all' })).toBeEnabled();
+    expect(within(extra).getByRole('button', { name: 'No, keep the work as agreed' })).toBeEnabled();
+    const record = screen.getByRole('region', { name: 'Changes to your job' });
+    expect(record).toHaveTextContent('You said no on 7 Oct 2026');
+    expect(record).toHaveTextContent('Added · Board over the hole+£120');
+    expect(within(record).getByLabelText('Video of Board over the hole')).toHaveAttribute(
+      'src',
+      'https://api.example.invalid/video-0',
+    );
+  });
+
   it('says extra work that cannot be accepted online will be taken up by Handy', async () => {
     const user = userEvent.setup();
     const paidInFull = view({
@@ -602,6 +679,8 @@ describe('the customer’s quote', () => {
         extraWorkId: EXTRA_ID,
         title: 'Tighten the hinge',
         pricePence: 1_000,
+        videoUrl: null,
+        changes: [{ change: 'added', title: 'Tighten the hinge', pricePence: 1_000 }],
         otherWorkChanged: true,
         lines: [
           {
@@ -657,6 +736,8 @@ describe('the customer’s quote', () => {
             extraWorkId: EXTRA_ID,
             title: 'Board over the hole',
             pricePence: 12_000,
+            videoUrl: null,
+            changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
             otherWorkChanged: false,
             lines: [
               {
@@ -711,6 +792,8 @@ describe('the customer’s quote', () => {
           extraWorkId: EXTRA_ID,
           title: 'Board over the hole',
           pricePence: 12_000,
+          videoUrl: null,
+          changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
           otherWorkChanged: false,
           lines: [
             {

@@ -1,9 +1,14 @@
 /**
- * Extra work found on site. The handyman describes and photographs it, and never gives a time, a part
- * or a price. Handy prices it, or Ben does. He reads the work as understood, its time and his pay,
- * never the customer's price, and sends it to her.
+ * Extra or changed work found on site. The handyman films it and says what is needed, with words and
+ * photos if he likes, and never gives a time, a part or a price. Handy prices it, asking him first
+ * when it cannot tell, or Ben does. He reads what changes, the time and his pay, never the customer's
+ * price, and sends it to her.
  */
-import { FOUND_WORK_MAX_PHOTOS, type JobSheetExtraWork } from '@handy-os/contracts';
+import {
+  FOUND_WORK_MAX_PHOTOS,
+  FOUND_WORK_VIDEO_MAX_BYTES,
+  type JobSheetExtraWork,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button } from '@handy-os/ui';
 import { useState, type FormEvent } from 'react';
@@ -20,30 +25,59 @@ const refusalWords = (error: unknown): string => {
   return 'That did not go through. Try again.';
 };
 
-/** The words and photos of a find, given first or given again. */
+/** What he gives of a find: his video, and words and photos if he likes. */
+interface Found {
+  videoId?: string;
+  description?: string;
+  photoIds?: string[];
+}
+
+/** A find, given first or given again. Given again, whatever he leaves alone stands. */
 function Describe({
   jobId,
-  startWith = '',
-  photosNote,
+  again,
   action,
   busy,
   error,
   onSubmit,
 }: {
   jobId: string;
-  startWith?: string;
-  photosNote?: string;
+  again?: { words: string; photos: number };
   action: string;
   busy: boolean;
   error: unknown;
-  onSubmit: (found: { description: string; photoIds: string[] }, done: () => void) => void;
+  onSubmit: (found: Found, done: () => void) => void;
 }) {
   const upload = useJobFileUpload(jobId);
-  const [words, setWords] = useState(startWith);
+  const [videoId, setVideoId] = useState<string>();
+  const [filming, setFilming] = useState(false);
+  const [videoFailed, setVideoFailed] = useState<'too_long' | 'failed'>();
+  const [words, setWords] = useState(again?.words ?? '');
   const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [uploading, setUploading] = useState(0);
   const [photoFailed, setPhotoFailed] = useState(false);
-  const ready = words.trim().length > 0 && uploading === 0 && !busy;
+  const said = words.trim();
+  const given = again ? Boolean(videoId || photoIds.length || (said && said !== again.words)) : !!videoId;
+  const ready = given && !filming && uploading === 0 && !busy;
+
+  const film = async (file: File) => {
+    setVideoId(undefined);
+    setVideoFailed(undefined);
+    if (file.size > FOUND_WORK_VIDEO_MAX_BYTES) {
+      setVideoFailed('too_long');
+      return false;
+    }
+    setFilming(true);
+    try {
+      setVideoId((await upload(file, 'extra_work_video')).documentId);
+      return true;
+    } catch {
+      setVideoFailed('failed');
+      return false;
+    } finally {
+      setFilming(false);
+    }
+  };
 
   const add = async (files: readonly File[]) => {
     let added = true;
@@ -67,26 +101,63 @@ function Describe({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
-    onSubmit({ description: words.trim(), photoIds }, () => {
-      setWords('');
-      setPhotoIds([]);
-    });
+    onSubmit(
+      {
+        ...(videoId ? { videoId } : {}),
+        ...(said ? { description: said } : {}),
+        ...(photoIds.length ? { photoIds } : {}),
+      },
+      () => {
+        setVideoId(undefined);
+        setWords('');
+        setPhotoIds([]);
+      },
+    );
   };
 
   return (
     <form className="hs-stack" onSubmit={submit}>
+      <p className="hs-tiny hs-mut" id={`video-hint-${jobId}`}>
+        Film the work and say what to add, change or leave out. The customer can watch it.
+      </p>
       <label className="hs-stack">
-        What else is needed
+        {again ? 'A new video, if it helps' : 'Video of the work'}
+        <input
+          type="file"
+          accept="video/*"
+          className="hs-field"
+          aria-describedby={`video-hint-${jobId}`}
+          disabled={filming}
+          onChange={(event) => {
+            const input = event.target;
+            const [file] = input.files ?? [];
+            if (file)
+              void film(file).then((added) => {
+                if (!added) input.value = '';
+              });
+          }}
+        />
+      </label>
+      {(videoId || filming) && <p role="status">{filming ? 'Adding the video' : 'Video added'}</p>}
+      {videoFailed && (
+        <p role="alert">
+          {videoFailed === 'too_long'
+            ? 'That video is too long. Film a shorter one, about a minute.'
+            : 'That video could not be added. Try it again.'}
+        </p>
+      )}
+      <label className="hs-stack">
+        Anything to add in words (optional)
         <textarea
           value={words}
           maxLength={1000}
-          rows={3}
+          rows={2}
           onChange={(event) => setWords(event.target.value)}
           className="hs-field"
         />
       </label>
       <label className="hs-stack">
-        Photos, if it helps to see it
+        Photos (optional)
         <input
           type="file"
           accept="image/*"
@@ -108,7 +179,7 @@ function Describe({
           {uploading > 0 ? 'Adding the photo' : `${plural(photoIds.length, 'photo')} added`}
         </p>
       )}
-      {photosNote && <p className="hs-tiny hs-mut">{photosNote}</p>}
+      {again && again.photos > 0 && <p className="hs-tiny hs-mut">New photos replace the ones you sent.</p>}
       {photoFailed && <p role="alert">That photo could not be added. Try it again.</p>}
       <p className="hs-tiny hs-mut">No time, parts or price to fill in</p>
       <Button type="submit" disabled={!ready} busy={busy}>
@@ -119,18 +190,70 @@ function Describe({
   );
 }
 
+/** What Handy cannot tell from the video: he answers once, and the price follows. */
+function Questions({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork }) {
+  const reply = usePost('jobExtraWorkReplies', { jobId }, ['jobSheet']);
+  const questions = extra.questions ?? [];
+  const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ''));
+  const ready = questions.every((_, index) => answers[index]?.trim()) && !reply.isPending;
+  return (
+    <form
+      className="hs-stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready)
+          reply.mutate({ extraWorkId: extra.extraWorkId, answers: answers.map((answer) => answer.trim()) });
+      }}
+    >
+      <b role="status">
+        {questions.length === 1 ? 'One question' : `${questions.length} questions`} before the price
+      </b>
+      {questions.map((question, index) => (
+        <label key={index} className="hs-stack">
+          {question}
+          <input
+            value={answers[index] ?? ''}
+            maxLength={500}
+            onChange={(event) =>
+              setAnswers((held) => held.map((was, at) => (at === index ? event.target.value : was)))
+            }
+            className="hs-field"
+          />
+        </label>
+      ))}
+      <Button type="submit" disabled={!ready} busy={reply.isPending}>
+        Get the price
+      </Button>
+      {reply.isError && <p role="alert">{refusalWords(reply.error)}</p>}
+    </form>
+  );
+}
+
+const CHANGE_WORDS = { added: 'Add', changed: 'Change', removed: 'Take off' } as const;
+
 function Priced({ priced }: { priced: NonNullable<JobSheetExtraWork['priced']> }) {
+  const longer = priced.minutesChange >= 0;
+  const more = priced.payChangePence >= 0;
   return (
     <>
       <h3>{priced.title}</h3>
+      <ul aria-label="What changes" className="hs-stack">
+        {priced.changes.map((change, index) => (
+          <li key={index}>
+            <b>{CHANGE_WORDS[change.change]}</b> · {change.title}
+            {change.was && change.was !== change.title ? `, instead of ${change.was}` : ''}
+            {change.change === 'removed' ? '' : ` · ${minutesLabel(change.minutes)}`}
+          </li>
+        ))}
+      </ul>
       <div className="hs-card hs-times hs-times-two">
         <div>
-          <div className="hs-tiny hs-mut">Time allowed</div>
-          <b>{minutesLabel(priced.minutes)}</b>
+          <div className="hs-tiny hs-mut">{longer ? 'Extra time' : 'Less time'}</div>
+          <b>{minutesLabel(Math.abs(priced.minutesChange))}</b>
         </div>
         <div>
-          <div className="hs-tiny hs-mut">Your pay</div>
-          <b>{formatPence(priced.payPence)}</b>
+          <div className="hs-tiny hs-mut">{more ? 'Extra pay' : 'Less pay'}</div>
+          <b>{formatPence(Math.abs(priced.payChangePence))}</b>
         </div>
       </div>
       {priced.parts.length > 0 && (
@@ -146,13 +269,35 @@ function Priced({ priced }: { priced: NonNullable<JobSheetExtraWork['priced']> }
   );
 }
 
+/** What he gave, while he waits. */
+function Given({ extra }: { extra: JobSheetExtraWork }) {
+  const files = [
+    ...(extra.hasVideo ? ['1 video'] : []),
+    ...(extra.photoCount > 0 ? [plural(extra.photoCount, 'photo')] : []),
+  ];
+  return (
+    <>
+      {extra.description && <p>{extra.description}</p>}
+      {files.length > 0 && <p className="hs-tiny hs-mut">{files.join(', ')}</p>}
+    </>
+  );
+}
+
 /** The job's one unanswered extra, from his words to her answer. */
 function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork }) {
   const send = usePost('jobExtraWorkSend', { jobId }, ['jobSheet']);
   const notRight = usePost('jobExtraWorkNotRight', { jobId }, ['jobSheet']);
   const [correcting, setCorrecting] = useState(false);
   const { extraWorkId, status, priced } = extra;
-  const waiting = 'Carry on with the agreed work. Do not start the extra until she says yes.';
+  const waiting = 'Carry on with the agreed work. Nothing changes until she says yes.';
+
+  if (status === 'asking')
+    return (
+      <div className="hs-stack">
+        <Questions jobId={jobId} extra={extra} />
+        <p>{waiting}</p>
+      </div>
+    );
 
   if (status === 'pricing' || status === 'held')
     return (
@@ -164,8 +309,7 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
               ? 'Ben is pricing it'
               : 'Handy is pricing it'}
         </b>
-        {extra.description && <p>{extra.description}</p>}
-        {extra.photoCount > 0 && <p className="hs-tiny hs-mut">{plural(extra.photoCount, 'photo')}</p>}
+        <Given extra={extra} />
         <p>{waiting}</p>
       </div>
     );
@@ -174,20 +318,13 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
     return (
       <div role="status" className="hs-stack">
         <b>Sent. She has a fixed price to accept.</b>
-        {priced ? <Priced priced={priced} /> : extra.description && <p>{extra.description}</p>}
+        {priced ? <Priced priced={priced} /> : <Given extra={extra} />}
         <p>{waiting}</p>
       </div>
     );
 
-  const correct = (found: { description?: string; photoIds?: string[] }) =>
-    notRight.mutate(
-      {
-        extraWorkId,
-        ...(found.description ? { description: found.description } : {}),
-        ...(found.photoIds?.length ? { photoIds: found.photoIds } : {}),
-      },
-      { onSuccess: () => setCorrecting(false) },
-    );
+  const correct = (found: Found) =>
+    notRight.mutate({ extraWorkId, ...found }, { onSuccess: () => setCorrecting(false) });
 
   return (
     <div className="hs-stack">
@@ -197,8 +334,7 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
           <p>Say what is different. Handy prices it once more.</p>
           <Describe
             jobId={jobId}
-            startWith={extra.description}
-            {...(extra.photoCount > 0 ? { photosNote: 'New photos replace the ones you sent.' } : {})}
+            again={{ words: extra.description ?? '', photos: extra.photoCount }}
             action="Get the price again"
             busy={notRight.isPending}
             error={notRight.error}
@@ -234,7 +370,7 @@ export function FoundWork({ jobId, extra }: { jobId: string; extra: JobSheetExtr
   useRoute('jobSheet', { jobId }, { refetchInterval: ANSWER_POLL_MS, enabled: extra !== undefined });
   return (
     <details className="hs-disc" open={extra !== undefined || undefined}>
-      <summary>Found more work</summary>
+      <summary>Extra or changed work</summary>
       {extra ? (
         <Standing key={extra.extraWorkId} jobId={jobId} extra={extra} />
       ) : (
@@ -243,9 +379,9 @@ export function FoundWork({ jobId, extra }: { jobId: string; extra: JobSheetExtr
           action="Get the price"
           busy={report.isPending}
           error={report.error}
-          onSubmit={({ description, photoIds }, done) =>
-            report.mutate({ description, ...(photoIds.length ? { photoIds } : {}) }, { onSuccess: done })
-          }
+          onSubmit={({ videoId, ...found }, done) => {
+            if (videoId) report.mutate({ videoId, ...found }, { onSuccess: done });
+          }}
         />
       )}
     </details>
