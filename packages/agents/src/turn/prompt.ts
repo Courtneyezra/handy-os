@@ -289,7 +289,9 @@ function tenantFacts(c: LeadCase): string[] {
       ? [
           c.tenantRepair.priceSentToLandlord
             ? 'the price has gone to their landlord and is not booked yet: say they will hear when it is booked, and never that it is booked or approved'
-            : `the price goes to their landlord, never to them. Once their days are recorded, say: I've sent the price to your landlord. I'll tell you when it's booked.`,
+            : c.quote?.checking
+              ? 'the price is being checked before it goes to their landlord: say they will hear when it is booked, and never that it has been sent'
+              : "the price goes to their landlord, never to them, as soon as their days are recorded: once they are, say you are sending the price to their landlord and will tell them when it's booked",
         ]
       : []),
     c.homes.length > 1

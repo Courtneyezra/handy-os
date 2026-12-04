@@ -157,10 +157,6 @@ const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_o
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
 
-/**
- * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
- * billed and could arrive out of order, so they are joined into one message. Same words, one send.
- */
 const carriesPriceOrQuoteLink = (message: OutboundMessage): boolean => {
   const words = [
     message.body,
@@ -184,6 +180,10 @@ async function isTenantOf(scope: BusinessScope, jobId: string, partyId: string):
   return Boolean(job);
 }
 
+/**
+ * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
+ * billed and could arrive out of order, so they are joined into one message. Same words, one send.
+ */
 export function smsBody(body: string): string {
   return burstsOf(body).join('\n\n');
 }

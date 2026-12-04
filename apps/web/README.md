@@ -580,7 +580,8 @@ To look at the desk with a believable morning on it, run the preview API from
 ## Ben's landlords
 
 **Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
-Ben last spoke to them and whether to ring them now, those due first. **Add landlord** takes a name, a
+Ben last spoke to them and whether to ring them now: first those who have left a tenant's repair price
+unanswered, then those otherwise due. **Add landlord** takes a name, a
 mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their

@@ -346,6 +346,14 @@ When a tenant writes or rings, the desk records on the conversation that they re
 been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have used their own number:
 a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.
 
+On a tenant's repair the landlord is the job's customer and the tenant its contact: the visit's notices,
+calls and messages go to the tenant, and money messages to the landlord. The gate refuses a system
+message carrying a price or a quote link to that tenant. Once it is booked the tenant is told, and the
+landlord once for the job (`booking.confirmed.landlord`, `@handy-os/scheduling`). When a tenant reports
+an emergency their landlord is told at once, once a conversation a day
+(`apps/worker/src/landlord-reminder.ts`). Each has fixed words registered in `src/sms-policy.ts`.
+Proved by `apps/api/src/tenant-repair-booking.test.ts` and `apps/worker/src/tenant-repair.test.ts`.
+
 ## The call-first flow (WP2)
 
 System-placed calls for Ben recheck customer input and conversation ownership before connecting
