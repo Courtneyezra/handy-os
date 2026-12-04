@@ -181,13 +181,12 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   "Invitations", in [`prompt.ts`](src/turn/prompt.ts); the captain, 5 Nov 2026: anything more is
   "too aggressive to get the context signals out of them"). The lead never asks whose place it is,
   who pays, their timing or their worries. The only invitation is in the postcode ask, which may
-  say whose place it may be ("whether that's your own home or one you rent out or manage"), and
-  code decides whether it does: the next step carries it only while nothing on the case says whose
-  place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass read, the
-  context reading, or a property fact on the picture), `send_message` refuses it once the case says,
-  and otherwise the ask is the plain "What's the postcode for the job?". The video ask is a plain
-  ask with no invitation. The quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail,
-  and the one approval or payer question says why it is asked. The invitation adds no question,
+  leave room to say whether it is their own home or one they rent out or manage, in the lead's own
+  words, and code decides whether it does: the next step asks for it only while nothing on the case
+  says whose place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass
+  read, the context reading, or a property fact on the picture), `send_message` refuses it once the
+  case says, and otherwise the ask is for the postcode alone. The video ask is a plain ask with no
+  invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
   volunteers goes through the same extraction and grounding as anything else they say
@@ -750,9 +749,9 @@ below names the test or journey that proves it.
   two did (one word of acknowledgement, or the first three words) or that sends a message of ours
   again that is at most 80 characters ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
   templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
-  refuses once a turn: the next send goes, it does not count toward the two refusals that lock a turn
-  to its next step, and where the model sends nothing else and hands nothing to a person the loop
-  sends the refused reply as it was. Proved by
+  refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
+  place, and otherwise it goes as it was, so a style check never holds a reply. The refusal does not
+  count toward the two that lock a turn to its next step. Proved by
   [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence

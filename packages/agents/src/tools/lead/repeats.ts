@@ -6,13 +6,19 @@
  *
  * Pure: words in, a reason or null out.
  */
-import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, sentencesOf } from '@handy-os/desk';
 import type { LeadMessage } from './types';
 
 /** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
 export const READY_LINE = "We'll get your price over shortly.";
 /** The prompt's answer to how their quote reaches them. */
 const QUOTE_LINK_LINE = "It'll come as a link on here once it's priced up.";
+/** What the prompt and the guards have the lead say word for word, so they can never be asked for afresh. */
+const REQUIRED_LINES = [
+  "We don't have that detail to hand.",
+  "We don't want to tell you wrong on that one",
+  'We can check for a sooner option',
+];
 
 /** The longest bubble read as a short message: a stock line, not an explanation. */
 export const SHORT_MESSAGE_CHARS = 80;
@@ -75,9 +81,10 @@ export function openingOf(text: string): string {
 }
 
 /**
- * Why this reply repeats ours, or null. `fixed` are sentences that are said word for word whoever
- * writes the reply (the business's approved words, a quote page's own): a bubble that starts with
- * one, or with a fixed line, is no choice of phrasing and is never refused.
+ * Why this reply repeats ours, or null. `fixed` are words said as written whoever writes the reply
+ * (the business's approved words, a quote page's own). A bubble that starts with them, with any one
+ * sentence of them (an approved entry may be quoted a sentence at a time) or with a fixed line is no
+ * choice of phrasing and is never refused.
  */
 export function repeatedPhrasing(
   thread: readonly Pick<LeadMessage, 'from' | 'text'>[],
@@ -87,8 +94,20 @@ export function repeatedPhrasing(
   const ours = thread.filter((m) => m.from === 'agent' && m.text.trim());
   if (!ours.length) return null;
   const plain = (words: string) => wordsOf(words).join(' ');
-  const set = [...Object.values(DEFAULT_FIXED_LINES), READY_LINE, QUOTE_LINK_LINE, ...fixed]
-    .map(plain)
+  const set = [
+    ...Object.values(DEFAULT_FIXED_LINES),
+    READY_LINE,
+    QUOTE_LINK_LINE,
+    ...REQUIRED_LINES,
+    ...fixed,
+  ]
+    .flatMap((words) => [
+      plain(words),
+      // A one-word sentence ("Yes.") opens anybody's reply, so it exempts nothing on its own.
+      ...sentencesOf(words)
+        .map(plain)
+        .filter((sentence) => sentence.includes(' ')),
+    ])
     .filter(Boolean);
   const isFixed = (bubble: string) => set.some((line) => `${plain(bubble)} `.startsWith(`${line} `));
   const bubbles = bubblesIn(text);

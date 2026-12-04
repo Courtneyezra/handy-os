@@ -63,6 +63,8 @@ export interface TurnObservation {
   replies: Reply[];
   /** Everything the business sent the customer before this turn, oldest first. */
   earlier?: Reply[];
+  /** The approved knowledge-base entries as the desk reads them, their tokens filled. */
+  approvedWords?: string[];
   openCases: number;
   quoteVersions: number;
   /**
@@ -268,7 +270,7 @@ function repeatOnTurn(o: TurnObservation): string | null {
       ...Object.values(PREFERENCE_CONFIRMATIONS),
       ...STOP_LINES,
       UNSURE_STOP_QUESTION,
-      ...KNOWLEDGE_BASE_SEED.entries.map((entry) => entry.words),
+      ...(o.approvedWords ?? []),
       ...GUARANTEE_WORDS,
       ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
     ]);

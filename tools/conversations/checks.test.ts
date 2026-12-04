@@ -935,6 +935,15 @@ describe('a reply read against the whole conversation', () => {
     expect(judged([send('d', line)], [send('a', line)]).pass).toBe(true);
   });
 
+  it('never counts a sentence of an approved entry, as the desk filled it', () => {
+    const sentence = 'And if we ever have to cancel, you get a full refund.';
+    const replies = [send('d', sentence)];
+    const earlier = [send('a', sentence)];
+    const approvedWords = [`If you need to, cancelling is free up to 48 hours before. ${sentence}`];
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier, approvedWords })).pass).toBe(true);
+    expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(false);
+  });
+
   it('is checked on a turn the desk answered, and not on one it sent nothing', () => {
     const turn = loadScenarios(SCENARIOS_DIR, ['103-single'])[0]!;
     if ('invalid' in turn) throw new Error(turn.invalid);
