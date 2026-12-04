@@ -18,6 +18,7 @@ import {
 import {
   CONTEXT_SIGNAL_KINDS,
   DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  DEFAULT_SERVICE_AREAS,
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
@@ -25,10 +26,11 @@ import {
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
   QUOTE_WAIT_UPDATE_LINE,
+  outOfAreaWords,
   STOP_LINES,
   UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
-import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, SAFETY_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -283,6 +285,24 @@ const QUOTE_SENTENCES = [
 ];
 
 /**
+ * `check_area`'s lines as a bubble opens with them, which `send_message` lets a reply say again: a covered
+ * place, in one of the areas the scripts run on, and the honest no, whose district is the customer's own.
+ */
+const AREA_NAMES = DEFAULT_SERVICE_AREAS.map((area) => area.name).join('|');
+const RE_COVERED_LINE = new RegExp(
+  `^Yes, we cover (?:[^.?!]+, in our (?:${AREA_NAMES}) area|(?:${AREA_NAMES}))\\.`,
+);
+const [OUT_OF_AREA_START, OUT_OF_AREA_END] = outOfAreaWords('\0', DEFAULT_SERVICE_AREAS).split('\0') as [
+  string,
+  string,
+];
+const areaLineIn = (bubble: string): string[] => {
+  if (bubble.startsWith(OUT_OF_AREA_START) && bubble.includes(OUT_OF_AREA_END)) return [bubble];
+  const covered = RE_COVERED_LINE.exec(bubble);
+  return covered ? [covered[0]] : [];
+};
+
+/**
  * The replies the desk worded, each whole: a WhatsApp reply's bubbles are sends of one turn. The quote
  * link, a template and a send the desk did not word are no choice of phrasing of ours.
  */
@@ -308,6 +328,8 @@ function repeatOnTurn(o: TurnObservation): string | null {
       ...(o.approvedWords ?? []),
       ...GUARANTEE_WORDS,
       ...QUOTE_SENTENCES,
+      ...Object.values(SAFETY_LINES),
+      ...bubblesOf(text).flatMap(areaLineIn),
       ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
     ]);
     if (why) return why;

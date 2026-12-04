@@ -960,6 +960,36 @@ describe('a reply read against the whole conversation', () => {
     expect(evaluate(parseCheck('no_repeat'), seen([], { replies, earlier })).pass).toBe(true);
   });
 
+  // Golden 125, 127, 195 and 162, live play of 4 Dec 2026: `send_message` and the safety path let the
+  // fixed safety lines and `check_area`'s own lines through whatever went before them.
+  it.each([
+    [
+      'the electrical safety line',
+      "Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999.\n\nIt needs an electrician.",
+    ],
+    [
+      'the gas safety line',
+      "Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now.\n\nOnce you're outside, call the National Gas Emergency Service on 0800 111 999.",
+    ],
+    [
+      'the water safety line',
+      "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water.\n\nIf the water is near the electrics, switch the power off at the fuse box only if it's safe to.",
+    ],
+    ['a covered area', 'Yes, we cover West Bridgford, in our Nottingham area.'],
+    ['a covered city', 'Yes, we cover Derby.'],
+    [
+      'an address outside the area',
+      "Sorry, we don't cover LE1. We work in Nottingham postcodes NG1 to NG16, and Derby postcodes DE1, DE3, DE7, DE21 to DE24, DE56, DE65 and DE72 to DE74, so we can't take this one on.",
+    ],
+  ])('never counts %s, said again', (_, reply) => {
+    expect(judged([send('d', reply)], [send('a', reply)]).pass).toBe(true);
+  });
+
+  it('still counts a reply that only opens like a covered area', () => {
+    const earlier = [send('a', "Yes, we're fully insured, and everyone we send is DBS checked.")];
+    expect(judged([send('d', 'Yes, we cover that sort of job.')], earlier).pass).toBe(false);
+  });
+
   it('is checked on a turn the desk answered, and not on one it sent nothing', () => {
     const turn = loadScenarios(SCENARIOS_DIR, ['103-single'])[0]!;
     if ('invalid' in turn) throw new Error(turn.invalid);
