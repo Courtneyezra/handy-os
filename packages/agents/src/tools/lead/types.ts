@@ -533,6 +533,8 @@ export interface LeadToolState {
    * `closed` after that.
    */
   rephrase?: 'asked' | 'open' | 'closed';
+  /** The words refused for repeating ours are still in the staged reply: nothing was staged in their place. */
+  refusedWordsStaged?: boolean;
   /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.

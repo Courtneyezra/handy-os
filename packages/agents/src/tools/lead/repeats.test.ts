@@ -130,6 +130,10 @@ describe('a turn whose reply was refused for repeating ours', () => {
     expect(result.effects.filter((e) => e.kind === 'reply')).toEqual([
       { kind: 'reply', text: FRESH, template: null },
     ]);
+    // Replaced, the refused words never went: only the fresh reply is logged.
+    expect(result.decisions.filter((d) => d.tool === 'send_message').map((d) => d.arguments)).toEqual([
+      { chars: FRESH.length },
+    ]);
     // The refusal is about phrasing alone: no next step is pressed on the model with it.
     expect(result.toolCalls[0]!.refused).not.toContain('Next step');
   });
@@ -154,11 +158,16 @@ describe('a turn whose reply was refused for repeating ours', () => {
     const result = await turn(steps);
     expect(result.reply?.text).toBe(REPEATED);
     expect(result.outcome).toBe('replied');
+    // The reply that went is in the decision log, once.
+    expect(result.decisions.filter((d) => d.tool === 'send_message').map((d) => d.arguments)).toEqual([
+      { chars: REPEATED.length },
+    ]);
   });
 
   it('keeps the whole reply when a later bubble of the same round breaks another rule', async () => {
     const result = await turn([[say(REPEATED), say(SECOND), say("It'll be £50.")]]);
     expect(result.reply?.text).toBe(`${REPEATED}\n\n${SECOND}`);
+    expect(result.toolCalls.map((c) => !!c.refused)).toEqual([false, false, true]);
   });
 
   it('leaves the reply locked after the round in which it could be replaced', async () => {

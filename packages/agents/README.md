@@ -750,8 +750,8 @@ below names the test or journey that proves it.
   again that is at most 80 characters ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
   templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
   refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
-  place, and otherwise it goes as it was, so a style check never holds a reply. The refusal does not
-  count toward the two that lock a turn to its next step. Proved by
+  place, and otherwise it goes as it was and is logged as sent, so a style check never holds a
+  reply. The refusal does not count toward the two that lock a turn to its next step. Proved by
   [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence

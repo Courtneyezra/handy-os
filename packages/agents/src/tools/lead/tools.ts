@@ -2109,6 +2109,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
           ]);
+    if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
@@ -2117,6 +2118,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (replacing) ctx.state.rephrase = 'closed';
     if (repeated) {
       ctx.state.rephrase = 'asked';
+      ctx.state.refusedWordsStaged = true;
       return refuse(
         `${repeated}: it is staged and goes as it is unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
       );
