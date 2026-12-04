@@ -433,7 +433,10 @@ function LetUsPick({
           <Check size={14} strokeWidth={3.4} />
         </span>
         <span className="ex-row-name">
-          Let us pick <span>· any day up to {longDay(offer.through)}</span>
+          Let us pick{' '}
+          <span>
+            · any day up to <span className="ex-row-date">{longDay(offer.through)}</span>
+          </span>
         </span>
         <span className="ex-row-price">{pounds(offer.totalPence)}</span>
       </button>

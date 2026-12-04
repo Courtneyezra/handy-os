@@ -810,6 +810,9 @@ a.ex-book {
   font-weight: 500;
   color: var(--slate-300);
 }
+.ex-row-name .ex-row-date {
+  white-space: nowrap;
+}
 .ex-row-price {
   font-size: 15px;
   font-weight: 800;
