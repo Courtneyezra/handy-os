@@ -297,3 +297,14 @@ export {
   type TeamRefusal,
 } from './team';
 export { videoForReading } from './video-poster';
+export {
+  addVisitRoom,
+  confirmVisitPhoto,
+  finishHomeVisit,
+  handymanVisitView,
+  openFindingRepair,
+  prepareVisitPhoto,
+  saveVisitCheck,
+  startHomeVisit,
+  visitReport,
+} from './home-visits';

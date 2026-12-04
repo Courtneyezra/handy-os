@@ -128,6 +128,8 @@ notes forward, and the live record must be given the same revisions.
 | 287    | 30 Nov 2026 | a handyman's own quote only; under customer picks Handy's price is approved by the system with no check (see 261)        |
 | 26     | 4 Dec 2026  | landlords, homes and tenants are built first; a price for a tenant's home waits for Ben until repairs follow             |
 | 150    | 4 Dec 2026  | a manager added as a landlord is kept as one; their own enquiries stay a customer's until two-party repairs              |
+| 26     | 4 Dec 2026  | home visits twice a year, with notice to the tenant and a report with photos                                             |
+| 150    | 4 Dec 2026  | a property manager's homes are visited too, and they get the report and the prices                                       |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

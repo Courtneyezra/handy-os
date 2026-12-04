@@ -140,6 +140,27 @@ Proved by `apps/worker/src/booking-messages.test.ts`; the one message at a claim
 `apps/api/src/picks-journeys.test.ts`.
 The channel rule and the templates are in the [deployment guide](../../docs/deploy.md#what-is-ready-and-what-is-not).
 
+## Home visits
+
+A visit to a landlord's home is its own record (`home_visits`), not a job: it has no price, quote or
+payment. What proves each rule below is `apps/api/src/home-visits.test.ts`, and for the clock
+`apps/worker/src/home-visits.test.ts`.
+
+- Every landlord's home has one visit waiting. The first is planned when the home is added; finishing
+  one plans the next six months on. The landlord or Ben picks the first day. A later visit never yet
+  booked is given the first open half day from its due date, once it is within three weeks.
+- A visit takes two hours of a handyman's half day, counted by the one resolver, and goes to a vetted
+  handyman whose radius covers the home, whoever visited it last first. A diary change that would shut
+  its day is refused until the visit is handed back. A lapsed standing week offers no day.
+- The tenant's written notice is a text. A visit starts only on its day, and only if each current
+  tenant's notice left at least 24 hours before the half day begins. A moved or unbooked visit texts
+  whoever was told that it is off.
+- The checklist, what a finished one needs and the hour of fixes are the rules in
+  `packages/domain/src/home-visit.ts`; `@handy-os/orchestration` holds the handyman's steps and the
+  report. The report link lasts a year and only its hash is stored.
+- A line that needs work becomes a job for the landlord, priced by the worker's quote agent from the
+  handyman's note and photo and sent as any quote is.
+
 ## Ben's call to a new lead (`src/call-task.ts`)
 
 Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).

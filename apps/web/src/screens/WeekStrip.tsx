@@ -53,10 +53,13 @@ export function weekGlance(
   today: string,
   booked: readonly AssignedJobCard[],
   done: readonly AssignedJobCard[],
+  checks: readonly Visit[] = [],
 ): WeekGlance {
   const week = weekDays(today);
   const days = week.slice(0, DAY_LETTERS.length).map((day) => {
-    const here = [...booked, ...done].flatMap(visitsOf).filter((visit) => visit.days.includes(day));
+    const here = [...[...booked, ...done].flatMap(visitsOf), ...checks].filter((visit) =>
+      visit.days.includes(day),
+    );
     // A morning or an afternoon visit takes its half; a full day, or a visit with no slot, takes both.
     const takes = (slot: 'am' | 'pm') =>
       here.some((visit) => visit.slot === slot || (visit.slot !== 'am' && visit.slot !== 'pm'));
@@ -80,12 +83,15 @@ export function WeekStrip({
   today,
   booked,
   done,
+  checks = [],
 }: {
   today: string;
   booked: readonly AssignedJobCard[];
   done: readonly AssignedJobCard[];
+  /** His home visits, which fill their half like any booking. */
+  checks?: readonly Visit[];
 }) {
-  const glance = weekGlance(today, booked, done);
+  const glance = weekGlance(today, booked, done, checks);
   const total = glance.paidPence + glance.owedPence + glance.bookedPence;
   const parts = [
     glance.paidPence ? `Paid ${formatPence(glance.paidPence)}` : null,

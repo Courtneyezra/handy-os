@@ -12,6 +12,7 @@
  */
 import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { HOME_VISIT_ROOMS } from '@handy-os/domain';
 import { redactQuoteVersionWords } from '@handy-os/quoting';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 
@@ -31,6 +32,7 @@ const {
   inboundReceipts,
   tenancies,
   landlordNotes,
+  homeVisitChecks,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -66,6 +68,7 @@ async function record(
     | 'inbound_receipt.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
+    | 'home_visit_check.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -199,6 +202,40 @@ export async function redactLandlordNote(
     .returning({ id: landlordNotes.id });
   if (!row) return false;
   await record(scope, 'landlord_note.redacted', row.id, how);
+  return true;
+}
+
+/**
+ * What was written about a home on a visit goes: the note, and the name of a room the handyman added.
+ * What was checked, and how it was found, stay with the home's record.
+ */
+export async function redactHomeVisitCheck(
+  scope: BusinessScope,
+  checkId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [held] = await scope.tx
+    .select({ note: homeVisitChecks.note, name: homeVisitChecks.name, kind: homeVisitChecks.kind })
+    .from(homeVisitChecks)
+    .where(
+      and(
+        eq(homeVisitChecks.businessId, scope.businessId),
+        eq(homeVisitChecks.id, checkId),
+        isNull(homeVisitChecks.redactedAt),
+      ),
+    )
+    .for('update');
+  if (!held) return false;
+  const added = held.kind === 'room' && !HOME_VISIT_ROOMS.some((room) => room === held.name);
+  await scope.tx
+    .update(homeVisitChecks)
+    .set({
+      note: held.note ? ERASED_WORDS : '',
+      ...(added ? { name: ERASED_WORDS } : {}),
+      redactedAt: how.now,
+    })
+    .where(and(eq(homeVisitChecks.businessId, scope.businessId), eq(homeVisitChecks.id, checkId)));
+  await record(scope, 'home_visit_check.redacted', checkId, how);
   return true;
 }
 

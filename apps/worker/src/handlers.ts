@@ -63,6 +63,8 @@ import {
   sendBookingReminder,
   sendWeekConfirmed,
   sendWeekNudge,
+  sendHomeVisitCalledOff,
+  sendHomeVisitReport,
 } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
@@ -81,6 +83,7 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
+import { priceVisitFinding } from './home-visit-findings';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -235,6 +238,31 @@ export function queueHandlers({
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'home_visit.report': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit report's transport is not configured");
+      return sendHomeVisitReport(
+        db,
+        { businessId: work.businessId },
+        { ...work.payload, attempt: work.attempt },
+        { providers: transport, now: () => now, ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}) },
+      );
+    },
+    'home_visit.called_off': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit notice's transport is not configured");
+      return sendHomeVisitCalledOff(db, { businessId: work.businessId }, work.payload, {
+        providers: transport,
+        now: () => now,
+      });
+    },
+    'home_visit.finding': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+      });
+    },
     'quote.send_link': async (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error('the quote link has no channel providers');

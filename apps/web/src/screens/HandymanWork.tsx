@@ -1,9 +1,9 @@
 /**
  * The handyman's work: everything that is his, one list at a time. Two tabs that never move: Booked
  * and Waiting (what is with someone else). Every job is the same card, and each opens the one job
- * page. Nothing here asks him to price or approve a quote.
+ * page; a home visit opens its checklist. Nothing here asks him to price or approve a quote.
  */
-import type { AssignedJobCard } from '@handy-os/contracts';
+import type { AssignedJobCard, HandymanVisitCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { OutlineIcon, WorkCard, WorkGroup } from '@handy-os/ui';
 import type { ReactNode } from 'react';
@@ -163,6 +163,43 @@ function AssignedList({
   );
 }
 
+function VisitList({ title, visits }: { title: string; visits: readonly HandymanVisitCard[] }) {
+  const today = todayUK();
+  return (
+    <WorkGroup title={title} count={visits.length}>
+      <ul className="hs-stack">
+        {visits.map((visit) => (
+          <li key={visit.visitId}>
+            <Link href={`/visits/${visit.visitId}`} className="hs-work-link">
+              <WorkCard>
+                <span className={`hs-work-date${visit.day === today ? ' today' : ''}`} aria-label={visit.day}>
+                  <b>
+                    {visit.day === today
+                      ? 'Today'
+                      : new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(
+                          new Date(`${visit.day}T12:00:00Z`),
+                        )}
+                  </b>
+                  <span>{new Date(`${visit.day}T12:00:00Z`).getUTCDate()}</span>
+                </span>
+                <div className="hs-work-main">
+                  <h3 className="hs-work-title">Home visit</h3>
+                  <p className="hs-tiny hs-mut">
+                    {visit.slot === 'am' ? 'Morning' : 'Afternoon'} · {visit.address}
+                  </p>
+                </div>
+                <OutlineIcon>
+                  <path d="M9 6l6 6-6 6" />
+                </OutlineIcon>
+              </WorkCard>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </WorkGroup>
+  );
+}
+
 const TABS = [
   { id: 'booked', label: 'Booked' },
   { id: 'waiting', label: 'Waiting' },
@@ -176,7 +213,9 @@ export function HandymanWork() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   if (work.isPending) return <WorkSkeleton />;
   if (work.isError) return <Failed what="your work" onRetry={() => void work.refetch()} />;
-  const { quoted, booked, verifying = [], completed = [], withDesk = [] } = work.data;
+  const { quoted, booked, verifying = [], completed = [], withDesk = [], visits = [] } = work.data;
+  const toDo = visits.filter((visit) => !visit.finished);
+  const checked = visits.filter((visit) => visit.finished);
   const nextDay = (job: AssignedJobCard) => visitToShow(job, todayUK())?.days[0] ?? '9999-12-31';
   const sortedBooked = [...booked].sort((a, b) => nextDay(a).localeCompare(nextDay(b)));
   const todayBooking = sortedBooked.find((job) =>
@@ -184,10 +223,15 @@ export function HandymanWork() {
   );
   const counts: Record<TabId, number> = {
     waiting: quoted.length + withDesk.length + verifying.length,
-    booked: booked.length,
+    booked: booked.length + toDo.length,
   };
   const nothing =
-    !quoted.length && !booked.length && !verifying.length && !completed.length && !withDesk.length;
+    !quoted.length &&
+    !booked.length &&
+    !verifying.length &&
+    !completed.length &&
+    !withDesk.length &&
+    !visits.length;
 
   return (
     <div className="hs-stack">
@@ -196,7 +240,12 @@ export function HandymanWork() {
         <h1>My work</h1>
         <p>{todayBooking ? `Today, ${todayBooking.title.toLowerCase()}` : 'Nothing booked today.'}</p>
       </header>
-      <WeekStrip today={todayUK()} booked={booked} done={[...verifying, ...completed]} />
+      <WeekStrip
+        today={todayUK()}
+        booked={booked}
+        done={[...verifying, ...completed]}
+        checks={visits.map((visit) => ({ days: [visit.day], slot: visit.slot }))}
+      />
       <div className="hs-work-tabs" role="tablist" aria-label="My work">
         {TABS.map((item) => (
           <button
@@ -256,6 +305,7 @@ export function HandymanWork() {
           )}
           {tab === 'booked' && (
             <>
+              {toDo.length > 0 && <VisitList title="Home visits" visits={toDo} />}
               <AssignedList
                 title="Booked"
                 about="Accepted by the customer"
@@ -272,6 +322,7 @@ export function HandymanWork() {
                   state="completed"
                 />
               )}
+              {checked.length > 0 && <VisitList title="Finished home visits" visits={checked} />}
             </>
           )}
         </div>

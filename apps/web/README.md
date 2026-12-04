@@ -587,8 +587,16 @@ repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and
 own form, texted or only shown. Changes need `landlords.manage`.
 
 The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
-sign-in. It shows their homes, with only the end of each tenant's number, and adds more. Moving a
-tenant out is Ben's.
+sign-in. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
+the half day of each home's next visit. Moving a tenant out is Ben's.
+
+## Home visits
+
+The landlord's desk page shows each home's next visit (its day, who makes it, whether the tenant has
+been told), books, moves or unbooks it, lists finished ones with what needs work, and makes a new link
+to a report. The handyman's visits sit in **Work** and open at `/visits/:visitId`, where the checklist
+is answered one room at a time. The report (`/visit-report/:token`, `src/visits/`) wears the customer
+look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
 

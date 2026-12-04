@@ -7,6 +7,7 @@ import {
   type AddHomeListRequest,
   type AddHomeRequest,
   type AddLandlordRequest,
+  type LandlordBookVisitRequest,
   type LandlordLinkRequest,
   type LandlordNoteRequest,
   type NewTenant,
@@ -18,7 +19,7 @@ import {
   type StagingAllowlist,
 } from '@handy-os/contracts';
 import { landlordFormUrl, sendLandlordLink, type Providers } from '@handy-os/comms';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { parseHomeList } from '@handy-os/domain';
 import {
   addHome,
@@ -30,6 +31,7 @@ import {
   noteLandlord,
   type Principal,
 } from '@handy-os/identity';
+import { bookHomeVisit, HomeVisitNotFoundError, homeVisitById, planHomeVisits } from '@handy-os/scheduling';
 
 export interface LandlordDeps {
   /** What the link's text is sent through. Absent, a link is made and reported not sent. */
@@ -81,6 +83,18 @@ export async function newLandlord(
 const asTenants = (tenants: AddHomeRequest['tenants']) =>
   tenants.map((tenant) => ({ name: tenant.name, phone: tenant.mobile }));
 
+/** A home joins with its first visit waiting for a day. */
+const addHomeAndVisit = async (
+  scope: BusinessScope,
+  writer: LandlordWriter,
+  deps: LandlordDeps,
+  home: Parameters<typeof addHome>[1],
+) => {
+  const added = await addHome(scope, home);
+  await planHomeVisits(scope, writer.by, deps.now?.() ?? new Date());
+  return added;
+};
+
 export async function newHome(
   db: Database,
   writer: LandlordWriter,
@@ -89,7 +103,7 @@ export async function newHome(
   deps: LandlordDeps,
 ) {
   return withBusiness(db, writer.context, (scope) =>
-    addHome(scope, {
+    addHomeAndVisit(scope, writer, deps, {
       ...writing(writer, deps),
       landlordId,
       address: request.address,
@@ -117,7 +131,7 @@ export async function newHomeList(
     const { postcode, ...address } = line.address;
     try {
       await withBusiness(db, writer.context, (scope) =>
-        addHome(scope, {
+        addHomeAndVisit(scope, writer, deps, {
           ...writing(writer, deps),
           landlordId,
           address: [...Object.values(address), postcode].join(', '),
@@ -181,6 +195,22 @@ export async function newNote(
       ...(deps.now ? { at: deps.now() } : {}),
     }),
   );
+  return { ok: true as const };
+}
+
+/** The landlord picks the day of one of their own homes' visits, from their link. */
+export async function bookOwnVisit(
+  db: Database,
+  writer: LandlordWriter,
+  landlordId: string,
+  request: LandlordBookVisitRequest,
+  deps: LandlordDeps,
+) {
+  await withBusiness(db, writer.context, async (scope) => {
+    const visit = await homeVisitById(scope, request.visitId);
+    if (visit?.landlordId !== landlordId) throw new HomeVisitNotFoundError();
+    await bookHomeVisit(scope, { ...request, by: writer.by }, deps.now?.() ?? new Date());
+  });
   return { ok: true as const };
 }
 

@@ -2,7 +2,14 @@
  * Ben's landlords, and what a landlord's own link shows. Open repairs, the first finished one and
  * when Ben last spoke to them are read from the record each time; nothing here is kept twice.
  */
-import type { LandlordFormView, LandlordRow, LandlordsView, LandlordView } from '@handy-os/contracts';
+import type {
+  DeskHomeVisits,
+  LandlordFormView,
+  LandlordRow,
+  LandlordsView,
+  LandlordView,
+  OpenVisit,
+} from '@handy-os/contracts';
 import { tenantWelcomeReady } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { byNextCall, nextLandlordCall, type LandlordCall } from '@handy-os/domain';
@@ -15,6 +22,7 @@ import {
   type HomeRepair,
 } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { deskHomeVisits, landlordOpenVisit } from './home-visits';
 
 const { bridgeCalls, businesses, jobCompletions, landlordNotes, landlords, parties, tenancies } = schema;
 
@@ -158,6 +166,9 @@ export async function deskLandlord(
       ),
     )
     .orderBy(desc(landlordNotes.notedAt), desc(landlordNotes.id));
+  const visits = new Map<string, DeskHomeVisits>();
+  for (const home of homes)
+    visits.set(home.propertyId, await deskHomeVisits(scope, landlord.id, home.propertyId, now));
   return {
     ...row,
     mobile: phones.get(landlord.partyId) ?? null,
@@ -170,6 +181,7 @@ export async function deskLandlord(
       return {
         propertyId: home.propertyId,
         address: addresses.get(home.propertyId)!,
+        visits: visits.get(home.propertyId)!,
         ownerName: (home.ownerPartyId && owners.get(home.ownerPartyId)) || null,
         tenants: here
           .filter((tenancy) => !tenancy.endedAt)
@@ -204,7 +216,11 @@ export async function deskLandlord(
 }
 
 /** What the landlord's own link shows: their homes and who they or Ben said lives there. */
-export async function landlordForm(scope: BusinessScope, landlord: Landlord): Promise<LandlordFormView> {
+export async function landlordForm(
+  scope: BusinessScope,
+  landlord: Landlord,
+  now: Date,
+): Promise<LandlordFormView> {
   const homes = await homesOf(scope, landlord.partyId);
   const living = (await tenanciesOf(scope, landlord.id)).filter((tenancy) => !tenancy.endedAt);
   const names = await namesOf(scope, [
@@ -219,12 +235,16 @@ export async function landlordForm(scope: BusinessScope, landlord: Landlord): Pr
     .select({ name: businesses.tradingName })
     .from(businesses)
     .where(eq(businesses.id, scope.businessId));
+  const visits = new Map<string, OpenVisit | null>();
+  for (const home of homes)
+    visits.set(home.propertyId, await landlordOpenVisit(scope, landlord.id, home.propertyId, now));
   return {
     name: names.get(landlord.partyId)!,
     business: business!.name,
     kind: landlord.kind,
     homes: homes.map((home) => ({
       propertyId: home.propertyId,
+      visit: visits.get(home.propertyId) ?? null,
       address: addressLine(home.address, home.postcode),
       ownerName:
         home.ownerPartyId && home.ownerPartyId !== landlord.partyId

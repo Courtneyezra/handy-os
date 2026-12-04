@@ -11,6 +11,7 @@
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { HOME_VISIT_MINUTES } from '@handy-os/domain';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gt, gte, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
@@ -19,7 +20,8 @@ import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
-const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, jobs } = schema;
+const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, homeVisits, jobs } =
+  schema;
 
 /** The longest run of days one read answers for. */
 export const MAX_CAPACITY_DAYS = 92;
@@ -91,6 +93,8 @@ export interface CapacityQuery {
   keptDays?: readonly string[];
   /** A later extra-work visit to read past, as `ignoreBookingId` reads past a booking. */
   ignoreExtraWorkId?: string;
+  /** A home visit to read past, as `ignoreBookingId` reads past a booking. */
+  ignoreHomeVisitId?: string;
   /** Today's cut-offs do not apply: the question is about a visit already given. */
   visitUnderWay?: boolean;
   /**
@@ -120,6 +124,7 @@ export async function takenMinutes(
     to: string;
     ignoreBookingId?: string;
     ignoreExtraWorkId?: string;
+    ignoreHomeVisitId?: string;
     bookedOnly?: boolean;
   },
   now: Date,
@@ -150,9 +155,12 @@ export async function takenMinutes(
   const later = (await heldExtraVisits(scope, query.contractorPartyId)).filter(
     (visit) => visit.extraWorkId !== query.ignoreExtraWorkId,
   );
+  const visits = (await heldHomeVisits(scope, query.contractorPartyId)).filter(
+    (visit) => visit.visitId !== query.ignoreHomeVisitId,
+  );
   const gap = await betweenJobsMinutes(scope);
   const taken = new Map<string, TakenDay>();
-  for (const row of [...booked, ...later])
+  for (const row of [...booked, ...later, ...visits])
     for (const day of row.days) {
       const on = taken.get(day) ?? { taken: { am: 0, pm: 0 }, between: { am: 0, pm: 0 } };
       for (const half of row.slot === 'full_day' ? HALF_DAYS : [row.slot]) {
@@ -200,6 +208,33 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
       ),
     );
   return rows.map((row) => ({ ...row, days: row.days!, slot: row.slot!, minutes: row.minutes! }));
+}
+
+/** The booked home visits, each taking its time of one half day: every handyman's, or one's. */
+export async function heldHomeVisits(scope: BusinessScope, contractorPartyId?: string) {
+  const rows = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      contractorPartyId: homeVisits.contractorPartyId,
+      day: homeVisits.day,
+      slot: homeVisits.slot,
+    })
+    .from(homeVisits)
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        eq(homeVisits.status, 'booked'),
+        contractorPartyId ? eq(homeVisits.contractorPartyId, contractorPartyId) : undefined,
+      ),
+    );
+  return rows.map((row) => ({
+    visitId: row.visitId,
+    contractorPartyId: row.contractorPartyId!,
+    day: row.day!,
+    days: [row.day!],
+    slot: row.slot!,
+    minutes: HOME_VISIT_MINUTES,
+  }));
 }
 
 /** What a handyman's diary can take on each of a run of consecutive days. */
@@ -269,6 +304,7 @@ export async function capacityOverDays(
       to,
       ignoreBookingId: query.ignoreBookingId,
       ignoreExtraWorkId: query.ignoreExtraWorkId,
+      ignoreHomeVisitId: query.ignoreHomeVisitId,
       bookedOnly: query.bookedOnly,
     },
     now,

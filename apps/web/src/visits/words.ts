@@ -1,0 +1,31 @@
+/** How a home visit's days and halves read, on every surface that shows one. */
+import type { HandymanVisitView, VisitDay } from '@handy-os/contracts';
+
+const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+const DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+const DATE = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+
+export const visitDayWords = (day: string): string => DAY.format(noon(day)).replace(',', '');
+export const dateWords = (day: string): string => DATE.format(noon(day));
+export const monthWords = (day: string): string => MONTH.format(noon(day));
+
+export const HOME_VISIT_ON_DAY =
+  'A home visit is booked on that day. Move the visit, or hand it back, before you shut the day.';
+
+export const SLOT_WORDS: Readonly<Record<HandymanVisitView['slot'], string>> = {
+  am: 'morning',
+  pm: 'afternoon',
+};
+
+export const whenWords = ({ day, slot }: VisitDay): string => `${visitDayWords(day)}, ${SLOT_WORDS[slot]}`;

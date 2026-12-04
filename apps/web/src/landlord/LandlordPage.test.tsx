@@ -23,6 +23,7 @@ const view: LandlordFormView = {
       address: '14 Test Road, Beeston, NG9 2AB',
       ownerName: null,
       tenants: [{ name: 'Sam Example', mobileEnding: '941' }],
+      visit: null,
     },
   ],
 };

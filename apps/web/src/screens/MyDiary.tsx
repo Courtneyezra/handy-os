@@ -19,6 +19,7 @@ import { Button, OutlineIcon } from '@handy-os/ui';
 import type { AvailabilityClash, HandymanAvailabilityView } from '@handy-os/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { HOME_VISIT_ON_DAY } from '../visits/words';
 import { useNow } from '../lib/clock';
 import { minutesLabel } from '../lib/format';
 import { MIDDAY, clockOf, minuteOf, spanStyle } from '../ui/dayWindow';
@@ -126,7 +127,9 @@ export function MyDiary({ partyId }: { partyId: string }) {
         setWarn(
           refusalOf(error) === 'past_day'
             ? 'A day already gone cannot be changed.'
-            : 'That was not saved. Try again.',
+            : refusalOf(error) === 'home_visit'
+              ? HOME_VISIT_ON_DAY
+              : 'That was not saved. Try again.',
         );
       });
   const flush = () => {

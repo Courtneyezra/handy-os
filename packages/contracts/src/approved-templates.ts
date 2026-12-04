@@ -206,6 +206,19 @@ export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
 export const LANDLORD_LINK_WORDS =
   'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
 
+/**
+ * The texts about a home visit: fixed copy, by text only. The notice is the tenant's written notice
+ * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
+ */
+export const HOME_VISIT_NOTICE_WORDS =
+  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. If that does not suit, reply to this message.';
+export const HOME_VISIT_OFF_WORDS =
+  'Hi {{1}}, this is Handy Services. Our visit to {{2}} on {{3}} is off. We will write again with any new day.';
+export const HOME_VISIT_BOOKED_WORDS =
+  'Hi {{1}}, this is Handy Services. The check of {{2}} is booked for {{3}}, between {{4}}. We send any tenant written notice.';
+export const HOME_VISIT_REPORT_WORDS =
+  'Hi {{1}}, this is Handy Services. We have checked {{2}}. Your report with photos: {{3}}';
+
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 
