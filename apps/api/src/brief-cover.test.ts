@@ -2,8 +2,11 @@
  * What the 8am brief says of who can take work (asked for on 30 Nov 2026): that no handyman is
  * approved and insured today, or whose insurance runs out within 30 days. And, since a usual week
  * stops selling when nobody has confirmed it in 14 days (the founder's ask for live availability),
- * whose usual days are closed for that. Invented handymen only.
+ * whose usual days are closed for that. And that nobody is told on WhatsApp when a customer is kept
+ * waiting, found live on 4 Dec 2026: both of a card's notices had been skipped and nothing said so.
+ * Invented people only.
  */
+import { setTestSetting } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -21,6 +24,8 @@ import { deskBrief } from './views/brief';
 /** Tuesday 6 October 2026, 08:30 in the UK. */
 const NOW = new Date('2026-10-06T07:30:00Z');
 const BY = systemActor('brief-cover-test');
+const BEN = '+447700900801';
+const OWNER = '+447700900802';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -28,10 +33,17 @@ let reset: () => Promise<void>;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await phones(BEN, OWNER);
   reset = await snapshotTestDatabase(t);
 }, 300_000);
 beforeEach(() => reset());
 afterAll(() => t?.close());
+
+/** Give Ben's phone and the owner's a number, or none: the two phones a waiting customer's notice goes to. */
+const phones = async (ben: string, owner: string) => {
+  await setTestSetting(t.db, business, 'call.ben_e164', ben, NOW);
+  await setTestSetting(t.db, business, 'desk.waiting_notice.owner_e164', owner, NOW);
+};
 
 const vet = (partyId: string, insuredUntil: string | null) =>
   withBusiness(t.db, business, (scope) =>
@@ -89,5 +101,31 @@ describe("the brief's lines on who can take work", () => {
     expect(await cover()).toEqual([
       'Usual days not confirmed in the last 14 days, so closed to customers: Amy Sample and Zed Sample.',
     ]);
+  });
+});
+
+describe("the brief's line on who is told that a customer is waiting", () => {
+  it.each([
+    [
+      'neither phone',
+      '',
+      '',
+      'Nobody gets a WhatsApp when a customer is waiting on you: no phone is set up for you or the owner.',
+    ],
+    [
+      "the owner's phone only",
+      '',
+      OWNER,
+      'You get no WhatsApp when a customer is waiting on you: no phone is set up for you.',
+    ],
+    [
+      "Ben's phone only",
+      BEN,
+      '',
+      'The owner gets no WhatsApp when a customer is still waiting on you: no phone is set up for the owner.',
+    ],
+  ])('says whose phone is missing with %s set up', async (_, ben, owner, line) => {
+    await phones(ben, owner);
+    expect(await cover()).toEqual([line]);
   });
 });

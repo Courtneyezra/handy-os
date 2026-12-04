@@ -24,7 +24,8 @@
  * Who is told: Ben at `call.ben_e164`, the owner at `desk.waiting_notice.owner_e164`. The gate sends
  * to a party, so the number is looked up among the business's parties; a number nobody holds yet is
  * given to the one person holding the role (operator, owner). With no number, or nobody to hold it,
- * the notice is skipped: the card is still on the desk.
+ * the notice is skipped: the card is still on the desk, and Ben's morning brief says that nobody is
+ * told (`unreachableNotices`).
  *
  * Extra work a handyman is waiting on (a `found_work` card) is the one card Ben is told of at once
  * (`alertApprover`, queued as `extra.alert`): the same template, inside contact hours, with no wait.
@@ -183,25 +184,43 @@ interface Addressed {
 /** What the handler read before sending: why nothing goes, or who is told and in what words. */
 type Prepared = { skip: WaitingNoticeSkipped } | Addressed;
 
-/** The party a notice goes to: whoever holds the number, else the one holder of the role, given it. */
-async function recipientOf(scope: BusinessScope, phone: string, role: Role): Promise<string | null> {
-  const address = { kind: 'phone_e164', value: phone } as const;
-  const held = await findPartyByAddress(scope, address);
-  if (held) return held.partyId;
+/** Who a step's notice goes to, and whether they already hold its number. */
+interface Recipient {
+  partyId: string;
+  phone: string;
+  holdsNumber: boolean;
+}
+
+/** Who a step's notice goes to: whoever holds its number, else the one holder of the role. Null, nobody. */
+async function recipientOf(
+  scope: BusinessScope,
+  step: WaitingNoticeStep,
+  wait: WaitingNoticeSettings,
+): Promise<Recipient | null> {
+  const phone = await phoneOf(scope, step, wait);
+  if (!phone) return null;
+  const held = await findPartyByAddress(scope, { kind: 'phone_e164', value: phone });
+  if (held) return { partyId: held.partyId, phone, holdsNumber: true };
   const holders = await scope.tx
-    .select({ partyId: roleAssignments.partyId })
+    .selectDistinct({ partyId: roleAssignments.partyId })
     .from(roleAssignments)
     .where(
       and(
         eq(roleAssignments.businessId, scope.businessId),
-        eq(roleAssignments.role, role),
+        eq(roleAssignments.role, STEPS[step].role),
         isNull(roleAssignments.revokedAt),
       ),
     );
-  const [only] = [...new Set(holders.map((row) => row.partyId))];
-  if (!only || new Set(holders.map((row) => row.partyId)).size !== 1) return null;
-  await addIdentifier(scope, { partyId: only, address, source: 'staff_notice', by: STAFF_NOTICE });
-  return only;
+  return holders.length === 1 ? { partyId: holders[0]!.partyId, phone, holdsNumber: false } : null;
+}
+
+/** The steps whose notice is skipped because it has nobody to go to. Ben's morning brief says so. */
+export async function unreachableNotices(scope: BusinessScope): Promise<WaitingNoticeStep[]> {
+  const wait = await readWaitingNoticeSettings(scope);
+  const steps: WaitingNoticeStep[] = [];
+  for (const step of Object.keys(STEPS) as WaitingNoticeStep[])
+    if (!(await recipientOf(scope, step, wait))) steps.push(step);
+  return steps;
 }
 
 /** The number a step's notice goes to, from settings. Ben's is his own handset, never the office fallback. */
@@ -265,9 +284,16 @@ async function addressed(
   step: WaitingNoticeStep,
   wait: WaitingNoticeSettings,
 ): Promise<Prepared> {
-  const phone = await phoneOf(scope, step, wait);
-  const partyId = phone ? await recipientOf(scope, phone, STEPS[step].role) : null;
-  if (!partyId) return { skip: 'no_recipient' };
+  const recipient = await recipientOf(scope, step, wait);
+  if (!recipient) return { skip: 'no_recipient' };
+  const { partyId, phone } = recipient;
+  if (!recipient.holdsNumber)
+    await addIdentifier(scope, {
+      partyId,
+      address: { kind: 'phone_e164', value: phone },
+      source: 'staff_notice',
+      by: STAFF_NOTICE,
+    });
   const [party] = await scope.tx
     .select({ name: parties.displayName })
     .from(parties)
