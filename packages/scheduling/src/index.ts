@@ -169,6 +169,7 @@ export {
   lateNoDayWords,
   retryBookingConfirmation,
   sendBookingConfirmation,
+  sendJobAsk,
   sendJobNotice,
   sendRunningLateNotice,
   sendVisitWords,

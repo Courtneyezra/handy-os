@@ -1,16 +1,20 @@
 /**
- * EXTRA_WORK: work a handyman found on site and described, from his words to a price he can send.
+ * EXTRA_WORK: work a handyman found on site, and agreed work he found must change or come off, from
+ * his video of it to a price he can send.
  *
- * He gives words and any photos, never a time, a part or a price. Handy prices it as new lines beside
- * the quote that stands (the worker's `extra.price`), he reads the work, its time and his pay, and
- * sends it to the customer, who is asked as for any extra work (./job-progress). The operator prices
- * it instead when Handy has no price in time, when a check every quote gets holds it or it does not
- * cover its costs, or when the handyman says twice that the reading is wrong. A job has one such find
- * open at a time. Whichever price is sent first stands.
+ * He films it, saying what is wanted, with words and photos if he likes, and never gives a time, a
+ * part or a price. Handy reads the video (the worker's `extra.price`) and may ask him once about
+ * what it cannot price without. It drafts the new lines, the agreed lines they redo and those that
+ * come off; he reads the changes, the time and his pay, and sends them to the customer, who is asked
+ * as for any extra work (./job-progress). The operator prices it instead when Handy has no price in
+ * time, when a check every quote gets holds it or it does not cover its costs, when nothing of the
+ * job would be left, or when the handyman says twice that the reading is wrong. A job has one such
+ * find open at a time. Whichever price is sent first stands.
  */
 import { randomUUID } from 'node:crypto';
 import {
   exceptionKey,
+  FOUND_WORK_MAX_QUESTIONS,
   FOUND_WORK_PRICE_WAIT_MS,
   isUuid,
   partyActor,
@@ -48,6 +52,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   askCustomer,
   assignedJob,
+  changePence,
+  changesOf,
   JobCommandError,
   lockJob,
   openExtra,
@@ -62,7 +68,7 @@ const { assignments, documents, extraWork } = schema;
 const FOUND_WORK = systemActor('found_work');
 
 type ExtraRow = typeof extraWork.$inferSelect;
-export type FoundWorkStanding = 'pricing' | 'checking' | 'held' | 'proposed';
+export type FoundWorkStanding = 'pricing' | 'asking' | 'checking' | 'held' | 'proposed';
 
 export interface FoundWorkResult {
   extraWorkId: string;
@@ -70,7 +76,20 @@ export interface FoundWorkResult {
 }
 
 const standingOf = (status: string): FoundWorkStanding =>
-  status === 'pricing' || status === 'checking' || status === 'proposed' ? status : 'held';
+  status === 'pricing' || status === 'asking' || status === 'checking' || status === 'proposed'
+    ? status
+    : 'held';
+
+const repliesOf = (row: Pick<ExtraRow, 'questions'>) =>
+  row.questions.flatMap(({ question, answer }) => (answer === null ? [] : [{ question, answer }]));
+
+/**
+ * Which asking of Handy this is. It changes with each correction and with the handyman's answers,
+ * so a price or a clock from before either does nothing. With no answers it is the count of
+ * corrections, which is what work queued before there were questions carries.
+ */
+const roundOf = (row: Pick<ExtraRow, 'corrections' | 'questions'>): number =>
+  row.corrections + (repliesOf(row).length ? 2 : 0);
 
 async function rowOf(scope: BusinessScope, extraWorkId: string): Promise<ExtraRow | null> {
   if (!isUuid(extraWorkId)) return null;
@@ -100,7 +119,13 @@ async function setRow(scope: BusinessScope, id: string, values: Partial<ExtraRow
 /** A row with no price, as it stands before one and between two. */
 const UNPRICED = { quoteVersionId: null, lineKey: null, minutes: 0 } as const;
 
-async function requirePhotos(scope: BusinessScope, jobId: string, ids: readonly string[]) {
+/** Each document named is this job's, of the kind a find carries, and still held. */
+async function requireMedia(
+  scope: BusinessScope,
+  jobId: string,
+  kind: 'extra_work_video' | 'extra_work_photo',
+  ids: readonly string[],
+) {
   if (!ids.length) return;
   const found = await scope.tx
     .select({ id: documents.id })
@@ -109,7 +134,7 @@ async function requirePhotos(scope: BusinessScope, jobId: string, ids: readonly 
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        eq(documents.kind, 'extra_work_photo'),
+        eq(documents.kind, kind),
         isNull(documents.erasedAt),
         inArray(documents.id, [...ids]),
       ),
@@ -179,14 +204,20 @@ async function onSite(scope: BusinessScope, partyId: string, jobId: string) {
 }
 
 /**
- * The handyman describes extra work. It is saved and Handy is asked for its price in one
+ * The handyman shows work he found. It is saved and Handy is asked for its price in one
  * transaction. While extra work on the job is still unanswered, that one is returned: a second tap
  * adds nothing.
  */
 export async function reportFoundWork(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; byPartyId: string; description: string; photoIds?: readonly string[] },
+  input: {
+    jobId: string;
+    byPartyId: string;
+    videoId: string;
+    description?: string;
+    photoIds?: readonly string[];
+  },
   now: Date = new Date(),
 ): Promise<FoundWorkResult> {
   return withBusiness(db, context, async (scope) => {
@@ -196,17 +227,17 @@ export async function reportFoundWork(
     const quote = await loadQuoteForJob(scope, input.jobId);
     if (!quote?.current || quote.current.status !== 'approved')
       throw new JobCommandError('quote_not_approved');
-    const description = input.description.trim();
-    if (!description) throw new JobCommandError('invalid');
     const photoIds = [...new Set(input.photoIds ?? [])];
-    await requirePhotos(scope, input.jobId, photoIds);
+    await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
+    await requireMedia(scope, input.jobId, 'extra_work_photo', photoIds);
     const extraWorkId = randomUUID();
     await scope.tx.insert(extraWork).values({
       id: extraWorkId,
       businessId: scope.businessId,
       jobId: input.jobId,
       status: 'pricing',
-      description,
+      description: input.description?.trim() ?? '',
+      videoId: input.videoId,
       photoIds,
       foundBy: input.byPartyId,
       bookedMinutes: job.bookingMinutes,
@@ -226,12 +257,39 @@ export async function reportFoundWork(
 
 export interface FoundWorkToPrice {
   jobId: string;
+  /** What he typed; empty when he sent only the video. */
   description: string;
+  video: { documentId: string; storageKey: string } | null;
+  /** What Handy has already heard and seen on that video. */
+  videoWords: string | null;
   photos: Array<{ documentId: string; storageKey: string }>;
+  /** What he was asked and answered. */
+  replies: Array<{ question: string; answer: string }>;
+  /** Whether Handy may still ask him: it asks once. */
+  mayAsk: boolean;
   /** The quote that stands: its work is already priced. */
   standing: QuoteVersionView;
   /** The job's handyman, whose pay the new lines are priced for. */
   leadPartyId: string | null;
+}
+
+/** The lines of a version that are work on the job. */
+const agreedLines = (version: QuoteVersionView): QuoteLineView[] =>
+  version.lines.filter((line) => line.status !== 'declined');
+
+async function storedMedia(scope: BusinessScope, ids: readonly string[]) {
+  return ids.length
+    ? scope.tx
+        .select({ documentId: documents.id, storageKey: documents.storageKey })
+        .from(documents)
+        .where(
+          and(
+            eq(documents.businessId, scope.businessId),
+            inArray(documents.id, [...ids]),
+            isNull(documents.erasedAt),
+          ),
+        )
+    : [];
 }
 
 /** What Handy is to price, or null when this round no longer waits for a price. */
@@ -240,21 +298,10 @@ export async function foundWorkToPrice(
   input: { extraWorkId: string; round: number },
 ): Promise<FoundWorkToPrice | null> {
   const row = await rowOf(scope, input.extraWorkId);
-  if (row?.status !== 'pricing' || row.corrections !== input.round || row.description == null) return null;
+  if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.description == null) return null;
   const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
   if (standing?.status !== 'approved') return null;
-  const photos = row.photoIds.length
-    ? await scope.tx
-        .select({ documentId: documents.id, storageKey: documents.storageKey })
-        .from(documents)
-        .where(
-          and(
-            eq(documents.businessId, scope.businessId),
-            inArray(documents.id, row.photoIds),
-            isNull(documents.erasedAt),
-          ),
-        )
-    : [];
+  const [video] = await storedMedia(scope, row.videoId ? [row.videoId] : []);
   const [lead] = await scope.tx
     .select({ partyId: assignments.contractorPartyId })
     .from(assignments)
@@ -269,50 +316,120 @@ export async function foundWorkToPrice(
   return {
     jobId: row.jobId,
     description: row.description,
-    photos,
+    video: video ?? null,
+    videoWords: row.videoWords,
+    photos: await storedMedia(scope, row.photoIds),
+    replies: repliesOf(row),
+    mayAsk: !row.questions.length,
     standing,
     leadPartyId: lead?.partyId ?? null,
   };
 }
 
+/** Keep what Handy heard and saw on the video with the find: the record of what it priced from. */
+export async function recordVideoWords(
+  db: Database,
+  context: BusinessContext,
+  input: { extraWorkId: string; round: number; words: string },
+): Promise<void> {
+  await withBusiness(db, context, async (scope) => {
+    const row = await lockedFind(scope, input.extraWorkId);
+    if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.videoWords !== null) return;
+    await setRow(scope, row.id, { videoWords: input.words });
+    await appendEvent(scope, {
+      type: 'extra.video_read',
+      actor: FOUND_WORK,
+      subjectId: row.id,
+      payload: { jobId: row.jobId },
+      idempotencyKey: `extra.video_read:${row.id}:${input.round}`,
+      jobId: row.jobId,
+    });
+  });
+}
+
 /**
- * Handy's price for a described find. It waits for the handyman to send it, or goes to the operator
- * when it does not cover its costs or a check every quote gets holds it. A price for an earlier
- * round, or for work already answered, is dropped.
+ * Handy's reading of a find: its questions, or its price. A price waits for the handyman to send
+ * it, or goes to the operator when it does not cover its costs, a check every quote gets holds it,
+ * or nothing of the job would be left. One for an earlier round, or for work already answered, is
+ * dropped.
  */
 export async function recordFoundPrice(
   db: Database,
   context: BusinessContext,
-  input: { extraWorkId: string; round: number; lines: AgentDraftLine[]; surveyNeeded?: boolean },
+  input: {
+    extraWorkId: string;
+    round: number;
+    lines: Array<AgentDraftLine & { replaces?: string }>;
+    /** Agreed lines that come off, whether or not a new line redoes them. */
+    removeLineKeys?: readonly string[];
+    /** What Handy cannot price without. Taken only the one time it may ask. */
+    questions?: readonly string[];
+    surveyNeeded?: boolean;
+  },
   now: Date = new Date(),
 ): Promise<FoundWorkStanding | null> {
   return withBusiness(db, context, async (scope) => {
     const row = await lockedFind(scope, input.extraWorkId);
-    if (row?.status !== 'pricing' || row.corrections !== input.round) return null;
+    if (row?.status !== 'pricing' || roundOf(row) !== input.round) return null;
     const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
     if (standing?.status !== 'approved') return null;
-    const lines = input.lines.map((line, index) => ({
-      ...line,
-      lineKey: `extra-${row.id}-${input.round}-${index}`,
+    const questions = (input.questions ?? []).slice(0, FOUND_WORK_MAX_QUESTIONS);
+    if (questions.length && !row.questions.length) {
+      await setRow(scope, row.id, {
+        status: 'asking',
+        questions: questions.map((question) => ({ question, answer: null })),
+      });
+      await appendEvent(scope, {
+        type: 'extra.work_questions_asked',
+        actor: FOUND_WORK,
+        subjectId: row.id,
+        payload: { jobId: row.jobId, questions: questions.length },
+        idempotencyKey: `extra.work_questions_asked:${row.id}`,
+        jobId: row.jobId,
+      });
+      return 'asking';
+    }
+    const replacedLines: Record<string, string> = {};
+    const lines = input.lines.map(({ replaces, ...line }, index) => {
+      const lineKey = `extra-${row.id}-${input.round}-${index}`;
+      if (replaces) replacedLines[lineKey] = replaces;
       // An either-or option has no place on work the customer answers whole.
-      insteadOf: undefined,
-    }));
+      return { ...line, lineKey, insteadOf: undefined };
+    });
+    const removed = [...new Set([...(input.removeLineKeys ?? []), ...Object.values(replacedLines)])];
+    const agreed = agreedLines(standing);
+    if (!lines.length && !removed.length) throw new JobCommandError('invalid');
+    if (!lines.length && agreed.every((line) => removed.includes(line.lineKey))) {
+      // A job with nothing left to do is no change to its quote: the operator decides what it is.
+      await setRow(scope, row.id, { status: 'held', benReason: 'checks' });
+      await askOperator(scope, row, 'checks', FOUND_WORK, now);
+      return 'held';
+    }
     const priced = await priceFoundWorkWithin(
       scope,
-      { versionId: standing.id, lines, ...(input.surveyNeeded ? { surveyNeeded: true } : {}) },
+      {
+        versionId: standing.id,
+        lines,
+        ...(removed.length ? { removeLineKeys: removed } : {}),
+        ...(input.surveyNeeded ? { surveyNeeded: true } : {}),
+      },
       now,
     );
     const version = (await loadQuoteVersion(scope, priced.versionId))!;
     const keys = lines.map((line) => line.lineKey);
+    const words = [row.description, row.videoWords, ...repliesOf(row).map((reply) => reply.answer)]
+      .filter(Boolean)
+      .join('\n');
     const reason: FoundWorkBenReason | null = !priced.coversCosts
       ? 'margin'
-      : (await foundWorkReviewReasons(scope, version, keys, row.description)).length
+      : keys.length && (await foundWorkReviewReasons(scope, version, keys, words)).length
         ? 'checks'
         : null;
     const status = reason ? 'held' : 'checking';
     await setRow(scope, row.id, {
       quoteVersionId: priced.versionId,
-      lineKey: keys[0]!,
+      lineKey: keys[0] ?? removed[0]!,
+      replacedLines,
       minutes: lines.reduce((sum, line) => sum + line.minutes, 0),
       status,
       benReason: reason ?? row.benReason,
@@ -331,6 +448,42 @@ export async function recordFoundPrice(
 }
 
 /**
+ * The handyman answers what Handy asked, and it prices the work with his answers. The operator's
+ * clock starts again: the wait for him was not Handy's.
+ */
+export async function answerFoundQuestions(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; byPartyId: string; extraWorkId: string; answers: readonly string[] },
+  now: Date = new Date(),
+): Promise<{ extraWorkId: string; status: 'pricing' }> {
+  return withBusiness(db, context, async (scope) => {
+    await onSite(scope, input.byPartyId, input.jobId);
+    const row = await openExtra(scope, input.jobId);
+    if (row?.id !== input.extraWorkId) throw new JobCommandError('out_of_order');
+    // The same answers sent twice find it being priced already.
+    if (row.status === 'pricing' && repliesOf(row).length) return { extraWorkId: row.id, status: 'pricing' };
+    if (row.status !== 'asking') throw new JobCommandError('out_of_order');
+    const answers = input.answers.map((answer) => answer.trim());
+    if (answers.length !== row.questions.length || answers.some((answer) => !answer))
+      throw new JobCommandError('invalid');
+    const questions = row.questions.map(({ question }, index) => ({ question, answer: answers[index]! }));
+    await setRow(scope, row.id, { status: 'pricing', questions });
+    await appendEvent(scope, {
+      type: 'extra.work_questions_answered',
+      actor: partyActor(input.byPartyId),
+      subjectId: row.id,
+      payload: { jobId: input.jobId },
+      idempotencyKey: `extra.work_questions_answered:${row.id}`,
+      jobId: input.jobId,
+    });
+    const round = roundOf({ ...row, questions });
+    await askForPrice(scope, row.id, round, now, `${row.id}:${round}`);
+    return { extraWorkId: row.id, status: 'pricing' };
+  });
+}
+
+/**
  * Handy has had its time: with no price yet, the operator is asked. A later price from Handy still
  * counts. Answers the operator's new card, or null when there is nothing to ask.
  */
@@ -342,7 +495,7 @@ export async function chaseFoundWork(
 ): Promise<string | null> {
   return withBusiness(db, context, async (scope) => {
     const row = await lockedFind(scope, input.extraWorkId);
-    if (row?.status !== 'pricing' || row.corrections !== input.round || row.benReason) return null;
+    if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.benReason) return null;
     await setRow(scope, row.id, { benReason: 'no_price' });
     return askOperator(scope, row, 'no_price', FOUND_WORK, now);
   });
@@ -380,7 +533,7 @@ export async function sendFoundWork(
     if (offered === 'reassigned') {
       await setRow(scope, row.id, { ...UNPRICED, status: 'pricing' });
       await withdrawOfferWithin(scope, { versionId: row.quoteVersionId, byPartyId: input.byPartyId });
-      await askForPrice(scope, row.id, row.corrections, now, `${row.id}:after:${row.quoteVersionId}`);
+      await askForPrice(scope, row.id, roundOf(row), now, `${row.id}:after:${row.quoteVersionId}`);
       return { status: 'pricing' as const, extra: null };
     }
     const proposed = (await openExtra(scope, input.jobId))!;
@@ -394,8 +547,8 @@ export async function sendFoundWork(
 }
 
 /**
- * The handyman says Handy's reading is not right. The first time he gives the words, the photos or
- * both again and Handy prices it afresh; the second time it is the operator's.
+ * The handyman says Handy's reading is not right. The first time he gives a new video, words, photos
+ * or all of them and Handy prices it afresh; the second time it is the operator's.
  */
 export async function correctFoundWork(
   db: Database,
@@ -404,6 +557,7 @@ export async function correctFoundWork(
     jobId: string;
     byPartyId: string;
     extraWorkId: string;
+    videoId?: string;
     description?: string;
     photoIds?: readonly string[];
   },
@@ -414,33 +568,33 @@ export async function correctFoundWork(
     const row = await openExtra(scope, input.jobId);
     if (row?.id !== input.extraWorkId || row.status !== 'checking' || !row.quoteVersionId)
       throw new JobCommandError('out_of_order');
-    const description = input.description?.trim() || row.description!;
-    const photoIds = input.photoIds ? [...new Set(input.photoIds)] : row.photoIds;
-    await requirePhotos(scope, input.jobId, photoIds);
+    const again = {
+      description: input.description?.trim() || row.description!,
+      photoIds: input.photoIds ? [...new Set(input.photoIds)] : row.photoIds,
+      // A new video is read afresh.
+      ...(input.videoId ? { videoId: input.videoId, videoWords: null } : {}),
+    };
+    if (input.videoId) await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
+    await requireMedia(scope, input.jobId, 'extra_work_photo', again.photoIds);
     const actor = partyActor(input.byPartyId);
     if (row.corrections > 0) {
-      await setRow(scope, row.id, { status: 'held', benReason: 'corrected', description, photoIds });
+      await setRow(scope, row.id, { status: 'held', benReason: 'corrected', ...again });
       await askOperator(scope, row, 'corrected', actor, now);
       return { extraWorkId: row.id, status: 'held' };
     }
-    const round = row.corrections + 1;
+    const corrections = row.corrections + 1;
     // Taken off the price first, so withdrawing that price leaves the find open.
-    await setRow(scope, row.id, {
-      ...UNPRICED,
-      status: 'pricing',
-      corrections: round,
-      description,
-      photoIds,
-    });
+    await setRow(scope, row.id, { ...UNPRICED, status: 'pricing', corrections, ...again });
     await withdrawOfferWithin(scope, { versionId: row.quoteVersionId, byPartyId: input.byPartyId });
     await appendEvent(scope, {
       type: 'extra.work_corrected',
       actor,
       subjectId: row.id,
-      payload: { jobId: input.jobId, round },
-      idempotencyKey: `extra.work_corrected:${row.id}:${round}`,
+      payload: { jobId: input.jobId, round: corrections },
+      idempotencyKey: `extra.work_corrected:${row.id}:${corrections}`,
       jobId: input.jobId,
     });
+    const round = roundOf({ ...row, corrections });
     await askForPrice(scope, row.id, round, now, `${row.id}:${round}`);
     return { extraWorkId: row.id, status: 'pricing' };
   });
@@ -457,6 +611,9 @@ const addedLines = (version: QuoteVersionView, standing: QuoteVersionView): Quot
   const stood = new Set(standing.lines.map((line) => line.lineKey));
   return version.lines.filter((line) => !stood.has(line.lineKey));
 };
+
+/** The statuses of a find no price of which has reached the customer. */
+const UNSENT: ReadonlySet<string> = new Set(['pricing', 'asking', 'checking', 'held']);
 
 /** The operator's lines as drafted ones: a part of Handy's is named as Handy named it, at its allowance. */
 function operatorLines(
@@ -509,30 +666,51 @@ function operatorLines(
 export async function priceFoundWork(
   db: Database,
   context: BusinessContext,
-  input: { extraWorkId: string; byPartyId: string; lines: FoundWorkPriceRequest['lines'] },
+  input: {
+    extraWorkId: string;
+    byPartyId: string;
+    lines: FoundWorkPriceRequest['lines'];
+    removeLineKeys?: readonly string[];
+  },
   notices?: ExtraWorkNotices | null,
 ): Promise<{ jobId: string; versionId: string; pricePence: number }> {
   const now = notices?.now?.() ?? new Date();
   const priced = await withBusiness(db, context, async (scope) => {
     await requireOperator(scope, input.byPartyId);
     const row = await lockedFind(scope, input.extraWorkId);
-    if (!row || !['pricing', 'checking', 'held'].includes(row.status))
-      throw new JobCommandError('out_of_order');
+    if (!row || !UNSENT.has(row.status)) throw new JobCommandError('out_of_order');
     if (!notices) throw new JobCommandError('notices_not_configured');
     const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
     if (standing?.status !== 'approved') throw new JobCommandError('quote_not_approved');
     const handys = row.quoteVersionId ? await loadQuoteVersion(scope, row.quoteVersionId) : null;
     const lines = operatorLines(row.id, input.lines, handys ? addedLines(handys, standing) : []);
+    const replacedLines = Object.fromEntries(
+      input.lines.flatMap((line, index) => (line.replaces ? [[lines[index]!.lineKey, line.replaces]] : [])),
+    );
+    const removed = [...new Set([...(input.removeLineKeys ?? []), ...Object.values(replacedLines)])];
+    const agreed = new Set(agreedLines(standing).map((line) => line.lineKey));
+    if (
+      removed.some((key) => !agreed.has(key)) ||
+      (!lines.length && removed.length === agreed.size) ||
+      new Set(Object.values(replacedLines)).size !== Object.keys(replacedLines).length
+    )
+      throw new JobCommandError('invalid');
     // Taken off Handy's price first, so replacing that price leaves the find open.
     await setRow(scope, row.id, { ...UNPRICED, status: 'held' });
     const written = await priceFoundWorkWithin(
       scope,
-      { versionId: standing.id, lines, byPartyId: input.byPartyId },
+      {
+        versionId: standing.id,
+        lines,
+        ...(removed.length ? { removeLineKeys: removed } : {}),
+        byPartyId: input.byPartyId,
+      },
       now,
     );
     await setRow(scope, row.id, {
       quoteVersionId: written.versionId,
-      lineKey: lines[0]!.lineKey,
+      lineKey: lines[0]?.lineKey ?? removed[0]!,
+      replacedLines,
       minutes: lines.reduce((sum, line) => sum + line.minutes, 0),
       status: 'proposed',
     });
@@ -551,7 +729,10 @@ export async function priceFoundWork(
     return {
       jobId: row.jobId,
       versionId: written.versionId,
-      pricePence: addedLines(version, standing).reduce((sum, line) => sum + line.linePence, 0),
+      pricePence: changesOf(version, standing, replacedLines).reduce(
+        (sum, change) => sum + changePence(change),
+        0,
+      ),
       extra: await standingExtra(scope, row.jobId, open, by, now),
     };
   });
@@ -569,8 +750,7 @@ export async function declineFoundWork(
   const priced = await withBusiness(db, context, async (scope) => {
     await requireOperator(scope, input.byPartyId);
     const row = await lockedFind(scope, input.extraWorkId);
-    if (!row || !['pricing', 'checking', 'held'].includes(row.status))
-      throw new JobCommandError('out_of_order');
+    if (!row || !UNSENT.has(row.status)) throw new JobCommandError('out_of_order');
     if (row.quoteVersionId) return row.quoteVersionId;
     await setRow(scope, row.id, { status: 'declined' });
     await appendEvent(scope, {
@@ -602,11 +782,9 @@ const partsOf = (lines: readonly QuoteLineView[]) =>
     })),
   );
 
-const titleOf = (lines: readonly QuoteLineView[]) => lines.map((line) => line.description).join(', ');
-
 /**
- * The job's unanswered extra work as its handyman reads it: the work as understood, its time, its
- * parts and what it adds to his pay. Never the customer's price.
+ * The job's unanswered extra work as its handyman reads it: what Handy asks, or the changes as
+ * understood, their time and parts and what they do to his pay. Never the customer's price.
  */
 export async function extraWorkForHandyman(
   scope: BusinessScope,
@@ -616,26 +794,36 @@ export async function extraWorkForHandyman(
   if (!row) return undefined;
   const standing = (await loadQuoteForJob(scope, jobId))?.current;
   const version = row.quoteVersionId ? await loadQuoteVersion(scope, row.quoteVersionId) : null;
-  const added = version && standing ? addedLines(version, standing) : [];
   const status = standingOf(row.status);
   let priced: JobSheetExtraWork['priced'];
+  const changes = version && standing ? changesOf(version, standing, row.replacedLines) : [];
   // A price the operator has to look at is not his to read: they may change it.
-  if (version && standing && added.length && (status === 'checking' || status === 'proposed')) {
+  if (version && standing && changes.length && (status === 'checking' || status === 'proposed')) {
     const share = (version.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
-    const kept = new Set(standing.lines.map((line) => line.lineKey));
-    const without = { ...version, lines: version.lines.filter((line) => kept.has(line.lineKey)) };
+    const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line);
+    const onSite = (lines: readonly QuoteLineView[]) =>
+      agreedLines({ ...version, lines: [...lines] }).reduce((sum, line) => sum + line.minutes, 0);
     priced = {
-      title: titleOf(added),
-      minutes: added.reduce((sum, line) => sum + line.minutes, 0),
-      parts: partsOf(added).map(({ name, quantity }) => ({ name, quantity })),
-      payPence: Math.max(0, payOf(version, share) - payOf(without, share)),
+      title: (done.length ? done : changes.map((c) => c.line)).map((line) => line.description).join(', '),
+      changes: changes.map((c) => ({
+        change: c.change,
+        title: c.line.description,
+        ...(c.was ? { was: c.was.description } : {}),
+        minutes: c.line.minutes,
+      })),
+      minutesChange: onSite(version.lines) - onSite(standing.lines),
+      parts: partsOf(done).map(({ name, quantity }) => ({ name, quantity })),
+      payChangePence: payOf(version, share) - payOf(standing, share),
     };
   }
+  const asked = row.status === 'asking' ? row.questions.map(({ question }) => question) : [];
   return {
     extraWorkId: row.id,
     status,
-    ...(row.description != null ? { description: row.description } : {}),
+    ...(row.description ? { description: row.description } : {}),
+    hasVideo: row.videoId !== null,
     photoCount: row.photoIds.length,
+    ...(asked.length ? { questions: asked } : {}),
     withBen: row.benReason !== null,
     canCorrect: status === 'checking' && row.corrections === 0,
     ...(priced ? { priced } : {}),
@@ -646,15 +834,24 @@ export interface FoundWorkForOperator {
   extraWorkId: string;
   jobId: string;
   status: string;
+  /** What he typed; empty when he sent only the video. */
   description: string;
+  videoId: string | null;
+  videoWords: string | null;
+  questions: Array<{ question: string; answer: string | null }>;
   /** The handyman who described it. */
   foundBy: string;
   photoIds: string[];
   reason: FoundWorkBenReason | null;
   corrections: number;
+  /** The work agreed beside which this was found. */
+  agreed: Array<{ lineKey: string; title: string; pricePence: number }>;
+  /** The agreed lines Handy would take off outright. */
+  removeLineKeys: string[];
   /** Handy's reading and price of it, when it made one. */
   estimate: Array<{
     lineKey: string;
+    replaces?: string;
     title: string;
     category: QuoteLineView['category'];
     minutes: number;
@@ -674,24 +871,36 @@ export async function foundWorkForOperator(
   // The version the find's price was made beside: it keeps its lines whatever has happened since.
   const standing = version?.supersedesVersionId
     ? await loadQuoteVersion(scope, version.supersedesVersionId)
-    : null;
-  const added = version && standing ? addedLines(version, standing) : [];
+    : ((await loadQuoteForJob(scope, row.jobId))?.current ?? null);
+  const changes = version && standing ? changesOf(version, standing, row.replacedLines) : [];
   return {
     extraWorkId: row.id,
     jobId: row.jobId,
     status: row.status,
     description: row.description,
+    videoId: row.videoId,
+    videoWords: row.videoWords,
+    questions: row.questions,
     foundBy: row.foundBy!,
     photoIds: row.photoIds,
     reason: row.benReason,
     corrections: row.corrections,
-    estimate: added.map((line) => ({
+    agreed: (standing ? agreedLines(standing) : []).map((line) => ({
       lineKey: line.lineKey,
       title: line.description,
-      category: line.category,
-      minutes: line.minutes,
       pricePence: line.linePence,
-      parts: partsOf([line]).map(({ lineKey: _line, ...part }) => part),
     })),
+    removeLineKeys: changes.filter((c) => c.change === 'removed').map((c) => c.line.lineKey),
+    estimate: changes
+      .filter((c) => c.change !== 'removed')
+      .map(({ line, was }) => ({
+        lineKey: line.lineKey,
+        ...(was ? { replaces: was.lineKey } : {}),
+        title: line.description,
+        category: line.category,
+        minutes: line.minutes,
+        pricePence: line.linePence,
+        parts: partsOf([line]).map(({ lineKey: _line, ...part }) => part),
+      })),
   };
 }

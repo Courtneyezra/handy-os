@@ -213,14 +213,15 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
   },
   /**
-   * Handy prices extra work a handyman described: the photos are read, the quote agent drafts the new
-   * lines and the price writer stores them. `round` counts his corrections; an older round does nothing.
+   * Handy prices extra work a handyman showed: the video and photos are read, the quote agent drafts
+   * what is added, changed or taken off and the price writer stores it. `round` moves on with each
+   * correction and with his answers to Handy's questions; an older round does nothing.
    */
   'extra.price': {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
     maxAttempts: 3,
   },
-  /** `FOUND_WORK_PRICE_WAIT_MS` after he described it: with no price yet, the operator is asked. */
+  /** `FOUND_WORK_PRICE_WAIT_MS` after Handy was asked to price it: with no price yet, the operator is. */
   'extra.chase': {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
   },

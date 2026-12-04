@@ -116,6 +116,10 @@ export function spanDates(from: string, to: string): string {
   return `${CALENDAR_DAY.format(start)} to ${CALENDAR_DAY.format(end)}`;
 }
 
+/** A running time as a recorder shows it: "0:07", "3:00". */
+export const minutesAndSeconds = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
 /** A duration in seconds: "45s", "9m", "1m 20s", "3h 10m". */
 export function durationLabel(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;

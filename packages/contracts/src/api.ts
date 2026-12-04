@@ -87,6 +87,8 @@ import {
   DOCUMENT_KINDS,
   FOUND_WORK_BEN_REASONS,
   FOUND_WORK_MAX_PHOTOS,
+  FOUND_WORK_MAX_QUESTIONS,
+  FOUND_WORK_CHANGES,
   ENVELOPE_BREACH_KINDS,
   ERASURE_VERIFICATIONS,
   ESTIMATE_CONFIDENCES,
@@ -573,24 +575,36 @@ export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 /** A part the extra work is priced with: its name and how many. Never what it costs. */
 const ExtraWorkPart = z.object({ name: z.string(), quantity: z.number().int().min(1) });
 
+/** One thing a find does to the job. `was` names the agreed line a changed one redoes. */
+const ExtraWorkChange = z.object({
+  change: z.enum(FOUND_WORK_CHANGES),
+  title: z.string(),
+  was: z.string().optional(),
+});
+
 /** The extra work nobody has answered, as the handyman sees it. It carries no customer price. */
 export const JobSheetExtraWork = z.object({
   extraWorkId: id,
-  status: z.enum(['pricing', 'checking', 'held', 'proposed']),
-  /** His own words. Absent on extra materials raised from a receipt. */
+  status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
+  /** His typed words, when he gave any. Absent on extra materials raised from a receipt. */
   description: z.string().optional(),
+  hasVideo: z.boolean(),
   photoCount: z.number().int().min(0),
+  /** What Handy asks him about the work, waiting for his answers. */
+  questions: z.array(z.string()).optional(),
   /** The operator has been asked to price it. */
   withBen: z.boolean(),
   /** He may still say the reading is not right and give it again. */
   canCorrect: z.boolean(),
-  /** The work as it was understood, its time, its parts and what it pays him. */
+  /** The work as it was understood: each change, the time and pay it adds or takes off, and the parts. */
   priced: z
     .object({
       title: z.string(),
-      minutes: z.number().int().min(0),
+      changes: z.array(ExtraWorkChange.extend({ minutes: z.number().int().min(0) })),
+      /** The job's time on site, after less before. */
+      minutesChange: z.number().int(),
       parts: z.array(ExtraWorkPart),
-      payPence: z.number().int().min(0),
+      payChangePence: z.number().int(),
     })
     .optional(),
 });
@@ -759,13 +773,23 @@ export const FoundWorkException = z.object({
   kind: z.literal('found_work'),
   reason: z.enum(FOUND_WORK_BEN_REASONS),
   handymanName: z.string(),
-  /** The handyman's own words. */
+  /** The handyman's typed words; empty when he sent only the video. */
   description: z.string(),
+  video: z.object({ documentId: id, url: z.string().nullable() }).nullable(),
+  /** What Handy heard said and saw on the video, once it has read it. */
+  videoWords: z.string().nullable(),
+  questions: z.array(z.object({ question: z.string(), answer: z.string().nullable() })),
   photos: z.array(z.object({ documentId: id, url: z.string().nullable() })),
+  /** The work already agreed, which the operator may change or take off. */
+  agreed: z.array(z.object({ lineKey: z.string(), title: z.string(), pricePence: z.number().int() })),
+  /** The agreed lines Handy would take off outright. */
+  removeLineKeys: z.array(z.string()),
   /** Handy's lines and price for it; empty while Handy has none. */
   estimate: z.array(
     z.object({
       lineKey: z.string(),
+      /** The agreed line this one redoes. */
+      replaces: z.string().optional(),
       title: z.string(),
       category: z.enum(JOB_CATEGORIES),
       minutes: z.number().int().nonnegative(),
@@ -2355,7 +2379,12 @@ export const QuotePageView = z.object({
       /** Which proposal this is: the page's answer names it, so a later one is never answered for it. */
       extraWorkId: z.uuid(),
       title: z.string(),
-      pricePence: pence,
+      /** What the price changes by: the new lines less any agreed ones that come off. */
+      pricePence: z.number().int(),
+      /** The handyman's video of the work, when he made one and the store holds it. */
+      videoUrl: z.string().nullable(),
+      /** Each line added, changed or taken off, and what it changes the price by. */
+      changes: z.array(ExtraWorkChange.extend({ pricePence: z.number().int() })),
       otherWorkChanged: z.boolean(),
       lines: z.array(QuotePageLine),
 
@@ -2366,6 +2395,21 @@ export const QuotePageView = z.object({
       noDay: z.boolean(),
     })
     .nullable(),
+  /** The changes to the work the customer has already answered, oldest first. Absent when none. */
+  extraWorkRecord: z
+    .array(
+      z.object({
+        extraWorkId: z.uuid(),
+        outcome: z.enum(['accepted', 'declined']),
+        at: z.iso.datetime(),
+        title: z.string(),
+        pricePence: z.number().int(),
+        changes: z.array(ExtraWorkChange.extend({ pricePence: z.number().int() })),
+        videoUrl: z.string().nullable(),
+      }),
+    )
+    .min(1)
+    .optional(),
 });
 export type QuotePageView = z.infer<typeof QuotePageView>;
 
@@ -3230,6 +3274,7 @@ const JOB_FILE_KINDS = [
   'signature',
   'price_photo',
   'extra_work_photo',
+  'extra_work_video',
 ] as const;
 
 export const JobFileUploadRequest = z.strictObject({
@@ -3284,11 +3329,13 @@ const extraWorkWords = z.string().trim().min(1).max(1000);
 const extraWorkPhotos = z.array(id).max(FOUND_WORK_MAX_PHOTOS);
 
 /**
- * Extra work found on site, in the handyman's words, with any photos he took of it. A category, a
- * time, parts or a price is refused: Handy prices it, or the operator does.
+ * Extra work found on site, or agreed work that is to change or come off: a video of the handyman
+ * showing and saying it, with any words and photos besides. A category, a time, parts or a price is
+ * refused: Handy prices it, or the operator does.
  */
 export const ExtraWorkRequest = z.strictObject({
-  description: extraWorkWords,
+  videoId: id,
+  description: extraWorkWords.optional(),
   photoIds: extraWorkPhotos.optional(),
 });
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
@@ -3297,43 +3344,60 @@ export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 export const ExtraWorkSendRequest = z.strictObject({ extraWorkId: id });
 export type ExtraWorkSendRequest = z.infer<typeof ExtraWorkSendRequest>;
 
-/** He says Handy's reading is not right, and gives the words, the photos or both again. */
+/** The handyman's answers to Handy's questions about the work, one for each, in their order. */
+export const ExtraWorkRepliesRequest = z.strictObject({
+  extraWorkId: id,
+  answers: z.array(z.string().trim().min(1).max(500)).min(1).max(FOUND_WORK_MAX_QUESTIONS),
+});
+export type ExtraWorkRepliesRequest = z.infer<typeof ExtraWorkRepliesRequest>;
+
+/** He says Handy's reading is not right, and gives a new video, words, photos or all of them. */
 export const ExtraWorkNotRightRequest = z.strictObject({
   extraWorkId: id,
+  videoId: id.optional(),
   description: extraWorkWords.optional(),
   photoIds: extraWorkPhotos.optional(),
 });
 export type ExtraWorkNotRightRequest = z.infer<typeof ExtraWorkNotRightRequest>;
 
 /**
- * The operator's price for extra work a handyman described: the lines, their time and parts. A line
- * that keeps one of Handy's names it by `lineKey`; a part is a catalogue item, or one Handy's line
- * allowed for, named as Handy named it. The money is the price card's.
+ * The operator's price for a find: the new lines, their time and parts, and the agreed lines that
+ * come off. A line that keeps one of Handy's names it by `lineKey`; one that redoes an agreed line
+ * names that line in `replaces`; a part is a catalogue item, or one Handy's line allowed for, named
+ * as Handy named it. The money is the price card's.
  */
-export const FoundWorkPriceRequest = z.strictObject({
-  lines: z
-    .array(
-      z.strictObject({
-        lineKey: z.string().trim().min(1).max(80).optional(),
-        title: z.string().trim().min(1).max(160),
-        category: z.enum(JOB_CATEGORIES),
-        minutes: z.number().int().min(1).max(6000),
-        parts: z
-          .array(
-            z.union([
-              z.strictObject({
-                skuCode: z.string().trim().min(1).max(80),
-                quantity: z.number().int().min(1),
-              }),
-              z.strictObject({ name: z.string().trim().min(1).max(160), quantity: z.number().int().min(1) }),
-            ]),
-          )
-          .max(60),
-      }),
-    )
-    .min(1)
-    .max(12),
-});
+export const FoundWorkPriceRequest = z
+  .strictObject({
+    lines: z
+      .array(
+        z.strictObject({
+          lineKey: z.string().trim().min(1).max(80).optional(),
+          replaces: z.string().trim().min(1).max(80).optional(),
+          title: z.string().trim().min(1).max(160),
+          category: z.enum(JOB_CATEGORIES),
+          minutes: z.number().int().min(1).max(6000),
+          parts: z
+            .array(
+              z.union([
+                z.strictObject({
+                  skuCode: z.string().trim().min(1).max(80),
+                  quantity: z.number().int().min(1),
+                }),
+                z.strictObject({
+                  name: z.string().trim().min(1).max(160),
+                  quantity: z.number().int().min(1),
+                }),
+              ]),
+            )
+            .max(60),
+        }),
+      )
+      .max(12),
+    removeLineKeys: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+  })
+  .refine((value) => value.lines.length > 0 || !!value.removeLineKeys?.length, {
+    message: 'A price adds, changes or removes at least one line',
+  });
 export type FoundWorkPriceRequest = z.infer<typeof FoundWorkPriceRequest>;
 
 /** Accept or decline extra work. Naming it refuses the answer when another proposal is the open one. */
@@ -3354,15 +3418,17 @@ const RunningLateResponse = z.object({
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
 const ExtraFoundResponse = z.object({
   extraWorkId: id,
-  status: z.enum(['pricing', 'checking', 'held', 'proposed']),
+  status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
 });
+const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.literal('pricing') });
 /** `held` or `pricing`: it could not be offered at that price, and the operator or Handy prices it again. */
 const ExtraSentResponse = z.object({ extraWorkId: id, status: z.enum(['proposed', 'held', 'pricing']) });
 const ExtraNotRightResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
 const ExtraAcceptedResponse = z.object({
   extraWorkId: id,
   status: z.literal('accepted'),
-  taskId: id,
+  /** The first task the new lines made. Null when the find only takes agreed work off. */
+  taskId: id.nullable(),
   lineKey: z.string(),
   day: z.iso.date(),
   laterDay: z.iso.date().nullable(),
@@ -3978,6 +4044,12 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: ExtraSentResponse,
+  },
+  jobExtraWorkReplies: {
+    path: '/v1/jobs/:jobId/extra-work/replies',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: ExtraRepliedResponse,
   },
   jobExtraWorkNotRight: {
     path: '/v1/jobs/:jobId/extra-work/not-right',

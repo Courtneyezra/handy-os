@@ -192,8 +192,16 @@ export interface QuoteAgentInput {
   }>;
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
-  /** Extra work a handyman found on site: only it is priced, beside the work the job's quote already has. */
-  foundWork?: { description: string; alreadyQuoted: readonly string[] };
+  /**
+   * What a handyman found on site: only what is added or changes is drafted, beside the work already
+   * agreed, and agreed work that is not to be done is named.
+   */
+  foundWork?: {
+    description: string;
+    agreed: ReadonlyArray<{ lineKey: string; description: string; minutes: number }>;
+    /** What he was asked about it and answered. Given, he is asked nothing more. */
+    replies?: ReadonlyArray<{ question: string; answer: string }>;
+  };
   /** The handyman the draft is priced for and his days are read from. */
   handyman: string;
   /** Where the job is, as the tools read it (a postcode or an address line). */
@@ -220,6 +228,8 @@ export interface DraftLine {
   unitCount: number | null;
   /** A TV mount's minutes spent on its extras, charged on top of its category's minimum. */
   extraMinutes?: number;
+  /** On found work: the key of the agreed line this one redoes. */
+  replaces?: string;
   /** The keys of the lines folded into this one, so what the intake noted against them is kept. */
   foldedKeys?: string[];
   materials: Array<{ ref: string; quantity: number; customerSupplies?: boolean }>;
@@ -257,6 +267,8 @@ export interface DraftOpenQuestion {
 export interface QuoteAgentDraft {
   presentation?: PresentationDirectives;
   lines: DraftLine[];
+  /** On found work: the keys of the agreed lines that come off, those a drafted line redoes among them. */
+  removedLines?: string[];
   openQuestions: DraftOpenQuestion[];
   explanation: string;
   /** The quote page's headline, at most six words, and the work in one line. Empty when none came back. */
@@ -321,8 +333,12 @@ export const quoteAgentOutputSchema = z.object({
       scope_steps: z.array(z.string()).optional(),
       /** On an either-or option, the description or key of the line it is the other way of doing. */
       instead_of: z.string().nullable().optional(),
+      /** On found work: the ref of the agreed line this one redoes. */
+      replaces: z.string().nullable().optional(),
     }),
   ),
+  /** On found work: the refs of the agreed lines that will not be done at all. */
+  removed_lines: z.array(z.string()).optional(),
   open_questions: z.array(
     z.object({
       question: z.string(),
@@ -413,6 +429,27 @@ function mergeCatalogue(first: readonly CatalogueItem[], more: readonly Catalogu
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
 
+/** The ref an agreed line goes by in the prompt: its own key could be read as a drafted line's. */
+const agreedRef = (index: number): string => `A${index + 1}`;
+
+function foundWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
+  return [
+    `What the handyman found on site, as he showed, said and wrote it:\n${found.description}`,
+    `Work already agreed and priced on this job (ref | work | hours):\n${found.agreed
+      .map((line, index) => `${agreedRef(index)} | ${line.description} | ${line.minutes / 60}`)
+      .join('\n')}`,
+    'Draft lines only for what changes. New work is a new line. Agreed work that is to be done differently, more of it or less of it, is a line written whole as it should now be, with replaces set to its ref. Put in removed_lines the ref of agreed work that will not be done at all. Never repeat agreed work that stays as it is, and change or remove nothing he did not show, say or write.',
+    ...(found.replies?.length
+      ? [
+          `He was asked and has answered:\n${found.replies.map((r) => `- ${r.question} ${r.answer}`).join('\n')}`,
+          'Ask nothing more: leave open_questions empty.',
+        ]
+      : [
+          'open_questions here are asked of him now, on site, before any price: ask only what you cannot price without, and mark it high only when the answer could change which lines there are or their time a lot.',
+        ]),
+  ];
+}
+
 function userPrompt(
   input: QuoteAgentInput,
   catalogue: CatalogueItem[],
@@ -429,13 +466,7 @@ function userPrompt(
         ]
       : []),
     ...(input.mediaAnalysis?.length ? [`What the photos show:\n${input.mediaAnalysis.join('\n')}`] : []),
-    ...(input.foundWork
-      ? [
-          `Extra work found on site, in the handyman's words:\n${input.foundWork.description}`,
-          `Already quoted and priced on this job:\n${input.foundWork.alreadyQuoted.map((line) => `- ${line}`).join('\n')}`,
-          'Draft lines for the extra work alone. Never list, change or repeat work already quoted.',
-        ]
-      : []),
+    ...(input.foundWork ? foundWorkPrompt(input.foundWork) : []),
     `Catalogue (ref | name | unit):\n${catalogue.map((c) => `${c.ref} | ${c.name} | ${c.unit}`).join('\n') || '(empty)'}`,
     `Similar past quotes:\n${
       past
@@ -518,9 +549,11 @@ export function settleDraft(
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
+  agreed: NonNullable<QuoteAgentInput['foundWork']>['agreed'] = [],
 ): Pick<
   QuoteAgentDraft,
   | 'lines'
+  | 'removedLines'
   | 'openQuestions'
   | 'explanation'
   | 'headline'
@@ -547,6 +580,9 @@ export function settleDraft(
     ),
   ]);
   const used = new Set<string>();
+  const agreedKeys = new Map(agreed.map((line, index) => [agreedRef(index), line.lineKey]));
+  const agreedKey = (ref: string | null | undefined) => agreedKeys.get(ref?.trim().toUpperCase() ?? '');
+  const redone = new Set<string>();
   const inheritedExtras = new Set<string>();
   const removedItems: string[] = [];
   const openQuestions: DraftOpenQuestion[] = output.open_questions.map((q) => ({
@@ -612,8 +648,13 @@ export function settleDraft(
         ? Math.min(minutes - 15, Math.round(line.extra_minutes ?? earlier?.extraMinutes ?? 0))
         : 0;
     if (line.extra_minutes == null && extraMinutes > 0) inheritedExtras.add(lineKey);
+    // One agreed line is redone by one drafted line; a second naming it is work beside the first.
+    const target = agreedKey(line.replaces);
+    const replaces = target && !redone.has(target) ? target : undefined;
+    if (replaces) redone.add(replaces);
     return {
       lineKey,
+      ...(replaces ? { replaces } : {}),
       description,
       hours,
       minutes,
@@ -726,8 +767,10 @@ export function settleDraft(
       field: null,
     });
   }
+  const off = new Set([...redone, ...(output.removed_lines ?? []).flatMap((ref) => agreedKey(ref) ?? [])]);
   return {
     ...draft,
+    ...(agreed.length ? { removedLines: [...off] } : {}),
     explanation: clamp(output.explanation, 600),
     headline: clamp(output.headline ?? '', 60),
     jobTopLine: clamp(output.job_top_line ?? '', 120),
@@ -845,9 +888,15 @@ export async function runQuoteAgent(
         record: res.record,
         error: res.error ?? (res.refused ? 'the model declined' : 'no draft came back'),
       };
-    if (!res.output.lines.length)
+    // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
+    // he answers. Once he has, there is no second asking.
+    const mayDraftNothing =
+      input.foundWork &&
+      (res.output.removed_lines?.length ||
+        (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
+    if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
-    const settled = settleDraft(res.output, catalogue, prior, input.intakeLines);
+    const settled = settleDraft(res.output, catalogue, prior, input.intakeLines, input.foundWork?.agreed);
     // The days come after the time is known: each tier's days for the whole job's time on site.
     // They have to fit whichever either-or option the customer keeps.
     const minutes = settled.lines.reduce((sum, line) => {

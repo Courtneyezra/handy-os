@@ -152,6 +152,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   **approved by Meta as utility**. A map without it asks only the handymen whose window is open.
 - `visit_running_late_v1` (a handyman running late) is **approved by Meta as utility**. A map without
   it sends those words by SMS to a customer outside her window.
+- `extra_work_ask_v1` (extra or changed work waiting for the customer's answer, with a **See the
+  change** button) is **not yet submitted**. Submit it as utility and add it once Meta approves; until
+  then the ask goes by SMS to a customer outside their window.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default

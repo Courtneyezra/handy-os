@@ -17,7 +17,7 @@ import {
   type ObjectStore,
 } from '@handy-os/orchestration';
 import { extraVisitsOfJob } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
 import { loadOfferTrails } from './offers';
@@ -32,7 +32,14 @@ const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying'])
  * too, for the desk and the job's handyman. Open offers expose photos and customer videos only.
  */
 const MEDIA_KINDS = [...PHOTO_KINDS, 'customer_video'] as const;
-const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'price_photo', 'signature', 'extra_work_photo'] as const;
+const SHEET_KINDS = [
+  ...MEDIA_KINDS,
+  'receipt',
+  'price_photo',
+  'signature',
+  'extra_work_photo',
+  'extra_work_video',
+] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;
@@ -111,7 +118,7 @@ export async function jobSheet(
       status: tasks.status,
     })
     .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId)))
+    .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(recordedOrder(tasks, 'tasks'));
 
   const pictures = await scope.tx

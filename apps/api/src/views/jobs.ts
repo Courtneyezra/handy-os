@@ -8,7 +8,7 @@
 import { JOB_STAGES, type JobCard, type JobStage } from '@handy-os/contracts';
 import { loadCurrentQuoteVersions, onSiteMinutes } from '@handy-os/quoting';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
 const { documents, jobs, objectives, parties, properties, tasks } = schema;
 
@@ -128,7 +128,9 @@ export async function loadJobs(
   const estimates = await scope.tx
     .select({ jobId: tasks.jobId, minutes: sql<number | null>`sum(${tasks.estimatedMinutes})::int` })
     .from(tasks)
-    .where(and(eq(tasks.businessId, scope.businessId), inArray(tasks.jobId, ids)))
+    .where(
+      and(eq(tasks.businessId, scope.businessId), inArray(tasks.jobId, ids), ne(tasks.status, 'cancelled')),
+    )
     .groupBy(tasks.jobId);
   const minutes = new Map(estimates.map((row) => [row.jobId, row.minutes]));
 

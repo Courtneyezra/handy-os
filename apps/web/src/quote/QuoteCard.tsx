@@ -1097,8 +1097,14 @@ export function Lines({
   totalPence,
   afterTotal = null,
   keptPrices = null,
+  label = 'The jobs on your quote',
+  tags,
 }: {
   quote: Quote;
+  /** The list's name, where it is not the quote's own jobs. */
+  label?: string;
+  /** A word over a job, by its key. */
+  tags?: ReadonlyMap<string, string>;
   /** The API's price for each job kept, for this choice, where it differs from the quote's own. */
   keptPrices?: ReadonlyMap<string, number> | null;
   /** What sits straight under the total: the Express page puts the card marks there. */
@@ -1138,7 +1144,7 @@ export function Lines({
   }
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
-      <ul className="space-y-1.5" aria-label="The jobs on your quote">
+      <ul className="space-y-1.5" aria-label={label}>
         {rows.map((row) => {
           const [line] = row as [QuotePageLine, ...QuotePageLine[]];
           if (line.eitherOr)
@@ -1172,6 +1178,7 @@ export function Lines({
                 line={priced(line)}
                 collapsible={quote.lines.length >= FOLD_FROM}
                 crossed={crossed}
+                tag={tags?.get(line.key)}
                 onCross={
                   crossable && isJob(line) && line.answer === null && !(keptJobs === 1 && !crossed)
                     ? () => onCross(line.key)
@@ -1259,8 +1266,10 @@ function LineRow({
   crossed,
   onCross,
   choice,
+  tag,
 }: {
   line: QuotePageLine;
+  tag?: string | undefined;
   collapsible: boolean;
   crossed: boolean;
   onCross: (() => void) | undefined;
@@ -1324,6 +1333,11 @@ function LineRow({
           {isGift && (
             <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#a3d65f]">
               Your welcome gift
+            </span>
+          )}
+          {tag && (
+            <span className="block text-[10px] font-extrabold uppercase tracking-widest text-[#FFE500]">
+              {tag}
             </span>
           )}
           <span

@@ -1,8 +1,10 @@
 /**
  * Handy's price for extra work found on site (./found-work). The accepted plan: "The worker describes
  * the photos, then runs the existing quote agent on the find, with the job's existing lines as
- * context. It may add lines only for the new work", takes no time estimate from the handyman, and
- * asks Ben when there is no price after 2 minutes. An embedded Postgres, a fake model and the fake
+ * context", takes no time estimate from the handyman, and asks Ben when there is no price after 2
+ * minutes. The captain, on it: "Video with spoken description for price generation maybe after
+ * clarifying questions like scoping is needed", and "We need to ascertain not only if addional work is
+ * found but agreed work is to change or remove." An embedded Postgres, a fake model and the fake
  * gate; everyone is invented, on Ofcom's drama numbers.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -18,6 +20,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  answerFoundQuestions,
   confirmJobFile,
   extraWorkForHandyman,
   memoryObjectStore,
@@ -36,6 +39,7 @@ const TEST = systemActor('test');
 const BEN = '+447700900871';
 const FIND = 'Two more curtain rails are loose, in the back bedroom and the landing';
 const PHOTO_READ = 'A curtain rail hanging from one bracket above a window.';
+const VIDEO_READ = 'Said: both these rails need refixing. Shown: two rails hanging loose.';
 const PNG = Uint8Array.from(
   Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -179,42 +183,49 @@ async function find(day: string) {
   });
   for (const step of ['on_my_way', 'arrived'] as const)
     await reportProgress(t.db, business, { jobId, byPartyId: handyman(), step }, notices());
-  const prepared = await prepareJobFile(
-    t.db,
-    business,
-    {
-      jobId,
-      byPartyId: handyman(),
-      kind: 'extra_work_photo',
-      taskId: null,
-      contentType: 'image/png',
-      byteLength: PNG.byteLength,
-      sha256: createHash('sha256').update(PNG).digest('hex'),
-    },
-    store,
-  );
-  if ('durability' in prepared) throw new Error('the photo was already stored');
-  await store.receive(prepared.url.slice('/object-uploads/'.length), PNG, 'image/png');
-  await confirmJobFile(
-    t.db,
-    business,
-    { jobId, byPartyId: handyman(), documentId: prepared.documentId },
-    store,
-  );
+  const file = async (kind: 'extra_work_photo' | 'extra_work_video', contentType: string) => {
+    // The store holds any bytes under the declared type: nothing here decodes them.
+    const bytes = Uint8Array.from([...PNG, ...Buffer.from(`${jobId}:${kind}`)]);
+    const prepared = await prepareJobFile(
+      t.db,
+      business,
+      {
+        jobId,
+        byPartyId: handyman(),
+        kind,
+        taskId: null,
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+      store,
+    );
+    if ('durability' in prepared) throw new Error('the file was already stored');
+    await store.receive(prepared.url.slice('/object-uploads/'.length), bytes, contentType);
+    await confirmJobFile(
+      t.db,
+      business,
+      { jobId, byPartyId: handyman(), documentId: prepared.documentId },
+      store,
+    );
+    return prepared.documentId;
+  };
+  const videoId = await file('extra_work_video', 'video/mp4');
+  const photoId = await file('extra_work_photo', 'image/png');
   const reported = await reportFoundWork(
     t.db,
     business,
-    { jobId, byPartyId: handyman(), description: FIND, photoIds: [prepared.documentId] },
+    { jobId, byPartyId: handyman(), videoId, description: FIND, photoIds: [photoId] },
     NOW,
   );
-  return { jobId, extraWorkId: reported.extraWorkId, photoId: prepared.documentId };
+  return { jobId, extraWorkId: reported.extraWorkId, videoId, photoId };
 }
 
-const describePhoto = (seen: DescribeCall[]) => async (input: DescribeCall) => {
+const describeMedia = (seen: DescribeCall[]) => async (input: DescribeCall) => {
   seen.push(input);
   return {
     ok: true as const,
-    description: PHOTO_READ,
+    description: input.kind === 'video' ? VIDEO_READ : PHOTO_READ,
     confidence: 'high' as const,
     model: 'vision-test',
     usage: null,
@@ -226,7 +237,7 @@ const reading = (jobId: string) =>
 const toBen = () => providers.messaging.sent.filter((message) => message.to === BEN);
 
 describe('pricing extra work found on site', () => {
-  it('prices the new work alone, from his words and what the photo shows', async () => {
+  it('prices the new work alone, from what his video says, his words and the photo', async () => {
     const found = await find('2026-10-12');
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const seen: DescribeCall[] = [];
@@ -235,18 +246,26 @@ describe('pricing extra work found on site', () => {
       business,
       { extraWorkId: found.extraWorkId, round: 0 },
       NOW,
-      { quoteAgent: { client, vroom: null, now: () => NOW }, describe: describePhoto(seen) },
+      { quoteAgent: { client, vroom: null, now: () => NOW }, describe: describeMedia(seen) },
     );
     expect(outcome).toBe('priced');
-    expect(seen.map((call) => call.mediaId)).toEqual([found.photoId]);
+    expect(seen.map((call) => [call.mediaId, call.kind, call.purpose])).toEqual([
+      [found.videoId, 'video', 'found_work'],
+      [found.photoId, 'image', undefined],
+    ]);
     const asked = client.calls[0]!.user;
     expect(asked).toContain(FIND);
     expect(asked).toContain(PHOTO_READ);
+    expect(asked).toContain(VIDEO_READ);
     expect(asked).toContain('Fix the dripping kitchen tap');
-    expect(asked).toContain('Never list, change or repeat work already quoted.');
+    expect(asked).toContain('Never repeat agreed work that stays as it is');
+    // What was heard and seen is kept with the find.
+    expect(await t.admin('select video_words from extra_work where id = $1', [found.extraWorkId])).toEqual([
+      { video_words: VIDEO_READ },
+    ]);
     expect(await reading(found.jobId)).toMatchObject({
       status: 'checking',
-      priced: { title: 'Refix two curtain rails', minutes: 120 },
+      priced: { title: 'Refix two curtain rails', minutesChange: 120 },
     });
     // The tap's line stands as it was quoted.
     const [row] = await t.admin<{ quote_version_id: string }>(
@@ -269,6 +288,93 @@ describe('pricing extra work found on site', () => {
     expect(client.calls).toHaveLength(1);
   });
 
+  it('asks him only what could change the work a lot, then prices from his answers', async () => {
+    const found = await find('2026-11-02');
+    const unsure: QuoteAgentOutput = {
+      ...ANSWER,
+      open_questions: [
+        { question: 'Are the rails metal or wooden?', impact: 'high', field: null },
+        { question: 'Which colour caps should we use?', impact: 'low', field: null },
+      ],
+    };
+    const client = new FakeModelClient({ specialist: () => unsure });
+    const deps = { quoteAgent: { client, vroom: null, now: () => NOW }, describe: describeMedia([]) };
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, deps);
+    expect(await reading(found.jobId)).toMatchObject({
+      status: 'asking',
+      questions: ['Are the rails metal or wooden?'],
+    });
+    await answerFoundQuestions(
+      t.db,
+      business,
+      { jobId: found.jobId, byPartyId: handyman(), extraWorkId: found.extraWorkId, answers: ['Wooden'] },
+      NOW,
+    );
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 2 }, NOW, deps);
+    expect(client.calls.at(-1)!.user).toContain('Are the rails metal or wooden? Wooden');
+    expect(await reading(found.jobId)).toMatchObject({ status: 'checking' });
+  });
+
+  it('asks him before it has drafted anything, where it cannot price without the answer', async () => {
+    const found = await find('2026-11-23');
+    const stuck: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [],
+      open_questions: [{ question: 'How many rails have come down?', impact: 'high', field: null }],
+    };
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client: new FakeModelClient({ specialist: () => stuck }), vroom: null, now: () => NOW },
+      describe: describeMedia([]),
+    });
+    expect(await reading(found.jobId)).toMatchObject({
+      status: 'asking',
+      questions: ['How many rails have come down?'],
+    });
+  });
+
+  it('changes the agreed line Handy says is redone', async () => {
+    const found = await find('2026-11-09');
+    const redone: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          description: 'Replace the kitchen tap',
+          category: 'plumbing_minor',
+          replaces: 'A1',
+        },
+      ],
+    };
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client: new FakeModelClient({ specialist: () => redone }), vroom: null, now: () => NOW },
+      describe: describeMedia([]),
+    });
+    expect(await reading(found.jobId)).toMatchObject({
+      priced: {
+        changes: [
+          { change: 'changed', title: 'Replace the kitchen tap', was: 'Fix the dripping kitchen tap' },
+        ],
+      },
+    });
+  });
+
+  it('takes off agreed work Handy says will not be done', async () => {
+    const found = await find('2026-11-16');
+    const dropped: QuoteAgentOutput = { ...ANSWER, removed_lines: ['A1'] };
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client: new FakeModelClient({ specialist: () => dropped }), vroom: null, now: () => NOW },
+      describe: describeMedia([]),
+    });
+    expect(await reading(found.jobId)).toMatchObject({
+      priced: {
+        changes: [
+          { change: 'added', title: 'Refix two curtain rails' },
+          { change: 'removed', title: 'Fix the dripping kitchen tap' },
+        ],
+      },
+    });
+  });
+
   it('tells Ben while Handy is still pricing, once its time is up', async () => {
     const found = await find('2026-10-26');
     const before = toBen().length;
@@ -281,6 +387,7 @@ describe('pricing extra work found on site', () => {
     });
     await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
       quoteAgent: { client, vroom: null, now: () => NOW },
+      describe: describeMedia([]),
       gate: { providers, now: () => NOW },
       waitMs: 10,
     });
