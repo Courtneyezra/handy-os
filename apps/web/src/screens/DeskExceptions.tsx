@@ -9,6 +9,7 @@
 import {
   BEN_REFUND_LIMIT_PENCE,
   HANDYMAN_NOTICE_REFUSAL,
+  isNoteItem,
   refundAssignee,
   SENDABLE_UNSENT_QUOTE_STATES,
   type ExceptionItem,
@@ -617,7 +618,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             </div>
           ),
           stopped: 'Existing quotes and bookings keep their prices.',
-          options: ['Review the pricing comparison', 'Mark the notice checked'],
+          options: ['Review the pricing comparison', 'Press Got it once you have checked it'],
         };
       if (item.reason === 'call_task')
         return {
@@ -714,7 +715,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'Nothing is held: the handyman has it and deals with it.',
           options: [
             'Read the job’s messages to see how he is getting on',
-            'Mark it done once you have seen it',
+            'Press Got it once you have seen it',
           ],
         };
       if (item.reason === 'regulated_work')
@@ -723,7 +724,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'Nothing is held: the desk carries on with any other work they asked for.',
           options: [
             'Read the conversation in case you want to refer someone',
-            'Mark it done once you have seen it',
+            'Press Got it once you have seen it',
           ],
         };
       if (item.reason === 'lead_flag')
@@ -739,7 +740,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'Nothing is held: the desk carries on with the conversation.',
           options: [
             'Read the conversation for what the customer asked that needs you',
-            'Mark it done once you have dealt with it',
+            'Press Got it once you have dealt with it',
           ],
         };
       if (item.reason === 'visit_needed')
@@ -1118,6 +1119,9 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   }
   // A failed completion check has its own buttons (`CompletionCheckActions`) and no close.
   if (isCompletionCheck(item)) return [];
+  // A note asks nothing of him, so reading it is all it takes to close.
+  if (isNoteItem(item))
+    return [{ label: 'Got it', key: 'resolveException', body: { resolution: 'cleared' } }];
   if (item.kind === 'held' && item.reason === 'quote_not_sent') return unsentQuoteChoices(item.unsentQuote);
   if (item.kind === 'unassigned')
     return [
