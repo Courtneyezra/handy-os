@@ -15,26 +15,26 @@
       "beats": [
         {
           "do": "ben_manual_quote",
-          "lines": [
+          "jobs": [
             {
               "lineKey": "shelves",
-              "add": {
-                "title": "Put up three shelves",
-                "category": "shelving",
-                "minutes": 90
-              },
-              "materials": [
-                {
-                  "skuCode": "MAT-TAP-CART-35",
-                  "quantity": 1
-                }
-              ]
+              "title": "Put up three shelves",
+              "category": "shelving",
+              "minutes": 90,
+              "materials": [{ "skuCode": "MAT-PLUGS-BROWN", "quantity": 1 }],
+              "steps": [],
+              "assumptions": [],
+              "notIncluded": []
             },
             {
               "lineKey": "tap",
-              "add": {
-                "skuCode": "TAP-CARTRIDGE-01"
-              }
+              "title": "Replace the kitchen tap cartridge",
+              "category": "plumbing_minor",
+              "minutes": 60,
+              "materials": [{ "skuCode": "MAT-TAP-CART-35", "quantity": 1 }],
+              "steps": [],
+              "assumptions": [],
+              "notIncluded": []
             }
           ],
           "checkpoints": [
@@ -73,5 +73,5 @@
       ]
     }
   ],
-  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Ben prices a job only when it is his: an unclear job with no offers at 30 minutes. What he sends is Handy's price, booked like any other; the handyman's review is gone with his approval. Sam is the fixture's invented handyman, approved by Ben and insured. Revised 3 December 2026 for booking straight in (the captain's approval): the payment books the paid day to the handyman whose diary holds it, so no claim is played."
+  "note": "Rewritten for customer picks (the founder's decision of 21 Nov 2026, which retires the one-at-a-time offer chain and the handyman's approval of a drafted quote): a scoped job's price page goes to the customer at once; a confident scope is bookable at Handy's price as the first available handyman, who claims it from the Feed; named offers from handymen within 10% of Handy's price can be tapped instead. Ben prices a job only when it is his: an unclear job with no offers at 30 minutes. What he sends is Handy's price, booked like any other; the handyman's review is gone with his approval. Sam is the fixture's invented handyman, approved by Ben and insured. Revised 3 December 2026 for booking straight in (the captain's approval): the payment books the paid day to the handyman whose diary holds it, so no claim is played. Revised 4 December 2026 for the quote card on the desk (the captain's approval): a hand-made quote is a list of jobs priced from Handy's own price list, and the fixed-price service choice is gone."
 }

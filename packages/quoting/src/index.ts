@@ -177,8 +177,10 @@ export {
   draftQuote,
   keptLinesPriced,
   quoteAsPicked,
-  previewManualQuote,
   startManualQuote,
+  loadManualStanding,
+  manualQuoteJobsOf,
+  manualQuoteOpen,
   ManualQuoteConflictError,
   JobNotFoundError,
   PRICING_ENGINE,
@@ -211,7 +213,10 @@ export {
   type ImportedQuoteLine,
   type ReissuedQuote,
   type ReissueInput,
+  type ManualQuoteInput,
+  type ManualQuoteVisit,
 } from './price-writer';
+export { previewManualQuote, sendManualQuote } from './manual-quote';
 export { handymanPayOf, type PayLine } from './pay';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export {

@@ -52,6 +52,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   refuseProductionHost,
   type ManualQuotePreview,
+  ManualQuoteRequest,
+  MAX_TITLE_LENGTH,
+  type ManualQuoteJob,
+  type ManualQuoteMaterial,
   agentActor,
   isJobCategory,
   isUuid,
@@ -120,6 +124,8 @@ import { dayCapacity, dayFits, eligibleForJob, SLOT_CAPACITY_MIN, diaryMinutes }
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
 import { reprice, SkuResolutionError, UnknownMaterialError } from './engine';
+import { findMoneyInText, type QuoteEstimate } from './estimator';
+import { buildFallbackSummary, joinNaturally } from './pricing-model';
 import {
   getLayoutTier,
   materialSourceOf,
@@ -131,7 +137,6 @@ import {
   type QuoteMessaging,
 } from './engine-types';
 import { priceEstimate, type PricedEstimate } from './estimate-pricing';
-import type { QuoteEstimate } from './estimator';
 import type { ModelClient } from './model';
 import {
   planEdit,
@@ -696,9 +701,12 @@ function recoverDraftDiscount(
   );
   if (!recovery) return;
   totals.finalPricePence += recovery;
+  const typed = typedLineKeys(
+    (totals as Partial<RateCardTotals>).factorBasis ?? (pricing.factorBasis as PriceFactorBasis | undefined),
+  );
   const changes = foldDeltaIntoLines(
     recovery,
-    totals.lineItems.map((line) => line.guardedPricePence),
+    totals.lineItems.map((line) => (typed.has(line.lineId) ? 0 : line.guardedPricePence)),
   );
   lines.forEach((line, i) => {
     line.adjustmentPence += changes[i]!;
@@ -739,6 +747,10 @@ function recoverDraftDiscount(
   }
   pricing.batchDiscountPercent = totals.batchDiscount.discountPercent;
 }
+
+/** The lines whose price a person typed: no discount was taken off them, so none is given back. */
+const typedLineKeys = (basis: PriceFactorBasis | undefined): Set<string> =>
+  new Set(basis?.lines.filter((line) => line.typedPricePence != null).map((line) => line.key));
 
 /** The contribution floor on the version as it stands, and on every either-or pick it offers. */
 async function checkStoredEconomics(
@@ -1902,7 +1914,7 @@ const agentLineToWrite = (line: AgentDraftLine, priced: PricedLine): LineToWrite
 
 /** A drafted line's materials: its price-list items, and Handy AI's allowance for each other part. */
 async function draftMaterials(
-  line: AgentDraftLine,
+  line: Pick<AgentDraftLine, 'description' | 'materials' | 'allowances'>,
   skuLookup: Awaited<ReturnType<typeof loadSkuLookup>>,
 ): Promise<PricedMaterial[]> {
   const materials: PricedMaterial[] = [];
@@ -1992,6 +2004,192 @@ export async function storedAgentDraft(
     );
   return found ? { ...found, created: false } : null;
 }
+
+/** A drafted line with its parts priced, and the price a person typed for it. */
+interface CardLine {
+  line: AgentDraftLine & { typedPricePence?: number };
+  materials: PricedMaterial[];
+}
+
+/**
+ * Handy's price card as one job's draft is priced under it, read once. `price` reads and writes
+ * nothing, so the one reading prices a draft and every trial of a typed price (`manualVersion`).
+ */
+async function cardPricer(
+  scope: BusinessScope,
+  input: {
+    jobId: string;
+    job: Parameters<typeof priceFactorInputsFor>[1]['job'];
+    /** The keys of the lines the quote counts. */
+    lineKeys: string[];
+    /** The factor basis of the version being redrafted, where there is one. */
+    priorBasis: PriceFactorBasis | undefined;
+    pricedForPartyId: string | null;
+    pricingContext?: PricingContext;
+    flexDays: FlexDays;
+    now: Date;
+  },
+) {
+  const inheritedBasis = input.priorBasis?.inputs.commercial ? input.priorBasis : undefined;
+  const { settings } = await loadPricingSettings(scope);
+  // The customer's price is Handy's card; the handyman's own card is his pay (call C5a).
+  const card = inheritedBasis?.card ?? (await loadPriceCard(scope));
+  const payBasis = await payBasisFor(scope, input.pricedForPartyId);
+  // The business's price factors, and what they read, kept on the version (`pricing.factors`).
+  const { config: factorConfig, comparison } = inheritedBasis
+    ? { config: inheritedBasis.config, comparison: inheritedBasis.inputs.commercial!.comparison }
+    : await monitorCommercialPricing(scope, input.jobId, input.now);
+  const read =
+    inheritedBasis?.inputs ??
+    (await priceFactorInputsFor(scope, {
+      card,
+      config: factorConfig,
+      comparison,
+      job: input.job,
+      lineKeys: input.lineKeys,
+      handyman: input.pricedForPartyId,
+      ...(input.pricingContext ? { context: input.pricingContext } : {}),
+      now: input.now,
+    }));
+  const neutralFlex = read.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
+  if (read.commercial && !inheritedBasis) {
+    read.commercial.neutralDateConfig = neutralFlex;
+    const optionConfig = await loadServiceOptionsConfig(scope);
+    read.commercial.serviceOptions = Object.entries(optionConfig).flatMap(([option, rule]) =>
+      rule.enabled
+        ? [
+            {
+              option,
+              label: rule.label,
+              summary: rule.summary,
+              fixedPence: rule.fixedPence,
+              percentBps: rule.percentBps,
+              minutes: rule.minutes,
+            },
+          ]
+        : [],
+    );
+  }
+  if (factorConfig.commercial?.enabled && card.areas.enabled)
+    throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
+
+  const price = (lines: readonly CardLine[]) => {
+    const counted = lines.filter(({ line }) => !line.insteadOf);
+    const options = lines.filter(({ line }) => line.insteadOf);
+    // The envelope search writes on its inputs, so every pricing starts from what was read.
+    const factorInputs = structuredClone(read);
+    const allRateLines = lines.map(({ line, materials }) => ({
+      lineId: line.lineKey,
+      description: line.description,
+      category: line.category,
+      minutes: line.minutes,
+      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
+      ...(line.typedPricePence != null ? { typedPricePence: line.typedPricePence } : {}),
+      materials,
+    }));
+    const countedKeys = new Set(counted.map(({ line }) => line.lineKey));
+    const rateLines = allRateLines.filter((line) => countedKeys.has(line.lineId));
+    // The commercial envelope is checked on one set of lines; a quote with a choice has several.
+    if (options.length && factorInputs.commercial) factorInputs.commercial.fallbackReason = 'either_or';
+    const propose = (scaleBps: number) => {
+      if (factorInputs.commercial) factorInputs.commercial.envelopeScaleBps = scaleBps;
+      const result = priceLinesAtPriceCard(rateLines, card, { config: factorConfig, inputs: factorInputs });
+      const pricing = { factorBasis: result.factorBasis };
+      const tierConfig = flexConfigForPricing(neutralFlex, pricing).config;
+      const candidate = flexOptionsFor(tierConfig, result, settings.depositPercent, input.flexDays, 'labour');
+      assertCommercialEnvelope(pricing, candidate, neutralFlex, settings.depositPercent, input.flexDays);
+      return result;
+    };
+    // Compute the advertised offer once. All causes share the envelope, including their effects on
+    // date products and exact rounding. The largest safe coefficient is frozen on the draft.
+    let totals: RateCardTotals;
+    const maximumScale = inheritedBasis?.inputs.commercial?.envelopeScaleBps ?? 10000;
+    try {
+      totals = propose(maximumScale);
+    } catch (error) {
+      if (!(error instanceof CommercialEnvelopeError)) throw error;
+      let low = 0;
+      let high = maximumScale - 1;
+      try {
+        totals = propose(0);
+      } catch (failure) {
+        if (!(failure instanceof CommercialEnvelopeError) || !factorInputs.commercial) throw failure;
+        factorInputs.commercial.fallbackReason = 'combined_envelope';
+        totals = propose(0);
+        high = -1;
+      }
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2);
+        try {
+          const candidate = propose(middle);
+          totals = candidate;
+          low = middle + 1;
+        } catch (failure) {
+          if (!(failure instanceof CommercialEnvelopeError)) throw failure;
+          high = middle - 1;
+        }
+      }
+      // `propose` copies its inputs into the basis; never keep the last rejected trial.
+      if (factorInputs.commercial && totals.factorBasis.inputs.commercial)
+        factorInputs.commercial.envelopeScaleBps = totals.factorBasis.inputs.commercial.envelopeScaleBps;
+    }
+    // Each option is priced as the quote would be with it in its pair's place, under the same inputs.
+    const alternatives = options.map(({ line: option }) => {
+      const withOption = priceLinesAtPriceCard(
+        rateLines.map((line) =>
+          line.lineId === option.insteadOf
+            ? allRateLines.find((other) => other.lineId === option.lineKey)!
+            : line,
+        ),
+        card,
+        { config: factorConfig, inputs: factorInputs },
+      );
+      return {
+        option,
+        priced: withOption.lineItems.find((line) => line.lineId === option.lineKey)!,
+        basis: withOption.factorBasis.lines.find((line) => line.key === option.lineKey)!,
+      };
+    });
+    if (alternatives.length)
+      totals.factorBasis = {
+        ...totals.factorBasis,
+        alternatives: alternatives.map(({ option, basis }) => ({ replaces: option.insteadOf!, line: basis })),
+      };
+    return { totals, alternatives };
+  };
+
+  /** What a version keeps of the card it was priced at. */
+  const record = (totals: RateCardTotals) => ({
+    engine: 'rate_card',
+    priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
+    ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
+    payRateCardRef: payBasis.ref,
+    adjustments: totals.guardrails.adjustments,
+    ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
+    factors: totals.factors,
+    factorBasis: totals.factorBasis,
+  });
+
+  return { settings, neutralFlex, price, record };
+}
+
+/** The words the quote page is headed with, kept on the version. */
+const cardMessaging = (
+  headline: { contextualHeadline: string; jobTopLine: string },
+  proposalSummary: string,
+  lineCount: number,
+) => ({
+  contextualHeadline: headline.contextualHeadline,
+  contextualMessage: '',
+  jobTopLine: headline.jobTopLine,
+  proposalSummary,
+  valueBullets: [],
+  whatsappValueLines: [],
+  whatsappClosing: '',
+  layoutTier: getLayoutTier(lineCount),
+  bookingModes: [],
+  requiresHumanReview: false,
+});
 
 /**
  * Store the quote agent's draft as the job's draft quote, priced at the rate card: labour at his
@@ -2108,143 +2306,22 @@ export async function draftAgentQuote(
     const priorBasis = sourceVersion
       ? (PricingRecord.parse(sourceVersion.pricing).factorBasis as PriceFactorBasis | undefined)
       : undefined;
-    const inheritedBasis = priorBasis?.inputs.commercial ? priorBasis : undefined;
 
-    const { settings } = await loadPricingSettings(scope);
-    // The customer's price is Handy's card; the handyman's own card is his pay (call C5a).
-    const card = inheritedBasis?.card ?? (await loadPriceCard(scope));
-    const payBasis = await payBasisFor(scope, input.pricedForPartyId);
+    const lines: CardLine[] = [];
     const skuLookup = await loadSkuLookup(scope);
-    const lines: Array<{ line: AgentDraftLine; materials: PricedMaterial[] }> = [];
-    for (const line of input.lines) {
-      const materials = await draftMaterials(line, skuLookup);
-      lines.push({ line, materials });
-    }
-    // The business's price factors, and what they read, kept on the version (`pricing.factors`).
-    const { config: factorConfig, comparison } = inheritedBasis
-      ? { config: inheritedBasis.config, comparison: inheritedBasis.inputs.commercial!.comparison }
-      : await monitorCommercialPricing(scope, input.jobId, now);
-    const factorInputs =
-      inheritedBasis?.inputs ??
-      (await priceFactorInputsFor(scope, {
-        card,
-        config: factorConfig,
-        comparison,
-        job,
-        lineKeys: counted.map((line) => line.lineKey),
-        handyman: input.pricedForPartyId,
-        ...(input.pricingContext ? { context: input.pricingContext } : {}),
-        now,
-      }));
-    const allRateLines = lines.map(({ line, materials }) => ({
-      lineId: line.lineKey,
-      description: line.description,
-      category: line.category,
-      minutes: line.minutes,
-      ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
-      materials,
-    }));
-    const countedKeys = new Set(counted.map((line) => line.lineKey));
-    const rateLines = allRateLines.filter((line) => countedKeys.has(line.lineId));
-    const neutralFlex = factorInputs.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
-    if (factorInputs.commercial && !inheritedBasis) {
-      factorInputs.commercial.neutralDateConfig = neutralFlex;
-      const optionConfig = await loadServiceOptionsConfig(scope);
-      factorInputs.commercial.serviceOptions = Object.entries(optionConfig).flatMap(([option, rule]) =>
-        rule.enabled
-          ? [
-              {
-                option,
-                label: rule.label,
-                summary: rule.summary,
-                fixedPence: rule.fixedPence,
-                percentBps: rule.percentBps,
-                minutes: rule.minutes,
-              },
-            ]
-          : [],
-      );
-    }
-    // The commercial envelope is checked on one set of lines; a quote with a choice has several.
-    if (options.length && factorInputs.commercial) factorInputs.commercial.fallbackReason = 'either_or';
-    if (factorConfig.commercial?.enabled && card.areas.enabled)
-      throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
-    const propose = (scaleBps: number) => {
-      if (factorInputs.commercial) factorInputs.commercial.envelopeScaleBps = scaleBps;
-      const result = priceLinesAtPriceCard(rateLines, card, { config: factorConfig, inputs: factorInputs });
-      const pricing = { factorBasis: result.factorBasis };
-      const tierConfig = flexConfigForPricing(neutralFlex, pricing).config;
-      const candidate = flexOptionsFor(
-        tierConfig,
-        result,
-        settings.depositPercent,
-        input.flexDays ?? {},
-        'labour',
-      );
-      assertCommercialEnvelope(
-        pricing,
-        candidate,
-        neutralFlex,
-        settings.depositPercent,
-        input.flexDays ?? {},
-      );
-      return result;
-    };
-    // Compute the advertised offer once. All causes share the envelope, including their effects on
-    // date products and exact rounding. The largest safe coefficient is frozen on the draft.
-    let totals: RateCardTotals;
-    const maximumScale = inheritedBasis?.inputs.commercial?.envelopeScaleBps ?? 10000;
-    try {
-      totals = propose(maximumScale);
-    } catch (error) {
-      if (!(error instanceof CommercialEnvelopeError)) throw error;
-      let low = 0;
-      let high = maximumScale - 1;
-      try {
-        totals = propose(0);
-      } catch (failure) {
-        if (!(failure instanceof CommercialEnvelopeError) || !factorInputs.commercial) throw failure;
-        factorInputs.commercial.fallbackReason = 'combined_envelope';
-        totals = propose(0);
-        high = -1;
-      }
-      while (low <= high) {
-        const middle = Math.floor((low + high) / 2);
-        try {
-          const candidate = propose(middle);
-          totals = candidate;
-          low = middle + 1;
-        } catch (failure) {
-          if (!(failure instanceof CommercialEnvelopeError)) throw failure;
-          high = middle - 1;
-        }
-      }
-      // `propose` copies its inputs into the basis; never keep the last rejected trial.
-      if (factorInputs.commercial && totals.factorBasis.inputs.commercial)
-        factorInputs.commercial.envelopeScaleBps = totals.factorBasis.inputs.commercial.envelopeScaleBps;
-    }
-    // Each option is priced as the quote would be with it in its pair's place, under the same inputs.
-    const alternatives = options.map((option) => {
-      const withOption = priceLinesAtPriceCard(
-        rateLines.map((line) =>
-          line.lineId === option.insteadOf
-            ? allRateLines.find((other) => other.lineId === option.lineKey)!
-            : line,
-        ),
-        card,
-        { config: factorConfig, inputs: factorInputs },
-      );
-      return {
-        option,
-        priced: withOption.lineItems.find((line) => line.lineId === option.lineKey)!,
-        basis: withOption.factorBasis.lines.find((line) => line.key === option.lineKey)!,
-      };
+    for (const line of input.lines) lines.push({ line, materials: await draftMaterials(line, skuLookup) });
+    const pricer = await cardPricer(scope, {
+      jobId: input.jobId,
+      job,
+      lineKeys: counted.map((line) => line.lineKey),
+      priorBasis,
+      pricedForPartyId: input.pricedForPartyId,
+      pricingContext: input.pricingContext,
+      flexDays: input.flexDays,
+      now,
     });
-    if (alternatives.length)
-      totals.factorBasis = {
-        ...totals.factorBasis,
-        alternatives: alternatives.map(({ option, basis }) => ({ replaces: option.insteadOf!, line: basis })),
-      };
+    const { settings } = pricer;
+    const { totals, alternatives } = pricer.price(lines);
     const versionId = randomUUID();
     const quoteId = quote.id;
     let versionNo = 0;
@@ -2277,31 +2354,11 @@ export async function draftAgentQuote(
         depositPence,
         band: null,
         pricing: {
-          engine: 'rate_card',
-          priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
-          ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
-          payRateCardRef: payBasis.ref,
-          adjustments: totals.guardrails.adjustments,
-          ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
-          factors: totals.factors,
-          factorBasis: totals.factorBasis,
+          ...pricer.record(totals),
           lineConfidence: Object.fromEntries(input.lines.map((l) => [l.lineKey, l.confidence])),
           ...(input.surveyNeeded ? { surveyNeeded: true } : {}),
         },
-        messaging: input.headline
-          ? {
-              contextualHeadline: input.headline.contextualHeadline,
-              contextualMessage: '',
-              jobTopLine: input.headline.jobTopLine,
-              proposalSummary: input.explanation,
-              valueBullets: [],
-              whatsappValueLines: [],
-              whatsappClosing: '',
-              layoutTier: getLayoutTier(counted.length),
-              bookingModes: [],
-              requiresHumanReview: false,
-            }
-          : null,
+        messaging: input.headline ? cardMessaging(input.headline, input.explanation, counted.length) : null,
         vatRateBps: await vatRateFor(scope, settings),
         lines: counted.map((line) => agentLineToWrite(line, priced.get(line.lineKey) as PricedLine)),
         alternatives: alternatives.map(({ option, priced }) => ({
@@ -2376,7 +2433,7 @@ async function loadDecisionVersion(scope: BusinessScope, versionId: string) {
   return current;
 }
 
-// ---------------------------------------------------------------- Ben's manual draft
+// ---------------------------------------------------------------- Ben's quote, made by hand
 
 export class ManualQuoteConflictError extends Error {
   constructor() {
@@ -2390,7 +2447,53 @@ async function requireManualOperator(scope: BusinessScope, partyId: string) {
     throw new PermissionDeniedError(partyId, 'approvals.decide');
 }
 
-async function manualJob(scope: BusinessScope, jobId: string) {
+const EMERGENCY_SIGNALS: ContextualSignals = { ...STANDARD_SIGNALS, urgency: 'emergency' };
+
+/** What the price is worked out for on a job nobody holds: who it would go to, and their day. */
+export interface ManualQuoteVisit {
+  pricedForPartyId: string | null;
+  pricingContext?: PricingContext;
+  flexDays: FlexDays;
+}
+
+export interface ManualQuoteInput {
+  jobId: string;
+  byPartyId: string;
+  /** A `ManualQuoteRequest`. */
+  request: unknown;
+  visit?: ManualQuoteVisit;
+}
+
+/** The quote as it would be written, priced. The message that carries it is not the writer's. */
+export type ManualQuotePricing = Omit<ManualQuotePreview, 'message'>;
+
+function readManualRequest(body: unknown): ManualQuoteRequest {
+  const parsed = ManualQuoteRequest.safeParse(body);
+  if (!parsed.success)
+    throw new QuoteEditRejectedError(
+      parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
+    );
+  const { jobs: entries, emergency } = parsed.data;
+  if (new Set(entries.map((entry) => entry.lineKey)).size !== entries.length)
+    throw new QuoteEditRejectedError(['Each job is on the quote once.']);
+  const words = entries.map(({ title, steps, assumptions, notIncluded, materials }) => ({
+    title,
+    steps,
+    assumptions,
+    notIncluded,
+    parts: materials.map((part) => ('name' in part ? part.name : '')),
+  }));
+  if (findMoneyInText(words).length)
+    throw new QuoteEditRejectedError([
+      'Leave amounts of money out of the words: a price goes in its own field.',
+    ]);
+  if (emergency && entries.some((entry) => entry.typedPricePence != null))
+    throw new QuoteEditRejectedError(['An emergency is priced at the published rate: use Handy’s prices.']);
+  return parsed.data;
+}
+
+/** The job, locked, and the quote it holds. */
+async function manualTarget(scope: BusinessScope, jobId: string) {
   if (!isUuid(jobId)) throw new JobNotFoundError(jobId);
   const [job] = await scope.tx
     .select()
@@ -2398,185 +2501,448 @@ async function manualJob(scope: BusinessScope, jobId: string) {
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job) throw new JobNotFoundError(jobId);
-  if (job.closedAt || !['enquiry', 'scoping', 'chat_scoping'].includes(job.stage))
-    throw new ManualQuoteConflictError();
-  return job;
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
+  const live = quote ? await liveVersions(scope, quote.id) : null;
+  const found = live?.current ?? live?.held ?? null;
+  const standing = found ? await loadQuoteVersion(scope, found.id) : null;
+  return { job, quoteId: quote?.id ?? null, live, standing };
 }
 
-const EMERGENCY_SIGNALS: ContextualSignals = { ...STANDARD_SIGNALS, urgency: 'emergency' };
+type ManualTarget = Awaited<ReturnType<typeof manualTarget>>;
 
-async function priceManual(
-  scope: BusinessScope,
-  job: typeof jobs.$inferSelect,
-  body: unknown,
-  emergency: boolean,
-) {
-  const checked = validateQuoteEdit(body, []);
-  if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
-  const { settings } = await loadPricingSettings(scope);
-  const receipts = await receiptIds(scope, job.id);
-  let plan: EditPlan;
-  try {
-    plan = await planEdit([], checked.edit, {
-      skuLookup: await loadSkuLookup(scope),
-      editor: 'operator',
-      hasReceipt: (documentId) => receipts.has(documentId),
-    });
-  } catch (error) {
-    if (
-      error instanceof SkuResolutionError ||
-      error instanceof UnknownMaterialError ||
-      error instanceof UnknownReceiptError
-    )
-      throw new QuoteEditRejectedError([error.message]);
-    throw error;
-  }
-  // The operator's entered time is the reviewed baseline, as catalogue time is on a listed service.
-  // The existing envelope column carries this baseline; timeSource keeps its human provenance.
-  for (const line of plan.lines) {
-    line.facts.aiMinutes = line.facts.minutes;
-    line.facts.checkThis = false;
-    line.facts.checkReason = null;
-  }
-  const emergencyRate = emergency ? await loadEmergencyRate(scope) : null;
-  if (emergency && !emergencyRate)
-    throw new QuoteEditRejectedError(['Set the emergency attendance rate in settings first']);
-  const signals = emergencyRate ? EMERGENCY_SIGNALS : STANDARD_SIGNALS;
-  const totals = reprice(
-    {
-      lines: plan.lines.map((l) => l.reprice),
-      signals,
-      batchDiscountPercent: 0,
-      ...(emergencyRate ? { emergencyRate } : {}),
-    },
-    settings,
-  );
-  if (emergencyRate) {
-    for (const line of plan.lines) {
-      line.facts.aiLabourPence = totals.lineItems.find(
-        (priced) => priced.lineId === line.reprice.lineId,
-      )!.guardedPricePence;
-    }
-  }
-  const depositPence = depositFor(
-    totals.finalPricePence,
-    totals.totalMaterialsWithMarginPence,
-    settings.depositPercent,
-  );
-  const economicContext = await loadEconomicsContext(
-    scope,
-    {},
-    settings.handymanLabourSharePercent,
-    job.id,
-    null,
-  );
-  const economicsVatRate = await vatRateFor(scope, settings);
-  const previewEconomics = await prepareEconomics(
-    economicContext,
-    totals.lineItems.map((line) => ({
-      category: line.category,
-      minutes: line.timeEstimateMinutes,
-      materials: line.materials,
-      labourPence: line.guardedPricePence,
-      materialsPence: line.materialsWithMarginPence,
-      adjustmentPence: line.adjustmentPence,
-      vatRateBps: economicsVatRate,
-    })),
-    null,
-    await quotePaymentTerms(scope, {}),
-    true,
-  );
-  const failedEconomics = previewEconomics.outcomes.find((basis) => !basis.passed);
-  if (failedEconomics) throw new QuoteEconomicsError(job.id, null, failedEconomics);
-  totals.guardrails.marginCheckPassed = true;
-  const previewKey = createHash('sha256')
-    .update(
-      JSON.stringify({
-        businessId: scope.businessId,
-        jobId: job.id,
-        scopeVersion: job.scopeVersion,
-        plan,
-        totals,
-        depositPence,
-        emergencyRate,
-        vatRateBps: await vatRateFor(scope, settings),
-      }),
-    )
-    .digest('hex');
-  const preview: ManualQuotePreview = {
-    previewKey,
-    ...(emergencyRate ? { emergencyRate } : {}),
-    totalPence: totals.finalPricePence,
-    depositPence,
-    lines: totals.lineItems.map((l) => ({
-      lineKey: l.lineId,
-      description: l.description,
-      minutes: l.timeEstimateMinutes,
-      amountPence: l.guardedPricePence + l.materialsWithMarginPence + l.adjustmentPence,
-      materials: l.materials.map((m) => ({ name: m.name, quantity: m.quantity })),
-    })),
+/**
+ * The quote Ben's card opens on: the standing version, kept even when the customer has written since,
+ * because what he is changing is what was quoted. A reading, which locks nothing.
+ */
+export async function loadManualStanding(scope: BusinessScope, jobId: string) {
+  const [quote] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  if (!quote) return null;
+  const live = await liveVersions(scope, quote.id);
+  const found = live.current ?? live.held;
+  return { quoteId: quote.id, version: found ? await loadQuoteVersion(scope, found.id) : null };
+}
+
+/** Ben changes a quote until the customer accepts it. */
+export const manualQuoteOpen = (job: { stage: JobStage; closedAt: Date | null }): boolean =>
+  !job.closedAt && BEFORE_ACCEPTANCE.includes(job.stage);
+
+function assertManualOpen({ job }: ManualTarget) {
+  if (!manualQuoteOpen(job)) throw new ManualQuoteConflictError();
+}
+
+const wordList = (value: unknown, max: number, items: number): string[] =>
+  (Array.isArray(value) ? value : [])
+    .flatMap((words) => (typeof words === 'string' && words.trim() ? [words.trim().slice(0, max)] : []))
+    .slice(0, items);
+
+function manualPartOf(part: PricedMaterial): ManualQuoteMaterial {
+  const supplied = part.customerSupplies ? { customerSupplies: true } : {};
+  if (part.receiptDocumentId)
+    return {
+      receiptDocumentId: part.receiptDocumentId,
+      name: part.name.slice(0, 80),
+      quantity: part.quantity,
+      receiptUnitPence: part.unitCostPence,
+    };
+  if (part.skuCode) return { skuCode: part.skuCode, quantity: part.quantity, ...supplied };
+  return {
+    name: part.name.slice(0, 80),
+    quantity: part.quantity,
+    unitCostPence: part.unitCostPence,
+    ...supplied,
   };
-  return { preview, plan, totals, settings, signals, emergencyRate };
 }
 
-/** A preview writes nothing and needs no model or estimator. */
-export async function previewManualQuote(
-  db: Database,
-  context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown; emergency?: boolean },
-): Promise<ManualQuotePreview> {
-  return withQuoteEconomics(db, context, async (scope) => {
-    await requireManualOperator(scope, input.byPartyId);
-    const job = await manualJob(scope, input.jobId);
-    const [quote] = await scope.tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
-    if (quote) throw new ManualQuoteConflictError();
-    return (await priceManual(scope, job, input.edit, input.emergency === true)).preview;
+const factorBasisOf = (version: QuoteVersionView | null) =>
+  version ? (PricingRecord.parse(version.pricing).factorBasis as PriceFactorBasis | undefined) : undefined;
+
+const basisLineOf = (basis: PriceFactorBasis | undefined, lineKey: string, category: string) =>
+  [...(basis?.lines ?? []), ...(basis?.alternatives ?? []).map((alternative) => alternative.line)].find(
+    (line) => line.key === lineKey && line.category === category,
+  );
+
+function manualJobOf(line: QuoteLineView, basis: PriceFactorBasis | undefined): ManualQuoteJob {
+  const typed = basisLineOf(basis, line.lineKey, line.category)?.typedPricePence;
+  return {
+    lineKey: line.lineKey,
+    title: line.description.slice(0, MAX_TITLE_LENGTH),
+    category: line.category as JobCategory,
+    minutes: Math.max(1, line.minutes),
+    materials: line.materials.map(manualPartOf),
+    steps: wordList(line.scopeSteps, 120, 6),
+    assumptions: wordList(line.assumptions, 240, 12),
+    notIncluded: wordList(line.notIncluded, 120, 8),
+    ...(typed != null ? { typedPricePence: typed } : {}),
+  };
+}
+
+/** A standing quote's jobs as Ben changes them: what he sends back unchanged prices as it stood. */
+export const manualQuoteJobsOf = (version: QuoteVersionView): ManualQuoteJob[] => {
+  const basis = factorBasisOf(version);
+  return version.lines.filter((line) => line.status !== 'declined').map((line) => manualJobOf(line, basis));
+};
+
+async function manualParts(
+  entry: ManualQuoteJob,
+  skuLookup: Awaited<ReturnType<typeof loadSkuLookup>>,
+  receipts: ReadonlySet<string>,
+): Promise<PricedMaterial[]> {
+  const listed: AgentDraftLine['materials'] = [];
+  const typed: NonNullable<AgentDraftLine['allowances']> = [];
+  const bought: PricedMaterial[] = [];
+  for (const part of entry.materials) {
+    if ('skuCode' in part)
+      listed.push({
+        ref: `sku:${part.skuCode}`,
+        quantity: part.quantity,
+        ...(part.customerSupplies ? { customerSupplies: true } : {}),
+      });
+    else if ('receiptDocumentId' in part) {
+      if (!receipts.has(part.receiptDocumentId))
+        throw new QuoteEditRejectedError([`The receipt for ${part.name} is not on this job.`]);
+      bought.push({
+        skuId: null,
+        skuCode: null,
+        name: part.name,
+        quantity: part.quantity,
+        unitCostPence: part.receiptUnitPence,
+        receiptDocumentId: part.receiptDocumentId,
+      });
+    } else typed.push(part);
+  }
+  const priced = await draftMaterials(
+    { description: entry.title, materials: listed, allowances: typed },
+    skuLookup,
+  );
+  return [...priced, ...bought];
+}
+
+/** A job of the request as a drafted line, keeping what the standing line records and Ben is not shown. */
+function manualLine(
+  entry: ManualQuoteJob,
+  standing: QuoteVersionView | null,
+  insteadOf?: string,
+): CardLine['line'] {
+  const was = [...(standing?.lines ?? []), ...(standing?.alternatives ?? [])].find(
+    (line) => line.lineKey === entry.lineKey && line.category === entry.category,
+  );
+  const extra = basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
+  return {
+    lineKey: entry.lineKey,
+    description: entry.title,
+    category: entry.category,
+    minutes: entry.minutes,
+    unitCount: was?.unitCount ?? null,
+    ...(extra ? { extraMinutes: Math.min(extra, entry.minutes) } : {}),
+    materials: [],
+    confidence: 1,
+    assumptions: entry.assumptions,
+    notIncluded: entry.notIncluded,
+    scopeSteps: entry.steps,
+    ...(entry.typedPricePence != null ? { typedPricePence: entry.typedPricePence } : {}),
+    ...(insteadOf ? { insteadOf } : {}),
+  };
+}
+
+/** The standing quote's either-or options that still have their pair among Ben's jobs. */
+function keptOptions(standing: QuoteVersionView | null, entries: readonly ManualQuoteJob[]) {
+  const basis = factorBasisOf(standing);
+  return (standing?.alternatives ?? []).flatMap((option) => {
+    const pair = standing!.lines.find((line) => line.eitherOr === option.eitherOr);
+    const stands =
+      option.status !== 'declined' &&
+      entries.some((entry) => entry.lineKey === pair?.lineKey) &&
+      !entries.some((entry) => entry.lineKey === option.lineKey);
+    return stands ? [{ entry: manualJobOf(option, basis), insteadOf: pair!.lineKey }] : [];
   });
 }
 
-/** Review-and-send: Ben's price goes to the customer as Handy's own, on a job held or not (`priceDraft`). */
-export async function startManualQuote(
-  db: Database,
-  context: BusinessContext,
-  input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string; emergency?: boolean },
-): Promise<DraftedQuote> {
-  return withQuoteEconomics(db, context, async (scope) => {
-    await requireManualOperator(scope, input.byPartyId);
-    const checked = validateQuoteEdit(input.edit, []);
-    if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
-    const requestKey = createHash('sha256').update(JSON.stringify(checked.edit)).digest('hex');
-    await handRepairToLandlord(scope, { jobId: input.jobId, by: partyActor(input.byPartyId) });
-    const job = await manualJob(scope, input.jobId);
-    const [existing] = await scope.tx
-      .select({ id: quotes.id })
-      .from(quotes)
-      .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, job.id)));
-    if (existing) {
-      const [version] = await scope.tx
-        .select()
-        .from(quoteVersions)
-        .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, existing.id)));
-      if (
-        version?.createdBy === partyActor(input.byPartyId) &&
-        (version.pricing as { manualPreviewKey?: string }).manualPreviewKey === input.previewKey &&
-        (version.pricing as { manualRequestKey?: string }).manualRequestKey === requestKey
-      )
-        return { quoteId: existing.id, versionId: version.id, versionNo: version.versionNo, created: false };
-      throw new ManualQuoteConflictError();
-    }
-    const { preview, plan, totals, settings, signals, emergencyRate } = await priceManual(
-      scope,
-      job,
-      input.edit,
-      input.emergency === true,
+/** Ben's own line: his time, nobody's guess, and nothing left for him to check. */
+const manualLineToWrite = (line: AgentDraftLine, priced: PricedLine): LineToWrite => ({
+  priced,
+  facts: {
+    ...agentLineFacts(line),
+    timeSource: 'operator',
+    confidence: null,
+    checkThis: false,
+    checkReason: null,
+    aiLabourPence: priced.guardedPricePence,
+  },
+});
+
+/** The standing heading while the jobs read as they did; otherwise the plain one built from them. */
+function manualWords(standing: QuoteVersionView | null, lines: readonly AgentDraftLine[]) {
+  const titles = lines.map((line) => line.description);
+  const unchanged =
+    !!standing &&
+    standing.lines.length === lines.length &&
+    standing.lines.every(
+      (was, i) => was.lineKey === lines[i]!.lineKey && was.description === lines[i]!.description,
     );
-    if (preview.previewKey !== input.previewKey) throw new ManualQuoteConflictError();
-    const by = partyActor(input.byPartyId);
-    const quoteId = randomUUID();
-    const versionId = randomUUID();
+  const kept = unchanged
+    ? z
+        .looseObject({
+          contextualHeadline: z.string(),
+          jobTopLine: z.string(),
+          proposalSummary: z.string(),
+        })
+        .safeParse(standing.messaging)
+    : null;
+  const words = kept?.success
+    ? kept.data
+    : {
+        contextualHeadline:
+          titles.length === 1 ? 'One Visit, Fixed Price' : `${titles.length} Jobs, One Visit`,
+        jobTopLine: joinNaturally(titles),
+        proposalSummary: buildFallbackSummary(titles),
+      };
+  return {
+    headline: words.contextualHeadline,
+    messaging: cardMessaging(words, words.proposalSummary, titles.length),
+    explanation: unchanged ? standing.explanation : null,
+  };
+}
+
+const partsPence = (line: PricedLine) => line.materialsWithMarginPence;
+const amountOf = (line: PricedLine) =>
+  line.guardedPricePence + line.materialsWithMarginPence + line.adjustmentPence;
+/** The most a typed price is searched to, in pounds: the contract's own ceiling. */
+const MAX_TYPED_POUNDS = 1_000_000;
+
+interface TypedReading {
+  handyAmountPence: number;
+  tooLow: boolean;
+  leastPence?: number;
+}
+
+/**
+ * Each typed price against the contribution floor, by trial pricings that write nothing. A price may
+ * be typed where the whole quote still passes on every way of booking it and either-or pick, and
+ * either that job passes sold alone or the price is not under Handy's own. The second half is what
+ * keeps a typed price good after the customer takes the other jobs off.
+ *
+ * `lines` come back with any typed price under its parts' charge raised to it, so labour is never
+ * negative; such a price is too low whatever the trials say.
+ */
+async function judgeTypedPrices(
+  trial: (lines: readonly CardLine[]) => Promise<{ totals: RateCardTotals; passes: boolean }>,
+  asTyped: readonly CardLine[],
+) {
+  const untyped = (line: CardLine): CardLine => {
+    const { typedPricePence: _, ...rest } = line.line;
+    return { ...line, line: rest };
+  };
+  const at = (line: CardLine, pence: number): CardLine => ({
+    ...line,
+    line: { ...line.line, typedPricePence: pence },
+  });
+  const replaced = (lines: readonly CardLine[], key: string, next: CardLine) =>
+    lines.map((line) => (line.line.lineKey === key ? next : line));
+  const bare = (await trial(asTyped.map(untyped))).totals.lineItems;
+  const partsOf = new Map(bare.map((line) => [line.lineId, partsPence(line)]));
+  const lines = asTyped.map((line) => {
+    const typed = line.line.typedPricePence;
+    return typed == null ? line : at(line, Math.max(typed, partsOf.get(line.line.lineKey) ?? 0, 1));
+  });
+  const everyPickPasses = async (picked: readonly CardLine[]) => {
+    if (!(await trial(picked)).passes) return false;
+    for (const option of picked.filter(({ line }) => line.insteadOf)) {
+      const { insteadOf, ...line } = option.line;
+      const swapped = picked
+        .filter((other) => other !== option && other.line.insteadOf !== insteadOf)
+        .map((other) => (other.line.lineKey === insteadOf ? { ...option, line } : other));
+      if (!(await trial(swapped)).passes) return false;
+    }
+    return true;
+  };
+  const readings = new Map<string, TypedReading>();
+  for (const [i, line] of lines.entries()) {
+    const key = line.line.lineKey;
+    const typed = asTyped[i]!.line.typedPricePence;
+    if (typed == null || line.line.insteadOf) continue;
+    const without = await trial(replaced(lines, key, untyped(line)));
+    const handy = amountOf(without.totals.lineItems.find((priced) => priced.lineId === key)!);
+    const parts = partsOf.get(key)!;
+    const mayBe = async (pence: number) =>
+      (await everyPickPasses(replaced(lines, key, at(line, pence)))) &&
+      (pence >= handy || (await trial([at(line, pence)])).passes);
+    const tooLow = typed < parts || !(await mayBe(typed));
+    let leastPence: number | undefined;
+    if (tooLow) {
+      let low = Math.max(1, Math.ceil(parts / 100));
+      let high = Math.max(low, Math.ceil(handy / 100));
+      let found = await mayBe(high * 100);
+      while (!found && high < MAX_TYPED_POUNDS) {
+        low = high + 1;
+        high = Math.min(high * 2, MAX_TYPED_POUNDS);
+        found = await mayBe(high * 100);
+      }
+      while (found && low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (await mayBe(middle * 100)) high = middle;
+        else low = middle + 1;
+      }
+      if (found) leastPence = high * 100;
+    }
+    readings.set(key, { handyAmountPence: handy, tooLow, ...(leastPence ? { leastPence } : {}) });
+  }
+  return { lines, readings };
+}
+
+/** The three ways the customer's price page offers a date, by the tier that prices each, in its words. */
+const CUSTOMER_DATE_CHOICES = [
+  ['pick_a_day', 'Pick a day'],
+  ['priority', 'Within 48 hours'],
+  ['relax', 'Let us pick'],
+] as const;
+
+/**
+ * Write Ben's quote as the job's next version, hand it to the customer as Handy's own price, and read
+ * back what that did. `priceManualQuote` runs this inside a savepoint it undoes, so what Ben
+ * checks is what a send stores.
+ */
+async function manualVersion(
+  scope: BusinessScope,
+  target: ManualTarget,
+  request: ManualQuoteRequest,
+  input: ManualQuoteInput,
+  marks: { previewKey: string; requestKey: string },
+  now = new Date(),
+) {
+  const { job, live, standing } = target;
+  const by = partyActor(input.byPartyId);
+  const lead = await liveLeadPartyId(scope, job.id);
+  const pricedForPartyId = lead ?? input.visit?.pricedForPartyId ?? null;
+  const pricedFor = pricedForPartyId ? partyActor(pricedForPartyId) : null;
+  const flexDays = input.visit?.flexDays ?? {};
+  const skuLookup = await loadSkuLookup(scope);
+  const receipts = await receiptIds(scope, job.id);
+  const entries: { entry: ManualQuoteJob; insteadOf?: string }[] = [
+    ...request.jobs.map((entry) => ({ entry })),
+    ...(request.emergency ? [] : keptOptions(standing, request.jobs)),
+  ];
+  const asTyped: CardLine[] = [];
+  for (const { entry, insteadOf } of entries)
+    asTyped.push({
+      line: manualLine(entry, standing, insteadOf),
+      materials: await manualParts(entry, skuLookup, receipts),
+    });
+  const counted = asTyped.filter(({ line }) => !line.insteadOf).map(({ line }) => line);
+  const { settings } = await loadPricingSettings(scope);
+  const vatRateBps = await vatRateFor(scope, settings);
+  const versionId = randomUUID();
+
+  let totals: PricedTotals;
+  let pricing: Record<string, unknown>;
+  let toWrite: LineToWrite[];
+  let alternatives: VersionToWrite['alternatives'];
+  let readings = new Map<string, TypedReading>();
+  const emergencyRate = request.emergency ? await loadEmergencyRate(scope) : null;
+  if (request.emergency) {
+    if (!emergencyRate)
+      throw new QuoteEditRejectedError(['Set the emergency attendance rate in settings first']);
+    totals = reprice(
+      {
+        lines: asTyped.map(({ line, materials }) => ({
+          lineId: line.lineKey,
+          description: line.description,
+          category: line.category,
+          timeEstimateMinutes: line.minutes,
+          labour: { kind: 'reference' },
+          materials,
+          fixedTier: null,
+        })),
+        signals: EMERGENCY_SIGNALS,
+        batchDiscountPercent: 0,
+        emergencyRate,
+      },
+      settings,
+    );
+    pricing = {
+      signals: EMERGENCY_SIGNALS,
+      batchDiscountPercent: 0,
+      emergencyRate,
+      emergencyMinimum: Object.fromEntries(
+        totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
+      ),
+    };
+    toWrite = counted.map((line, i) => manualLineToWrite(line, totals.lineItems[i]!));
+  } else {
+    const pricer = await cardPricer(scope, {
+      jobId: job.id,
+      job,
+      lineKeys: counted.map((line) => line.lineKey),
+      priorBasis: factorBasisOf(standing),
+      pricedForPartyId,
+      pricingContext: input.visit?.pricingContext,
+      flexDays,
+      now,
+    });
+    const tiers = await loadFlexConfig(scope);
+    // The writer's own two steps on a draft, the discount recovery and the floor, on a price kept nowhere.
+    const trial = async (lines: readonly CardLine[]) => {
+      const { totals } = pricer.price(lines);
+      const record: Record<string, unknown> = pricer.record(totals);
+      const costLines = totals.lineItems.map((priced) => ({
+        category: priced.category,
+        minutes: priced.timeEstimateMinutes,
+        materials: priced.materials,
+        labourPence: priced.guardedPricePence,
+        materialsPence: priced.materialsWithMarginPence,
+        adjustmentPence: priced.adjustmentPence,
+        vatRateBps,
+      }));
+      let passes = false;
+      try {
+        const economics = await loadEconomicsContext(
+          scope,
+          record,
+          settings.handymanLabourSharePercent,
+          job.id,
+          null,
+          pricedFor,
+        );
+        const terms = await quotePaymentTerms(scope, record);
+        recoverDraftDiscount(economics, totals, costLines, record, versionId, terms);
+        const options = flexOptionsFor(
+          flexConfigForPricing(tiers, record).config,
+          totals,
+          settings.depositPercent,
+          flexDays,
+          'labour',
+        );
+        const prepared = await prepareEconomics(economics, costLines, options, terms, true);
+        passes = prepared.outcomes.every((outcome) => outcome.passed);
+      } catch (error) {
+        if (!(error instanceof QuoteEconomicsError)) throw error;
+      }
+      return { totals, passes };
+    };
+    const judged = await judgeTypedPrices(trial, asTyped);
+    readings = judged.readings;
+    const priced = pricer.price(judged.lines);
+    totals = priced.totals;
+    pricing = pricer.record(priced.totals);
+    const byKey = new Map(priced.totals.lineItems.map((line) => [line.lineId, line]));
+    toWrite = judged.lines
+      .filter(({ line }) => !line.insteadOf)
+      .map(({ line }) => manualLineToWrite(line, byKey.get(line.lineKey)!));
+    alternatives = priced.alternatives.map(({ option, priced }) => ({
+      ...manualLineToWrite(option, priced),
+      insteadOf: option.insteadOf!,
+      eitherOr: option.insteadOf!,
+    }));
+  }
+
+  let quoteId = target.quoteId;
+  if (!quoteId) {
+    quoteId = randomUUID();
     await scope.tx.insert(quotes).values({ id: quoteId, businessId: scope.businessId, jobId: job.id });
     await appendEvent(scope, {
       type: 'quote.opened',
@@ -2586,44 +2952,220 @@ export async function startManualQuote(
       jobId: job.id,
       idempotencyKey: `quote.opened:${job.id}`,
     });
-    await writeVersion(scope, {
-      id: versionId,
-      quoteId,
-      jobId: job.id,
-      versionNo: 1,
-      status: 'draft',
-      supersedesVersionId: null,
-      scopeVersion: job.scopeVersion,
-      createdBy: by,
-      approvedBy: null,
-      envelope: null,
-      engineTotalPence: totals.finalPricePence,
-      totals,
-      depositPence: preview.depositPence,
-      band: null,
-      pricing: {
-        signals,
-        batchDiscountPercent: 0,
-        ...(emergencyRate
-          ? {
-              emergencyRate,
-              emergencyMinimum: Object.fromEntries(
-                totals.lineItems.map((line) => [line.lineId, line.adjustmentPence]),
-              ),
-            }
-          : {}),
-        manualPreviewKey: preview.previewKey,
-        manualRequestKey: requestKey,
-      },
-      messaging: null,
-      vatRateBps: await vatRateFor(scope, settings),
-      lines: totals.lineItems.map((priced, i) => ({ priced, facts: plan.lines[i]!.facts })),
-      idempotencyKey: `quote.manual:${job.id}:${preview.previewKey}`,
-    });
-    // Ben priced it himself: his price is bookable at once, as the first available handyman.
-    await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
-    await priceDraft(scope, job.id, versionId);
-    return { quoteId, versionId, versionNo: 1, created: true };
+  }
+  for (const version of [live?.current, live?.held, live?.revision]) {
+    if (version) await supersede(scope, version, { versionId, actor: by, jobId: job.id, at: now });
+  }
+  const versionNo = await nextVersionNo(scope, quoteId);
+  const words = manualWords(standing, counted);
+  await writeVersion(scope, {
+    id: versionId,
+    quoteId,
+    jobId: job.id,
+    versionNo,
+    status: 'draft',
+    supersedesVersionId: standing?.id ?? null,
+    scopeVersion: job.scopeVersion,
+    createdBy: by,
+    at: now,
+    approvedBy: null,
+    envelope: null,
+    engineTotalPence: totals.finalPricePence,
+    totals,
+    depositPence: depositFor(
+      totals.finalPricePence,
+      totals.totalMaterialsWithMarginPence,
+      settings.depositPercent,
+    ),
+    band: null,
+    pricing: { ...pricing, manualPreviewKey: marks.previewKey, manualRequestKey: marks.requestKey },
+    messaging: words.messaging,
+    vatRateBps,
+    lines: toWrite,
+    ...(alternatives?.length ? { alternatives } : {}),
+    idempotencyKey: `quote.manual:${versionId}`,
+    openQuestions: [],
+    explanation: words.explanation,
+    pricedFor,
+    flexDays: request.emergency ? null : flexDays,
+  });
+  // Ben priced it himself: his price is bookable at once, as the first available handyman.
+  await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
+
+  const written = (await loadQuoteVersion(scope, versionId))!;
+  const underFloor = (written.pricing as { marginCheckPassed?: boolean }).marginCheckPassed === false;
+  let held: ManualQuotePreview['held'] = null;
+  try {
+    await assertQuoteScopeCurrent(scope, written);
+  } catch (error) {
+    if (!(error instanceof StaleQuoteScopeError)) throw error;
+    held = 'message_waiting';
+  }
+  if (!held && !underFloor) {
+    await priceDraft(scope, job.id, versionId, now);
+    if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
+  }
+
+  const flex = flexOptionsOf(written.flexOptions);
+  const charge = (line: QuoteLineView) => [
+    line.lineKey,
+    line.description,
+    line.category,
+    line.minutes,
+    line.labourPence,
+    line.materialsPence,
+    line.adjustmentPence,
+    line.materials.map((m) => [m.name, m.quantity, m.unitCostPence, !!m.customerSupplies]),
+    line.scopeSteps,
+    line.assumptions,
+    line.notIncluded,
+  ];
+  // Everything the customer would read and pay, and what it stands on: nothing that differs by writing.
+  const previewKey = createHash('sha256')
+    .update(
+      JSON.stringify([
+        scope.businessId,
+        job.id,
+        job.scopeVersion,
+        standing?.id ?? null,
+        !!request.emergency,
+        written.totalPence,
+        written.depositPence,
+        written.vatRateBps,
+        written.lines.map(charge),
+        written.alternatives.map(charge),
+        flex?.tiers.map((tier) => [tier.tier, tier.totalPence, tier.depositPence]) ?? null,
+      ]),
+    )
+    .digest('hex');
+  const typedKeys = new Set(
+    request.jobs.filter((entry) => entry.typedPricePence != null).map((entry) => entry.lineKey),
+  );
+  const result: ManualQuotePricing = {
+    previewKey,
+    ...(emergencyRate ? { emergencyRate } : {}),
+    headline: words.headline,
+    totalPence: written.totalPence,
+    depositPence: written.depositPence,
+    jobs: written.lines.map((line) => {
+      const reading = readings.get(line.lineKey);
+      return {
+        lineKey: line.lineKey,
+        title: line.description,
+        minutes: line.minutes,
+        amountPence: line.linePence,
+        handyAmountPence: reading?.handyAmountPence ?? line.linePence,
+        typed: typedKeys.has(line.lineKey),
+        tooLow: reading?.tooLow ?? false,
+        ...(reading?.leastPence != null ? { leastPence: reading.leastPence } : {}),
+        steps: wordList(line.scopeSteps, 120, 6),
+        materials: line.materials.map((m) => ({
+          name: m.name,
+          quantity: m.quantity,
+          estimate: !!m.estimate,
+        })),
+      };
+    }),
+    longerVisitDiscountPence: written.discountPence || null,
+    dates: CUSTOMER_DATE_CHOICES.flatMap(([id, label]) => {
+      const priced = flex?.tiers.find((tier) => tier.tier === id);
+      return priced ? [{ tier: id, label, totalPence: priced.totalPence }] : [];
+    }),
+    held,
+    canSend:
+      !underFloor && held !== 'message_waiting' && ![...readings.values()].some((reading) => reading.tooLow),
+    replaces: standing
+      ? {
+          versionId: standing.id,
+          byHandy: standing.createdBy.startsWith('agent:'),
+          sent: standing.status === 'approved',
+        }
+      : null,
+  };
+  return { result, quoteId, versionId, versionNo };
+}
+
+/** Thrown inside the preview's savepoint to undo everything it wrote. */
+class PreviewOnly extends Error {}
+
+/** What Ben would send, priced as a send would store it. Nothing is written, and no model is asked. */
+export async function priceManualQuote(
+  db: Database,
+  context: BusinessContext,
+  input: ManualQuoteInput,
+): Promise<ManualQuotePricing> {
+  return withBusiness(db, context, async (scope) => {
+    await requireManualOperator(scope, input.byPartyId);
+    const request = readManualRequest(input.request);
+    const undo = new PreviewOnly();
+    let priced: ManualQuotePricing | undefined;
+    try {
+      await scope.tx.transaction(async (tx) => {
+        const trial = { ...scope, tx };
+        // A tenant's repair is the landlord's to pay, so the preview prices it as the send will.
+        await handRepairToLandlord(trial, { jobId: input.jobId, by: partyActor(input.byPartyId) });
+        const target = await manualTarget(trial, input.jobId);
+        assertManualOpen(target);
+        const marks = { previewKey: 'preview', requestKey: 'preview' };
+        priced = (await manualVersion(trial, target, request, input, marks)).result;
+        throw undo;
+      });
+    } catch (error) {
+      if (error !== undo) throw error;
+    }
+    return priced!;
+  });
+}
+
+export interface StartedManualQuote extends DraftedQuote {
+  /** Why it waits instead of going; null once its message is queued. */
+  held: ManualQuotePreview['held'];
+}
+
+/** Review-and-send: Ben's price goes to the customer as Handy's own, on a job held or not (`priceDraft`). */
+export async function startManualQuote(
+  db: Database,
+  context: BusinessContext,
+  input: ManualQuoteInput & { previewKey: string },
+): Promise<StartedManualQuote> {
+  return withQuoteEconomics(db, context, async (scope) => {
+    await requireManualOperator(scope, input.byPartyId);
+    const request = readManualRequest(input.request);
+    const requestKey = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+    await handRepairToLandlord(scope, { jobId: input.jobId, by: partyActor(input.byPartyId) });
+    const target = await manualTarget(scope, input.jobId);
+    // The same send again, from a double press or a lost answer, is the quote already made.
+    const record = (target.standing?.pricing ?? {}) as {
+      manualPreviewKey?: string;
+      manualRequestKey?: string;
+    };
+    if (
+      target.standing &&
+      target.standing.createdBy === partyActor(input.byPartyId) &&
+      record.manualPreviewKey === input.previewKey &&
+      record.manualRequestKey === requestKey
+    )
+      return {
+        quoteId: target.quoteId!,
+        versionId: target.standing.id,
+        versionNo: target.standing.versionNo,
+        created: false,
+        held: target.standing.status === 'approved' ? null : 'nobody_to_offer',
+      };
+    assertManualOpen(target);
+    const marks = { previewKey: input.previewKey, requestKey };
+    const made = await manualVersion(scope, target, request, input, marks);
+    if (made.result.jobs.some((job) => job.tooLow))
+      throw new QuoteEditRejectedError(['A price is too low to make a profit.']);
+    if (made.result.previewKey !== input.previewKey || !made.result.canSend)
+      throw new ManualQuoteConflictError();
+    return {
+      quoteId: made.quoteId,
+      versionId: made.versionId,
+      versionNo: made.versionNo,
+      created: true,
+      held: made.result.held,
+    };
   });
 }
 

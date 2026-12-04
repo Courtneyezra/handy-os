@@ -97,11 +97,13 @@ import {
   requireJobFileLead,
   JobCommandError,
   proposeExtraWork,
+  configuredVroom,
+  manualQuoteVisit,
   type ObjectStore,
 } from '@handy-os/orchestration';
 import {
   previewManualQuote,
-  startManualQuote,
+  sendManualQuote,
   ManualQuoteConflictError,
   type QuoteMessageComposer,
   JobNotFoundError,
@@ -961,6 +963,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   );
   for (const key of ['deskManualQuotePreview', 'deskManualQuoteSend'] as const) {
     const route = API_ROUTES[key];
+    const sending = key === 'deskManualQuoteSend';
     app.post(route.path, async (c) => {
       const principal = c.get('principal');
       if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
@@ -968,22 +971,25 @@ export function createApp(options: AppOptions): Hono<Env> {
       if (!isUuid(jobId)) return refuse(404, 'not_found');
       const parsed = route.body.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return refuse(400, 'invalid');
-      const edit = { lines: parsed.data.lines };
+      const { previewKey, ...request } = { previewKey: '', ...parsed.data };
+      const now = auth.now?.() ?? new Date();
       try {
-        await requireReceiptObjects(auth.db, principal, jobId, edit, photos);
-        const input = {
-          jobId,
-          byPartyId: principal.partyId,
-          edit,
-          emergency: parsed.data.emergency === true,
-        };
-        const result =
-          key === 'deskManualQuotePreview'
-            ? await previewManualQuote(auth.db, principal, input)
-            : await startManualQuote(auth.db, principal, {
-                ...input,
-                previewKey: 'previewKey' in parsed.data ? String(parsed.data.previewKey) : '',
-              });
+        await requireReceiptObjects(auth.db, principal, jobId, { lines: request.jobs }, photos);
+        const visit = await manualQuoteVisit(
+          auth.db,
+          principal,
+          { jobId, minutes: request.jobs.reduce((sum, job) => sum + job.minutes, 0), days: sending },
+          { vroom: configuredVroom() },
+          now,
+        );
+        const input = { jobId, byPartyId: principal.partyId, request, visit };
+        const result = sending
+          ? await sendManualQuote(auth.db, principal, {
+              ...input,
+              previewKey,
+              publicSiteOrigin: delivery?.publicSiteOrigin,
+            })
+          : await previewManualQuote(auth.db, principal, input);
         return c.json(route.response.parse(result));
       } catch (error) {
         if (error instanceof QuoteEditRejectedError)

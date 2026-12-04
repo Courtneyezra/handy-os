@@ -1,3 +1,5 @@
+// Intent (the founder, 4 Dec 2026): Ben makes and changes a customer's quote from the desk, at Handy's
+// own prices, and a price Ben types never leaves the job below the profit floor.
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -9,8 +11,11 @@ import {
   QuoteChoicePrice,
   QuotePageView,
   QuotePicksView,
+  ManualQuoteSent,
+  ManualQuoteStartView,
   QUOTE_PAGE_ROUTES,
   systemActor,
+  type ManualQuoteJob,
   type ManualQuoteRequest,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
@@ -34,18 +39,19 @@ import {
   proposeExtraWork,
   pendingExtraWork,
 } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
   decideQuoteLines,
+  draftAgentQuote,
   createQuoteLink,
   loadQuoteVersion,
   loadQuoteForJob,
   previewManualQuote,
-  pricingSettingKey,
   retryApprovedQuoteLink,
   setQuotingSetting,
   startManualQuote,
+  type AgentDraftInput,
 } from '@handy-os/quoting';
 import { createApp } from './app';
 import { seedFixtureHandyman } from './quote-fixtures';
@@ -61,15 +67,27 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
 }, 120_000);
 afterAll(() => t.close());
-const inputs: ManualQuoteRequest = {
-  lines: [
-    {
-      lineKey: 'shelves',
-      add: { title: 'Put up shelves', category: 'shelving', minutes: 120 },
-      materials: [{ skuCode: 'MAT-PLUGS-BROWN', quantity: 1 }],
-    },
-  ],
-};
+const work = (
+  lineKey: string,
+  title: string,
+  category: ManualQuoteJob['category'],
+  minutes: number,
+  more: Partial<ManualQuoteJob> = {},
+): ManualQuoteJob => ({
+  lineKey,
+  title,
+  category,
+  minutes,
+  materials: [],
+  steps: [],
+  assumptions: [],
+  notIncluded: [],
+  ...more,
+});
+const shelves = work('shelves', 'Put up shelves', 'shelving', 120, {
+  materials: [{ skuCode: 'MAT-PLUGS-BROWN', quantity: 1 }],
+});
+const inputs: ManualQuoteRequest = { jobs: [shelves] };
 const newJob = () =>
   addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
@@ -114,9 +132,9 @@ function request(
   });
 }
 
-it('previews without writes, rejects selling prices and stale inputs, and retries a send once', async () => {
-  // Ben has vetted a general handyman near the job, so the price he sends has someone to go to.
-  const general = await addTestHandyman(t.db, seeded.first, { skills: ['general'], days: [], now: NOW });
+/** Ben has vetted a general handyman near the job, so a price he sends has someone to go to. */
+async function vettedHandyman(where: { base?: typeof TEST_CENTRE; days?: [] } = { days: [] }) {
+  const general = await addTestHandyman(t.db, seeded.first, { skills: ['general'], now: NOW, ...where });
   await withBusiness(t.db, seeded.first, (scope) =>
     vetHandyman(
       scope,
@@ -124,52 +142,202 @@ it('previews without writes, rejects selling prices and stale inputs, and retrie
       NOW,
     ),
   );
+}
+const previewOf = async (api: ReturnType<typeof app>, jobId: string, body: unknown) => {
+  const response = await api.fetch(request('deskManualQuotePreview', jobId, body));
+  expect(response.status).toBe(200);
+  return ManualQuotePreview.parse(await response.json());
+};
+const startOf = async (api: ReturnType<typeof app>, jobId: string) =>
+  ManualQuoteStartView.parse(await (await api.fetch(request('deskManualQuote', jobId))).json());
+const sendLinks = async (jobId: string) =>
+  (
+    await t.admin<{ count: number }>(
+      "select count(*)::int as count from queue.jobs where payload->>'jobId' = $1 and type = 'quote.send_link'",
+      [jobId],
+    )
+  )[0]!.count;
+/** Handy's own draft of two jobs, as its quoting agent writes one. */
+const handyDraft = (jobId: string): AgentDraftInput => ({
+  jobId,
+  pricedForPartyId: null,
+  lines: [
+    {
+      lineKey: 'shelves',
+      description: 'Put up shelves',
+      category: 'shelving',
+      minutes: 120,
+      materials: [{ ref: 'sku:MAT-PLUGS-BROWN', quantity: 1 }],
+      allowances: [{ name: 'Shelf brackets', quantity: 4, unitCostPence: 350 }],
+      confidence: 0.9,
+      assumptions: ['The wall is brick.'],
+    },
+    {
+      lineKey: 'tap',
+      description: 'Replace a kitchen tap',
+      category: 'plumbing_minor',
+      minutes: 60,
+      materials: [],
+      confidence: 0.9,
+      assumptions: [],
+    },
+  ],
+  openQuestions: [],
+  explanation: 'Two small jobs in one visit.',
+  flexDays: {},
+  attemptKey: `test:${jobId}`,
+  scopeConfident: true,
+});
+
+it('previews without writes, rejects a total and money in the words, and sends once', async () => {
+  await vettedHandyman();
   const jobId = await newJob();
   const api = app();
   const before = await t.admin<{ count: number }>('select count(*)::int as count from events');
-  const preview = await api.fetch(request('deskManualQuotePreview', jobId, inputs));
-  expect(preview.status).toBe(200);
-  const priced = ManualQuotePreview.parse(await preview.json());
+  const priced = await previewOf(api, jobId, inputs);
   expect(priced.totalPence).toBeGreaterThan(priced.depositPence);
+  expect(priced.canSend).toBe(true);
+  expect(priced.replaces).toBeNull();
+  expect(priced.dates.map((date) => date.label)).toEqual(['Pick a day', 'Within 48 hours', 'Let us pick']);
   expect(await t.admin('select count(*)::int as count from events')).toEqual(before);
-  expect(
-    (await api.fetch(request('deskManualQuotePreview', jobId, { ...inputs, totalPence: 100 }))).status,
-  ).toBe(400);
-  expect(
-    (
-      await api.fetch(
-        request('deskManualQuotePreview', jobId, {
-          lines: [{ ...inputs.lines[0], add: { ...inputs.lines[0]!.add, title: 'Shelves for £50' } }],
-        }),
-      )
-    ).status,
-  ).toBe(400);
-  expect(
-    (
-      await api.fetch(
-        request('deskManualQuoteSend', jobId, {
-          lines: [
-            { lineKey: 'shelves', add: { title: 'Put up shelves', category: 'shelving', minutes: 240 } },
-          ],
-          previewKey: priced.previewKey,
-        }),
-      )
-    ).status,
-  ).toBe(409);
+  for (const body of [{ ...inputs, totalPence: 100 }, { jobs: [{ ...shelves, title: 'Shelves for £50' }] }])
+    expect((await api.fetch(request('deskManualQuotePreview', jobId, body))).status).toBe(400);
+  const longer = { jobs: [{ ...shelves, minutes: 240 }], previewKey: priced.previewKey };
+  expect((await api.fetch(request('deskManualQuoteSend', jobId, longer))).status).toBe(409);
   const send = { ...inputs, previewKey: priced.previewKey };
   const first = await api.fetch(request('deskManualQuoteSend', jobId, send));
   expect(first.status).toBe(200);
-  const created = (await first.json()) as Record<string, unknown>;
-  expect(await (await api.fetch(request('deskManualQuoteSend', jobId, send))).json()).toEqual({
-    ...created,
-    created: false,
+  const created = ManualQuoteSent.parse(await first.json());
+  expect(created).toMatchObject({ created: true, held: null });
+  const again = ManualQuoteSent.parse(
+    await (await api.fetch(request('deskManualQuoteSend', jobId, send))).json(),
+  );
+  expect(again).toMatchObject({ versionId: created.versionId, created: false });
+  expect(await sendLinks(jobId)).toBe(1);
+  expect(await startOf(api, jobId)).toMatchObject({ available: true, versionId: created.versionId });
+});
+
+it("costs the same by hand as in Handy's draft of the same work, time and parts", async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const drafted = await draftAgentQuote(t.db, seeded.first, handyDraft(jobId), NOW);
+  const version = await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, drafted.versionId),
+  );
+  const api = app();
+  const start = await startOf(api, jobId);
+  expect(start.jobs.map((job) => [job.title, job.minutes, job.materials.length])).toEqual([
+    ['Put up shelves', 120, 2],
+    ['Replace a kitchen tap', 60, 0],
+  ]);
+  const priced = await previewOf(api, jobId, { jobs: start.jobs });
+  expect(priced.totalPence).toBe(version!.totalPence);
+  expect(priced.jobs.map((job) => job.amountPence)).toEqual(version!.lines.map((line) => line.linePence));
+});
+
+it('refuses a typed price below the profit floor, and keeps one above it when she takes a job off or picks a day', async () => {
+  // A town of its own, so his days are offered here and nowhere another test books.
+  const town = milesNorth(60);
+  await vettedHandyman({ base: town });
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+    location: town,
   });
-  expect((await api.fetch(request('deskManualQuotePreview', jobId, inputs))).status).toBe(409);
-  const queue = await t.admin<{ count: number }>(
-    "select count(*)::int as count from queue.jobs where payload->>'jobId' = $1 and type = 'quote.send_link'",
+  const api = app();
+  const tap = work('tap', 'Replace a kitchen tap', 'plumbing_minor', 60);
+  const low = { jobs: [{ ...shelves, typedPricePence: 100 }, tap] };
+  const refused = await previewOf(api, jobId, low);
+  expect(refused.canSend).toBe(false);
+  expect(refused.jobs[0]).toMatchObject({ typed: true, tooLow: true });
+  const least = refused.jobs[0]!.leastPence!;
+  expect(least).toBeGreaterThan(100);
+  const forced = await api.fetch(
+    request('deskManualQuoteSend', jobId, { ...low, previewKey: refused.previewKey }),
+  );
+  expect(forced.status).toBe(400);
+  expect(await forced.text()).toContain('A price is too low to make a profit.');
+  expect(await sendLinks(jobId)).toBe(0);
+
+  // A pound under the least is still refused; the least itself is accepted.
+  const under = await previewOf(api, jobId, { jobs: [{ ...shelves, typedPricePence: least - 100 }, tap] });
+  expect(under.jobs[0]!.tooLow).toBe(true);
+  const typed = { jobs: [{ ...shelves, typedPricePence: least + 1700 }, tap] };
+  const priced = await previewOf(api, jobId, typed);
+  expect(priced.canSend).toBe(true);
+  expect(priced.jobs[0]!.amountPence).toBe(least + 1700);
+  const sent = ManualQuoteSent.parse(
+    await (
+      await api.fetch(request('deskManualQuoteSend', jobId, { ...typed, previewKey: priced.previewKey }))
+    ).json(),
+  );
+  const version = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, sent.versionId));
+  expect(version!.lines[0]!.linePence).toBe(least + 1700);
+  expect((await startOf(api, jobId)).jobs[0]!.typedPricePence).toBe(least + 1700);
+  const link = await withBusiness(t.db, seeded.first, (scope) =>
+    createQuoteLink(scope, { quoteId: version!.quoteId, by: systemActor('test') }),
+  );
+  const page = app(undefined, {
+    quotePage: {
+      payments: createFakePaymentProvider({ now: () => NOW }),
+      documents: createFakeDocumentStore(),
+      notices: { providers: createFakeProviders(`${jobId}:typed`), now: () => NOW },
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: ORIGIN,
+      webBaseUrl: 'https://app.example.invalid',
+    },
+  });
+  const without = await page.fetch(
+    new Request(ORIGIN + QUOTE_PAGE_ROUTES.price.replace(':token', link.token), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ declined: ['tap'] }),
+    }),
+  );
+  expect(without.status).toBe(200);
+  const crossedOff = QuoteChoicePrice.parse(await without.json());
+  expect(crossedOff.lines).toEqual([{ key: 'shelves', pricePence: least + 1700 }]);
+  const day = crossedOff.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.day;
+  const dated = await page.fetch(
+    new Request(ORIGIN + QUOTE_PAGE_ROUTES.price.replace(':token', link.token), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ declined: ['tap'], tier: 'pick_a_day', day }),
+    }),
+  );
+  expect(dated.status).toBe(200);
+  expect(QuoteChoicePrice.parse(await dated.json()).lines).toEqual([
+    { key: 'shelves', pricePence: least + 1700 },
+  ]);
+});
+
+it("sends Ben's quote over one Handy drafted while Ben worked, once Ben has checked again", async () => {
+  await vettedHandyman();
+  const jobId = await newJob();
+  const api = app();
+  const early = await previewOf(api, jobId, inputs);
+  const drafted = await draftAgentQuote(t.db, seeded.first, handyDraft(jobId), NOW);
+  const stale = await api.fetch(
+    request('deskManualQuoteSend', jobId, { ...inputs, previewKey: early.previewKey }),
+  );
+  expect(stale.status).toBe(409);
+  const checked = await previewOf(api, jobId, inputs);
+  expect(checked.replaces).toMatchObject({ versionId: drafted.versionId, byHandy: true });
+  const sent = ManualQuoteSent.parse(
+    await (
+      await api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey: checked.previewKey }))
+    ).json(),
+  );
+  const rows = await t.admin<{ id: string; status: string }>(
+    `select v.id, v.status from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+      where q.job_id = $1 order by v.version_no`,
     [jobId],
   );
-  expect(queue[0]?.count).toBe(1);
+  expect(rows).toEqual([
+    { id: drafted.versionId, status: 'superseded' },
+    { id: sent.versionId, status: 'approved' },
+  ]);
 });
 
 it('prices an emergency at the published attendance rate, never a multiplier, and keeps it through an edit', async () => {
@@ -199,9 +367,7 @@ it('prices an emergency at the published attendance rate, never a multiplier, an
       systemActor('test'),
     ),
   );
-  const leak: ManualQuoteRequest = {
-    lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 120 } }],
-  };
+  const leak: ManualQuoteRequest = { jobs: [work('leak', 'Stop a leak', 'plumbing_minor', 120)] };
   const standard = ManualQuotePreview.parse(
     await (await api.fetch(request('deskManualQuotePreview', jobId, leak))).json(),
   );
@@ -211,16 +377,15 @@ it('prices an emergency at the published attendance rate, never a multiplier, an
   );
   // Two hours at £84: £168, over the least. Nothing else moves it.
   expect(emergency.emergencyRate).toEqual({ version: 2, hourlyPence: 8400, minimumChargePence: 12_000 });
-  expect(emergency.lines[0]!.amountPence).toBe(16_800);
+  expect(emergency.jobs[0]!.amountPence).toBe(16_800);
+  expect(emergency.dates).toEqual([]);
   expect(emergency.previewKey).not.toBe(standard.previewKey);
   // Half an hour is topped up to the least an emergency is charged.
   const short = ManualQuotePreview.parse(
     await (
       await api.fetch(
         request('deskManualQuotePreview', jobId, {
-          lines: [
-            { lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } },
-          ],
+          jobs: [work('leak', 'Stop a leak', 'plumbing_minor', 30)],
           emergency: true,
         }),
       )
@@ -280,13 +445,13 @@ it('checks operator permission at the route and writer and keeps jobs in their b
         .status,
     ).toBe(403);
   await expect(
-    previewManualQuote(t.db, seeded.first, { jobId, byPartyId: handyman, edit: inputs }),
+    previewManualQuote(t.db, seeded.first, { jobId, byPartyId: handyman, request: inputs }),
   ).rejects.toThrow('approvals.decide');
   await expect(
     startManualQuote(t.db, seeded.first, {
       jobId,
       byPartyId: handyman,
-      edit: inputs,
+      request: inputs,
       previewKey: 'a'.repeat(64),
     }),
   ).rejects.toThrow('approvals.decide');
@@ -310,29 +475,27 @@ it('checks operator permission at the route and writer and keeps jobs in their b
     ).toBe(404);
 });
 
-it('refuses unknown or foreign materials and receipts and reprices when pricing settings change', async () => {
+it('refuses a part the price list does not hold, and asks for another check when prices change', async () => {
   const jobId = await newJob();
   const api = app();
   for (const material of [
     { skuCode: 'unknown', quantity: 1 },
     { name: 'Sealant', receiptDocumentId: randomUUID(), receiptUnitPence: 100, quantity: 1 },
-  ]) {
+  ])
     expect(
       (
         await api.fetch(
-          request('deskManualQuotePreview', jobId, {
-            lines: [{ ...inputs.lines[0], materials: [material] }],
-          }),
+          request('deskManualQuotePreview', jobId, { jobs: [{ ...shelves, materials: [material] }] }),
         )
       ).status,
     ).toBe(400);
-  }
-  const priced = ManualQuotePreview.parse(
-    await (await api.fetch(request('deskManualQuotePreview', jobId, inputs))).json(),
-  );
+  const priced = await previewOf(api, jobId, inputs);
   await withBusiness(t.db, seeded.first, async (scope) => {
-    const key = pricingSettingKey('referenceContingencyPercent');
-    await writeSetting(scope, { key, value: 10, by: systemActor('test') });
+    await writeSetting(scope, {
+      key: 'pricing.materials_margin_percent',
+      value: 80,
+      by: systemActor('test'),
+    });
   });
   expect(
     (await api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey: priced.previewKey })))
@@ -381,9 +544,9 @@ it('uses existing job receipts, not foreign or pending ones, and asks an assigne
   });
   const api = app();
   const withReceipt = {
-    lines: [
+    jobs: [
       {
-        ...inputs.lines[0],
+        ...shelves,
         materials: [{ name: 'Shop tape', quantity: 2, receiptUnitPence: 450, receiptDocumentId: receiptId }],
       },
     ],
@@ -427,6 +590,23 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
       provider: 'clerk',
       subject: handyman,
       by: systemActor('test'),
+    });
+    // The address is on the map, so the quote is worked out for the handyman near it and offers his days.
+    await scope.tx
+      .update(schema.properties)
+      .set(TEST_CENTRE)
+      .where(
+        and(
+          eq(schema.properties.businessId, scope.businessId),
+          eq(schema.properties.id, seeded.first.propertyId),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'property.address_recorded',
+      actor: systemActor('test'),
+      subjectId: seeded.first.propertyId,
+      payload: {},
+      idempotencyKey: `test:manual-quote-place:${seeded.first.propertyId}`,
     });
     // Sam is approved by Ben, insured and does the job's trades.
     const [property] = await scope.tx
@@ -501,12 +681,12 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
       const sentBefore = providers.messaging.sent.length;
       if (beat.do === 'ben_manual_quote') {
         const previewResponse = await api.fetch(
-          request('deskManualQuotePreview', jobId, { lines: beat.lines }),
+          request('deskManualQuotePreview', jobId, { jobs: beat.jobs }),
         );
         expect(previewResponse.status).toBe(200);
         const preview = ManualQuotePreview.parse(await previewResponse.json());
         const sent = await api.fetch(
-          request('deskManualQuoteSend', jobId, { lines: beat.lines, previewKey: preview.previewKey }),
+          request('deskManualQuoteSend', jobId, { jobs: beat.jobs, previewKey: preview.previewKey }),
         );
         expect(sent.status).toBe(200);
         versionId = ((await sent.json()) as { versionId: string }).versionId;
@@ -549,13 +729,34 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
         const earliest = new Date(NOW.getTime() + (beat.daysAhead ?? 0) * 86_400_000)
           .toISOString()
           .slice(0, 10);
-        const day = picks.instant!.days.find((d) => d.day >= earliest)!;
+        // A day of Pick a Day, as the page offers it: the nearest days are Priority's.
+        const priceFor = async (body: unknown) =>
+          QuoteChoicePrice.parse(
+            await (
+              await api.fetch(
+                new Request(ORIGIN + QUOTE_PAGE_ROUTES.price.replace(':token', token), {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify(body),
+                }),
+              )
+            ).json(),
+          );
+        const day = (await priceFor({}))
+          .dateTiers!.find((tier) => tier.tier === 'pick_a_day')!
+          .days.find((d) => d.day >= earliest)!;
         expect(day).toBeDefined();
+        const chosen = await priceFor({ tier: 'pick_a_day', day: day.day });
         const checkout = await api.fetch(
           new Request(ORIGIN + QUOTE_PAGE_ROUTES.bookInstant.replace(':token', token), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }),
+            body: JSON.stringify({
+              tier: 'pick_a_day',
+              day: day.day,
+              slot: day.slots[0],
+              paymentOption: 'deposit_then_balance',
+            }),
           }),
         );
         expect([checkout.status, checkout.status === 200 ? null : await checkout.clone().text()]).toEqual([
@@ -578,8 +779,13 @@ it('plays the V1 manual quote journey under customer picks: Ben prices it, she b
           'select amount_pence as amount from payments where business_id = $1 and job_id = $2',
           [seeded.first.businessId, jobId],
         );
-        expect(paid[0]?.amount).toBe(picks.instant!.depositPence);
+        expect(paid[0]?.amount).toBe(chosen.deposit.duePence);
         booked = true;
+        // Accepted: the desk's card neither opens it for change nor sends over it.
+        expect((await startOf(api, jobId)).available).toBe(false);
+        expect(
+          (await api.fetch(request('deskManualQuotePreview', jobId, { jobs: inputs.jobs }))).status,
+        ).toBe(409);
       } else throw new Error(`unsupported manual quote beat ${beat.do}`);
       const messages = providers.messaging.sent
         .slice(sentBefore)
@@ -667,21 +873,17 @@ it('keeps the emergency minimum once through time edits, added lines and accepte
       idempotencyKey: `test:assignment:${id}`,
     });
   });
-  const edit = {
-    lines: [{ lineKey: 'leak', add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: 30 } }],
-  };
+  const quoteRequest = { jobs: [work('leak', 'Stop a leak', 'plumbing_minor', 30)], emergency: true };
   const preview = await previewManualQuote(t.db, seeded.first, {
     jobId,
     byPartyId: seeded.first.parties.operator,
-    emergency: true,
-    edit,
+    request: quoteRequest,
   });
   expect(preview.totalPence).toBe(9000);
   const sent = await startManualQuote(t.db, seeded.first, {
     jobId,
     byPartyId: seeded.first.parties.operator,
-    emergency: true,
-    edit,
+    request: quoteRequest,
     previewKey: preview.previewKey,
   });
   const approved = await approveOrEditQuote(t.db, seeded.first, {
@@ -755,19 +957,16 @@ it.each([false, true, 'extra'] as const)(
     const input = {
       jobId,
       byPartyId: seeded.first.parties.operator,
-      emergency: true,
-      edit: {
-        lines: (reissue === 'extra' ? ['leak'] : ['leak', 'pipe']).map((lineKey) => ({
-          lineKey,
-          add: { title: 'Stop a leak', category: 'plumbing_minor', minutes: reissue === 'extra' ? 60 : 30 },
-        })),
+      request: {
+        jobs: (reissue === 'extra' ? ['leak'] : ['leak', 'pipe']).map((lineKey) =>
+          work(lineKey, 'Stop a leak', 'plumbing_minor', reissue === 'extra' ? 60 : 30),
+        ),
+        emergency: true,
       },
     };
     const preview = await previewManualQuote(t.db, seeded.first, input);
     expect(preview.totalPence).toBe(9000);
-    expect(preview.lines.map((line) => line.amountPence)).toEqual(
-      reissue === 'extra' ? [9000] : [4500, 4500],
-    );
+    expect(preview.jobs.map((job) => job.amountPence)).toEqual(reissue === 'extra' ? [9000] : [4500, 4500]);
     const sent = await startManualQuote(t.db, seeded.first, { ...input, previewKey: preview.previewKey });
     const link = await withBusiness(t.db, seeded.first, (scope) =>
       createQuoteLink(scope, { quoteId: sent.quoteId, by: systemActor('test') }),

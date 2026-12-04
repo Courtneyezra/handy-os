@@ -28,8 +28,8 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { isOpenGateField, type FlexTierRule } from '@handy-os/domain';
-import { systemActor, isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
+import { isOpenGateField } from '@handy-os/domain';
+import { systemActor, isJobCategory, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -42,9 +42,9 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 import {
-  distanceMiles,
   matchJob,
-  suggestSlots,
+  suggestTierDays,
+  travelMilesOf,
   type TravelTimeProvider,
   type VroomSolver,
 } from '@handy-os/orchestration';
@@ -63,12 +63,11 @@ import {
   searchMaterialsCatalogue,
   priorAttempt,
   longestPickMinutes,
-  priorityReachEnds,
   similarPastQuotes,
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
-import { addDays, capacityOverDays, ukDay, diaryMinutes } from '@handy-os/scheduling';
+import { diaryMinutes } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
 export interface QuoteAgentLaneDeps {
@@ -166,32 +165,6 @@ async function mediaAnalysisOf(scope: BusinessScope, jobId: string): Promise<str
   return mediaDescriptionsOf(files);
 }
 
-async function travelOf(
-  scope: BusinessScope,
-  handyman: string | null,
-  property: { latitude: number | null; longitude: number | null },
-): Promise<number | null> {
-  if (!handyman || !isUuid(handyman) || property.latitude === null || property.longitude === null)
-    return null;
-  const [profile] = await scope.tx
-    .select({
-      latitude: schema.contractorProfiles.baseLatitude,
-      longitude: schema.contractorProfiles.baseLongitude,
-    })
-    .from(schema.contractorProfiles)
-    .where(
-      and(
-        eq(schema.contractorProfiles.businessId, scope.businessId),
-        eq(schema.contractorProfiles.partyId, handyman),
-      ),
-    );
-  if (profile?.latitude == null || profile.longitude == null) return null;
-  return distanceMiles(
-    { latitude: profile.latitude, longitude: profile.longitude },
-    { latitude: property.latitude, longitude: property.longitude },
-  );
-}
-
 async function readJob(
   db: Database,
   context: BusinessContext,
@@ -275,7 +248,7 @@ async function readJob(
       handyman,
       category,
       mediaAnalysis: await mediaAnalysisOf(scope, input.jobId),
-      travelDistanceMiles: await travelOf(scope, handyman, {
+      travelDistanceMiles: await travelMilesOf(scope, handyman, {
         latitude: job.latitude ?? null,
         longitude: job.longitude ?? null,
       }),
@@ -321,75 +294,25 @@ export function quoteAgentTools(
         ? scoped((scope) => priorAttempt(scope, job.jobId, job.sourceVersionId))
         : Promise.resolve(null),
     suggest_slots: (handyman, _address, tier, minutes) =>
-      scoped(async (scope) => {
-        if (!handyman) return { tier, days: [] };
-        const rules = (await loadFlexConfig(scope)).tiers;
-        const rule = rules.find((r) => r.tier === tier);
-        if (!rule) return { tier, days: [] };
-        const reach = await suggestionReach(scope, rules, rule, handyman, deps.now);
-        if (!reach) return { tier, days: [] };
-        const slots = await suggestSlots(
-          scope,
-          {
-            handymanPartyId: handyman,
-            place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
-            tier,
-            ...reach,
-            jobMinutes: minutes,
-            excludeJobId: job.jobId,
-            // Pick a Day offers every day of its reach, each priced by its route band.
-            limit: tier === 'pick_a_day' ? Number.POSITIVE_INFINITY : deps.slotLimit,
-          },
-          deps.now,
-          { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
-        );
-        return {
-          tier,
-          days: slots.days.map((d) => ({
-            date: d.date,
-            slot: d.slot,
-            routeReason: d.routeReason,
-            source: slots.source,
-            addedDriveMinutes: d.addedDriveMinutes,
-            jobsThatDay: d.jobsThatDay,
-          })),
-        };
-      }),
+      scoped(async (scope) => ({
+        tier,
+        days: handyman
+          ? await suggestTierDays(
+              scope,
+              {
+                jobId: job.jobId,
+                handyman,
+                place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
+                tier,
+                minutes,
+                slotLimit: deps.slotLimit,
+              },
+              deps.now,
+              deps,
+            )
+          : [],
+      })),
   };
-}
-
-/** How far ahead the quote page reads his diary for its dates (`QUOTE_DATES_AHEAD`, apps/api/src/quote-page.ts). */
-const QUOTE_DATES_AHEAD = 28;
-
-/**
- * Where a tier's suggested days may fall: its reach from tomorrow, less the days the quote page keeps
- * for Priority (`priorityReachEnds`, the page's own rule), so every day stored is one the page shows.
- * Priority and Relax (`business_picks`) keep their whole reach. Null when nothing of the tier's reach
- * is left.
- */
-export async function suggestionReach(
-  scope: BusinessScope,
-  rules: readonly FlexTierRule[],
-  rule: FlexTierRule,
-  handymanPartyId: string,
-  now: Date,
-): Promise<{ startOffsetDays: number; windowDays: number } | null> {
-  const whole = { startOffsetDays: 1, windowDays: rule.horizonDays };
-  if (rule.premium || rule.chooser === 'business_picks') return whole;
-  const firstDay = addDays(ukDay(now), 1);
-  const diary = await capacityOverDays(
-    scope,
-    { contractorPartyId: handymanPartyId, from: firstDay, days: QUOTE_DATES_AHEAD },
-    now,
-  );
-  // A day with working hours, booked up or not, as the page reads it.
-  const nextWorkingDay = diary.find((day) => day.window !== undefined)?.day ?? null;
-  const reachEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
-  if (reachEnds === null) return whole;
-  let startOffsetDays = 1;
-  while (addDays(firstDay, startOffsetDays - 1) <= reachEnds) startOffsetDays++;
-  const windowDays = rule.horizonDays - (startOffsetDays - 1);
-  return windowDays > 0 ? { startOffsetDays, windowDays } : null;
 }
 
 /** The price writer's attempt key for a job's first draft, or for the redraft from a version. */
