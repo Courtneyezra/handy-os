@@ -324,8 +324,8 @@ again. Proved by `apps/api/src/handymen.test.ts`.
 A new tenant's welcome (`src/landlord-messages.ts`, sender `system.tenant_welcome`) says who Handy is
 and that their landlord sees their repair messages. It goes once for each tenancy, through the gate: on
 WhatsApp, as the proposed `tenant_welcome_v1` utility template once their window is shut, and by text if
-WhatsApp refuses the number. Until Meta approves that copy and `comms.approved_templates` names it,
-nothing is tried, and the waiting welcomes go once it does. The worker looks every minute. A landlord's
+WhatsApp refuses the number. While `comms.approved_templates` does not name that copy, nothing is tried,
+and the waiting welcomes go once it does. The worker looks every minute. A landlord's
 form link is texted (`system.landlord_link`) only when Ben asks. Proved by `src/landlord-messages.test.ts`
 and `apps/api/src/landlords.test.ts`.
 

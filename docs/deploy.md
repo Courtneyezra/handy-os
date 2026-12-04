@@ -166,9 +166,10 @@ then they use the approved `handy_handyman_notice`. With neither, an alert outsi
 refused and nothing is put on Ben's queue: the job is on the Feed, and Ben's own picks alerts come at
 their minutes.
 
-A new tenant's welcome needs the proposed `tenant_welcome_v1` utility template, configured as
-`{ "tenant_welcome_v1": { "id": "<approved HX ContentSid>", "approved": true } }` once Meta approves
-that exact copy. Until then no welcome is sent or tried; each waits for the entry
+A new tenant's welcome needs the `tenant_welcome_v1` utility template, which Meta approved on
+4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry no welcome is sent or tried, and each waits for it
 ([the comms guide](../packages/comms/README.md#a-landlords-tenants)).
 
 For a handyman's sign-in invitation, configure delivery and the app origin as described in the
