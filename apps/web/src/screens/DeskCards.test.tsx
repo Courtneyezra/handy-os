@@ -138,6 +138,67 @@ describe('the cards that need Ben, one layout each', () => {
     expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
   });
 
+  // Closing a frozen quote's card settles every change held on it, so the card lists them first.
+  it('a quote on hold: what they said, and the other things closing the card settles', async () => {
+    open([
+      held('quote_frozen', {
+        recovery: {
+          sourceId: 'turn:fence',
+          failureKind: 'unresolved_hold',
+          nextAction: 'inspect_and_answer',
+          conversationId: uuid(61),
+          customerPartyId: uuid(500),
+          request: 'Can you add the side gate as well?',
+          alsoAsked: ['And paint the new panels.'],
+          originalMessage: null,
+          outgoingMessage: null,
+          outgoingStatus: null,
+          reason: null,
+          evidence: [],
+          control: 'desk',
+          contactStopped: false,
+          sendProposed: false,
+          notification: 'not_recorded',
+          acknowledgement: 'not_recorded',
+        },
+      }),
+    ]);
+    const card = await settled(['Quote: Hidden', 'Priya can pay: Not until you decide']);
+    expect(decision(card)).toBe('Does this change the work?');
+    const wrote = within(card).getByRole('region', { name: 'Priya wrote' });
+    expect(wrote).toHaveTextContent('Can you add the side gate as well?');
+    expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
+  });
+
+  // Filmed work may take agreed work off as well as add to it; neither reads as having no price.
+  it('extra work that takes agreed work off is not shown as unpriced', async () => {
+    open([
+      {
+        ...base,
+        id: `found_work:${uuid(880)}`,
+        kind: 'found_work',
+        reason: 'checks',
+        handymanName: 'Ravi Example',
+        description: 'The second panel is sound and can stay.',
+        video: null,
+        videoWords: null,
+        questions: [],
+        agreed: [
+          { lineKey: 'line_1', title: 'Replace the first panel', pricePence: 21000 },
+          { lineKey: 'line_2', title: 'Replace the second panel', pricePence: 21000 },
+        ],
+        removeLineKeys: ['line_2'],
+        photos: [],
+        estimate: [],
+      },
+    ]);
+    const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: Changes agreed work']);
+    expect(decision(card)).toBe('What should this change cost?');
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
+      'Take off: Replace the second panel',
+    );
+  });
+
   it('a call to make: when they rang, by when, what they sent, ring or say it is done', async () => {
     const { calls } = open(
       [

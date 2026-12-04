@@ -368,17 +368,21 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         panels: words,
         rename: (next) => ('reply' in next.body ? 'Send reply' : undefined),
       };
-    case 'found_work':
+    case 'found_work': {
+      const changes = item.removeLineKeys.length > 0 || item.estimate.some((line) => line.replaces);
       return {
         ...base,
-        decision: 'What should the extra cost?',
+        decision: changes ? 'What should this change cost?' : 'What should the extra cost?',
         facts: [
           { label: 'Found by', value: item.handymanName },
           {
             label: 'Handy’s estimate',
-            value: item.estimate.length
-              ? poundsLabel(item.estimate.reduce((sum, line) => sum + line.pricePence, 0))
-              : 'No price',
+            // Added up, the new lines of a change would not be what the customer pays more.
+            value: changes
+              ? 'Changes agreed work'
+              : item.estimate.length
+                ? poundsLabel(item.estimate.reduce((sum, line) => sum + line.pricePence, 0))
+                : 'No price',
           },
         ],
         panels: (
@@ -387,6 +391,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           </Panel>
         ),
       };
+    }
     case 'outside_guardrails':
       return {
         ...base,
@@ -579,14 +584,24 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
   const review = recovery?.communicationReview;
   const original = recovery?.originalMessage;
   const needed = original && recovery.request !== original ? recovery.request : undefined;
-  const request = needed ? (
-    <Panel title={`${first} wrote`}>
-      <blockquote>{original}</blockquote>
-      <p className="dk-quiet">{needed}</p>
-    </Panel>
-  ) : (
-    <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />
-  );
+  const also = recovery?.alsoAsked;
+  const request =
+    recovery && (needed || also) ? (
+      <Panel title={`${first} wrote`}>
+        <blockquote>{original ?? recovery.request}</blockquote>
+        {needed && <p className="dk-quiet">{needed}</p>}
+        {also && (
+          <>
+            <p className="dk-quiet">Closing this card also settles</p>
+            {also.map((asked, index) => (
+              <blockquote key={index}>{asked}</blockquote>
+            ))}
+          </>
+        )}
+      </Panel>
+    ) : (
+      <Said title={`${first} wrote`} words={recovery?.request ?? data.said} />
+    );
   const stopped = recovery?.contactStopped ? (
     <p className="hs-alert">They asked us to stop. Do not contact them.</p>
   ) : null;
