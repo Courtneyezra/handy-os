@@ -116,7 +116,7 @@ export const ConversationThreadView = ThreadView.extend({
 });
 
 export type ConversationThreadView = z.infer<typeof ConversationThreadView>;
-export type ThreadMessage = ConversationThreadView['messages'][number];
+export type ConversationMessage = ConversationThreadView['messages'][number];
 
 /** Ben opened a call that has no summary. `queued` is false when one was already asked for this way. */
 export const SummariseCallResult = z.object({ queued: z.boolean() });

@@ -5,7 +5,7 @@ import {
   type BridgeStatus,
   type CallStatus,
   type ThreadCall,
-  type ThreadMessage,
+  type ConversationMessage,
   type ThreadWriter,
 } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
@@ -50,7 +50,7 @@ export async function threadMessages(
   scope: BusinessScope,
   conversationId: string,
   files: readonly (StoredCaseFile | null)[],
-): Promise<ThreadMessage[]> {
+): Promise<ConversationMessage[]> {
   const [conversation] = await scope.tx
     .select({ partyId: conversations.partyId })
     .from(conversations)

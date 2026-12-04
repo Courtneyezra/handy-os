@@ -1,5 +1,5 @@
 /** One entry of a conversation as the desk reads it: a message under its writer's name, or a call. */
-import type { ThreadCall, ThreadMessage, ThreadWriter } from '@handy-os/contracts';
+import type { ThreadCall, ConversationMessage, ThreadWriter } from '@handy-os/contracts';
 import { Message, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,7 +20,7 @@ export function ThreadEntry({
   meta,
 }: {
   conversationId: string;
-  message: ThreadMessage;
+  message: ConversationMessage;
   meta?: ReactNode;
 }) {
   if (message.call)
@@ -64,7 +64,7 @@ function CallEntry({
   meta,
 }: {
   conversationId: string;
-  message: ThreadMessage;
+  message: ConversationMessage;
   call: ThreadCall;
   meta?: ReactNode;
 }) {

@@ -4,7 +4,7 @@
  * Human on every message; a call's speakers, length and summary, with the full transcript behind a
  * button.
  */
-import type { ExceptionItem, ThreadMessage } from '@handy-os/contracts';
+import type { ExceptionItem, ConversationMessage } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -25,17 +25,17 @@ const complaint: ExceptionItem = {
 };
 const message = (
   id: string,
-  kind: ThreadMessage['writer']['kind'],
+  kind: ConversationMessage['writer']['kind'],
   name: string,
   body: string,
-): ThreadMessage => ({
+): ConversationMessage => ({
   id,
   at: minutesAgo(30),
   direction: kind === 'customer' ? 'inbound' : 'outbound',
   body,
   writer: { kind, name },
 });
-const call = (summary: string | null): ThreadMessage => ({
+const call = (summary: string | null): ConversationMessage => ({
   ...message('turn-call', 'customer', 'Priya', '[Ben]: When would suit you?\n[Customer]: This week.'),
   call: {
     state: 'ended',
@@ -49,7 +49,7 @@ const call = (summary: string | null): ThreadMessage => ({
   },
 });
 
-async function conversation(messages: ThreadMessage[]) {
+async function conversation(messages: ConversationMessage[]) {
   const thread = {
     conversationId,
     jobId: complaint.job!.jobId,
