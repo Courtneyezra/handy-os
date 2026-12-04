@@ -5,14 +5,9 @@
  * leftover report, his sign-off) goes back to him first, with what is missing listed, and reaches
  * Ben (`completion_validation_failed`) only if it still fails two working hours later
  * (`completionBackstop`; the founder's decision of 18 Nov 2026, ruling 248). A failure that is the customer's or Ben's (she
- * is not happy, or the job has a card open) is Ben's at once.
+ * is not happy, or the job has a card open that holds it, `holdingExceptions`) is Ben's at once.
  */
-import {
-  partyActor,
-  systemActor,
-  INFORMATIONAL_EXCEPTION_REASONS,
-  type CustomerCompletionRequest,
-} from '@handy-os/contracts';
+import { partyActor, systemActor, type CustomerCompletionRequest } from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -22,16 +17,16 @@ import {
   type Database,
 } from '@handy-os/db';
 import { handymanOf, holdForHandyman, isHandymanCompletionFailure } from '@handy-os/comms';
-import { raiseException, transitionJobStage } from '@handy-os/desk';
+import { holdingExceptions, raiseException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
 import { CONTACT_HOURS } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
-import { count, notInArray, and, eq, isNull } from 'drizzle-orm';
+import { count, and, eq } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentUploaded } from './storage';
 import type { DocumentStore } from '@handy-os/money';
 
-const { jobs, jobCompletions, documents, tasks, exceptions } = schema;
+const { jobs, jobCompletions, documents, tasks } = schema;
 
 export async function confirmCustomerCompletion(
   db: Database,
@@ -134,23 +129,11 @@ async function validateCustomerCompletion(
       signOff: { signature: false, verdict: verdict ?? null, reason },
       leftover: completion,
     });
-    const open = await scope.tx
-      .select({ id: exceptions.id })
-      .from(exceptions)
-      .where(
-        and(
-          eq(exceptions.businessId, scope.businessId),
-          eq(exceptions.jobId, job.id),
-          // An automatic pricing pullback is a business notice, not a hold on this job.
-          notInArray(exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
-          isNull(exceptions.resolvedAt),
-        ),
-      );
     const check = validateCompletion({
       handymanSigned: completion.completedBy.startsWith('party:'),
       customerSigned: true,
       customerHappy: verdict === 'happy',
-      openExceptions: open.length,
+      openExceptions: await holdingExceptions(scope, job.id),
       evidenceFailures: evidence.failures,
     });
     const status = check.passed ? 'passed' : 'failed';

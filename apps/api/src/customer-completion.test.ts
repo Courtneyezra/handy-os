@@ -16,8 +16,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseException, resolveException } from '@handy-os/desk';
-import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { raiseException, raiseMessageUnsent, resolveException } from '@handy-os/desk';
+import { addIdentifier, createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
 import {
   completeJob as presentBalance,
   createFakePaymentProvider,
@@ -31,7 +31,7 @@ import {
   completionBackstop,
   confirmCustomerCompletion,
 } from '@handy-os/orchestration';
-import { completionWords } from '@handy-os/comms';
+import { completionWords, deliveryUnknownDue, notifyHandyman, receiveMessage } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -477,6 +477,93 @@ it('keeps a business pricing pullback notice from holding customer completion', 
   const response = await f.publicPost('completion', { verdict: 'happy' });
   expect(response.status).toBe(200);
   expect(QuotePageView.parse(await response.json()).completion?.status).toBe('passed');
+});
+
+// The bug: a notice to the handyman that did not reach him failed the customer's sign-off of done work.
+it.each([
+  ['was refused', 'handyman_notice_no_address'],
+  ['failed', 'handyman_notice_not_on_whatsapp'],
+  ['has no known outcome', 'communication_delivery_unknown'],
+] as const)(
+  'passes a completion and asks for the balance when the notice to the handyman %s, and keeps its card for Ben',
+  async (outcome, reason) => {
+    const f = await fixture();
+    // Refused: he has no number to send it to.
+    if (outcome !== 'was refused') {
+      const phone = outcome === 'failed' ? '+447700900614' : '+447700900615';
+      await withBusiness(t.db, f.business, (scope) =>
+        addIdentifier(scope, {
+          partyId: f.handyman,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'staff',
+          by: TEST,
+        }),
+      );
+      await receiveMessage(
+        t.db,
+        f.business,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${f.business.businessPhone}`,
+          body: 'Ready for job updates.',
+          providerMessageId: `SMcompletion-${f.jobId}`,
+        },
+        { now: () => NOW },
+      );
+      if (outcome === 'failed') f.providers.messaging.failNext('whatsapp', phone, 63005);
+      else
+        f.providers.messaging.sendWhatsApp = async () => {
+          throw new Error('the provider did not answer');
+        };
+    }
+    const result = await notifyHandyman(
+      t.db,
+      f.business,
+      {
+        jobId: f.jobId,
+        contractorPartyId: f.handyman,
+        kind: 'booked',
+        idempotencyKey: `handyman.booked:${f.jobId}`,
+      },
+      f.notices,
+    );
+    if (result.outcome === 'unknown')
+      await withBusiness(t.db, f.business, (scope) =>
+        deliveryUnknownDue(scope, result.turnId, systemActor('outbound_gate'), NOW),
+      );
+    const bensCards = async () => {
+      const response = await f.get(API_ROUTES.deskExceptions.path, 'operator');
+      return API_ROUTES.deskExceptions.response
+        .parse(await response.json())
+        .items.filter((item) => item.job?.jobId === f.jobId)
+        .map((item) => 'reason' in item && item.reason);
+    };
+    expect(await bensCards()).toEqual([reason]);
+    await f.command('jobComplete', { nothingToReport: true });
+    const response = await f.publicPost('completion', { verdict: 'happy' });
+    expect(response.status).toBe(200);
+    const page = QuotePageView.parse(await response.json());
+    expect(page.completion?.status).toBe('passed');
+    expect(page.booking?.balancePayUrl).toBeTruthy();
+    expect(await bensCards()).toEqual([reason]);
+  },
+);
+
+it('holds a completion while a message to the customer is unsent', async () => {
+  const f = await fixture();
+  await withBusiness(t.db, f.business, (scope) =>
+    raiseMessageUnsent(scope, {
+      jobId: f.jobId,
+      key: `customer_message:${f.jobId}`,
+      refusal: 'delivery_failed',
+      by: systemActor('outbound_gate'),
+    }),
+  );
+  await f.command('jobComplete', { nothingToReport: true });
+  const response = await f.publicPost('completion', { verdict: 'happy' });
+  expect(response.status).toBe(200);
+  expect(QuotePageView.parse(await response.json()).completion?.status).toBe('failed');
 });
 
 it('returns a completion that fails only on his evidence to the handyman first, and cards Ben only at the backstop', async () => {

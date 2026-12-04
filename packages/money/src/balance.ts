@@ -21,11 +21,10 @@
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
 import { knownName } from '@handy-os/contracts';
-import { serviceAddressOf, transitionJobStage } from '@handy-os/desk';
+import { holdingExceptions, serviceAddressOf, transitionJobStage } from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
-  INFORMATIONAL_EXCEPTION_REASONS,
   invoicePdfPath,
   systemActor,
   type Actor,
@@ -45,7 +44,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
-import { notInArray, and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
@@ -439,19 +438,7 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
     );
   if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
     throw new MoneyRuleError('both completion sign-offs and validation are required before invoicing');
-  const [openException] = await scope.tx
-    .select({ id: schema.exceptions.id })
-    .from(schema.exceptions)
-    .where(
-      and(
-        eq(schema.exceptions.businessId, scope.businessId),
-        eq(schema.exceptions.jobId, job.id),
-        notInArray(schema.exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
-        isNull(schema.exceptions.resolvedAt),
-      ),
-    )
-    .limit(1);
-  if (openException) throw new MoneyRuleError('completion has open exceptions');
+  if (await holdingExceptions(scope, job.id)) throw new MoneyRuleError('completion has open exceptions');
 
   const [invoice] = await scope.tx
     .select()
