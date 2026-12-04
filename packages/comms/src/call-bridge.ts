@@ -197,6 +197,14 @@ const FINISHED_STAGES = ['done', 'closed', 'cancelled', 'not_serviceable'] as co
 const OPEN_STALE_MS = 60 * 60 * 1000;
 /** A connected bridge with no callback for this long is closed the same way. */
 const CONNECTED_STALE_MS = 4 * 60 * 60 * 1000;
+/**
+ * Whether a call is ringing or being spoken on now. A bridge left open past its stale limit lost its
+ * last callback and is not a call any more, though nothing has closed its row yet.
+ */
+export const callUnderWay = (bridge: { status: BridgeStatus; updatedAt: Date }, now: Date): boolean =>
+  OPEN.includes(bridge.status) &&
+  now.getTime() - bridge.updatedAt.getTime() <
+    (bridge.status === 'connected' ? CONNECTED_STALE_MS : OPEN_STALE_MS);
 /** The name a withheld caller's own party is given: there is nothing else to call them. */
 export const WITHHELD_CALLER_NAME = 'Withheld number';
 /** Ben missed a booked callback: he is rung once more after this long (ruling 250). A call-now is not retried. */

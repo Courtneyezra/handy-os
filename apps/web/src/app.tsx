@@ -462,7 +462,7 @@ function ScreenRoutes({
       <Route path="/desk/team">
         <Redirect to="/desk" replace />
       </Route>
-      <Route path="/desk">
+      <Route path={/^\/desk(\/pipeline)?$/}>
         <Gate me={me} route="deskHome">
           <DeskOverview />
         </Gate>
