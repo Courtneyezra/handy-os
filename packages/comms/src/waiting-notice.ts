@@ -278,14 +278,14 @@ export async function sendWaitingNotice(
   return deliver(db, context, input, prepared, deps);
 }
 
-/** Who a step's notice goes to and what it says, or why it cannot go. */
-async function addressed(
+/** The party a step's notice goes to, given its number if they do not hold it yet. Null, nobody. */
+export async function staffParty(
   scope: BusinessScope,
   step: WaitingNoticeStep,
-  wait: WaitingNoticeSettings,
-): Promise<Prepared> {
-  const recipient = await recipientOf(scope, step, wait);
-  if (!recipient) return { skip: 'no_recipient' };
+  wait?: WaitingNoticeSettings,
+): Promise<string | null> {
+  const recipient = await recipientOf(scope, step, wait ?? (await readWaitingNoticeSettings(scope)));
+  if (!recipient) return null;
   const { partyId, phone } = recipient;
   if (!recipient.holdsNumber)
     await addIdentifier(scope, {
@@ -294,6 +294,17 @@ async function addressed(
       source: 'staff_notice',
       by: STAFF_NOTICE,
     });
+  return partyId;
+}
+
+/** Who a step's notice goes to and what it says, or why it cannot go. */
+async function addressed(
+  scope: BusinessScope,
+  step: WaitingNoticeStep,
+  wait: WaitingNoticeSettings,
+): Promise<Prepared> {
+  const partyId = await staffParty(scope, step, wait);
+  if (!partyId) return { skip: 'no_recipient' };
   const [party] = await scope.tx
     .select({ name: parties.displayName })
     .from(parties)

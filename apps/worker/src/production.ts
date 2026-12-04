@@ -10,6 +10,7 @@
 import {
   communicationThreshold,
   createMediaDescriber,
+  gatewayCredits,
   MODEL_SETTINGS,
   modelLayer,
   prewarmModelCache,
@@ -19,6 +20,7 @@ import {
   voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
+  alarmLowCredit,
   createResendProvider,
   createTwilioProvider,
   createTwilioRecordingProvider,
@@ -77,6 +79,7 @@ import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waitin
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
+const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -360,6 +363,14 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
+  // Ruling 198's credit alarm. This covers the API's model calls too: it spends from the same key.
+  const creditWatch = startDeskLoop(
+    () =>
+      gatewayCredits({ apiKey: config.openRouterApiKey })
+        .then(({ remaining }) => alarmLowCredit(handle.db, context, remaining, { providers }))
+        .catch((error: unknown) => reportFailure({ about: 'credit alarm' }, error)),
+    CREDIT_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
@@ -368,6 +379,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
         worker.stop(),
@@ -377,6 +389,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,
+        creditWatchStopped,
         lostRetriesStopped,
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
