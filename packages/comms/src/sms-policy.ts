@@ -355,11 +355,22 @@ function callReminderSms(body: string, sender?: SenderKey): boolean {
   );
 }
 
+/**
+ * The quote link's approved text: the system's, or the operator's own where he sends the quote in a
+ * conversation he holds. His is told by the quote version it carries; no other words of a person's
+ * go by it. The gate asks the same reason to text of both.
+ */
+export function quoteLinkSms(body: string, sender?: string, quoteVersionId?: string): boolean {
+  const own = sender === 'desk.human_reply' && !!quoteVersionId;
+  return (sender === 'system.quote' || own) && APPROVED_SMS_TEMPLATES.quote_ready.matches(body);
+}
+
 export async function approvedSms(
   scope: BusinessScope,
   body: string,
   sender?: SenderKey,
   conversationId?: string,
+  quoteVersionId?: string,
 ): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
@@ -367,6 +378,7 @@ export async function approvedSms(
     (await emergencySms(scope, body, sender)) ||
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     callReminderSms(body, sender) ||
+    quoteLinkSms(body, sender, quoteVersionId) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) => template.sender === sender && template.matches(body),
     )

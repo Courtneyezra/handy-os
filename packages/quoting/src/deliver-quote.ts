@@ -716,6 +716,7 @@ async function tryQuoteLink(
   const { reach, landlord, bens } = prepared;
   const landlordWords = landlord && landlordQuoteWords({ firstName, job: prepared.job, ...landlord, link });
   // Sent as Ben's own, it says what his card showed him: no start day, no call line, nothing composed.
+  // A text is the approved quote-ready words whoever sends it: the gate texts no others.
   const bensWords = bens ? quoteReadyWords({ ...facts, start: undefined, callLine: null }) : null;
   const fallback = landlordWords ?? bensWords ?? quoteFallbackWords(facts);
   const composed =
@@ -727,11 +728,7 @@ async function tryQuoteLink(
   const emailBody = unmarked(landlordWords ?? bensWords ?? quoteReadyWords(facts));
   // A landlord may let several homes, so the fixed words name this one where they name the job.
   const about = landlord ? landlordTextJob(landlord.home) : prepared.job;
-  const textBody = landlord
-    ? quoteTextWords({ ...facts, job: about, instant: true })
-    : bensWords
-      ? unmarked(bensWords)
-      : quoteTextWords(facts);
+  const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
   // Outside the window: a landlord's own template where it is configured; otherwise, with an instant
   // price or for a landlord, the quote-ready template, once approved and configured.
   const closedWindowTemplate = bens

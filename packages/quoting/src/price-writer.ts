@@ -3059,17 +3059,7 @@ async function manualVersion(
 
   const written = (await loadQuoteVersion(scope, versionId))!;
   const underFloor = (written.pricing as { marginCheckPassed?: boolean }).marginCheckPassed === false;
-  let held: ManualQuotePreview['held'] = null;
-  try {
-    await assertQuoteScopeCurrent(scope, written);
-  } catch (error) {
-    if (!(error instanceof StaleQuoteScopeError)) throw error;
-    held = (await quoteHeldForPerson(scope, job.id))
-      ? 'change_held'
-      : (await whichJobHolds(scope)).some((hold) => hold.jobId === job.id)
-        ? 'which_job'
-        : 'message_waiting';
-  }
+  let held: ManualQuotePreview['held'] = await quoteInputHold(scope, written);
   if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
   const blocked = held !== null;
   if (!held && !underFloor) {
@@ -6475,6 +6465,23 @@ export class StaleQuoteScopeError extends Error {
     super(`quote version ${versionId} no longer describes the current scope: review the changed work`);
     this.name = 'StaleQuoteScopeError';
   }
+}
+
+/** Why something the customer sent stops a version going, in the terms Ben can act on; null where nothing does. */
+export async function quoteInputHold(
+  scope: BusinessScope,
+  version: { id: string; jobId: string; scopeVersion: number },
+): Promise<'change_held' | 'which_job' | 'message_waiting' | null> {
+  try {
+    await assertQuoteScopeCurrent(scope, version);
+    return null;
+  } catch (error) {
+    if (!(error instanceof StaleQuoteScopeError)) throw error;
+  }
+  if (await quoteHeldForPerson(scope, version.jobId)) return 'change_held';
+  return (await whichJobHolds(scope)).some((hold) => hold.jobId === version.jobId)
+    ? 'which_job'
+    : 'message_waiting';
 }
 
 /** A sourced amendment invalidates the priced scope, while preserving its words and price history. */

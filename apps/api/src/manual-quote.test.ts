@@ -34,7 +34,7 @@ import {
   linkLogin,
   recordOptOut,
 } from '@handy-os/identity';
-import { ensureConversation } from '@handy-os/comms';
+import { deliveryReported, ensureConversation, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { takeThread } from '@handy-os/desk';
 import { loadV1Journeys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
@@ -501,6 +501,109 @@ it("carries Ben's held-conversation quote on the queue's retry, outside the What
   expect(await quoteTurns(jobId)).toEqual([
     { approver: partyActor(seeded.first.parties.operator), template_id: expect.any(String) },
   ]);
+});
+
+/** A message from the customer's own number to the business's. */
+const writes = async (phone: string, channel: 'sms' | 'whatsapp', at: Date) => {
+  const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
+  const arrived = await receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel,
+      from: `${prefix}${phone}`,
+      to: `${prefix}${seeded.first.businessPhone}`,
+      body: 'Hello, any news on the shelves?',
+      providerMessageId: `SM${randomUUID()}`,
+    },
+    { now: () => at },
+  );
+  expect(arrived.outcome).toBe('recorded');
+};
+
+// Intent: the approved plan's "Send does it, by text or email where WhatsApp cannot", held threads too.
+it('texts the approved quote-ready words as Ben’s own message to a customer who texts, in a thread he holds', async () => {
+  await vettedHandyman();
+  const phone = '+447700900180';
+  const { partyId, jobId } = await customerAt('phone_e164', phone);
+  await writes(phone, 'sms', new Date(NOW.getTime() - 3_600_000));
+  await takeOver(partyId);
+  const { providers, send } = await checkedSend(jobId);
+  const result = await send();
+  expect(result.delivery).toBe('sent');
+  expect(providers.messaging.sent.map((wire) => [wire.channel, wire.body])).toEqual([
+    ['sms', expect.stringContaining(result.link!)],
+  ]);
+  expect(await quoteTurns(jobId)).toEqual([
+    { approver: partyActor(seeded.first.parties.operator), template_id: null },
+  ]);
+});
+
+// Intent: as above, where WhatsApp turns the number away only as the message goes.
+it('texts Ben’s held-thread quote where WhatsApp turns the number away', async () => {
+  await vettedHandyman();
+  const phone = '+447700900181';
+  const { partyId, jobId } = await customerAt('phone_e164', phone);
+  await writes(phone, 'sms', new Date(NOW.getTime() - 4 * 86_400_000));
+  await writes(phone, 'whatsapp', new Date(NOW.getTime() - 3 * 86_400_000));
+  await takeOver(partyId);
+  const { providers, send } = await checkedSend(jobId);
+  providers.messaging.failNext('whatsapp', phone, 63003);
+  providers.messaging.lineTypes.set(phone, 'mobile');
+  expect((await send()).delivery).toBe('sent');
+  expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['sms']);
+  // The one turn is the WhatsApp template's, carried by text once WhatsApp refused the number.
+  expect(await quoteTurns(jobId)).toEqual([
+    { approver: partyActor(seeded.first.parties.operator), template_id: expect.any(String) },
+  ]);
+});
+
+// Intent: as above, where WhatsApp reports after taking the message that the number is not on it.
+it('texts Ben’s held-thread quote where WhatsApp reports later that it could not deliver it', async () => {
+  await vettedHandyman();
+  const phone = '+447700900183';
+  const { partyId, jobId } = await customerAt('phone_e164', phone);
+  await writes(phone, 'sms', new Date(NOW.getTime() - 4 * 86_400_000));
+  await writes(phone, 'whatsapp', new Date(NOW.getTime() - 3 * 86_400_000));
+  await takeOver(partyId);
+  const { providers, send } = await checkedSend(jobId);
+  expect((await send()).delivery).toBe('sent');
+  const [taken] = providers.messaging.sent;
+  expect(taken!.channel).toBe('whatsapp');
+  expect(
+    await deliveryReported(
+      t.db,
+      seeded.first,
+      { deliveryId: taken!.id, status: 'failed', code: 63003 },
+      { providers, now: () => NOW },
+    ),
+  ).toMatchObject({ outcome: 'fell_back' });
+  expect(providers.messaging.sent.map((wire) => wire.channel)).toEqual(['whatsapp', 'sms']);
+});
+
+// Intent: the approved plan's "If it cannot be delivered, the card says why and keeps Send".
+it('names a message of the customer’s that stops a later press, and claims no retry', async () => {
+  await vettedHandyman();
+  const phone = '+447700900182';
+  const { partyId, identifierId, jobId } = await customerAt('phone_e164', phone);
+  const by = partyActor(seeded.first.parties.operator);
+  // Her thread is the job's, as the desk leaves it once her enquiry is on a job.
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const { conversationId } = await ensureConversation(scope, partyId, by);
+    await scope.tx
+      .update(schema.conversations)
+      .set({ jobId })
+      .where(eq(schema.conversations.id, conversationId));
+  });
+  const stop = await withBusiness(t.db, seeded.first, (scope) =>
+    recordOptOut(scope, { identifierId, partyId, scope: 'all', by }),
+  );
+  const { providers, send } = await checkedSend(jobId);
+  expect(await send()).toMatchObject({ delivery: 'undeliverable' });
+  await withBusiness(t.db, seeded.first, (scope) => liftOptOut(scope, { consentId: stop.consentId, by }));
+  await writes(phone, 'whatsapp', NOW);
+  expect(await send()).toMatchObject({ held: 'message_waiting', delivery: null, link: null });
+  expect(providers.messaging.sent).toEqual([]);
 });
 
 it('says why a quote was refused, and sends it on a later press once that has gone', async () => {

@@ -22,9 +22,9 @@ import {
   type DeliverQuoteInput,
   type QuoteLinkOutcome,
 } from './deliver-quote';
-import { priceManualQuote, startManualQuote, type ManualQuoteInput } from './price-writer';
+import { priceManualQuote, quoteInputHold, startManualQuote, type ManualQuoteInput } from './price-writer';
 import { createQuoteLink } from './quote-links';
-import { loadQuoteForJob } from './quotes';
+import { loadQuoteForJob, loadQuoteVersion } from './quotes';
 
 const { jobs, objectives, parties } = schema;
 
@@ -66,7 +66,8 @@ export async function previewManualQuote(
 const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']>> = {
   sent: 'sent',
   retry: 'retrying',
-  not_sendable: 'retrying',
+  // No retry follows: a press queues none for it, and the first send's queued copy ends on it.
+  not_sendable: 'undeliverable',
   refused: 'undeliverable',
   exhausted: 'undeliverable',
 };
@@ -89,6 +90,7 @@ export async function sendManualQuote(
     ...input,
     ...(input.delivery ? { linkDelayMs: QUOTE_LINK_RETRY_DELAY_MS } : {}),
   });
+  let held = made.held;
   let delivery: ManualQuoteSent['delivery'] = null;
   let refusal: ManualQuoteSent['refusal'];
   if (!made.held && input.delivery) {
@@ -102,10 +104,16 @@ export async function sendManualQuote(
     const went = made.created
       ? await deliverQuoteNow(db, context, message)
       : await sendQuoteLinkAgain(db, context, message);
-    delivery = DELIVERY[went.outcome];
+    // A message of the customer's that arrived since the price was made stops it until it is dealt with.
+    if (went.outcome === 'not_sendable')
+      held = await withBusiness(db, context, async (scope) => {
+        const version = await loadQuoteVersion(scope, made.versionId);
+        return version?.status === 'approved' ? quoteInputHold(scope, version) : null;
+      });
+    delivery = held ? null : DELIVERY[went.outcome];
     if (delivery === 'undeliverable') refusal = went.refusal ?? undefined;
   }
-  const link = made.held
+  const link = held
     ? null
     : await withBusiness(db, context, async (scope) => {
         const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
@@ -116,7 +124,7 @@ export async function sendManualQuote(
   return {
     versionId: made.versionId,
     created: made.created,
-    held: made.held,
+    held,
     delivery,
     ...(refusal ? { refusal } : {}),
     link,

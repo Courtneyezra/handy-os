@@ -437,6 +437,29 @@ describe('checking a quote', () => {
     expect(screen.getByText(/No handyman fits this job yet, so the quote waits/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
   });
+
+  // Intent: the approved plan's "If it cannot be delivered, the card says why and keeps Send".
+  it('says a new message stops a saved quote going, and keeps Send', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(
+        answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: false, held: 'message_waiting', delivery: null, link: null },
+          params,
+        ),
+      ),
+    });
+    await checkIt();
+    const send = await screen.findByRole('button', { name: 'Send to Taylor' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
+    expect(screen.getByText(/still reading a new message from Taylor/)).toBeInTheDocument();
+    expect(screen.queryByText(/tried again by itself|No handyman fits/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Taylor' }));
+    await waitFor(() => expect(bodies(view.calls, '/send')).toHaveLength(2));
+  });
 });
 
 describe('a job’s card', () => {

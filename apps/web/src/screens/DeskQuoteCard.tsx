@@ -381,6 +381,8 @@ function Editor({
   if (sent) {
     const { result, preview: shown } = sent;
     const unsent = result.delivery === 'sent' ? null : result.delivery;
+    const waiting = result.held && result.held !== 'nobody_to_offer' ? result.held : null;
+    const canPress = !!(unsent || waiting);
     card = (
       <QuoteFrame
         about={about}
@@ -405,10 +407,10 @@ function Editor({
             <button type="button" className="hb-btn" onClick={onAgain}>
               Change quote
             </button>
-            <button type="button" className={unsent ? 'hb-btn' : 'hb-btn hq-go'} onClick={onDone}>
+            <button type="button" className={canPress ? 'hb-btn' : 'hb-btn hq-go'} onClick={onDone}>
               Done
             </button>
-            {unsent && (
+            {canPress && (
               <button
                 type="button"
                 className="hb-btn hq-go"
@@ -430,7 +432,12 @@ function Editor({
                 ? 'Not delivered'
                 : `Sent to ${name}`}
         </p>
-        {result.held && <p className="hq-notice">{NOBODY}</p>}
+        {result.held === 'nobody_to_offer' && <p className="hq-notice">{NOBODY}</p>}
+        {waiting && (
+          <p className="hq-notice" role="alert">
+            {BLOCKED[waiting](name)}
+          </p>
+        )}
         {unsent && (
           <p className="hq-notice" role="alert">
             {unsent === 'undeliverable' ? refusedWords(name, result.refusal) : NOT_GONE.retrying(name)}
