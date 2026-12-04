@@ -671,8 +671,7 @@ describe('from booked to done', () => {
   // The accepted plan keeps only extra work that fits with today's visit. The materials trip rule
   // stops a job at its half day, which must not make more work count as no time at all.
   it('holds extra work to the day even where the trip rule adds no time to the job', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     // 150 minutes on site, the trip and an hour given beyond the quote. A short job has the afternoon.
     const bookingId = await book(jobId, '2027-10-04', 'am', 240);
     await book(await newJob(), '2027-10-04', 'pm', 15);
@@ -692,8 +691,7 @@ describe('from booked to done', () => {
   });
 
   it('refuses a later visit that was taken before the customer answered, and shows the next one', async () => {
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-02-01', 'am', 200);
     await book(await newJob(), '2027-02-01', 'pm', 240);
     await arrive(jobId);
@@ -728,8 +726,7 @@ describe('from booked to done', () => {
   // The accepted plan: extra work that fits stays with today's visit, after midday too.
   it('keeps extra work found after midday with today’s visit while the afternoon is free', async () => {
     await confirmMonday('2027-07-05');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2027-07-05', 'am', 60);
     await arrive(jobId);
     await extra(jobId, { title: 'Hang the side gate', category: 'general_fixing', minutes: 90 });
@@ -754,8 +751,7 @@ describe('from booked to done', () => {
 
   it('offers a later day after midday when somebody else has the afternoon', async () => {
     await confirmMonday('2027-07-19');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     await book(jobId, '2027-07-19', 'am', 60);
     await book(await newJob(), '2027-07-19', 'pm', 60);
     await arrive(jobId);
@@ -770,8 +766,7 @@ describe('from booked to done', () => {
   // The page's answer and the accept must be one answer, where his hours have changed since booking.
   it('accepts what it showed when the afternoon’s opening moved after the visit was booked', async () => {
     await confirmMonday('2027-08-02');
-    const { jobId, versionId } = await quotedJob();
-    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    const { jobId } = await quotedJob();
     const bookingId = await book(jobId, '2027-08-02', 'pm', 120);
     // Booked to start at 2pm; the day's new hours would open his afternoon at 1pm.
     await withBusiness(t.db, seeded.first, (scope) =>
