@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IMAGE_VARIANT_NAMES, type ImageVariantName } from './image-variants';
+import { COPY_NAMES, type CopyName } from './image-variants';
 import {
   AGENT_TOOLS,
   AUTONOMY_CHANGE_CAUSES,
@@ -380,6 +380,21 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(PROGRESS_STEPS) }),
   },
   /**
+   * He said he is running late. `round` counts his reports that day: a customer is told once for
+   * each, and a later report replaces what an earlier one has not yet sent. `later` is how many
+   * visits after this one that day it reaches.
+   */
+  'job.running_late': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({
+      day: z.iso.date(),
+      minutes: z.number().int().min(1),
+      round: z.number().int().min(1),
+      later: z.number().int().min(0),
+    }),
+  },
+  /**
    * Completion has passed. New completions require independent customer sign-off and validation;
    * older records may contain a customer verdict reported by the handyman. No personal words.
    */
@@ -588,14 +603,14 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ durability: z.literal('stored') }),
   },
   /**
-   * Web-sized copies of a photo were made and stored beside it (`documents.image_variants`): the
-   * names made. The original is kept as it was.
+   * Web-sized copies of an uploaded file were made and stored beside it
+   * (`documents.image_variants`): the names the row holds. The original is kept as it was.
    */
   'document.variants_made': {
     subject: 'documents',
     version: 1,
     payload: z.strictObject({
-      variants: z.array(z.enum(IMAGE_VARIANT_NAMES as [ImageVariantName, ...ImageVariantName[]])).min(1),
+      variants: z.array(z.enum(COPY_NAMES as [CopyName, ...CopyName[]])).min(1),
     }),
   },
   'conversation.opened': { subject: 'conversations', version: 1, payload: z.strictObject({ partyId: id }) },
@@ -1948,7 +1963,18 @@ export const EVENT_REGISTRY = {
   'extra.work_accepted': {
     subject: 'extra_work',
     version: 1,
-    payload: z.strictObject({ quoteVersionId: id, taskId: id }),
+    payload: z.strictObject({
+      quoteVersionId: id,
+      taskId: id,
+      /** Set when only the extra work was given a later visit. */
+      visit: z.strictObject({ day, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }).optional(),
+    }),
+  },
+  /** A later extra-work visit took more work, or less, on the days it has. */
+  'extra.visit_resized': {
+    subject: 'extra_work',
+    version: 1,
+    payload: z.strictObject({ jobId: id, slot: z.enum(DIARY_SLOTS), minutes: z.number().int().min(1) }),
   },
   'extra.work_declined': {
     subject: 'extra_work',

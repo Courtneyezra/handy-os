@@ -9,8 +9,7 @@
  * business set, the guarantee is the 12-month put-right, said in the same words wherever it
  * appears, and the rating and reviews are the business's own Google ones, never his. A handyman
  * carries no rating, no job count and no check that is not on record for him. The work gallery is
- * the business's examples, labelled as examples (or as its own work, where it marked them so) and
- * never tied to him. Each of reviews, videos and gallery is hidden while the business has set none.
+ * the business's pictures, with their captions and no label, never tied to him. Each of reviews, videos and gallery is hidden while the business has set none.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { motion } from 'framer-motion';
@@ -27,8 +26,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import handyMark from '../assets/handy-mark-large.webp';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { tradeWords } from '../screens/handymanWords';
+import { AxaMark, isAxa } from './AxaMark';
 import { isReel } from './Reels';
 import { WistiaVideo } from './WistiaVideo';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
@@ -114,23 +115,6 @@ const HEADER = 'sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border
 const HEADER_ROW = 'max-w-2xl md:max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3';
 
 /**
- * The header while the quote loads: grey shapes the size of the face and name, since whose header it
- * is comes with the quote. Its height is `StickyHeader`'s, so nothing jumps when that arrives.
- */
-export function HeaderPlaceholder() {
-  return (
-    <header className={HEADER} aria-hidden="true">
-      <div className={HEADER_ROW}>
-        <div className="flex items-center gap-2.5">
-          <span className="ex-bone w-9 h-9" style={{ borderRadius: '50%' }} />
-          <span className="ex-bone w-[120px] h-3" />
-        </div>
-      </div>
-    </header>
-  );
-}
-
-/**
  * The old sticky contact header: a face, a name and the WhatsApp action, pinned to the top of every
  * screen. Once a handyman holds the job it wears his skin (ruling 45): his photo and first name, as
  * the business's handyman. Before that the face and name are the business's. The message always
@@ -139,12 +123,15 @@ export function HeaderPlaceholder() {
 export function StickyHeader({
   business,
   skin = null,
-  outline = false,
+  express = false,
 }: {
   business?: QuotePageView['business'];
   skin?: QuotePageView['skin'];
-  /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
-  outline?: boolean;
+  /**
+   * The Express page's header: with no handyman it wears the Handy mark, and "Message us" is drawn
+   * in outline, since the one filled button there is Book.
+   */
+  express?: boolean;
 }) {
   const businessName = business?.name ?? 'Your quote';
   const name = skin?.name ?? businessName;
@@ -153,7 +140,11 @@ export function StickyHeader({
       <div className={HEADER_ROW}>
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="relative shrink-0">
-            <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            {express && !skin ? (
+              <img src={handyMark} alt="" className="w-9 h-9 rounded-full border-2 border-[#7DB00E]" />
+            ) : (
+              <Face name={name} photoUrl={skin?.photoUrl ?? null} className="w-9 h-9 text-sm" />
+            )}
             <span
               className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#7DB00E] ring-2 ring-[#0f172a]"
               aria-hidden="true"
@@ -182,7 +173,7 @@ export function StickyHeader({
               rel="noopener noreferrer"
               aria-label="Message us"
               className={
-                outline
+                express
                   ? 'w-9 h-9 rounded-full border-[1.5px] border-[#7DB00E]/70 text-[#a3d04a] flex items-center justify-center transition-colors hover:bg-white/5'
                   : 'w-9 h-9 rounded-full bg-[#7DB00E] text-white flex items-center justify-center shadow-sm transition-colors hover:bg-[#6a9a0c]'
               }
@@ -319,7 +310,7 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
   );
 }
 
-type Accountability = { icon: LucideIcon; title: string; sub: string };
+type Accountability = { icon: LucideIcon; mark?: ReactNode; title: string; sub: string };
 
 /**
  * "A cheap handyman is a gamble.": the old price-objection section, straight after the price. Each
@@ -334,7 +325,16 @@ export function WhyNotCheaper({ view }: { view: QuotePageView }) {
       title: 'We come back free',
       sub: 'Not right? Tell us within 12 months and we put it right at no charge.',
     },
-    ...(cover ? [{ icon: ShieldCheck, title: 'You’re covered', sub: `${cover}.` }] : []),
+    ...(cover
+      ? [
+          {
+            icon: ShieldCheck,
+            ...(isAxa(view.trust) ? { mark: <AxaMark className="h-[34px] w-[34px]" /> } : {}),
+            title: 'You’re covered',
+            sub: `${cover}.`,
+          },
+        ]
+      : []),
     {
       icon: Wallet,
       title: 'You pay the rest when it’s done',
@@ -362,9 +362,13 @@ export function WhyNotCheaper({ view }: { view: QuotePageView }) {
                 key={item.title}
                 className="rounded-2xl border-2 border-[#7DB00E]/60 bg-white p-5 text-center shadow-lg shadow-[#7DB00E]/10"
               >
-                <div className="w-12 h-12 rounded-full bg-[#7DB00E]/10 text-[#5a8a00] flex items-center justify-center mx-auto mb-3">
-                  <Icon className="w-6 h-6" strokeWidth={2.4} aria-hidden="true" />
-                </div>
+                {item.mark ? (
+                  <div className="h-12 flex items-center justify-center mb-3">{item.mark}</div>
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-[#7DB00E]/10 text-[#5a8a00] flex items-center justify-center mx-auto mb-3">
+                    <Icon className="w-6 h-6" strokeWidth={2.4} aria-hidden="true" />
+                  </div>
+                )}
                 <div className="font-bold text-slate-900 text-[16px]">{item.title}</div>
                 <div className="text-slate-600 text-[13.5px] mt-1.5 leading-snug">{item.sub}</div>
               </div>
@@ -512,14 +516,19 @@ export function Guarantee({
   businessName,
   trust,
   imageUrl,
+  express = false,
 }: {
   businessName: string;
   trust?: QuotePageView['trust'];
   /** The handyman's guarantee scene, when the business has set one. */
   imageUrl?: string | undefined;
+  /** The Express page's band: the guarantee in one sentence, and its cards centred. */
+  express?: boolean;
 }) {
   const cover = coverWords(trust);
   const policy = trust?.insurance;
+  // Centred, the icon sits above: beside a title that wraps it would be left at the card's edge.
+  const title = `flex items-center gap-2 font-bold text-white ${express ? 'flex-col text-balance' : ''}`;
   return (
     <SectionWrapper
       className="bg-[#1D2D3D] text-white relative py-16 lg:py-24"
@@ -556,7 +565,7 @@ export function Guarantee({
             .
           </span>
         </h2>
-        <div className="grid gap-3 text-left max-w-xl mx-auto">
+        <div className={`grid gap-3 max-w-xl mx-auto ${express ? 'text-center' : 'text-left'}`}>
           {imageUrl && (
             <img
               src={imageUrl}
@@ -566,14 +575,22 @@ export function Guarantee({
             />
           )}
           <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
-            <p className="flex items-center gap-2 font-bold text-white">
+            <p className={title}>
               <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
               {GUARANTEE_WORDS}
             </p>
-            <p className="mt-1.5 text-slate-300 text-[15px] leading-relaxed">
-              If the work is not right, tell {businessName} within 12 months of the job. We review it and put
-              it right at no charge, and any fix or return visit is recorded against your job. Your legal
-              rights still apply.
+            <p
+              className={`mt-1.5 text-slate-300 text-[15px] leading-relaxed ${express ? 'text-balance' : ''}`}
+            >
+              {express ? (
+                'Tell us within 12 months and we put it right at no charge.'
+              ) : (
+                <>
+                  If the work is not right, tell {businessName} within 12 months of the job. We review it and
+                  put it right at no charge, and any fix or return visit is recorded against your job. Your
+                  legal rights still apply.
+                </>
+              )}
             </p>
           </div>
           {cover && (
@@ -581,7 +598,7 @@ export function Guarantee({
               className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5"
               aria-label="Insurance details"
             >
-              <p className="flex items-center gap-2 font-bold text-white">
+              <p className={title}>
                 <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
                 {cover}
               </p>
@@ -735,28 +752,17 @@ export function SocialProof({ view }: { view: QuotePageView }) {
   );
 }
 
-/** What the gallery says of its items: examples, the business's own work, or some of each. */
-function galleryNote(items: NonNullable<QuotePageView['workGallery']>): string | null {
-  const real = items.filter((item) => item.real).length;
-  if (!items.length) return null;
-  if (real === 0)
-    return 'Example images of the work we take on. They are illustrations, not photos of your handyman’s jobs.';
-  if (real === items.length) return 'Photos and films from jobs we have done.';
-  return 'Items marked “Our work” are from jobs we have done. Items marked “Example” are illustrations of the work we take on.';
-}
-
 /**
  * "The kind of work we do": the business's curated photos and short videos, and its videos after
- * the first. An item is an illustration, labelled "Example", unless the business marked it as its
- * own work, labelled "Our work". Neither is tied to the handyman on this quote. A video of its own
- * work is a reel (`Reels`), not a tile here. Hidden while the business has added none.
+ * the first. A tile carries its caption and no label. Neither is tied to the handyman on this quote.
+ * A video of its own work is a reel (`Reels`), not a tile here. Hidden while the business has added
+ * none.
  */
 export function WorkGallery({ view }: { view: QuotePageView }) {
   // The business's own clips are its reels, shown in their own row above: never again as tiles.
   const items = (view.workGallery ?? []).filter((item) => !isReel(item));
   const videos = view.videos?.slice(1) ?? [];
   if (!items.length && !videos.length) return null;
-  const note = galleryNote(items);
   return (
     <SectionWrapper className="bg-slate-50 py-14 lg:py-20" aria-labelledby="gallery-heading">
       <div className="max-w-2xl md:max-w-5xl w-full">
@@ -766,6 +772,7 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
         >
           The kind of work we do
         </h2>
+        <p className="mt-3 text-[14px] text-slate-500">Repairs, fitting and finishing, inside and out.</p>
         {videos.length > 0 && (
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             {videos.map((video) => (
@@ -775,46 +782,39 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
             ))}
           </div>
         )}
-        {note && <p className="mt-3 text-[14px] text-slate-500 max-w-md mx-auto">{note}</p>}
         {items.length > 0 && (
           <ul className="mt-6 grid grid-cols-2 md:grid-cols-3 gap-3 text-left">
-            {items.map((item) => {
-              const label = item.real ? 'Our work' : 'Example';
-              return (
-                <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
-                  <figure>
-                    <div className="relative aspect-square bg-slate-200">
-                      {item.media === 'video' ? (
-                        <video
-                          src={item.url}
-                          className="w-full h-full object-cover"
-                          muted
-                          playsInline
-                          loop
-                          controls
-                          preload="metadata"
-                          aria-label={`${label}: ${item.caption}`}
-                        />
-                      ) : (
-                        <img
-                          src={item.url}
-                          alt={`${label}: ${item.caption}`}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      )}
-                      <span className="absolute top-2 left-2 rounded-full bg-slate-900/75 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
-                        {label}
-                      </span>
-                    </div>
-                    <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
-                      {item.caption}
-                    </figcaption>
-                  </figure>
-                </li>
-              );
-            })}
+            {items.map((item) => (
+              <li key={item.url} className="rounded-2xl overflow-hidden bg-white ring-1 ring-slate-200">
+                <figure>
+                  <div className="relative aspect-square bg-slate-200">
+                    {item.media === 'video' ? (
+                      <video
+                        src={item.url}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                        loop
+                        controls
+                        preload="metadata"
+                        aria-label={item.caption}
+                      />
+                    ) : (
+                      <img
+                        src={item.url}
+                        alt={item.caption}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    )}
+                  </div>
+                  <figcaption className="px-3 py-2 text-[12.5px] font-medium text-slate-700 leading-snug">
+                    {item.caption}
+                  </figcaption>
+                </figure>
+              </li>
+            ))}
           </ul>
         )}
       </div>

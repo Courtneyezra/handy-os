@@ -37,7 +37,6 @@ const files = { store: memoryObjectStore() };
 let t: TestDatabase;
 let business: SeededBusiness;
 let fixture: FeedJobFixture;
-/** He may take the job, so its pictures are his to see. */
 let dev: string;
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -51,6 +50,8 @@ beforeAll(async () => {
 afterAll(() => t?.close());
 
 const handyman = () => ({ partyId: dev, plays: true });
+/** The job is unbooked, so its pictures are the desk's alone to see. */
+const desk = () => ({ partyId: business.parties.operator, plays: false });
 const seen = (reader = handyman()) =>
   withBusiness(t.db, business, async (scope) =>
     FeedPostView.parse(await feedPostView(scope, fixture.postId, reader, files)),
@@ -128,7 +129,7 @@ describe("a job's Feed post", () => {
   });
 
   it('captions each picture and says which part it is of, and withholds a caption that could identify', async () => {
-    const post = await seen();
+    const post = await seen(desk());
     const by = new Map(post.media.map((item) => [item.documentId, item]));
     expect(by.get(fixture.photos.patio)).toMatchObject({
       caption: 'Bare concrete patio with a drain',
@@ -177,8 +178,8 @@ describe("a job's Feed post", () => {
     const staged = feed.posts.find((item) => item.kind === 'staged')!;
     expect(staged.summary).toBeUndefined();
     expect(staged.parts[0]!.supply).toBeUndefined();
-    const desk = await seen({ partyId: business.parties.operator, plays: false });
-    expect(desk.parts.map((part) => part.supply)).toEqual(post.parts.map((part) => part.supply));
+    const atDesk = await seen(desk());
+    expect(atDesk.parts.map((part) => part.supply)).toEqual(post.parts.map((part) => part.supply));
   });
 
   it('follows the scope when it is revised, with nothing on the post to bring up to date', async () => {
@@ -226,9 +227,10 @@ describe("a job's Feed post", () => {
         idempotencyKey: `test:redacted:${fixture.postId}`,
       });
     });
-    const post = await seen();
+    const post = await seen(desk());
     expect(post.summary).toBeUndefined();
     expect(post.parts.map((part) => part.detail)).toEqual([undefined, undefined, undefined]);
+    expect(post.media).not.toHaveLength(0);
     expect(post.media.every((item) => item.caption === undefined)).toBe(true);
   });
 });

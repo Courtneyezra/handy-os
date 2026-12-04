@@ -39,6 +39,7 @@ import {
 import {
   completionBackstop,
   runDayMove,
+  sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
   sendQuoteWaitUpdate,
@@ -415,6 +416,18 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         now,
       }),
+    'booking.late_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the running-late notice's transport is not configured");
+      const outcome = await sendLateNotice(db, { businessId: work.businessId }, work.payload, {
+        gate,
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the running-late notice has not gone (${outcome})`);
+      return outcome;
+    },
     'customer.handyman_assigned': (work, now) =>
       notifyCustomerOfHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, {
         providers: providers ?? null,

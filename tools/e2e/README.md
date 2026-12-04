@@ -44,28 +44,24 @@ amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
 
 `feed.spec.ts` opens the handymen's Feed as the preview handyman over invented posts
-(`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). The Feed is his
-inbox of jobs to price or claim, and none of those posts is one (the finished jobs timed for the
-guessing and the tips are parked), so it shows that he is up to date; then Ben posts a tip and takes a
-post down from `/desk/feed`.
+(`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). None of those
+posts is booked for him or up for grabs, so it shows that he is up to date; then Ben takes a post down
+from `/desk/feed`.
 
 Its second test plays customer picks on that Feed through the real code, with no route stand-ins, as a
 handyman of its own (`picks-fixtures.ts`: Ravi, approved by Ben, insured, plumbing and shelving, a free
 diary, with Dev as a second eligible handyman; both sign in through the stub provider as `picks` and
-`picksRival`). Three jobs nobody holds are drafted under `quoting.customer_picks` (on only while they are
-drafted, then back off, so no other journey's quotes change), posted with `postJobToFeed` well before the
-other posts, and exposed on `/__e2e/fixture` as `picks`: one not booked yet and two paid at Handy's price
-(the customer books them through the price page's `bookInstant` route and the fake provider's signed
-payment webhook, which books each to Dev, the nearer, who hands it back through the Feed's own route). He
-times the parts of the unbooked job, sees his times beside Handy's with no price to set or send, claims
-both paid jobs by sliding and drops each from `/jobs/:jobId` (both start inside 48 hours, so the real code
-bars him for a week). The queue is not consumed here, so no alert or notice is sent.
-
-A fourth job is there to be looked at, not played: `picks.priced` on `/__e2e/fixture`, the three-part
-job of `seedFeedJobFixture` (decking tiles, a door and a hallway floor), not booked yet, with every field
-of its post filled (sizes, description, who supplies, not included, check on arrival, captioned
-pictures). Sign in as `picks` and scroll to the oldest post to see the job card with a whole job on it.
+`picksRival`). Four jobs are drafted under `quoting.customer_picks` (on only while they are drafted,
+then back off, so no other journey's quotes change), posted with `postJobToFeed` and exposed on
+`/__e2e/fixture` as `picks`: one not booked, which is on nobody's screen, and three paid at Handy's
+price (the customer books them through the price page's `bookInstant` route and the fake provider's
+signed payment webhook). One is booked on a day Dev is off, so to Ravi, and is posted before every
+other post, so only being booked for him puts it first; Dev hands the other two back, so they are up for
+grabs. Ravi sees the booked job leave when his time to hand it back ends, with the Feed left open (the
+spec moves the app's clock on through `localStorage`'s `iphone-now`), hands it back inside that time,
+claims the other two by sliding and drops each from `/jobs/:jobId` (both start inside 48 hours, so the
+real code bars him for a week). The queue is not consumed here, so no alert or notice is sent.
 
 For a manual preview of the job cards alone, start the fixture API with `HANDY_E2E_JOBS_ONLY=1`: the
-older Feed posts are left out, the picks jobs lose their labels in brackets, and the three-part job is
-the newest. No journey sets it, and `/__e2e/fixture` then answers `feed: null`.
+other Feed posts are left out and the picks jobs lose their labels in brackets. No journey sets it, and
+`/__e2e/fixture` then answers `feed: null`.

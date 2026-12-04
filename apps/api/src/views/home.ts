@@ -54,8 +54,8 @@ import {
   quoteQuietness,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { capacityOverDays } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { capacityOverDays, heldExtraVisits } from '@handy-os/scheduling';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
@@ -137,12 +137,27 @@ interface LiveJob {
   createdAt: Date;
   lead: { partyId: string; assignedAt: Date } | null;
   bookedDay: string | null;
-  /** Every day its confirmed booking takes. */
+  /** Every day its confirmed booking and its later visits for extra work take. */
   bookedDays: string[];
 }
 
-/** Every live job: its title, district, standing, who holds it, and its first booked day. */
-async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
+/**
+ * The days a job is booked on, its later visits for extra work among them. The day it is known by
+ * is the booking's first, until the booking is past and a later visit is ahead.
+ */
+function bookedOn(
+  place: { firstDay: string; days: string[] } | undefined,
+  later: readonly { days: string[] }[],
+  today: string,
+): { bookedDay: string | null; bookedDays: string[] } {
+  if (!place) return { bookedDay: null, bookedDays: [] };
+  const extra = later.flatMap((visit) => visit.days).sort();
+  const next = place.days.some((day) => day >= today) ? undefined : extra.find((day) => day >= today);
+  return { bookedDay: next ?? place.firstDay, bookedDays: [...place.days, ...extra] };
+}
+
+/** Every live job: its title, district, standing, who holds it, and the days it is booked on. */
+async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]> {
   const rows = await scope.tx
     .select({
       jobId: jobs.id,
@@ -195,6 +210,7 @@ async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
       ),
     );
   const placeOf = new Map(places.map((row) => [row.jobId, row]));
+  const later = await heldExtraVisits(scope);
   return rows.map((row) => {
     const lead = leadOf.get(row.jobId);
     return {
@@ -205,8 +221,11 @@ async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
       progress: row.progress,
       createdAt: row.createdAt,
       lead: lead ? { partyId: lead.partyId, assignedAt: lead.assignedAt } : null,
-      bookedDay: placeOf.get(row.jobId)?.firstDay ?? null,
-      bookedDays: placeOf.get(row.jobId)?.days ?? [],
+      ...bookedOn(
+        placeOf.get(row.jobId),
+        later.filter((visit) => visit.jobId === row.jobId),
+        today,
+      ),
     };
   });
 }
@@ -291,7 +310,10 @@ async function weeks(
       { contractorPartyId: partyId, from: monday, days: 5 },
       now,
     );
-    const mine = booked.filter((row) => row.partyId === partyId);
+    const mine: Pick<(typeof booked)[number], 'days' | 'slot'>[] = [
+      ...booked.filter((row) => row.partyId === partyId),
+      ...(await heldExtraVisits(scope, partyId)),
+    ];
     let bookedHalves = 0;
     let workingHalves = 0;
     const days = week.map((day, index): HomeDay => {
@@ -377,7 +399,12 @@ async function doneForYou(
   now: Date,
   names: ReadonlyMap<string, string>,
 ): Promise<HomeDone[]> {
-  const rows = await scope.tx
+  // Chosen before the limit: otherwise the desk's many other messages fill it and the list is empty.
+  const chases = and(
+    sql`${events.payload}->>'direction' = 'outbound'`,
+    inArray(sql<string>`${events.payload}->>'sender'`, [...CHASE_SENDERS]),
+  );
+  const kept = await scope.tx
     .select({
       id: events.id,
       type: events.type,
@@ -392,6 +419,7 @@ async function doneForYou(
       and(
         eq(events.businessId, scope.businessId),
         inArray(events.type, [...DONE_TYPES]),
+        or(ne(events.type, 'turn.recorded'), chases),
         or(sql`${events.actor} like 'agent:%'`, sql`${events.actor} like 'system:%'`),
         gte(events.occurredAt, new Date(now.getTime() - DONE_DAYS * 86_400_000)),
         lt(events.occurredAt, new Date(now.getTime() + 1)),
@@ -399,15 +427,6 @@ async function doneForYou(
     )
     .orderBy(desc(events.seq))
     .limit(HOME_DONE_LIMIT * 4);
-  const kept = rows.filter((row) => {
-    if (row.type !== 'turn.recorded') return true;
-    const payload = row.payload as { direction?: unknown; sender?: unknown };
-    return (
-      payload.direction === 'outbound' &&
-      typeof payload.sender === 'string' &&
-      CHASE_SENDERS.has(payload.sender)
-    );
-  });
 
   // The job each is about: on the event, in its payload, or through the row it names.
   const field = (payload: unknown, key: string): string | null => {
@@ -597,7 +616,7 @@ export async function deskHome(
   const queue = await exceptionsQueue(scope, now, extras);
   const handymen = await loadHandymen(scope);
   const names = new Map(handymen.map((handyman) => [handyman.partyId, handyman.name]));
-  const live = await liveJobs(scope);
+  const live = await liveJobs(scope, day);
   const liveById = new Map(live.map((job) => [job.jobId, job]));
   const { byHandyman, bookedPence } = await weeks(
     scope,

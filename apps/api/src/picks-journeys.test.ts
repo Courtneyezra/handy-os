@@ -460,14 +460,13 @@ function picksDoor(
     // A paid job shows him his pay, never the price the customer paid; an unbooked one no day.
     if (picks?.state === 'claimable' || picks?.state === 'claimed')
       expect(picks.handyPayPence).toBeGreaterThan(0);
-    if (picks?.action === 'time') expect(picks.day).toBeNull();
+    if (picks?.state === 'open') expect(picks.day).toBeNull();
     const shown = [
       post.title,
       post.district,
       ...post.parts.map((p) => p.title),
-      // A paid job to claim shows his pay; an unbooked one, about what it would pay him.
-      picks?.action === 'claim' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
-      picks?.action === 'time' ? `Around £${Math.round(picks.handyPayPence / 100)}` : null,
+      // A job up for grabs, or booked for him, shows his pay; an unbooked one, nothing of it.
+      picks && picks.action !== 'none' ? `£${(picks.handyPayPence / 100).toFixed(0)} for you` : null,
       picks?.urgent ? 'URGENT' : null,
       picks?.day ?? null,
     ]
@@ -479,11 +478,7 @@ function picksDoor(
         shown,
         media: post.media.length,
         parts: post.parts.length,
-        revealed: post.revealed,
         realMinutes: post.actualMinutes,
-        guessesSeen: post.parts.reduce((n, p) => n + p.guesses.length, 0),
-        reactions: 0,
-        comments: post.commentCount,
         action: picks?.action ?? 'none',
       },
     };

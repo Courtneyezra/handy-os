@@ -2,7 +2,8 @@
 /**
  * The reels row: which gallery items become reels (and leave the gallery's tiles), no clip fetched
  * until its card is near the screen, playing only once it can play and while mostly on screen, one
- * reel heard at a time, and nothing playing on its own when reduced motion is asked for.
+ * reel heard at a time, a card moving with its short preview clip until its sound is asked for, and
+ * nothing playing on its own when reduced motion is asked for.
  */
 import '@testing-library/jest-dom/vitest';
 import type { QuotePageView } from '@handy-os/contracts';
@@ -219,6 +220,40 @@ describe('sound', () => {
     // Muting the one heard leaves them all silent.
     fireEvent.click(speaker('Clip 3'));
     expect([first!.muted, second!.muted, third!.muted]).toEqual([true, true, true]);
+  });
+});
+
+// The approved preview: every video thumbnail moves from a short silent clip.
+describe('the preview clip', () => {
+  const previewed: Item = { ...reel(1), previewUrl: `${BASE}/work/clip-1/preview` };
+
+  it('moves the card, and gives way to the whole clip, with sound, when the speaker is tapped', () => {
+    render(<Reels view={view([previewed])} />);
+    const [video] = videos();
+    report(video!, 'near', 0.01);
+    expect(video).toHaveAttribute('src', previewed.previewUrl);
+    report(video!, 'seen', 1);
+    canPlay(video!);
+    expect(played).toEqual([video]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on sound for Clip 1' }));
+    expect(video).toHaveAttribute('src', previewed.url);
+    expect(video!.muted).toBe(false);
+    // Started inside the tap, as iOS needs for sound.
+    expect(played).toEqual([video, video]);
+
+    // Muting keeps the whole clip: nothing is fetched again.
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Clip 1' }));
+    expect(video).toHaveAttribute('src', previewed.url);
+    expect(loaded).toEqual([video, video]);
+  });
+
+  it('is passed over with reduced motion: the customer’s tap plays the whole clip', () => {
+    reducedMotion = true;
+    render(<Reels view={view([previewed])} />);
+    const [video] = videos();
+    fireEvent.click(screen.getByRole('button', { name: 'Play video: Clip 1' }));
+    expect(video).toHaveAttribute('src', previewed.url);
   });
 });
 

@@ -70,9 +70,14 @@ The decision-maker accepted the honesty exclusions and deferred items below. Inl
    [customer quote guide](../../apps/web/README.md#the-customers-quote-page) owns the Express wallet path.
 6. **Download quote PDF:** no customer quote PDF exists in Handy OS.
 7. **Cover pill and "You're covered for £2M, underwritten by AXA":** shown with the insurance the business
-   has set, and only when set.
-8. **Hardcoded rating, job count, gallery, verified review and testimonial video:** not shown; nothing
-   verified backs them. Proof shows the business's own rating line.
+   has set, and only while it is in date. AXA's mark is drawn on the pill and the cover card only when
+   the insurer named is AXA. The mark (`apps/web/src/quote/AxaMark.tsx`) is copied from the old
+   system's `AxaInsuredBadge`: the file was read for classification and only the logo's shapes and
+   colours were taken, which identify no person, so nothing was removed from them. The logo is AXA's
+   trademark.
+8. **Hardcoded rating, job count, gallery, verified review and testimonial video:** the old hardcoded
+   ones are not shown. The page shows only the reviews, videos and work pictures the business sets on
+   its desk, and proof shows the business's own rating line.
 9. **Comparison "Others ✗" column:** dropped; the page claims nothing about other traders.
 10. **"You pay when it's done / balance only when you're happy"** restated using [the money guide](../../packages/money/README.md#the-rules)
     and [the balance-invoice rule](../../packages/money/README.md#the-balance-invoice): the chosen

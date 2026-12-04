@@ -10,10 +10,12 @@
  * membership change only through that setting, so its history is the settings' own. The API never
  * takes the bytes.
  *
- * The examples are illustrations, not jobs: a document of one has no job and no person.
+ * A gallery file is not a job's: its document has no job and no person.
  */
 import { randomUUID } from 'node:crypto';
 import {
+  imageVariantStorageKey,
+  VIDEO_CLIP_VARIANT,
   isUuid,
   WORK_EXAMPLE_TYPES,
   WORK_GALLERY_MAX,
@@ -330,6 +332,21 @@ export async function workExampleRead(
   if (!isUuid(documentId)) return null;
   const file = (await workGalleryFiles(scope)).find((item) => item.documentId === documentId);
   return file ? signDocumentRead(store, file) : null;
+}
+
+/** A short-lived read of a gallery video's muted preview clip, or null when it has none. */
+export async function workPreviewRead(
+  scope: BusinessScope,
+  documentId: string,
+  store: ObjectStore,
+): Promise<string | null> {
+  if (!isUuid(documentId)) return null;
+  const file = (await workGalleryFiles(scope)).find((item) => item.documentId === documentId);
+  if (!file?.variants.some((variant) => variant.name === VIDEO_CLIP_VARIANT)) return null;
+  return signDocumentRead(store, {
+    storageKey: imageVariantStorageKey(file.storageKey, VIDEO_CLIP_VARIANT),
+    durability: file.durability,
+  });
 }
 
 /**

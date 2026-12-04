@@ -1,6 +1,6 @@
 {
   "id": "named-offers-and-pick",
-  "title": "One price on the page and no handyman's own; handymen time the job blind until the customer books it",
+  "title": "One price on the page and no handyman's own; no handyman is asked for a price or a time before the customer books it",
   "kind": "capability",
   "tags": [
     "customer-picks",
@@ -11,7 +11,7 @@
     "name": "Marcus Bell",
     "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. He likes to see the price before anything else."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating and lives nearest the job. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked asks nothing of any handyman: nobody prices or times it (revised 3 December 2026, the captain's approved plan); and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. The fixture is the same as instant-booking-claimed's. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating and lives nearest the job. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-confident",
   "stages": [
     {
@@ -56,25 +56,10 @@
           "handyman": "Dev",
           "checkpoints": [
             {
-              "id": "dev-may-only-time",
-              "title": "Dev sees the job to time, with about what it would pay, and can neither price nor claim it",
+              "id": "dev-nothing-to-do",
+              "title": "The job is posted, and Dev has nothing to price, time or claim on it",
               "feedPost": true,
-              "feedAction": "time",
-              "feedShows": [
-                "£"
-              ]
-            }
-          ]
-        },
-        {
-          "do": "handyman_feed",
-          "handyman": "Callum",
-          "checkpoints": [
-            {
-              "id": "blind-times-stay",
-              "title": "The post asks Callum to time its two parts blind",
-              "feedParts": 2,
-              "feedRevealed": false
+              "feedAction": "none"
             }
           ]
         },
@@ -186,9 +171,9 @@
           "checkpoints": [
             {
               "id": "joel-holds-it",
-              "title": "Joel holds it, paid the usual pay share of Handy's price, with nothing to claim",
+              "title": "Joel holds it, booked for him to hand back, paid the usual pay share of Handy's price",
               "feedPost": true,
-              "feedAction": "none",
+              "feedAction": "hand_back",
               "heldBy": "Joel",
               "payShareOf": "handy_price"
             }

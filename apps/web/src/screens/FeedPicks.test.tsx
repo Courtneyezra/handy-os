@@ -1,11 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Customer picks on the Feed: each state a job can be in for a handyman once he has acted, or cannot.
- * A job he can time or claim is the job card's (feed/JobCard.test.tsx).
- *
- * The Feed is his inbox now (the founder, 24 Nov 2026): a job he has acted on, or cannot act on, is
- * not on it, so the tests of those bars are skipped with the parked posts that drew them. A job he
- * claimed is dropped from its own page.
+ * Customer picks outside the job card: a job he has claimed is not on the Feed, and he drops or hands
+ * it back from its own page. A job booked for him or up for grabs is the card's (feed/JobCard.test.tsx).
  */
 import type { FeedPicksView, FeedPostView } from '@handy-os/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -16,8 +12,7 @@ import { answer, renderApp, type Call } from '../test/harness';
 
 const post = (picks: FeedPicksView | null, over: Partial<FeedPostView> = {}): FeedPostView =>
   feedPost(1, { picks, ...over });
-const picksOf = feedPicks;
-const claimed = picksOf({
+const claimed = feedPicks({
   state: 'claimed',
   why: 'held_by_you',
   day: '2026-12-03',
@@ -37,44 +32,7 @@ const render = (view: FeedPostView, extra = {}) =>
 const sent = (calls: Call[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
 
 describe('customer picks on the Feed', () => {
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('taken: others see it is gone and by whom', async () => {
-    render(post(picksOf({ state: 'taken', why: 'taken' })));
-    expect(await screen.findByText(/another handyman has it/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Claim this job' })).toBeNull();
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('barred: no claim button, and when he can claim again', async () => {
-    render(post(picksOf({ state: 'claimable', why: 'barred', barredUntil: '2026-11-28T10:00:00.000Z' })));
-    expect(await screen.findByText(/claim jobs again from Sat 28 Nov, 10:00/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Claim this job' })).toBeNull();
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('won: he sees it booked, and can drop it after a plain warning', async () => {
-    const view = render(post(claimed), { [`POST /v1/feed/${uuid(1)}/drop`]: post(null) });
-    const bar = await screen.findByRole('status', { name: 'Booked' });
-    expect(bar).toHaveTextContent('You claimed it');
-    expect(bar).toHaveTextContent('Thu 3 Dec');
-    await userEvent.click(within(bar).getByRole('button', { name: 'Drop this job' }));
-    const sheet = screen.getByRole('dialog', { name: 'Drop this job' });
-    expect(sheet).toHaveTextContent('within 48 hours');
-    expect(sheet).toHaveTextContent('cannot claim jobs for a week');
-    expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(0);
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Drop it' }));
-    await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('not eligible: he sees the job and the tape, and none of the controls', async () => {
-    render(post(picksOf({ why: 'not_eligible' })));
-    expect(await screen.findByRole('slider', { name: 'Time for Fix a dripping tap' })).toBeVisible();
-    for (const name of ['Put yourself forward', 'Claim this job', 'Drop this job'])
-      expect(screen.queryByRole('button', { name })).toBeNull();
-  });
-
-  it('a job he has acted on, or cannot act on, is not on the Feed', async () => {
+  it('a job he has claimed, with nothing left to hand back, is not on the Feed', async () => {
     render(post(claimed));
     expect(await screen.findByRole('region', { name: 'Waiting for jobs' })).toHaveTextContent(
       'You are up to date',
@@ -155,17 +113,5 @@ describe('customer picks on the Feed', () => {
     expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(0);
     await userEvent.click(within(sheet).getByRole('button', { name: 'Drop it' }));
     await waitFor(() => expect(sent(view.calls, `/v1/feed/${uuid(1)}/drop`)).toHaveLength(1));
-  });
-
-  // Parked: the Feed shows only jobs he can time or claim (the founder, 24 Nov 2026).
-  it.skip('a job he holds shows its materials at cost, and that he is repaid from his receipt', async () => {
-    render(post(claimed));
-    const block = await screen.findByRole('region', { name: 'Materials' });
-    expect(block).toHaveTextContent('2 × Tap washer');
-    expect(block).toHaveTextContent('1 × Sealant (estimate)');
-    expect(block).toHaveTextContent('Customer supplies');
-    expect(block).toHaveTextContent('Total at cost £7');
-    expect(block).toHaveTextContent('You buy these and are repaid at cost from your receipt.');
-    expect(document.body).not.toHaveTextContent('£205');
   });
 });

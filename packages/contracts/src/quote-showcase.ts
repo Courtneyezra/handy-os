@@ -6,12 +6,11 @@
  *   reviews       `quoting.reviews`: the business's overall Google rating and a few of its Google
  *                 reviews, copied as they appear there. Never one handyman's, never invented: a
  *                 rating is shown only with the count and the link it was read from.
- *   work gallery  `quoting.work_gallery`: example photos and videos of the kind of work the business
- *                 does. They are illustrations (the founder's are generated), so the page labels
- *                 them as examples and never ties one to a handyman or calls it his job. The files are
- *                 `work_example` documents in the one object store. An item the business marks
- *                 `real` is a film or photo of a job it did (its own reels), and is labelled as its
- *                 work instead of as an example; still never tied to the handyman on this quote.
+ *   work gallery  `quoting.work_gallery`: photos and videos of the kind of work the business does.
+ *                 The page shows them with their captions and no label (the founder's choice), and
+ *                 never ties one to a handyman or calls it his job. The files are `work_example`
+ *                 documents in the one object store. A video the business marks `real` is a film of a
+ *                 job it did, and is shown as a reel; still never tied to the handyman on this quote.
  *   team          `quoting.team`: the people the business shows on the price card, each a first name,
  *                 a short role and a photo (`team_photo` documents). Never a rating, a job count or
  *                 a check per person: business-wide claims come from the business's own settings.
@@ -84,7 +83,7 @@ export const WorkExample = z.strictObject({
   caption,
   /**
    * The file is of work the business really did (its own reel of a floor it laid), not an
-   * illustration. Absent or false: an example, labelled as one.
+   * illustration. A video so marked is a reel; the public website labels the rest as examples.
    */
   real: z.boolean().optional(),
 });

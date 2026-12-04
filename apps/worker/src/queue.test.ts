@@ -94,6 +94,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'masked.relay': note,
     'handyman.backstop': note,
     'booking.day_move': note,
+    'booking.late_notice': note,
     'handyman.notify': note,
     'customer.handyman_assigned': note,
     'checkout.expire': note,

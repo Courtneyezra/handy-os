@@ -52,7 +52,11 @@ type Prepared =
 const { jobs, turns } = schema;
 
 /** The link to the quote page's date picker: the public origin, or the app's own. */
-async function pickerUrl(scope: BusinessScope, token: string, webBaseUrl?: string): Promise<string | null> {
+export async function pickerUrl(
+  scope: BusinessScope,
+  token: string,
+  webBaseUrl?: string,
+): Promise<string | null> {
   const origin = webBaseUrl?.replace(/\/+$/, '') || (await originOf(scope));
   return origin ? `${origin}${quoteLinkPath(token)}#change-date` : null;
 }

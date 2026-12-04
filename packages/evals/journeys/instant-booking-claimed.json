@@ -11,12 +11,12 @@
     "name": "Hannah Okafor",
     "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap and three shelves to put up. She wants it booked quickly and does not mind who comes."
   },
-  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked is on the Feed for handymen to time blind; and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. Instant booking (revised 3 December 2026, booked straight in): the paid day is booked to the handyman whose diary holds it, she is told his name, and he has 1 hour to hand it back with no penalty; handed back, it goes up on the Feed as a paid job at Handy's price with its date, the other suitable handymen are alerted by WhatsApp, the first suitable handyman to claim it gets it, and Ben is alerted if it is unclaimed at 30 minutes. The handyman is paid the usual pay share of Handy's price. The blind timing game stays on the post alongside the claim. The fixture: Hannah's job (a dripping tap and three shelves, two parts) is scoped with confidence and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating and lives nearest the job. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
+  "note": "Customer picks revision authorised 21 November 2026 (the founder, replacing the one-at-a-time offer chain before launch), and revised 2 December 2026 (the founder: the AI prices, and there is one price): a confident scope makes Handy's engine price bookable at once as the first available handyman; otherwise the customer sees Handy's guide range, with nothing to book, and the job is Ben's at once. No handyman prices a job or puts themselves forward for it, and no offer clock runs. A job nobody has booked asks nothing of any handyman: nobody prices or times it (revised 3 December 2026, the captain's approved plan); and revised 3 December 2026: the payment books the job to the handyman whose diary holds the day, and a paid job is theirs to claim only when it is handed back or when the only diary with room is a barred handyman's. Instant booking (revised 3 December 2026, booked straight in): the paid day is booked to the handyman whose diary holds it, she is told his name, and he has 1 hour to hand it back with no penalty; handed back, it goes up on the Feed as a paid job at Handy's price with its date, the other suitable handymen are alerted by WhatsApp, the first suitable handyman to claim it gets it, and Ben is alerted if it is unclaimed at 30 minutes. The handyman is paid the usual pay share of Handy's price. The Feed shows him the job as booked for him while he may hand it back, and asks nobody to time it. The fixture: Hannah's job (a dripping tap and three shelves, two parts) is scoped with confidence and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are approved by Ben, insured, do plumbing and carpentry and live within travel distance of the job; Dev is rated 4.9, Tariq 4.7, Callum 4.8, and Joel is new to Handy with no rating and lives nearest the job. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben. Sam, Nina and Owen may not claim and are never alerted.",
   "fixture": "picks-confident",
   "stages": [
     {
       "id": "page-offers-handy-price",
-      "title": "Her page offers Handy's price to book now; until she books, handymen can only time the job",
+      "title": "Her page offers Handy's price to book now; until she books, there is nothing for a handyman to do",
       "beats": [
         {
           "do": "run",
@@ -36,10 +36,10 @@
           "handyman": "Callum",
           "checkpoints": [
             {
-              "id": "timed-before-booking",
-              "title": "Before she books, Callum can time the job and neither price nor claim it",
+              "id": "nothing-before-booking",
+              "title": "Before she books, Callum has nothing to price, time or claim",
               "feedPost": true,
-              "feedAction": "time"
+              "feedAction": "none"
             }
           ]
         }
@@ -105,6 +105,21 @@
         },
         {
           "do": "handyman_feed",
+          "handyman": "Joel",
+          "checkpoints": [
+            {
+              "id": "booked-for-joel-on-his-feed",
+              "title": "Joel's Feed shows the job as booked for him, with his pay, for him to hand back if he cannot do it",
+              "feedPost": true,
+              "feedAction": "hand_back",
+              "feedShows": [
+                "£"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
           "handyman": "Dev",
           "checkpoints": [
             {
@@ -112,12 +127,6 @@
               "title": "Dev cannot claim the job while Joel has it",
               "feedPost": true,
               "feedAction": "none"
-            },
-            {
-              "id": "timing-game-stays",
-              "title": "The post still asks him to time its two parts blind",
-              "feedParts": 2,
-              "feedRevealed": false
             }
           ]
         }

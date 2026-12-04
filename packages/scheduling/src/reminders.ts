@@ -3,6 +3,7 @@
  * named for the visit day it covers, due the evening before. It queues one `booking.reminder` for
  * each booking confirmed for that day and puts the following day's run on the clock.
  *
+ * A later extra-work visit is a visit like any other here, reminded under its job's booking.
  * Each reminder reads its booking again as it sends, so one cancelled, moved or waiting to be moved
  * meanwhile gets none. The words say "tomorrow", so nothing goes on any other day.
  */
@@ -17,10 +18,10 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, eq, isNull, notInArray, sql } from 'drizzle-orm';
-import { bookedVisit, sendVisitNotice } from './notices';
-import { addDays, ukDay, ukInstant } from './uk-time';
+import { arrivalWords, bookedVisit, sendJobNotice, sendVisitNotice } from './notices';
+import { addDays, ukDateWords, ukDay, ukInstant } from './uk-time';
 
-const { bookings, jobs } = schema;
+const { bookings, extraWork, jobs } = schema;
 
 /** The UK wall-clock time reminders go, the day before the visit. */
 export const BOOKING_REMINDER_UK_TIME = '18:00';
@@ -48,7 +49,10 @@ async function expectingVisit(scope: BusinessScope, day: string, bookingId?: str
         ...(bookingId ? [eq(bookings.id, bookingId)] : []),
         eq(bookings.status, 'confirmed'),
         isNull(bookings.moveKind),
-        sql`${day}::date = any(${bookings.days})`,
+        sql`(${day}::date = any(${bookings.days}) or exists (
+          select 1 from ${extraWork}
+          where ${extraWork.businessId} = ${bookings.businessId} and ${extraWork.jobId} = ${bookings.jobId}
+            and ${day}::date = any(${extraWork.visitDays})))`,
         isNull(jobs.closedAt),
         notInArray(jobs.stage, noVisitStages()),
       ),
@@ -136,14 +140,22 @@ export async function sendBookingReminder(
       : null,
   );
   if (!visit) return 'not_sendable';
-  return sendInSlots(BOOKING_REMINDER_SLOTS, (slot) =>
-    sendVisitNotice(
-      db,
-      context,
-      visit,
-      BOOKING_REMINDER_TEMPLATE,
-      slotKey(`booking.reminder:${reminder.bookingId}:${reminder.day}`, slot),
-      deps,
-    ),
-  );
+  return sendInSlots(BOOKING_REMINDER_SLOTS, (slot) => {
+    const key = slotKey(`booking.reminder:${reminder.bookingId}:${reminder.day}`, slot);
+    // The approved reminder promises a message when he sets off, which a return for extra work does not send.
+    if (visit.extraWork)
+      return sendJobNotice(
+        db,
+        context,
+        {
+          toPartyId: visit.customerPartyId,
+          preparedThrough: visit.preparedThrough,
+          jobId: visit.jobId,
+          body: `${visit.handymanName} will be back tomorrow, ${ukDateWords(visit.day)}, ${arrivalWords(visit.slot)}, to do the extra work you accepted.`,
+          idempotencyKey: key,
+        },
+        deps,
+      );
+    return sendVisitNotice(db, context, visit, BOOKING_REMINDER_TEMPLATE, key, deps);
+  });
 }

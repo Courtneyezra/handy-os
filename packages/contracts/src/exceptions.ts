@@ -566,6 +566,8 @@ export const exceptionKey = {
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
   /** A booking on a day the handyman's diary has since shut: one card per booking. */
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,
+  /** A visit a late handyman cannot fit and no picker can move: one card per booking and day. */
+  lateNoDay: (bookingId: string, day: string) => `late_no_day:${bookingId}:${day}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */

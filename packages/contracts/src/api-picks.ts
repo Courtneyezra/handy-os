@@ -4,8 +4,7 @@
  *
  * Handy's price is the only price (December 2026). Paying for a booking at it books it to the
  * handyman whose diary holds the day, who has a set time to hand it back; a paid job up to claim on
- * the Feed goes to the first eligible handyman to claim it. On the Feed a job not yet booked is there
- * for him to time, blind.
+ * the Feed goes to the first eligible handyman to claim it. A job not yet booked asks nothing of him.
  *
  * Nothing here shows a handyman the customer's name, street or words; nothing shows the customer a
  * handyman's surname or contact.
@@ -26,7 +25,7 @@ const pence = z.number().int().nonnegative();
 /**
  * What a handyman sees a job as, on the Feed:
  *
- *   open         not booked yet: he may time it
+ *   open         not booked yet: nothing for him to do
  *   claimable    paid at Handy's price: the first eligible handyman to claim it gets it
  *   claimed      he holds it, from a claim or booked straight to him
  *   taken        someone else holds it, or it is Ben's now
@@ -108,12 +107,12 @@ export const FeedMaterialSearchView = z.object({
 });
 export type FeedMaterialSearchView = z.infer<typeof FeedMaterialSearchView>;
 
-/** The picks block on a job's Feed post. Null on a post with nothing to time or claim. */
+/** The picks block on a job's Feed post. Null on a post with nothing for him to claim or hold. */
 export const FeedPicksView = z.object({
   jobId: id,
   state: z.enum(PICKS_FEED_STATES),
-  /** `time`: set his own time for each part, blind. */
-  action: z.enum(['claim', 'time', 'none']),
+  /** `hand_back`: a payment has just booked him the job, and he may still hand it back with no bar. */
+  action: z.enum(['claim', 'hand_back', 'none']),
   why: z.enum(PICKS_UNAVAILABLE_WHY).nullable(),
   /** A dropped claim put back up: show it as urgent. */
   urgent: z.boolean(),

@@ -1,10 +1,10 @@
 /**
- * Web-sized copies of a photo the business uploaded: a gallery example, the quote page's hero, a
+ * Web-sized copies of a file the business uploaded: a gallery example, the quote page's hero, a
  * handyman's quote-page photo or scene, a team member's photo. The original is kept as it was
- * uploaded (up to 8 MB); a page shows one of these instead, so a phone downloads tens of kilobytes
- * rather than megabytes.
+ * uploaded (a photo up to 8 MB, a video up to 60 MB); a page shows a copy instead, so a phone
+ * downloads a fraction of it.
  *
- * Each variant is a WebP no wider than its `width` (a smaller original is never enlarged), made
+ * Each image variant is a WebP no wider than its `width` (a smaller original is never enlarged), made
  * once when the photo is confirmed as stored and recorded on the document row
  * (`documents.image_variants`). Its bytes are stored beside the original under
  * `imageVariantStorageKey`, and its `sha256` is in the address a page reads it at, so the address
@@ -39,6 +39,18 @@ export const SCENE_IMAGE_VARIANT: ImageVariantName = 'w800';
 export const VIDEO_POSTER_VARIANT: ImageVariantName = THUMB_IMAGE_VARIANT;
 
 /**
+ * A video work example's preview clip: its first seconds without sound, no wider than a reel card
+ * needs, as an MP4. A reel moves with this one, so it starts without waiting for the whole upload.
+ */
+export const VIDEO_CLIP_VARIANT = 'clip';
+export const VIDEO_CLIP = { seconds: 5, width: 480 } as const;
+export const VIDEO_CLIP_CONTENT_TYPE = 'video/mp4';
+
+/** Every copy a document row may record: the image sizes, and a video's preview clip. */
+export type CopyName = ImageVariantName | typeof VIDEO_CLIP_VARIANT;
+export const COPY_NAMES: readonly CopyName[] = [...IMAGE_VARIANT_NAMES, VIDEO_CLIP_VARIANT];
+
+/**
  * Which sizes a document kind gets. A work example may become the hero, and a handyman's scene may
  * head the page, so both get them all.
  */
@@ -48,16 +60,22 @@ export const IMAGE_VARIANTS_BY_KIND: Readonly<Partial<Record<string, readonly Im
   team_photo: ['w600'],
 };
 
-/** A variant's content type. */
+/** Every copy a document of this kind may have in the store, so that erasing it removes them all. */
+export const copyNamesOfKind = (kind: string): readonly CopyName[] => {
+  const images: readonly CopyName[] = IMAGE_VARIANTS_BY_KIND[kind] ?? [];
+  return kind === 'work_example' ? [...images, VIDEO_CLIP_VARIANT] : images;
+};
+
+/** An image variant's content type. */
 export const IMAGE_VARIANT_CONTENT_TYPE = 'image/webp';
 
-/** Where a variant's bytes are stored: beside the original, so the business and party stay in the key. */
-export const imageVariantStorageKey = (storageKey: string, name: ImageVariantName): string =>
-  `${storageKey}.${name}.webp`;
+/** Where a copy's bytes are stored: beside the original, so the business and party stay in the key. */
+export const imageVariantStorageKey = (storageKey: string, name: CopyName): string =>
+  `${storageKey}.${name}.${name === VIDEO_CLIP_VARIANT ? 'mp4' : 'webp'}`;
 
-/** One variant as the document row records it. */
+/** One copy as the document row records it. */
 export const ImageVariant = z.strictObject({
-  name: z.enum(IMAGE_VARIANT_NAMES as [ImageVariantName, ...ImageVariantName[]]),
+  name: z.enum(COPY_NAMES as [CopyName, ...CopyName[]]),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
@@ -65,5 +83,5 @@ export const ImageVariant = z.strictObject({
 });
 export type ImageVariant = z.infer<typeof ImageVariant>;
 
-export const ImageVariants = z.array(ImageVariant).max(IMAGE_VARIANT_NAMES.length);
+export const ImageVariants = z.array(ImageVariant).max(COPY_NAMES.length);
 export type ImageVariants = z.infer<typeof ImageVariants>;

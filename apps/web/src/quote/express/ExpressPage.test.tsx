@@ -149,6 +149,43 @@ describe('loading', () => {
   });
 });
 
+// Intent: the quote page preview the founder approved, with the settings they sent on 3 December 2026.
+describe('the approved loading and quote screens', () => {
+  const headerMark = () => document.querySelector('header img')?.getAttribute('src') ?? null;
+
+  it('loads with the Handy mark over the quote’s outline, with words only for a screen reader', () => {
+    show();
+    const loading = document.querySelector('.ex-skeleton')!;
+    expect(loading.textContent).toBe('Opening your quote');
+    expect(screen.getByRole('status')).toHaveClass('ex-sr');
+    expect(loading.querySelector('header')).toBeNull();
+    expect(loading.querySelector('img')!.getAttribute('src')).toContain('handy-mark-large');
+    expect(loading.querySelectorAll('.ex-bone')).toHaveLength(5);
+  });
+
+  it('wears the Handy mark in the header while no handyman holds the job', async () => {
+    show(expressView({ skin: null }));
+    await ready();
+    expect(headerMark()).toContain('handy-mark-large');
+  });
+
+  it('keeps the handyman’s own face in the header once one holds the job', async () => {
+    show();
+    await ready();
+    expect(document.querySelector('header')).toHaveTextContent('Alex');
+    expect(headerMark()).toBeNull();
+  });
+
+  it('says the guarantee in the founder’s one sentence', async () => {
+    show();
+    await ready();
+    const band = document.querySelector('section[aria-labelledby="guarantee-heading"]')!;
+    expect(within(band as HTMLElement).getByText(/12 months/, { selector: 'p' }).textContent).toBe(
+      'Tell us within 12 months and we put it right at no charge.',
+    );
+  });
+});
+
 describe('the defaults (section 2): every free choice made, nothing that costs extra', () => {
   it('chooses the nearest nearby day, the deposit and the first gift, at the API’s price', async () => {
     show();
@@ -239,7 +276,8 @@ describe('her own photos', () => {
 });
 
 describe('the business’s example work', () => {
-  it('shows the curated gallery as labelled examples, never tied to the handyman, and hides it while empty', async () => {
+  // The captain's setting for the approved quote page: no label on the work pictures.
+  it('shows the curated gallery with captions and no label, never tied to the handyman, and hides it while empty', async () => {
     show();
     await ready();
     expect(screen.queryByRole('heading', { name: 'The kind of work we do' })).not.toBeInTheDocument();
@@ -255,13 +293,14 @@ describe('the business’s example work', () => {
     );
     await ready();
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
-    expect(gallery).toHaveTextContent('They are illustrations, not photos of your handyman’s jobs.');
-    expect(within(gallery).getByRole('img', { name: 'Example: A retiled splashback' })).toBeInTheDocument();
-    expect(within(gallery).getAllByText('Example')).toHaveLength(2);
+    expect(gallery).toHaveTextContent('Repairs, fitting and finishing, inside and out.');
+    expect(within(gallery).getByRole('img', { name: 'A retiled splashback' })).toBeInTheDocument();
+    expect(within(gallery).getByLabelText('A fitted door').tagName).toBe('VIDEO');
+    expect(gallery).not.toHaveTextContent(/example|our work|illustration/i);
     expect(gallery).not.toHaveTextContent('Alex');
   });
 
-  it('labels an item the business marked as its own work as ours, and the rest as examples', async () => {
+  it('puts no label on a photo the business marked as its own work either', async () => {
     show(
       expressView({
         workGallery: [
@@ -272,11 +311,12 @@ describe('the business’s example work', () => {
     );
     await ready();
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
-    expect(within(gallery).getAllByText('Our work')).toHaveLength(1);
-    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
-    expect(within(gallery).getByRole('img', { name: 'Our work: A floor laid' })).toBeInTheDocument();
-    expect(gallery).toHaveTextContent('Items marked “Our work” are from jobs we have done.');
-    expect(gallery).not.toHaveTextContent('They are illustrations, not photos');
+    expect(
+      within(gallery)
+        .getAllByRole('img')
+        .map((img) => img.getAttribute('alt')),
+    ).toEqual(['A floor laid', 'A retiled splashback']);
+    expect(gallery).not.toHaveTextContent(/example|our work|illustration/i);
     // No video of our own work: no reels.
     expect(screen.queryByRole('heading', { name: 'See us at work' })).not.toBeInTheDocument();
   });
@@ -303,7 +343,7 @@ describe('the business’s example work', () => {
     expect(reel).toHaveAttribute('poster', 'https://api.example.invalid/i/1.webp');
     const gallery = screen.getByRole('heading', { name: 'The kind of work we do' }).closest('section')!;
     expect(within(gallery).queryByText('A floor laid')).not.toBeInTheDocument();
-    expect(within(gallery).getAllByText('Example')).toHaveLength(1);
+    expect(within(gallery).getByRole('img', { name: 'A retiled splashback' })).toBeInTheDocument();
   });
 
   it('lists the jobs straight under the insurer’s cover, with no one-visit badge', async () => {
@@ -331,6 +371,34 @@ describe('the business’s example work', () => {
     between.setEndBefore(jobs);
     expect(between.toString()).toBe('');
     expect(card).not.toHaveTextContent('All done in one visit');
+  });
+
+  // The approved preview: AXA's own mark on the pill under the price and on the cover card.
+  it.each([
+    ['AXA', 2],
+    ['Example Mutual', 0],
+  ])('draws AXA’s mark on the cover pill and card only when %s is the insurer', async (insurer, marks) => {
+    show(
+      expressView({
+        trust: {
+          insured: '£2M public liability',
+          insurance: {
+            insurer,
+            validFrom: '2026-01-01',
+            validUntil: '2027-01-01',
+            limits: ['£2m public liability'],
+          },
+        },
+      }),
+    );
+    await ready();
+    const price = screen.getByRole('region', { name: 'Your price' });
+    const gamble = screen.getByRole('heading', { name: 'A cheap handyman is a gamble.' }).closest('section')!;
+    expect(gamble).toHaveTextContent(`£2M public liability, underwritten by ${insurer}.`);
+    expect([
+      ...within(price).queryAllByRole('img', { name: 'AXA' }),
+      ...within(gamble).queryAllByRole('img', { name: 'AXA' }),
+    ]).toHaveLength(marks);
   });
 
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {

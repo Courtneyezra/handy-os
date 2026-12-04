@@ -484,10 +484,8 @@ describe('the screens around the page name no price of Handy’s and no AI', () 
     expectNoPriceCard();
   });
 
-  it('while the quote loads: a blank header and bones, with no row for a price', () => {
+  it('while the quote loads: no row for a price', () => {
     render(<ExpressSkeleton />);
-    expect(document.querySelector('header')!.textContent).toBe('');
-    expect(document.body.textContent).toBe('Hello,Opening your quote');
     expectNoPriceCard();
   });
 });

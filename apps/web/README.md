@@ -5,39 +5,33 @@ the handyman answers offers, checks quotes and works his day, and the customer h
 tracker and the web form:
 
 - **The handyman's Feed** (`/feed`), the first of his five tabs (Feed, Work, Today, Messages, Me)
-  and where he lands. It is his inbox (the founder, 24 Nov 2026): `HandymanFeed.tsx` shows only the
-  jobs he can time or claim, one to a screen, scroll-snapped, and a job leaves once he has. With
-  none it shows "You are up to date" over the Handy mark. A pull at the top, or a tap on the Feed
-  tab, reads the Feed again, and an alert's link (`/feed?post=<id>`) opens it at that job. The posts
-  of finished jobs timed for the guessing, their reactions and comments, and Handy's tips are parked
-  behind `INBOX_ONLY`: the code that draws them (`Post`) and its tests stay, skipped.
-- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for a job he can time or claim. One
-  card of fixed height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a
-  drawn plan, never a blank) and the rest floats over it. A sheet rests low at one height, and a tap
-  on the picture clears it away and brings it back. He swipes sideways, with no navigation buttons:
-  the picture runs across with the next one beside it, the sheet stays put and its words change in
-  place, and one bar pinned to the top of the card fills as he goes. Page one has the title, the
-  district, on a job nobody has booked about what it would pay him, marked "Not booked yet", and a
-  strip of every picture (one of a part goes to that part); it leans now and again to show the next
-  picture's edge, and does not pull up. Each part has a slide: its name, sizes, supply note and the
-  tape, and pulled up, the description, what is and is not included and what to check on arrival.
-  The tape is the only time control: letting go sets his time and, about two thirds of a second
-  later with a tick, the next slide comes; touching the tape again in that pause stops the move, and
-  a plain tap sets nothing. His time goes to `feedGuess` when the card moves on from the part, and
-  is then locked. The times are blind and set no price: no handyman names one. An either-or option
-  is a part of its own, named "Or: …", timed like the rest and added to no total until the customer
-  keeps one of the pair (the post then carries only that one). The last slide (`Confirm.tsx`) of a
-  job nobody has booked is **Your times**: each part's time beside Handy's, the materials at cost
-  and the total. A paid job has his pay and the customer's day on page one and ends on the claim,
-  made by sliding (`feedClaim`), with or without times. The slides are also named buttons, kept from
-  the eye, and the arrow keys move between them, for a keyboard and a screen reader. A job he has
-  claimed, or was booked straight into, is given back from its own page (`FeedPicks.tsx`, which also
-  keeps the materials at cost): while his time to hand a booked job back runs, the control says Hand
-  it back, names the time and carries no penalty; after it, or on a claimed job, it is Drop this job
-  with its warning. A sheet left open past the time sends nothing until he has seen the warning.
-- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` writes a tip, posts a staged job
-  with the time it took and its photos or videos (uploaded as `deskWorkExample`, never added to the
-  gallery), and takes any post down after asking once.
+  and where he lands. `HandymanFeed.tsx` shows only the job a payment has just booked to him
+  ("Booked for you", while he may still hand it back) and the paid jobs up for grabs, one to a
+  screen, scroll-snapped, with nothing to price or time (the captain's approved plan, December 2026).
+  A booked job comes first, and leaves when his time to hand it back ends, with the Feed left open;
+  he taps nothing to keep it, and it stays in Work. With neither it shows "You are up to date" over
+  the Handy mark. A pull at the top, or a tap on the Feed tab, reads the Feed again, and an alert's
+  link (`/feed?post=<id>`) opens it at that job.
+- **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for such a job. One card of fixed
+  height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a drawn plan,
+  never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the
+  picture clears it away and brings it back. He swipes sideways, with no navigation buttons: the
+  picture runs across with the next one beside it, the sheet stays put and its words change in place,
+  and one bar pinned to the top of the card fills as he goes. Page one has the title, the district,
+  his pay, the customer's day and a strip of every picture (one of a part goes to that part); it
+  leans now and again to show the next picture's edge, and does not pull up. Each part has a slide:
+  its name, sizes and supply note, and pulled up, the description, what is and is not included and
+  what to check on arrival. The last slide (`Confirm.tsx`) shows his pay, the day and the materials
+  at cost, and ends on **Hand it back** for a booked job, with the time and no penalty, or on the
+  claim, made by sliding (`feedClaim`). The slides are also named buttons, kept from the eye, and the
+  arrow keys move between them, for a keyboard and a screen reader. A job he has claimed, or was
+  booked straight into, is also given back from its own page (`FeedPicks.tsx`, which also keeps the
+  hand-back sheet and the materials at cost): while his time to hand a booked job back runs, the
+  control says Hand it back, names the time and carries no penalty; after it, or on a claimed job, it
+  is Drop this job with its warning. A sheet left open past the time sends nothing until he has seen
+  the warning.
+- **Ben's Feed page** (`/desk/feed`, under More): `DeskFeed.tsx` lists the posts and takes any down
+  after asking once. Writing a tip and posting a staged job are parked (the founder, 24 Nov 2026).
 - **The handyman's work** (`/work`), for a phone. Cards are grouped into new offers, quotes to
   check, jobs with the customer, quotes with Handy, booked jobs, done work being checked before payment,
   and finished work. Approved current quotes appear **With the customer** only after a recorded outbound
@@ -45,8 +39,9 @@ tracker and the web form:
   been sent appear **With Handy**, open quote review, and do not count as needing the handyman.
   The glance line combines the open-offer and quote-check count with a job booked today, when present,
   even when nothing needs his response. Today uses actual booked days in UK time, including later days
-  of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
-  day and show a date badge, arrival slot and area; missing booking times say they are to be confirmed.
+  of a multi-day booking without treating gaps as booked days, and the later visit extra work was
+  given. Booked cards are ordered by the visit they show (today's, else the next one ahead) and show
+  its date badge, arrival slot and area; missing booking times say they are to be confirmed.
   Other cards show a customer-photo thumbnail when readable.
   A quote to check is a yellow-edged card, **Your quote to {customer} is drafted**, with the job, how
   many jobs it has, the area and what he would earn; it opens the quote check, and a confirmed send
@@ -337,7 +332,9 @@ tracker and the web form:
   It is a port of the old system's contextual quote, markup and classes included, with Tailwind scoped
   to the page (`tailwind.config.js`, `src/quote/tailwind.css`); the quote app loads only on a quote
   link. It wears the skin of the handyman who accepted the job (ruling 45): his first name, and his
-  photo and introduction where his profile has them; with no handyman yet it is the business's own.
+  photo and introduction where his profile has them; with no handyman yet it is the business's own
+  (the Express page's header wears the Handy mark there instead, and its guarantee is one centred
+  sentence).
   The parity checklist, the screenshot pairs and every unavoidable difference are in
   [the port record](../../docs/quote-page-port/README.md).
   - The page does not ask the customer for photos. A quote priced before any photo or video arrived
@@ -431,7 +428,7 @@ presentation and variation.
 
 | What                          | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Loading                       | A skeleton of the quote (`Skeleton.tsx`), which leaves the moment the quote and the customer-picks read (`usePicks`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash). The header is grey shapes until the quote arrives. The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                                                                                                                                                                                                                                                                                                                       |
+| Loading                       | The Handy mark waving in a turning ring over the outline of the quote, which builds line by line (`Skeleton.tsx`). Nothing is written on the screen; a screen reader is told the quote is opening. It leaves the moment the quote and the customer-picks read (`usePicks`) have both arrived, so the page is never drawn without them and then redrawn with them (the hero’s explanation would flash), and the quote then fades in. It never stays for a set time. With reduced motion nothing moves and the outline is drawn whole                                                                                                                                                                                                                                                                                            |
 | Job detail                    | The job list sits straight under the insurance badge, which sits under the price. Each job's steps ("What we'll do") are short bullets, always shown, fading from white down the list with the last still above 4.5:1. What the price assumes and what is not included sit under them in one **Details** fold, closed until tapped. What booking means (`Protection.tsx`) is three icons: fixed price, the 12-month guarantee, and the business's own insurance with its insurer (left out when none is set); the full terms stay under **Read more**                                                                                                                                                                                                                                                                          |
 | Defaults                      | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                                                                                                                                                                 |
 | Welcome gift card             | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                                                                                                                                                             |

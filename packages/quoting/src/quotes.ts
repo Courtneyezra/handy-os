@@ -2,7 +2,7 @@
  * Reading quotes: a version with its lines and their materials, a job's quote as it stands, and the
  * versions waiting for the operator. Nothing here writes; the one price writer is price-writer.ts.
  */
-import { hasPendingQuoteInput } from '@handy-os/desk';
+import { hasPendingQuoteInput, pendingQuoteInputs } from '@handy-os/desk';
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -54,12 +54,6 @@ export function longestPickMinutes(
       ? sum + Math.max(0, onSiteMinutes([option]) - onSiteMinutes([counted]))
       : sum;
   }, onSiteMinutes(lines));
-}
-
-/** Whether a version's price includes a trip to collect materials (`priceBuckets`, structural costs). */
-export function includesCollectionTrip(pricing: unknown): boolean {
-  const buckets = (pricing as { priceBuckets?: { materialCollectionPence?: number } } | null)?.priceBuckets;
-  return (buckets?.materialCollectionPence ?? 0) > 0;
 }
 
 /**
@@ -181,16 +175,24 @@ const versionWithJob = (scope: BusinessScope) =>
       and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     );
 
+/** These versions, with their lines and materials, by id. One this business does not have is absent. */
+export async function loadQuoteVersions(
+  scope: BusinessScope,
+  versionIds: readonly string[],
+): Promise<Map<string, QuoteVersionView>> {
+  if (!versionIds.length) return new Map();
+  const rows = await versionWithJob(scope).where(
+    and(eq(quoteVersions.businessId, scope.businessId), inArray(quoteVersions.id, [...versionIds])),
+  );
+  return new Map((await viewsOf(scope, rows)).map((view) => [view.id, view]));
+}
+
 /** One version, with its lines and their materials. Null when this business has no such version. */
 export async function loadQuoteVersion(
   scope: BusinessScope,
   versionId: string,
 ): Promise<QuoteVersionView | null> {
-  const rows = await versionWithJob(scope).where(
-    and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)),
-  );
-  const [view] = await viewsOf(scope, rows);
-  return view ?? null;
+  return (await loadQuoteVersions(scope, [versionId])).get(versionId) ?? null;
 }
 
 export interface JobQuote {
@@ -268,7 +270,11 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
   };
 }
 
-/** The version that stands on each of these jobs, by job: the engine's draft, or the approved one. */
+/**
+ * The version that stands on each of these jobs, by job: the engine's draft, or the approved one.
+ * A reading for screens, which locks nothing: whatever writes on a version locks its job itself
+ * (`assertQuoteScopeCurrent`, `hasPendingQuoteInput`).
+ */
 export async function loadCurrentQuoteVersions(
   scope: BusinessScope,
   jobIds: readonly string[],
@@ -276,26 +282,9 @@ export async function loadCurrentQuoteVersions(
   const out = new Map<string, QuoteVersionView>();
   if (!jobIds.length) return out;
   const currentJobs = await scope.tx
-    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion, customerPartyId: jobs.customerPartyId })
+    .select({ id: jobs.id, scopeVersion: jobs.scopeVersion })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])))
-    .orderBy(asc(jobs.id))
-    .for('no key update');
-  if (currentJobs.length)
-    await scope.tx
-      .select({ id: schema.parties.id })
-      .from(schema.parties)
-      .where(
-        and(
-          eq(schema.parties.businessId, scope.businessId),
-          inArray(
-            schema.parties.id,
-            currentJobs.map((job) => job.customerPartyId),
-          ),
-        ),
-      )
-      .orderBy(asc(schema.parties.id))
-      .for('update');
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, [...jobIds])));
   const rows = await versionWithJob(scope).where(
     and(
       eq(quoteVersions.businessId, scope.businessId),
@@ -303,13 +292,14 @@ export async function loadCurrentQuoteVersions(
       inArray(quoteVersions.status, ['draft', 'approved']),
     ),
   );
-  for (const view of await viewsOf(scope, rows))
-    if (
-      !out.has(view.jobId) &&
-      currentJobs.some((j) => j.id === view.jobId && j.scopeVersion === view.scopeVersion) &&
-      !(await hasPendingQuoteInput(scope, view.jobId, view.id))
-    )
-      out.set(view.jobId, view);
+  const current = (await viewsOf(scope, rows)).filter((view) =>
+    currentJobs.some((job) => job.id === view.jobId && job.scopeVersion === view.scopeVersion),
+  );
+  const pending = await pendingQuoteInputs(
+    scope,
+    current.map((view) => ({ jobId: view.jobId, versionId: view.id })),
+  );
+  for (const view of current) if (!out.has(view.jobId) && !pending.has(view.id)) out.set(view.jobId, view);
   return out;
 }
 

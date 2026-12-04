@@ -340,7 +340,8 @@ describe('Handy’s price on an either-or quote', () => {
     );
 
   it.each([
-    { way: 'longer', passedOver: 'line_3', parts: ['full_day'], minutes: 255 },
+    // The tap's part is ours, so its materials trip is 30 more minutes, stopping at a half day's end.
+    { way: 'longer', passedOver: 'line_3', parts: ['full_day'], minutes: 285 },
     { way: 'shorter', passedOver: 'line_4', parts: ['am', 'pm'], minutes: 240 },
   ])(
     'offers for the $way way only days and parts of day its checkout books',

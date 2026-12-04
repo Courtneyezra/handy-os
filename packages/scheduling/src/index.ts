@@ -8,8 +8,9 @@
  * working-hours arithmetic every clock in the system counts with.
  *
  * A job's place in the diary is written here too (`holdSlot`, `confirmBooking`): held until a time,
- * then booked, and the resolver takes both off what a day can offer. Moving a booking
- * (`rewalkBooking`) is for extra work the customer accepted. A customer date change holds a proposed
+ * then booked, and the resolver takes both off what a day can offer. Extra work the customer accepts
+ * never moves the visit under way: `placeExtraWork` keeps it there (`rewalkBooking`, which
+ * never changes a day or a start) or gives the extra alone a later visit. A customer date change holds a proposed
  * slot beside the original, then confirms through `confirmDateChange` (rulings 136, 230, 252). The
  * late fee and the queued handyman notice commit with the move. A cutover booking
  * (`recordImportedBooking`) is written straight in as confirmed, and a cutover standing day
@@ -47,12 +48,12 @@ export {
   loadJobBooking,
   lockDiary,
   lockedBooking,
-  NoDayError,
   openMoveOf,
   recordImportedBooking,
   releaseHold,
   requestBookingMove,
   rewalkBooking,
+  stretchedSlot,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   transferBooking,
@@ -67,6 +68,13 @@ export {
   type RewalkResult,
   type WorkOnClosingDay,
 } from './bookings';
+export {
+  extraVisitsOfJob,
+  growVisit,
+  placeExtraWork,
+  type ExtraVisit,
+  type ExtraWorkPlace,
+} from './extra-visits';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
   dayFits,
@@ -85,6 +93,7 @@ export {
 } from './capacity';
 export {
   capacityOverDays,
+  heldExtraVisits,
   dayCapacity,
   isEngaged,
   MAX_CAPACITY_DAYS,
@@ -126,6 +135,8 @@ export {
   availabilityVouchDays,
   betweenJobsMinutes,
   collectionTripMinutes,
+  diaryMinutes,
+  withCollectionTrip,
   DEFAULT_BETWEEN_JOBS_MINUTES,
   DEFAULT_COLLECTION_MINUTES,
   DEFAULT_NUDGE_UK_TIME,
@@ -150,12 +161,19 @@ export {
 export {
   arrivalWords,
   BOOKING_CONFIRMATION_RETRY_DELAY_MS,
+  bookedVisit,
   JOB_NOTICE_CHANNEL,
+  lateMoveWords,
+  lateNoDayWords,
   retryBookingConfirmation,
   sendBookingConfirmation,
   sendJobNotice,
+  sendRunningLateNotice,
+  sendVisitWords,
   type JobNotice,
+  type Visit,
 } from './notices';
+export { lastLateReport, lateDay, type LateReport, type LateVisit } from './running-late';
 export {
   BOOKING_REMINDER_UK_TIME,
   runBookingReminders,

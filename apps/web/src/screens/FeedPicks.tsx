@@ -1,16 +1,10 @@
 /**
- * Where a handyman stands on a job on the Feed under customer picks: a paid job he may claim, one he
- * claimed and may drop, one another took, or a bar on claiming.
+ * What a handyman does with a paid job beyond the job card (`feed/JobCard.tsx`): hand back or drop
+ * one he holds, with its warning as a sheet, and the materials at cost, which the card uses too. The
+ * answers and refusals come from the API; nothing here decides who wins.
  *
- * A job he can time or claim is the job card's (`feed/JobCard.tsx`): he times its parts, and claims a
- * paid one from the card's last slide. What is here is everything after that: the one bar that says
- * where his claim stands, the drop warning as a sheet over the post, and the materials at cost, which
- * the card uses too. Only a handyman eligible for the job has a `picks` on his post, so for everyone
- * else this renders nothing and the post is the timing post it always was. The answers and refusals
- * come from the API; nothing here decides who wins.
- *
- * Routes and the `picks` block are the contract's (`api-picks.ts`, `feedClaim`, `feedDrop`). A paid
- * job shows his pay, never the job's price (the founder's decision).
+ * Routes and the `picks` block are the contract's (`api-picks.ts`, `feedDrop`). A paid job shows his
+ * pay, never the job's price (the founder's decision).
  */
 import type { FeedPostView, PicksMaterialItem, PicksMaterials } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -119,14 +113,14 @@ export function MaterialsBlock({ materials, paid }: { materials: PicksMaterials;
  * Whether a job a payment booked him can still be handed back with no penalty. Kept to the second, so
  * a screen left open past his time stops promising it.
  */
-function useHandBack(until: string | null) {
+export function useHandBack(until: string | null) {
   const now = useNow(1000);
   const clock = useClock();
   const open = (at: Date) => until !== null && at <= new Date(until);
   return { open: open(now), openNow: () => open(clock()) };
 }
 
-function DropSheet({
+export function DropSheet({
   postId,
   dropBars = true,
   handBackUntil,
@@ -172,99 +166,33 @@ function DropSheet({
 
 type YourClaim = NonNullable<NonNullable<FeedPostView['picks']>['yourClaim']>;
 
-/** The way to give a job back: free while his hand-back time runs, a drop after it. */
-function GiveBack({ postId, claim, dropBars }: { postId: string; claim: YourClaim; dropBars?: boolean }) {
+/** Until when a job a payment booked him goes back free. */
+export function HandBackNote({ until }: { until: string }) {
+  return <p className="hp-note">No penalty if you hand it back by {dayTimeLabel(until)}.</p>;
+}
+
+/**
+ * The way to give back a job he holds from the Feed, for the job's own page: free while his hand-back
+ * time runs and a drop after it, with the same warning as the Feed card. `postId` is the Feed post the
+ * job was claimed or booked from.
+ */
+export function DropClaim({ postId, claim }: { postId: string; claim: YourClaim }) {
   const [open, setOpen] = useState(false);
   const handBack = useHandBack(claim.handBackUntil);
   return (
     <>
-      {handBack.open && (
-        <p className="hp-note">No penalty if you hand it back by {dayTimeLabel(claim.handBackUntil!)}.</p>
-      )}
+      {handBack.open && <HandBackNote until={claim.handBackUntil!} />}
       <button type="button" className="hp-drop" onClick={() => setOpen(true)}>
         {handBack.open ? 'Hand it back' : 'Drop this job'}
       </button>
       {open && (
         <DropSheet
           postId={postId}
-          dropBars={dropBars}
+          dropBars={claim.dropBars}
           handBackUntil={claim.handBackUntil}
           onClose={() => setOpen(false)}
         />
       )}
-    </>
-  );
-}
-
-function PicksBar({ post }: { post: FeedPostView }) {
-  const picks = post.picks;
-  // Not eligible, or nothing to do with picks: the post is the timing post it always was.
-  if (!picks || picks.why === 'not_eligible') return null;
-  // Paid, but no handyman goes before the customer's full address is in (23 Nov 2026).
-  if (picks.why === 'awaiting_address')
-    return (
-      <div className="hp-bar" role="status" aria-label="Claim this job">
-        <p>
-          <span className="hp-paid">Paid</span>
-          <b>{pounds(picks.handyPayPence)}</b> for you
-          {picks.day ? ` · ${dayOf(picks.day)}` : ''}
-        </p>
-        <small>Waiting for the customer&apos;s address</small>
-      </div>
-    );
-
-  if (picks.barredUntil)
-    return (
-      <div className="hp-bar quiet" role="status">
-        <p>You can claim jobs again from {dayTimeLabel(picks.barredUntil)}.</p>
-      </div>
-    );
-
-  if (picks.state === 'claimed' && picks.yourClaim)
-    return (
-      <div className="hp-bar won" role="status" aria-label="Booked">
-        <p>
-          {picks.priority && <span className="hp-paid">Priority</span>}
-          <b>{picks.yourClaim.handBackUntil ? 'Booked into your diary.' : 'You claimed it.'}</b>{' '}
-          {picks.yourClaim.handBackUntil ? '' : 'Booked for '}
-          {dayOf(picks.yourClaim.day)}, {SLOT_WORDS[picks.yourClaim.slot]} · {pounds(picks.handyPayPence)} for
-          you
-        </p>
-        <GiveBack postId={post.id} claim={picks.yourClaim} />
-      </div>
-    );
-
-  if (picks.state === 'taken')
-    return (
-      <div className="hp-bar quiet" role="status">
-        <p>
-          <b>Taken</b> · another handyman has it
-        </p>
-      </div>
-    );
-
-  return null;
-}
-
-/**
- * The way to give back a job he holds from the Feed, for the job's own page, with the same warning as
- * the Feed card. `postId` is the Feed post the job was claimed or booked from.
- */
-export function DropClaim({ postId, claim }: { postId: string; claim: YourClaim }) {
-  return <GiveBack postId={postId} claim={claim} dropBars={claim.dropBars} />;
-}
-
-/** The bar for his state, with the job's materials at cost beneath it. */
-export function FeedPicksBar({ post }: { post: FeedPostView }) {
-  const picks = post.picks;
-  if (!picks || picks.why === 'not_eligible') return null;
-  return (
-    <>
-      <PicksBar post={post} />
-      <MaterialsBlock
-        materials={picks.materials}
-        paid={picks.action === 'claim' || picks.state === 'claimed'}
-      />
     </>
   );
 }

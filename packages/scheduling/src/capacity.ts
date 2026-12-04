@@ -66,6 +66,8 @@ export interface DayFacts {
   taken?: Readonly<Record<HalfDay, number>> | null;
   /** The minutes of each half a newcomer must leave clear between itself and the jobs there. */
   between?: Readonly<Record<HalfDay, number>> | null;
+  /** The day is asked about for a visit already given: today's cut-offs, which stop new work, do not apply. */
+  visitUnderWay?: boolean;
 }
 
 const NOTHING_FREE: Readonly<Record<HalfDay, number>> = { am: 0, pm: 0 };
@@ -92,7 +94,7 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
     return closed(day, holiday && facts.standing ? 'bank_holiday' : offer.basis);
 
   const { window } = offer;
-  const hour = day === today ? ukParts(now).hour : -1;
+  const hour = day === today && !facts.visitUnderWay ? ukParts(now).hour : -1;
   const cutoff: Record<HalfDay, number> = { am: SAME_DAY_AM_CUTOFF_HOUR, pm: SAME_DAY_PM_CUTOFF_HOUR };
   const room = halfCapacity(window);
   const freeMinutes = { am: 0, pm: 0 };
