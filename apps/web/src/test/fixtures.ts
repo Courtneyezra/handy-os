@@ -223,6 +223,7 @@ function emptyWeek(from: string, to: string): FounderWeek {
     funnel: FOUNDER_FUNNEL_STEPS.map((label) => ({ label, count: 0, jobs: [] })),
     largestDrop: null,
     channels: [],
+    flexible: { booked: { count: 0, jobs: [] }, picked: { count: 0, jobs: [] } },
     handymen: {
       firstTook: emptyRate,
       typicalAnswer: { seconds: null, jobs: [] },
@@ -364,6 +365,7 @@ export const feedPicks = (over: Partial<FeedPicksView> = {}): FeedPicksView => (
   handyPayPence: 14350,
   day: null,
   slot: null,
+  flexible: null,
   yourClaim: null,
   barredUntil: null,
   materials: feedMaterials(),

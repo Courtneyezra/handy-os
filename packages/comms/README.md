@@ -163,6 +163,10 @@ Ben has taken her over, after her stop, or when she has no phone number. A handy
 name on record, or whose personal data was erased, is never stood in for: the skip is recorded as
 `assignment.customer_notice_skipped`. Proved by `apps/worker/src/handyman-assigned-notice.test.ts`
 and the picks journeys `instant-booking-claimed` and `dropped-claim` (`apps/api/src/picks-journeys.test.ts`).
+A flexible booking's customer is told it is booked and paid, the last day it will be done by and that
+the day follows at least 48 hours before (`booked_flexible`); the booking's dated confirmation is
+the one message naming the day. Each handyman's alert for it asks them to pick the day and carries
+no price. Journey `flexible-job-picked`.
 
 When the desk moved a booked job to him (the handyman before him was released as `moved`), the same
 notice says instead "Your handyman is now Dave." The day and the price are unchanged, so nothing else

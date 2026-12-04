@@ -6,7 +6,7 @@
  * booked job. The hook reads and decides nothing; every figure is the API's.
  */
 import { useQuery } from '@tanstack/react-query';
-import type { QuoteCheckoutRequest } from '@handy-os/contracts';
+import type { QuoteBookInstantRequest, QuoteCheckoutRequest } from '@handy-os/contracts';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { modelOf, type PicksModel } from './model';
 
@@ -40,14 +40,17 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
   if (!instantOffered || !client.bookInstant) return client;
   // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day carries a
   // day and its part beside the tier: the booking refuses it without them. Priority on Handy's price
-  // is the tier alone (a day sent with it is refused); on a job a handyman leads it carries a day.
-  const instant = (request: QuoteCheckoutRequest) => {
-    const { day, slot, tier, days, declined, startWithinCancellationPeriod, paymentOption } = request;
+  // is the tier alone (a day sent with it is refused), and Let us pick the tier with the days she
+  // crossed out; on a job a handyman leads Priority carries a day.
+  const instant = (request: QuoteCheckoutRequest & Pick<QuoteBookInstantRequest, 'notDays'>) => {
+    const { day, slot, tier, days, notDays, declined, startWithinCancellationPeriod, paymentOption } =
+      request;
     if (!tier && !(day && slot)) throw new QuoteFailure(422, 'slot_unavailable');
     return {
       paymentOption,
       ...(tier ? { tier } : {}),
       ...(days ? { days } : {}),
+      ...(notDays ? { notDays } : {}),
       ...(day && slot ? { day, slot } : {}),
       ...(declined?.length ? { declined } : {}),
       ...(startWithinCancellationPeriod ? { startWithinCancellationPeriod } : {}),

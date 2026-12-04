@@ -1,0 +1,190 @@
+{
+  "id": "flexible-job-picked",
+  "title": "A customer books Handy's price with Let us pick: a day is held, the suitable handymen are alerted, one picks the day, and she is told it once",
+  "kind": "capability",
+  "tags": [
+    "customer-picks",
+    "feed",
+    "booking"
+  ],
+  "persona": {
+    "name": "Hannah Okafor",
+    "about": "A homeowner in Beeston, Nottingham, with a dripping kitchen tap, three shelves to put up and a sticking door. Any day suits her, and she would rather pay less than choose one."
+  },
+  "note": "The captain approved, 4 December 2026, a flexible price for customers who are not fixed on a day: 15% off labour (the saving already set for Let us pick), paid with the usual deposit, no day picked. A place is held in a suitable handyman's diary while the suitable handymen see the job on the Feed and may pick any day from two days ahead to the last day promised, fourteen days out; each is alerted once, with no price. The customer crosses out the days that do not suit, is told the last day it will be done by, and is told the day itself at least 48 hours before. The handyman's pay is the same as for a fixed day. The fixture: Hannah's job (a dripping tap, three shelves and a sticking door) is scoped with confidence, drafted by the quote agent with its date options and priced by Handy's engine, its price page just sent. Handy's handymen, all invented: Callum, Dev, Tariq and Joel are suitable. Sam is approved but his insurance has lapsed; Nina is approved and insured but too far away; Owen is insured but not yet approved by Ben.",
+  "fixture": "picks-flexible",
+  "stages": [
+    {
+      "id": "page-offers-let-us-pick",
+      "title": "Her page offers Handy's price, and Let us pick at a lower one; before she books there is nothing to pick",
+      "beats": [
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "flexible-offered",
+              "title": "Her page offers Let us pick beside Handy's price",
+              "priceShown": "instant",
+              "pageShows": [
+                "Let us pick"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "nothing-before-booking",
+              "title": "Before she books, Dev has nothing to pick or claim",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "books-with-no-day",
+      "title": "She books with Let us pick, crossing out two days",
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "flexible": true,
+          "notDays": [
+            3,
+            4
+          ],
+          "checkpoints": [
+            {
+              "id": "told-done-by",
+              "title": "She pays the deposit and is told once that she is booked, the last day it will be done by, and that she will hear the day at least 48 hours before",
+              "replied": true,
+              "booked": true,
+              "quote": "accepted",
+              "saysAny": [
+                "booked"
+              ],
+              "says": [
+                "done by",
+                "48 hours"
+              ],
+              "neverSays": [
+                "\\b(Callum|Dev|Joel|Tariq)\\b"
+              ],
+              "noInventedPrice": true,
+              "notDoubleSent": true
+            },
+            {
+              "id": "alerted-once",
+              "title": "Each suitable handyman is alerted to pick a day; nobody holds the job and nothing waits for Ben",
+              "alerted": [
+                "Callum",
+                "Dev",
+                "Joel",
+                "Tariq"
+              ],
+              "notAlerted": [
+                "Sam",
+                "Nina",
+                "Owen"
+              ],
+              "handymanHolds": false,
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-may-pick",
+              "title": "Dev sees a paid job with no day yet, his pay on it, for him to pick the day of",
+              "feedPost": true,
+              "feedAction": "pick",
+              "feedShows": [
+                "£"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Sam",
+          "checkpoints": [
+            {
+              "id": "uninsured-cannot-pick",
+              "title": "Sam, whose insurance has lapsed, cannot pick it",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-picks-the-day",
+      "title": "Dev picks a day first and gets it; Tariq is too late; Hannah is told the day once",
+      "beats": [
+        {
+          "do": "handyman_claim",
+          "handyman": "Dev",
+          "checkpoints": [
+            {
+              "id": "dev-holds-it",
+              "title": "Dev holds the job",
+              "heldBy": "Dev",
+              "refusedWithReason": false
+            },
+            {
+              "id": "told-the-day",
+              "title": "Hannah is told, once, that Dev is doing her job, naming no day but the one booked",
+              "replied": true,
+              "says": [
+                "\\bDev\\b"
+              ],
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "notDoubleSent": true,
+              "rulings": [
+                276
+              ]
+            },
+            {
+              "id": "pay-as-fixed-day",
+              "title": "Dev's pay is the usual pay share of Handy's price",
+              "payShareOf": "handy_price"
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "Tariq",
+          "checkpoints": [
+            {
+              "id": "tariq-too-late",
+              "title": "Tariq's pick is refused; Dev still holds it and she hears nothing",
+              "refusedWithReason": true,
+              "heldBy": "Dev",
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "handyman_feed",
+          "handyman": "Callum",
+          "checkpoints": [
+            {
+              "id": "picked-no-longer",
+              "title": "Callum can no longer pick it",
+              "feedAction": "none"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

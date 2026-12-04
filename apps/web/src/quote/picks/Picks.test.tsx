@@ -317,6 +317,7 @@ describe('Priority on the instant price', () => {
     checkFirst: false,
     days: [],
     priority,
+    flexible: null,
   });
   const offered = (over: Record<string, unknown> = {}) => picksView({ instant: instant(PRIORITY), ...over });
   const total = () => within(section()).getByTestId('quote-total');
@@ -441,13 +442,125 @@ describe('Priority on the instant price', () => {
   });
 });
 
+// The accepted flexible plan: Handy's price offers "Let us pick" with the day crossed out, done by a
+// last day, and only where the API offers it.
+describe('Let us pick on the instant price', () => {
+  const FLEXIBLE = {
+    totalPence: 17_100,
+    depositPence: 5_100,
+    through: '2026-10-20',
+    days: ['2026-10-12', '2026-10-13'],
+  };
+  const offered = (flexible: typeof FLEXIBLE | null) =>
+    picksView({
+      instant: {
+        totalPence: 20_000,
+        depositPence: 6_000,
+        fastTrack: null,
+        checkFirst: false,
+        days: [],
+        priority: null,
+        flexible,
+      },
+    });
+  const grow = async () => {
+    fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
+    expect(within(bar()).getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+  };
+  const row = () => within(bar()).findByRole('button', { name: /^Let us pick/ });
+
+  it('names its price and last day, takes the days she crosses out, and books with them', async () => {
+    const page = show(offered(FLEXIBLE));
+    await bookable(page);
+    await grow();
+    expect(await row()).toHaveTextContent('£171');
+    expect(bar()).toHaveTextContent(
+      /Done by Tue(sday)? 20 Oct(ober)?\. We tell you the day at least 48 hours before\./,
+    );
+
+    fireEvent.click(await row());
+    const days = within(bar()).getByRole('group', { name: 'Days that do not suit' });
+    const [monday, tuesday] = within(days).getAllByRole('button');
+    fireEvent.click(tuesday!);
+    expect(tuesday).toHaveAttribute('aria-pressed', 'true');
+    // One day has to be left to do the job on.
+    expect(monday).toBeDisabled();
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
+    const review = await onSheet();
+    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+    if (tick) fireEvent.click(tick);
+    payByCard();
+    await waitFor(() => expect(page.paid).toHaveLength(1));
+    expect(page.client.fake.instantBookings).toEqual([
+      expect.objectContaining({ tier: 'relax', notDays: ['2026-10-13'] }),
+    ]);
+    expect(page.client.fake.instantBookings[0]).not.toHaveProperty('day');
+  });
+
+  it('says no handyman is free when the days she left have none, and nothing about a time taken', async () => {
+    const page = show(offered(FLEXIBLE));
+    page.client.bookInstant = async () => {
+      throw new QuoteFailure(409, 'no_day_left');
+    };
+    await bookable(page);
+    await grow();
+    fireEvent.click(await row());
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(within(section()).getByTestId('quote-total')).toHaveTextContent('£171'));
+    const review = await onSheet();
+    const tick = within(review).queryByRole('checkbox', { name: EARLY_START_REQUEST.wording });
+    if (tick) fireEvent.click(tick);
+    payByCard();
+    await waitFor(() =>
+      expect(document.body).toHaveTextContent(
+        'No handyman is free on the days you left. Keep another day and try again.',
+      ),
+    );
+    expect(document.body).not.toHaveTextContent('That time was just taken');
+  });
+
+  it('is no row where the API offers none, though the quote has its tier', async () => {
+    const page = show(offered(null));
+    await bookable(page);
+    await grow();
+    expect(document.body).not.toHaveTextContent(/Let us pick|Relax/);
+  });
+
+  it('words the booked page with its last day and no day, to be told 48 hours before', async () => {
+    show(
+      picksView({
+        instant: null,
+        handymenLooking: 0,
+        booked: {
+          kind: 'instant',
+          day: null,
+          slot: null,
+          doneBy: '2026-10-20',
+          handyman: null,
+          priority: false,
+        },
+      }),
+      expressView({
+        state: 'accepted',
+        booking: { days: [], slot: null, paidPence: 5_100, balancePence: 12_000, invoiceUrl: null },
+      }),
+    );
+    const booked = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(booked).toHaveTextContent(/Done by Tue(sday)? 20 Oct(ober)?/);
+    expect(booked).toHaveTextContent('We tell you the day');
+    expect(booked).toHaveTextContent('At least 48 hours before');
+    expect(booked).not.toHaveTextContent('We confirm your handyman');
+  });
+});
+
 describe('once the instant price is paid, the booked page words the day booked', () => {
   const paidFor = (day: string, priority = false) =>
     show(
       picksView({
         instant: null,
         handymenLooking: 0,
-        booked: { kind: 'instant', day, slot: 'am', handyman: null, priority },
+        booked: { kind: 'instant', day, slot: 'am', doneBy: null, handyman: null, priority },
       }),
       expressView({
         state: 'accepted',
@@ -502,6 +615,7 @@ describe('an unsure scope', () => {
           checkFirst: true,
           days: [],
           priority: null,
+          flexible: null,
         },
         guide: { lowPence: 18_000, highPence: 22_000 },
       }),
@@ -538,7 +652,14 @@ describe('the screens around the page name no price of Handy’s and no AI', () 
       picksView({
         instant: null,
         handymenLooking: 0,
-        booked: { kind: 'instant', day: '2026-10-08', slot: 'am', handyman: null, priority: false },
+        booked: {
+          kind: 'instant',
+          day: '2026-10-08',
+          slot: 'am',
+          doneBy: null,
+          handyman: null,
+          priority: false,
+        },
       }),
       expressView({
         state: 'accepted',

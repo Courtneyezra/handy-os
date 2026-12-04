@@ -71,6 +71,22 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
   price page offers it now, which is when the desk may mention it. A job a handyman already leads sells Priority as a day from their diary.
   Proved by the picks journeys ("Priority as a faster Handy’s price").
+- **A flexible booking** (the customer's **Let us pick**: Handy's price less the `relax` tier's
+  saving on labour) is paid with no day. The price page offers it only while the commercial checks
+  allow the saving and some eligible handyman has a place to hold (`instantPageFlexible`); the desk
+  names it only then. It is done by a fortnight after booking, or sooner where the customer's own
+  time frame ends sooner. A place 4 to 14 days out, the one adding the least driving, is held in a
+  diary throughout. Neither the customer nor the Feed shows it, though the holder's own diary lists
+  it as a paid job waiting for a claim; the holder may shut that time, and the place moves. Once
+  paid, the job is up on the Feed as **Pick your day**: each eligible handyman is shown the days they
+  can take, at least 48 hours ahead, none the customer crossed out, days near their other work first,
+  and picking a day they had closed opens it. The pick books it, frees the held place and pays the
+  same as a fixed day (`claimJob`). With nobody picking, `picks.flex_due` books the held day to its
+  holder three days before it, with the usual time to hand it back (`bookUnpickedFlexible`). A barred
+  holder is not booked: Ben has the job as `unclaimed` and it stays up to pick. With no place left,
+  as the payment lands or later, the job is Ben's. A flexible job that is dropped goes back up for
+  the day it had. A job longer than one working day is not offered it. `flexible.ts` reads the days.
+  `flexible-job-picked`; `apps/api/src/picks-journeys.test.ts` ("a flexible booking, Let us pick").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
   `dropped-claim`.

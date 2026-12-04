@@ -25,6 +25,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { insertionScore, postcodeDistrict, type DayStop } from '@handy-os/domain';
 import {
   addDays,
+  bookedStart,
   capacityOverDays,
   dayFits,
   dayHalves,
@@ -65,6 +66,12 @@ export interface SuggestSlotsInput {
   limit?: number;
   /** The job the days are for, when it already exists: its own offer is not work already on a day. */
   excludeJobId?: string;
+  /** The job's own place in the diary, read past. */
+  ignoreBookingId?: string;
+  /** Days read as if he had opened them (`CapacityQuery.openingDays`). */
+  openingDays?: readonly string[];
+  /** Only a part of a day that starts at this instant or later is suggested. */
+  notBefore?: Date;
 }
 
 export interface SuggestedSlot {
@@ -244,7 +251,13 @@ export async function suggestSlots(
   const from = addDays(ukDay(now), input.startOffsetDays ?? 1);
   const diary = await capacityOverDays(
     scope,
-    { contractorPartyId: input.handymanPartyId, from, days: input.windowDays },
+    {
+      contractorPartyId: input.handymanPartyId,
+      from,
+      days: input.windowDays,
+      ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
+      ...(input.openingDays ? { openingDays: input.openingDays } : {}),
+    },
     now,
   );
   const work = await workOnDays(scope, input.handymanPartyId, diary, now, {
@@ -283,6 +296,7 @@ export async function suggestSlots(
     const slots: SuggestedSlot['slot'][] = minutes <= SLOT_CAPACITY_MIN.am ? ['am', 'pm'] : ['full_day'];
     for (const slot of slots) {
       if (slot !== 'full_day' && candidate.capacity.freeMinutes[slot] < minutes) continue;
+      if (input.notBefore && bookedStart(candidate.capacity.day, slot) < input.notBefore) continue;
       const score = insertionScore(
         candidate.stops,
         {

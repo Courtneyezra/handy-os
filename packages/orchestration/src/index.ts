@@ -230,6 +230,8 @@ export {
   alertUnclaimed,
   attachClaimCheckout,
   barredUntil,
+  bookUnpickedFlexible,
+  instantPageFlexible,
   claimJob,
   closeInstantCheckout,
   dropClaim,
