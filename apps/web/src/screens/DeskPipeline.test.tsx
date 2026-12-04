@@ -144,16 +144,20 @@ afterEach(() => {
 });
 
 describe('the pipeline tab', () => {
-  it('sits beside Cards in the top bar, and a look at it leaves the pile as it was', async () => {
-    open('/desk');
-    await userEvent.click(await screen.findByRole('button', { name: 'Put aside' }));
+  it('sits beside Cards in the top bar, and a look at it leaves Ben on the card he was on', async () => {
+    const other: ExceptionItem = { ...complaint, id: `complaint:${uuid(2)}`, urgency: 60, job: job(40) };
+    open('/desk', pipeline, [complaint, other]);
+    const heading = () =>
+      within(screen.getByRole('region', { name: 'Needs you' })).getByRole('heading', { level: 2 });
+    await userEvent.click(await screen.findByRole('button', { name: 'Next card' }));
+    expect(heading()).toHaveTextContent('Test job 40');
     const views = () => screen.getByRole('navigation', { name: 'Desk views' });
     expect(within(views()).getByRole('link', { name: 'Cards' })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(within(views()).getByRole('link', { name: 'Pipeline' }));
     expect(within(views()).getByRole('link', { name: 'Pipeline' })).toHaveAttribute('aria-current', 'page');
     expect(await tile('Hang a mirror')).toBeVisible();
     await userEvent.click(within(views()).getByRole('link', { name: 'Cards' }));
-    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull();
+    expect(heading()).toHaveTextContent('Test job 40');
   });
 
   it('opens on the Board: On hold first, then a column a place, each job in its own', async () => {
