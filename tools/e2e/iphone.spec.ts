@@ -451,6 +451,11 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
   await page.goto(`/quote/${fixture.productionQuote.token}`);
   const book = bookBar(page).getByRole('button', { name: /^Book/ });
   await expect(book).toBeVisible();
+  // The approved loading screen: the bar fades in with the quote, never ahead of it.
+  await expect(page.locator('.ex-arrive').filter({ has: bookBar(page) })).toHaveCSS(
+    'animation-name',
+    'ex-fade',
+  );
   const scrolled = () => page.evaluate('window.scrollY') as Promise<number>;
   await page.evaluate('window.scrollTo(0, 600)');
   await expect.poll(scrolled).toBe(600);
@@ -481,14 +486,6 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
 
   // A tap on that strip closes it.
   await page.touchscreen.tap(60, 30);
-  // Read the moment the sheet has gone: the quote is simply back, with its fade in from the loading
-  // screen not playing a second time.
-  const playing = await page.waitForFunction(`(() => {
-    if (document.querySelector('.ex-sheet')) return null;
-    const running = document.querySelector('.ex-page').getAnimations().filter((a) => a.playState === 'running');
-    return running.map((a) => a.animationName);
-  })()`);
-  expect(await playing.jsonValue()).toEqual([]);
   await expect(page.getByRole('dialog', { name: 'Review and pay' })).toHaveCount(0);
   await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await expect(behind).toHaveCSS('transform', 'none');

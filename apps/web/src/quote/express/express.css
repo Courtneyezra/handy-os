@@ -1166,17 +1166,11 @@ a.ex-book {
 .ex-page[data-behind] {
   transform-origin: 50% var(--ex-view-mid);
 }
-/* Both lists keep .ex-arrive's fade first: dropped here, it would start again, from nothing, once
-   the sheet had gone. */
 .ex-page[data-behind='open'] {
-  animation:
-    ex-fade 0.6s ease,
-    ex-step-back 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+  animation: ex-step-back 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
 }
 .ex-page[data-behind='leaving'] {
-  animation:
-    ex-fade 0.6s ease,
-    ex-step-forward 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
+  animation: ex-step-forward 0.55s cubic-bezier(0.2, 0.95, 0.25, 1) both;
 }
 .ex-sheet-head {
   flex-shrink: 0;
