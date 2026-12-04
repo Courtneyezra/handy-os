@@ -3,7 +3,13 @@
  * each of its three faces offers what would let the job be invoiced, and the card goes when that
  * happens. An unhappy customer comes first, then another card holding the job, then missing proof.
  */
-import type { CompletionAction, ExceptionItem, HeldException, RefundReason } from '@handy-os/contracts';
+import type {
+  CompletionAction,
+  CompletionCard,
+  ExceptionItem,
+  HeldException,
+  RefundReason,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, KeyValue } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
@@ -68,6 +74,16 @@ const namesOf = (item: HeldException) => ({
   handyman: item.completion?.handyman ? firstName(item.completion.handyman.name) : null,
 });
 
+const WhatHappens = ({ children }: { children: ReactNode }) => (
+  <div>
+    <p className="hs-tiny hs-mut">What happens to the invoice</p>
+    <p>{children}</p>
+  </div>
+);
+
+const otherWords = (other: NonNullable<CompletionCard['otherCard']>) =>
+  wordsOf(other.kind === 'held' ? other.reason : other.kind);
+
 /** The card's facts and what happens to the invoice. */
 export function CompletionCheckFacts({ item, now }: { item: HeldException; now: Date }) {
   const face = faceOf(item);
@@ -112,8 +128,15 @@ export function CompletionCheckFacts({ item, now }: { item: HeldException; now: 
     return (
       <div className="hs-stack">
         <h3>Settle {customer}’s other card first</h3>
-        <KeyValue rows={[doneBy, [customer, 'Happy with it'], invoice]} />
-        <p>It goes by itself once the other card is settled.</p>
+        <KeyValue
+          rows={[
+            doneBy,
+            [customer, 'Happy with it'],
+            invoice,
+            ...(card?.otherCard ? [['Other card', otherWords(card.otherCard)] as [string, ReactNode]] : []),
+          ]}
+        />
+        <WhatHappens>It goes by itself once the other card is settled.</WhatHappens>
       </div>
     );
   const photosOnly = missing.length > 0 && missing.every((word) => /photo/i.test(word));
@@ -121,13 +144,13 @@ export function CompletionCheckFacts({ item, now }: { item: HeldException; now: 
     <div className="hs-stack">
       <h3>This job can’t be invoiced yet</h3>
       <KeyValue rows={[doneBy, ['Missing', missing.join(', ') || 'Nothing now'], invoice]} />
-      <p>
+      <WhatHappens>
         {photosOnly
           ? 'It goes by itself once the photos are in.'
           : missing.length
             ? 'Check it again once these are in.'
             : 'Check it again to send the invoice.'}
-      </p>
+      </WhatHappens>
     </div>
   );
 }

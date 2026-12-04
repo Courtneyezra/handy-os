@@ -1195,7 +1195,12 @@ describe('a failed completion check', () => {
 
   it('shows an unhappy customer’s words and the invoice on hold, and asks the handyman', async () => {
     const item = check(['customer_not_happy']);
-    const { calls } = show(item, answer('deskCompletionAction', { outcome: 'asked' }, at(item)));
+    const answers = {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('deskCompletionAction', { outcome: 'asked' }, at(item)),
+    };
+    const { calls } = renderApp({ answers });
     expect(await screen.findByText('The invented shelf is loose.')).toBeVisible();
     const [card] = cards();
     expect(within(card!).getByText('Not happy with the work')).toBeVisible();
@@ -1203,10 +1208,12 @@ describe('a failed completion check', () => {
     expect(within(card!).getByText('Ravi, yesterday')).toBeVisible();
     expect(within(card!).getByText('Free for Nora')).toBeVisible();
     expect(within(card!).queryByRole('button', { name: /close|done/i })).toBeNull();
+    // The card leaves the queue once he has asked, and its own screen still says what was done.
+    Object.assign(answers, answer('deskExceptions', { items: [] }));
     await userEvent.click(within(card!).getByRole('button', { name: 'Ask Ravi to fix it' }));
-    expect(
-      await screen.findByText('Ravi has been told. The invoice waits until Nora confirms.'),
-    ).toBeVisible();
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(screen.getByText('Ravi has been told. The invoice waits until Nora confirms.')).toBeVisible();
+    expect(screen.queryByText('That is not on the list')).toBeNull();
     expect(posted(calls)).toEqual([{ action: 'ask_handyman' }]);
   });
 
@@ -1271,6 +1278,7 @@ describe('a failed completion check', () => {
     const [card] = cards();
     expect(within(card!).getByText('Held by another card')).toBeVisible();
     expect(within(card!).getByText('Happy with it')).toBeVisible();
+    expect(within(card!).getByText('Test issue')).toBeVisible();
     expect(within(card!).getByRole('link', { name: 'Open that card' })).toHaveAttribute(
       'href',
       '/desk/item/held%3Atest_issue%3Ajob-8',

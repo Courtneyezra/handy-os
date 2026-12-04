@@ -5,6 +5,7 @@
  */
 import type { OutsideGuardrailsException } from '@handy-os/contracts';
 import { allowedMinutes } from '@handy-os/domain';
+import { useState } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
@@ -30,11 +31,23 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
   const me = useRoute('me');
   const now = useNow();
   const canManage = me.data?.capabilities.includes('business.manage') ?? false;
+  // What a step that took the card away did, kept for the card it was said about.
+  const [said, setSaid] = useState<{ exceptionId: string; words: string }>();
 
   if (queue.isPending) return <Loading label="Loading the exception" />;
   if (queue.isError) return <Failed what="the exception" onRetry={() => void queue.refetch()} />;
   const item = queue.data.items.find((row) => row.id === exceptionId);
-  if (!item) return <Empty title="That is not on the list" />;
+  if (!item)
+    return said?.exceptionId === exceptionId ? (
+      <div className="hs-stack hs-span">
+        <p>
+          <Link href="/desk">Back to what needs you</Link>
+        </p>
+        <p role="status">{said.words}</p>
+      </div>
+    ) : (
+      <Empty title="That is not on the list" />
+    );
   const times = item.kind === 'outside_guardrails' && item.reason === 'time_outside_steps' ? item : null;
   const limit = times ? hisLimit(times) : null;
 
@@ -67,6 +80,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
         now={now}
         canManage={canManage}
         refundLimitPence={queue.data.refundLimitPence}
+        onSaid={(words) => setSaid({ exceptionId, words })}
       />
     </div>
   );
