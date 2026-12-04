@@ -1,4 +1,5 @@
-import { and, asc, eq, exists, gt, min, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, min, inArray, isNull, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { DESK_INBOUND_TOPIC } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { coveredByReply, SCOPE_CHANGED_HOLD, upgradeCaseFile, type CaseFile } from './case-file';
 import { restrictedScopeReview, turnWords } from './requests';
@@ -157,6 +158,44 @@ export async function quoteHeldForPerson(scope: BusinessScope, jobId: string): P
 }
 
 /**
+ * Whether a turn is a call that asked for nothing: no words are on record, and none are awaited. A call of
+ * no length has none to come; any other counts until the desk stops waiting for its transcript, which takes
+ * it off the queue. Once a quote has gone nothing answers a silent call or marks it handled, so counted as
+ * a message it would hide the quote until our next reply.
+ */
+function silentCall(scope: BusinessScope): SQL<boolean> {
+  const { turns, events, eventOutbox, bridgeCalls } = schema;
+  const noLength = scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, turns.businessId),
+        eq(bridgeCalls.turnId, turns.id),
+        eq(bridgeCalls.durationSeconds, 0),
+      ),
+    );
+  const onTheQueue = scope.tx
+    .select({ id: eventOutbox.id })
+    .from(eventOutbox)
+    .innerJoin(events, and(eq(events.businessId, eventOutbox.businessId), eq(events.id, eventOutbox.eventId)))
+    .where(
+      and(
+        eq(events.businessId, turns.businessId),
+        eq(events.subjectTable, 'turns'),
+        eq(events.subjectId, turns.id),
+        eq(eventOutbox.topic, DESK_INBOUND_TOPIC),
+        eq(eventOutbox.status, 'pending'),
+      ),
+    );
+  return sql<boolean>`${and(
+    eq(turns.channel, 'call'),
+    eq(turns.body, ''),
+    or(exists(noLength), notExists(onTheQueue)),
+  )}`;
+}
+
+/**
  * Whether anything the customer sent still stands between this version and a decision on it: an
  * unread or unanswered message, a possible change of scope held for a person, a message nobody has
  * placed on a job. True hides the version from the customer's page, stops its checkout, its
@@ -293,6 +332,7 @@ export async function pendingQuoteInputs(
       partyId: conversations.partyId,
       payload: events.payload,
       requiresReaders,
+      silent: silentCall(scope),
     })
     .from(turns)
     .innerJoin(
@@ -454,7 +494,7 @@ export async function pendingQuoteInputs(
   }
   const states = open.map((one) => {
     const since = sinceVersion(one);
-    const inbound = since.filter((input) => !answering.has(input.id));
+    const inbound = since.filter((input) => !answering.has(input.id) && !input.silent);
     const mine = holds.filter((hold) => hold.partyId === one.customerPartyId);
     const materialScopeIds = new Set(
       mine

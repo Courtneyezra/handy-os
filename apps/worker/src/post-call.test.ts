@@ -43,7 +43,8 @@ import {
 import { recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { priceTestJob } from '@handy-os/quoting/testing';
+import { approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
+import { draftTestQuote, priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
 import { deskFor, workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
@@ -123,7 +124,11 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
   );
   return { ...bridge!, phone, callSid, deps };
 }
-async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | null = transcript) {
+async function finish(
+  call: Awaited<ReturnType<typeof inbound>>,
+  text: string | null = transcript,
+  durationSeconds = 60,
+) {
   // The office takes the call by answering it.
   await onOfficeAnswered(t.db, seeded.first, call.id, call.deps);
   await onInboundDialEnded(
@@ -131,7 +136,7 @@ async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | 
     seeded.first,
     call.id,
     'business',
-    { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+    { dialStatus: 'completed', dialCallSid: null, durationSeconds },
     call.deps,
   );
   await recordCallRecording(t.db, seeded.first, {
@@ -1139,7 +1144,8 @@ describe('an answered call whose words never arrive, and the reminders after the
     }
   });
 
-  it('asks nobody for a video of a job that is already quoted', async () => {
+  /** A caller whose first call was scoped, with their case at `quoted`. */
+  async function quotedCaller() {
     const first = await inbound();
     await finish(first);
     await workAt(at, client());
@@ -1152,6 +1158,72 @@ describe('an answered call whose words never arrive, and the reminders after the
         stored = await saveCaseFile(scope, stored, { by: actor, now: at });
       }
     });
+    return { phone: first.phone, jobId: held.jobId! };
+  }
+
+  // The bug (4 Dec 2026): a customer tapped Book, rang and said nothing, and their quote page then
+  // said the quote was being updated, with nobody updating it.
+  describe('a call after the quote has gone', () => {
+    async function approvedQuote() {
+      const { phone, jobId } = await quotedCaller();
+      const { versionId } = await withBusiness(t.db, seeded.first, (scope) =>
+        draftTestQuote(scope, jobId, [
+          { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
+        ]),
+      );
+      await approveOrEditQuote(
+        t.db,
+        seeded.first,
+        { versionId, byPartyId: seeded.first.parties.operator },
+        at,
+      );
+      const link = async (time: Date) =>
+        (await withBusiness(t.db, seeded.first, (scope) => quoteLinkStandingOf(scope, jobId, time))).standing;
+      expect(await link(at)).toBe('open');
+      return { phone, link };
+    }
+
+    it('leaves the quote open when the call had no length', async () => {
+      const { phone, link } = await approvedQuote();
+      await finish(await inbound(phone), null, 0);
+      expect(await link(at)).toBe('open');
+      await workAt(after(TRANSCRIPT_WAIT_MS), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
+    });
+
+    it('closes the quote while what was said may still arrive, and opens it when nothing does', async () => {
+      const { phone, link } = await approvedQuote();
+      await finish(await inbound(phone), null);
+      await workAt(after(TRANSCRIPT_WAIT_MS - 1000), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS - 1000))).toBe('frozen');
+      await workAt(after(TRANSCRIPT_WAIT_MS), client());
+      expect(await link(after(TRANSCRIPT_WAIT_MS))).toBe('open');
+    });
+
+    it('closes the quote for a call that asks for a change, until it is answered', async () => {
+      const { phone, link } = await approvedQuote();
+      const call = await inbound(phone);
+      await finish(
+        call,
+        '[Customer]: Could you do the bathroom tap as well?\n[Handyman]: I will have to look at the price.',
+      );
+      // Ben holds the chat, so the desk sends nothing after the call.
+      const { conversationId } = (await file(call))!;
+      await withBusiness(t.db, seeded.first, (scope) =>
+        takeThread(scope, {
+          conversationId,
+          by: partyActor(seeded.first.parties.operator),
+          idempotencyKey: randomUUID(),
+          at,
+        }),
+      );
+      await workAt(at, client());
+      expect(await link(at)).toBe('frozen');
+    });
+  });
+
+  it('asks nobody for a video of a job that is already quoted', async () => {
+    const first = await quotedCaller();
     const again = await inbound(first.phone);
     await finish(again, null);
     await workAt(after(TRANSCRIPT_WAIT_MS), client());
