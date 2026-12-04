@@ -1362,7 +1362,7 @@ describe('extra work found on site', () => {
     expect(await queued('extra.price', extraWorkId)).toHaveLength(2);
     // A price for the words he has since changed is dropped.
     expect(await handyPrices(extraWorkId, 0)).toBeNull();
-    expect(await handyPrices(extraWorkId, 2, { minutes: 60 })).toBe('checking');
+    expect(await handyPrices(extraWorkId, 1, { minutes: 60 })).toBe('checking');
     expect(await reading(jobId)).toMatchObject({
       canCorrect: false,
       description: 'One curtain rail, on the landing',
@@ -1423,7 +1423,7 @@ describe('extra work found on site', () => {
     await reply(['Metal', 'Yes']);
     expect(await queued('extra.price', extraWorkId)).toHaveLength(2);
     const toPrice = await withBusiness(t.db, seeded.first, (scope) =>
-      foundWorkToPrice(scope, { extraWorkId, round: 1 }),
+      foundWorkToPrice(scope, { extraWorkId, round: 2 }),
     );
     expect(toPrice).toMatchObject({
       mayAsk: false,
@@ -1436,7 +1436,7 @@ describe('extra work found on site', () => {
       await recordFoundPrice(
         t.db,
         seeded.first,
-        { extraWorkId, round: 1, lines: [RAILS], questions: asked },
+        { extraWorkId, round: 2, lines: [RAILS], questions: asked },
         NOW,
       ),
     ).toBe('checking');

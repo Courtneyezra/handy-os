@@ -118,7 +118,7 @@ function Describe({
   return (
     <form className="hs-stack" onSubmit={submit}>
       <p className="hs-tiny hs-mut" id={`video-hint-${jobId}`}>
-        Film the work and say what to add, change or leave out. The customer can watch it.
+        Film the work in under 3 minutes and say what to add, change or leave out. The customer can watch it.
       </p>
       <label className="hs-stack">
         {again ? 'A new video, if it helps' : 'Video of the work'}

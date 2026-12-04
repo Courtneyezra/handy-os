@@ -674,7 +674,7 @@ const server = serve({
             business,
             {
               extraWorkId: find.id,
-              round: find.corrections * 2 + (find.questions.some((q) => q.answer !== null) ? 1 : 0),
+              round: find.corrections + (find.questions.some((q) => q.answer !== null) ? 2 : 0),
               questions: ['Which wall is the shelf to go on?'],
               lines: [
                 {

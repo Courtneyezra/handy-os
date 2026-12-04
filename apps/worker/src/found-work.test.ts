@@ -310,7 +310,7 @@ describe('pricing extra work found on site', () => {
       { jobId: found.jobId, byPartyId: handyman(), extraWorkId: found.extraWorkId, answers: ['Wooden'] },
       NOW,
     );
-    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 1 }, NOW, deps);
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 2 }, NOW, deps);
     expect(client.calls.at(-1)!.user).toContain('Are the rails metal or wooden? Wooden');
     expect(await reading(found.jobId)).toMatchObject({ status: 'checking' });
   });

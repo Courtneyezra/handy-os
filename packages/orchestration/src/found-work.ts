@@ -84,11 +84,12 @@ const repliesOf = (row: Pick<ExtraRow, 'questions'>) =>
   row.questions.flatMap(({ question, answer }) => (answer === null ? [] : [{ question, answer }]));
 
 /**
- * Which asking of Handy this is. It moves on with each correction and with the handyman's answers,
- * so a price or a clock from before either does nothing.
+ * Which asking of Handy this is. It changes with each correction and with the handyman's answers,
+ * so a price or a clock from before either does nothing. With no answers it is the count of
+ * corrections, which is what work queued before there were questions carries.
  */
 const roundOf = (row: Pick<ExtraRow, 'corrections' | 'questions'>): number =>
-  row.corrections * 2 + (repliesOf(row).length ? 1 : 0);
+  row.corrections + (repliesOf(row).length ? 2 : 0);
 
 async function rowOf(scope: BusinessScope, extraWorkId: string): Promise<ExtraRow | null> {
   if (!isUuid(extraWorkId)) return null;
