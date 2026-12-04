@@ -114,6 +114,9 @@ export const FOUND_WORK_MAX_QUESTIONS = 3;
 /** The largest video of extra work taken, as a phone records it. */
 export const FOUND_WORK_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 
+/** The longest video of extra work: recording stops here, and Handy reads no further. */
+export const FOUND_WORK_VIDEO_MAX_SECONDS = 180;
+
 /** What a find does to the job: adds a line, redoes an agreed one, or takes an agreed one off. */
 export const FOUND_WORK_CHANGES = ['added', 'changed', 'removed'] as const;
 export type FoundWorkChangeKind = (typeof FOUND_WORK_CHANGES)[number];

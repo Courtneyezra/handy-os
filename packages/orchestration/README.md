@@ -163,8 +163,8 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 
 ## Extra work and a handyman running late
 
-**Found on site** (`found-work.ts`). The handyman on a booked job he has arrived at films what he
-found, with words and photos if he likes, and never gives a time, part or price. It covers new work
+**Found on site** (`found-work.ts`). The handyman on a booked job he has arrived records a video
+of what he found, with words and photos if he likes, and never gives a time, part or price. It covers new work
 and agreed work that must change or come off. The find is saved and `extra.price` queued in one
 transaction. A job has one find open at a time, so a second tap adds nothing.
 

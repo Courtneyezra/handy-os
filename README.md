@@ -153,7 +153,7 @@ later rebook or recommend us.
 8. **H8 Extra work, if he finds any** ([S13-A](docs/design/v1-screens.html#S13A),
    [S13-B](docs/design/v1-screens.html#S13B)). A revised quote replaces the first (ruling 243). It shows
    what was added, changed or taken off, and why. She accepts or declines before any of it starts. He
-   films it, Handy or Ben prices it, and he sends it to her. Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
+   records a video of it, Handy or Ben prices it, and he sends it to her. Journey `quote-revision` is the earlier shape of this, when the customer herself adds work.
 9. **H9 Done** ([S14](docs/design/v1-screens.html#S14), [S8-C](docs/design/v1-screens.html#S8C)). Photos of the
    finished work and independent customer confirmation on the same link. For the invoice and payment
    gate, see [the money guide](packages/money/README.md#the-balance-invoice). She can ask Ben to help
@@ -1356,7 +1356,7 @@ quote-check time controls.
 
 ### Who prices extra work found on the job
 
-Answered (the captain, December 2026): the handyman films it, Handy's AI prices it from the video and
+Answered (the captain, December 2026): the handyman records a video of it in the app, Handy's AI prices it from the video and
 any words and photos, asking first where it must, he checks the time and pay and sends it, and Ben
 prices it where Handy cannot (S13-A). The same covers agreed work that has to change or come off.
 Rulings 243 and 245 stand: a change of scope is a revised quote that replaces the first. Not

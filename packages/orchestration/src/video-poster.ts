@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VIDEO_CLIP } from '@handy-os/contracts';
+import { FOUND_WORK_VIDEO_MAX_SECONDS, VIDEO_CLIP } from '@handy-os/contracts';
 
 /** The longest ffmpeg may take over one frame before it is stopped. */
 const FRAME_TIMEOUT_MS = 20_000;
@@ -102,8 +102,7 @@ export async function videoPreviewClip(bytes: Uint8Array): Promise<Uint8Array | 
   }
 }
 
-/** The longest part of a video of found work that is read, and the longest ffmpeg may take over it. */
-const READING_SECONDS = 180;
+/** The longest ffmpeg may take over a video of found work. */
 const READING_TIMEOUT_MS = 90_000;
 
 /**
@@ -122,7 +121,16 @@ export async function videoForReading(bytes: Uint8Array): Promise<Uint8Array | n
         [
           ...['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', input],
           // The first picture and sound tracks: none of the phone's data streams or location tags.
-          ...['-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-t', String(READING_SECONDS)],
+          ...[
+            '-map',
+            '0:v:0',
+            '-map',
+            '0:a:0?',
+            '-map_metadata',
+            '-1',
+            '-t',
+            String(FOUND_WORK_VIDEO_MAX_SECONDS),
+          ],
           ...['-vf', "fps=10,scale='trunc(min(480,iw)/2)*2':-2"],
           ...['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-pix_fmt', 'yuv420p'],
           ...['-c:a', 'aac', '-ac', '1', '-b:a', '48k'],

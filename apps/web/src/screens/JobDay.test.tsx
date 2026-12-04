@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The day's two money-touching parts. Extra or changed work is filmed, never priced by him: he answers
+ * The day's two money-touching parts. Extra or changed work is recorded on video, never priced by him: he answers
  * what Handy cannot tell, reads the changes, the time and his pay, and sends it. A receipt says which line of the job it is for, and the
  * screen says what became of it in his words.
  */
@@ -10,7 +10,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { handymanQuote, job, meAs, sheet } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
+import { standInCamera } from '../test/recorder';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
@@ -85,28 +86,58 @@ describe('extra work on the day', () => {
   const bodyOf = (calls: { path: string; body?: unknown }[], ending: string) =>
     calls.find((call) => call.path.endsWith(ending))?.body;
 
-  // The captain: "Extra work should have be video input and text and images as optional."
-  it('asks for a video, with words and photos if he likes, and sends them for a price', async () => {
-    const { calls } = renderApp({ at, answers: base() });
+  const openForm = async () => {
     const day = await screen.findByRole('region', { name: 'On the day' });
     await userEvent.click(within(day).getByText('Extra or changed work', { exact: true }));
-    const form = within(day).getByLabelText('Video of the work').closest('form')!;
+    return within(day).getByRole('group', { name: 'Video of the work' }).closest('form')!;
+  };
+  const recordVideo = async (form: HTMLElement) => {
+    await userEvent.click(within(form).getByRole('button', { name: 'Record video' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Stop recording' }));
+  };
+
+  // The captain: "Extra work should have be video input and text and images as optional", and "not a
+  // video upload but an in browser video recording with upload".
+  it('records a video in the page, with words and photos if he likes, and sends them for a price', async () => {
+    standInCamera();
+    const { calls } = renderApp({ at, answers: base() });
+    const form = await openForm();
     expect(within(form).queryByRole('combobox')).toBeNull();
     expect(within(form).queryByRole('spinbutton')).toBeNull();
     expect(within(form).queryByRole('searchbox')).toBeNull();
+    expect(form.querySelector('input[accept^="video"]')).toBeNull();
     const ask = within(form).getByRole('button', { name: 'Get the price' });
     await userEvent.type(
       within(form).getByRole('textbox', { name: 'Anything to add in words (optional)' }),
       FIND,
     );
     expect(ask).toBeDisabled();
-    const video = new File([Uint8Array.from([1, 2, 3])], 'rail.mp4', { type: 'video/mp4' });
-    await userEvent.upload(within(form).getByLabelText('Video of the work'), video);
+    await userEvent.click(within(form).getByRole('button', { name: 'Record video' }));
+    expect(ask).toBeDisabled();
+    await userEvent.click(within(form).getByRole('button', { name: 'Stop recording' }));
     expect(await within(form).findByText('Video added')).toBeVisible();
     await userEvent.click(ask);
     await waitFor(() => expect(bodyOf(calls, '/extra-work')).toBeDefined());
     expect(bodyOf(calls, '/extra-work')).toEqual({ videoId: RECEIPT_DOC, description: FIND });
-    expect(bodyOf(calls, '/files')).toMatchObject({ kind: 'extra_work_video' });
+    expect(bodyOf(calls, '/files')).toMatchObject({ kind: 'extra_work_video', contentType: 'video/mp4' });
+  });
+
+  // A recording is nowhere on the phone to choose again.
+  it('keeps a recording that did not upload, and sends the same one again', async () => {
+    standInCamera();
+    const answers = base();
+    const uploads = `POST /v1/jobs/${JOB_ID}/files`;
+    const accepted = answers[uploads];
+    answers[uploads] = refusal(500, 'internal');
+    const { calls } = renderApp({ at, answers });
+    const form = await openForm();
+    await recordVideo(form);
+    expect(await within(form).findByRole('alert')).toHaveTextContent('That video could not be added.');
+    answers[uploads] = accepted;
+    await userEvent.click(within(form).getByRole('button', { name: 'Try adding it again' }));
+    expect(await within(form).findByText('Video added')).toBeVisible();
+    const [first, second] = calls.filter((call) => call.path.endsWith('/files'));
+    expect(second!.body).toEqual(first!.body);
   });
 
   it('asks him Handy’s questions and sends his answers', async () => {

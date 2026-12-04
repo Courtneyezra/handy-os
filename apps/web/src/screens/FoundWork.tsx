@@ -1,8 +1,8 @@
 /**
- * Extra or changed work found on site. The handyman films it and says what is needed, with words and
- * photos if he likes, and never gives a time, a part or a price. Handy prices it, asking him first
- * when it cannot tell, or Ben does. He reads what changes, the time and his pay, never the customer's
- * price, and sends it to her.
+ * Extra or changed work found on site. The handyman records it in the page and says what is needed,
+ * with words and photos if he likes, and never gives a time, a part or a price. Handy prices it,
+ * asking him first when it cannot tell, or Ben does. He reads what changes, the time and his pay,
+ * never the customer's price, and sends it to her.
  */
 import {
   FOUND_WORK_MAX_PHOTOS,
@@ -14,6 +14,7 @@ import { Button } from '@handy-os/ui';
 import { useState, type FormEvent } from 'react';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural } from '../lib/format';
+import { VideoRecorder } from './VideoRecorder';
 
 /** How often the screen looks again while an extra is unanswered: Handy's price takes about a minute. */
 const ANSWER_POLL_MS = 5_000;
@@ -50,30 +51,33 @@ function Describe({
 }) {
   const upload = useJobFileUpload(jobId);
   const [videoId, setVideoId] = useState<string>();
+  const [recording, setRecording] = useState(false);
   const [filming, setFilming] = useState(false);
   const [videoFailed, setVideoFailed] = useState<'too_long' | 'failed'>();
+  // A recording is nowhere on the phone to pick again, so one that did not upload is held.
+  const [unsent, setUnsent] = useState<File>();
   const [words, setWords] = useState(again?.words ?? '');
   const [photoIds, setPhotoIds] = useState<string[]>([]);
   const [uploading, setUploading] = useState(0);
   const [photoFailed, setPhotoFailed] = useState(false);
   const said = words.trim();
   const given = again ? Boolean(videoId || photoIds.length || (said && said !== again.words)) : !!videoId;
-  const ready = given && !filming && uploading === 0 && !busy;
+  const ready = given && !recording && !filming && uploading === 0 && !busy;
 
-  const film = async (file: File) => {
+  const send = async (file: File) => {
     setVideoId(undefined);
     setVideoFailed(undefined);
+    setUnsent(undefined);
     if (file.size > FOUND_WORK_VIDEO_MAX_BYTES) {
       setVideoFailed('too_long');
-      return false;
+      return;
     }
     setFilming(true);
     try {
       setVideoId((await upload(file, 'extra_work_video')).documentId);
-      return true;
     } catch {
+      setUnsent(file);
       setVideoFailed('failed');
-      return false;
     } finally {
       setFilming(false);
     }
@@ -118,35 +122,31 @@ function Describe({
   return (
     <form className="hs-stack" onSubmit={submit}>
       <p className="hs-tiny hs-mut" id={`video-hint-${jobId}`}>
-        {again
-          ? 'Keep a new video under 3 minutes. The customer can watch it.'
-          : 'Film the work in under 3 minutes and say what to add, change or leave out. The customer can watch it.'}
+        {again ? '' : 'Say what to add, change or leave out while you record. '}It stops itself at 3 minutes.
+        The customer can watch it.
       </p>
-      <label className="hs-stack">
-        {again ? 'A new video, if it helps' : 'Video of the work'}
-        <input
-          type="file"
-          accept="video/*"
-          className="hs-field"
-          aria-describedby={`video-hint-${jobId}`}
-          disabled={filming}
-          onChange={(event) => {
-            const input = event.target;
-            const [file] = input.files ?? [];
-            if (file)
-              void film(file).then((added) => {
-                if (!added) input.value = '';
-              });
-          }}
-        />
-      </label>
+      <VideoRecorder
+        label={again ? 'A new video, if it helps' : 'Video of the work'}
+        describedBy={`video-hint-${jobId}`}
+        busy={filming}
+        onStart={() => setRecording(true)}
+        onEnd={(video) => {
+          setRecording(false);
+          if (video) void send(video);
+        }}
+      />
       {(videoId || filming) && <p role="status">{filming ? 'Adding the video' : 'Video added'}</p>}
       {videoFailed && (
         <p role="alert">
           {videoFailed === 'too_long'
-            ? 'That video is too long. Film a shorter one, about a minute.'
-            : 'That video could not be added. Try it again.'}
+            ? 'That video is too long. Record a shorter one, about a minute.'
+            : 'That video could not be added.'}
         </p>
+      )}
+      {unsent && (
+        <Button type="button" variant="ghost" onClick={() => void send(unsent)}>
+          Try adding it again
+        </Button>
       )}
       <label className="hs-stack">
         Anything to add in words (optional)

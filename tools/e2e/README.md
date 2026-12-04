@@ -31,7 +31,8 @@ Screenshots are attached at each named step. The HTML report and failure traces 
 
 The customer's confirmation presents the balance through the real API, and the real payment webhook settles it: the handyman journey (`handyman-journey.spec.ts`) pays its balance that way. The older visit journey still calls a loopback-only bridge to `packages/money` (`/__e2e/present-balance`) to present its balance before the customer signs off. The worker is not hosted here: `/__e2e/journey/refresh-flex` runs the Flex suggestions queued for the handyman journey's quote as the worker's handlers run them, and `/__e2e/extra/price` answers the extra work waiting on the visit journey's job in place of the
 video reading and the quote agent, with one fixed question the first time and then one fixed drafted
-line, priced through the real price writer. Nothing else consumes the queue. No state or price is fabricated to make these steps pass.
+line, priced through the real price writer. Extra work is recorded from a stand-in camera and recorder
+(`camera.ts`), since the WebKit runner has neither. Nothing else consumes the queue. No state or price is fabricated to make these steps pass.
 
 `ops-console.spec.ts` covers the remaining ops-console launch checks through the real UI and API:
 metrics and its weekly trend, an eligible autonomy promotion retained on reload, a weekly payout

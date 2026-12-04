@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { STAND_IN_CAMERA } from './camera';
 import { deskCard, openDeskCard } from './desk';
 import { openBeforeItGoes, timeEveryLine } from './quote-tape';
 
@@ -200,13 +201,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '05-handyman-on-way');
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
+  await page.evaluate(STAND_IN_CAMERA);
   await page.getByText('Extra or changed work', { exact: true }).tap();
-  // Stand-in bytes under a video's type: nothing in this journey plays or reads them.
-  await page.getByLabel('Video of the work').setInputFiles({
-    name: 'synthetic.mp4',
-    mimeType: 'video/mp4',
-    buffer: Buffer.from('synthetic video of an extra shelf'),
-  });
+  await page.getByRole('button', { name: 'Record video' }).tap();
+  await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
   await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
