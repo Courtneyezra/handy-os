@@ -412,7 +412,7 @@ export function queueHandlers({
       return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
-      const { jobId, contractorPartyId, kind, subjectId } = work.payload;
+      const { jobId, contractorPartyId, kind, subjectId, about } = work.payload;
       return notifyHandyman(
         db,
         { businessId: work.businessId },
@@ -420,6 +420,7 @@ export function queueHandlers({
           jobId,
           contractorPartyId,
           kind,
+          ...(about ? { about } : {}),
           idempotencyKey: `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },

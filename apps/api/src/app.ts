@@ -121,6 +121,7 @@ import {
   DeskActionError,
   raiseJobComplaint,
   raiseJobRefund,
+  actOnCompletionCard,
   reassignDeskException,
   changeHeldPrice,
   priceFoundWorkCard,
@@ -1149,6 +1150,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'resolveException'
       | 'deskHeldPriceChange'
       | 'deskFoundWorkPrice'
+      | 'deskCompletionAction'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1260,6 +1262,17 @@ export function createApp(options: AppOptions): Hono<Env> {
       params.exceptionId ?? '',
       API_ROUTES.deskFoundWorkPrice.body.parse(body),
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+    ),
+  );
+
+  servePost('deskCompletionAction', ({ principal, params, body, now }) =>
+    actOnCompletionCard(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskCompletionAction.body.parse(body),
+      now,
+      { evidence: photos, payments: payments ?? null },
     ),
   );
 

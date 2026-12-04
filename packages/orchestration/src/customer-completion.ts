@@ -6,27 +6,41 @@
  * Ben (`completion_validation_failed`) only if it still fails two working hours later
  * (`completionBackstop`; the founder's decision of 18 Nov 2026, ruling 248). A failure that is the customer's or Ben's (she
  * is not happy, or the job has a card open that holds it, `holdingExceptions`) is Ben's at once.
+ *
+ * Ben's card is raised only by something new: the customer's own answer, or the end of the handyman's
+ * two hours. A check run again (a photo arriving, the last other card clearing, Ben asking for it) can
+ * pass the job, which clears the card, and never raises one. The invoice is held by the failed check
+ * itself, card or no card.
  */
-import { partyActor, systemActor, type CustomerCompletionRequest } from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor, type CustomerCompletionRequest } from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
+  type BusinessScope,
   type Database,
 } from '@handy-os/db';
 import { handymanOf, holdForHandyman, isHandymanCompletionFailure } from '@handy-os/comms';
-import { holdingExceptions, raiseException, transitionJobStage } from '@handy-os/desk';
+import {
+  holdingExceptions,
+  openException,
+  raiseException,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
+import type { Principal } from '@handy-os/identity';
 import { CONTACT_HOURS } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, ne } from 'drizzle-orm';
+import { assignByOperator, lockJobRow } from './assignments';
 import { JobCommandError } from './job-progress';
 import { documentUploaded } from './storage';
 import type { DocumentStore } from '@handy-os/money';
 
-const { jobs, jobCompletions, documents, tasks } = schema;
+const { jobs, jobCompletions, documents, tasks, exceptions } = schema;
 
 export async function confirmCustomerCompletion(
   db: Database,
@@ -36,9 +50,10 @@ export async function confirmCustomerCompletion(
 ): Promise<{ status: 'passed' | 'failed' }> {
   const result = await validateCustomerCompletion(db, context, input.jobId, store, input, {
     handymanFirst: true,
+    raise: true,
   });
   if (!result) throw new JobCommandError('not_ready');
-  return result;
+  return { status: result.status };
 }
 
 async function validateCustomerCompletion(
@@ -47,8 +62,13 @@ async function validateCustomerCompletion(
   jobId: string,
   store: DocumentStore,
   input?: CustomerCompletionRequest & { byPartyId: string },
-  options: { handymanFirst?: boolean } = {},
-): Promise<{ status: 'passed' | 'failed' } | null> {
+  options: { handymanFirst?: boolean; raise?: boolean } = {},
+): Promise<{
+  status: 'passed' | 'failed';
+  failures: string[];
+  /** Failed, and Ben has already asked for it to be put right. */
+  settled: boolean;
+} | null> {
   return withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
       .select()
@@ -74,9 +94,10 @@ async function validateCustomerCompletion(
     if (!['verifying', 'done', 'closed'].includes(job.stage)) throw new JobCommandError('out_of_order');
     if (completion.validationStatus === 'passed') {
       if (input && completion.verdict !== input.verdict) throw new JobCommandError('out_of_order');
-      return { status: 'passed' };
+      return { status: 'passed', failures: [], settled: false };
     }
     if (input?.verdict === 'not_happy' && !input.reason?.trim()) throw new JobCommandError('invalid');
+    let settled = false;
     const now = new Date();
     const customerActor = input ? partyActor(input.byPartyId) : null;
     const validatorActor = systemActor('completion_validation');
@@ -195,16 +216,16 @@ async function validateCustomerCompletion(
         now,
       );
     } else if (!check.passed) {
-      await raiseException(scope, {
-        kind: 'held',
-        reason: 'completion_validation_failed',
-        key: `completion_validation:${job.id}`,
-        context: { completionId: completion.id, failures: check.failures },
-        jobId: job.id,
+      settled = !input && (await askedToPutRight(scope, job.id, verdict));
+      if (options.raise && !settled)
+        await raiseCompletionCard(scope, job.id, completion.id, check.failures, now);
+    } else {
+      await resolveException(scope, {
+        key: exceptionKey.completionValidation(job.id),
+        resolution: 'cleared',
         by: validatorActor,
         at: now,
       });
-    } else {
       await appendEvent(scope, {
         type: 'job.completed',
         actor: validatorActor,
@@ -227,11 +248,51 @@ async function validateCustomerCompletion(
         now,
       );
     }
-    return { status };
+    return { status, failures: check.failures, settled };
   });
 }
 
-/** Retry validation using the customer's persisted signature, without signing on their behalf. */
+const raiseCompletionCard = (
+  scope: BusinessScope,
+  jobId: string,
+  completionId: string,
+  failures: string[],
+  at: Date,
+) =>
+  raiseException(scope, {
+    kind: 'held',
+    reason: 'completion_validation_failed',
+    key: exceptionKey.completionValidation(jobId),
+    context: { completionId, failures },
+    jobId,
+    by: systemActor('completion_validation'),
+    at,
+  });
+
+/**
+ * Whether Ben has already asked for this unhappy answer to be put right: the card is settled until the
+ * customer answers again, so a clock that fires afterwards does not bring it back.
+ */
+async function askedToPutRight(scope: BusinessScope, jobId: string, verdict: string | null) {
+  if (verdict !== 'not_happy') return false;
+  const [asked] = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.publicKey, exceptionKey.completionValidation(jobId)),
+        eq(exceptions.resolution, 'assigned'),
+      ),
+    )
+    .limit(1);
+  return !!asked;
+}
+
+/**
+ * Retry validation using the customer's persisted signature, without signing on their behalf. It
+ * passes the job or records what still fails; it raises no card. Null when there is nothing to check.
+ */
 export async function revalidateCustomerCompletion(
   db: Database,
   context: BusinessContext,
@@ -255,8 +316,9 @@ export async function completionBackstop(
 ): Promise<'raised' | 'passed' | 'skipped'> {
   if (store) {
     try {
-      const result = await validateCustomerCompletion(db, context, jobId, store);
-      return result ? (result.status === 'passed' ? 'passed' : 'raised') : 'skipped';
+      const result = await validateCustomerCompletion(db, context, jobId, store, undefined, { raise: true });
+      if (!result || result.settled) return 'skipped';
+      return result.status === 'passed' ? 'passed' : 'raised';
     } catch (error) {
       if (error instanceof JobCommandError) return 'skipped';
       throw error;
@@ -268,15 +330,71 @@ export async function completionBackstop(
       .from(jobCompletions)
       .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
     if (completion?.validationStatus !== 'failed') return 'skipped';
-    await raiseException(scope, {
-      kind: 'held',
-      reason: 'completion_validation_failed',
-      key: `completion_validation:${jobId}`,
-      context: { completionId: completion.id, failures: completion.validationFailures },
-      jobId,
-      by: systemActor('completion_validation'),
+    if (await askedToPutRight(scope, jobId, completion.verdict)) return 'skipped';
+    await raiseCompletionCard(scope, jobId, completion.id, completion.validationFailures, now);
+    return 'raised';
+  });
+}
+
+/** The customer's words on a job Ben has asked to have put right, until its completion check passes. */
+export async function wordsToPutRight(scope: BusinessScope, jobId: string): Promise<string | null> {
+  const [completion] = await scope.tx
+    .select()
+    .from(jobCompletions)
+    .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
+  if (!completion || completion.validationStatus === 'passed') return null;
+  return (await askedToPutRight(scope, jobId, completion.verdict)) ? completion.reason : null;
+}
+
+/**
+ * Ben asks whoever holds the job to put right what the customer is not happy with: the handyman is
+ * told, and the card closes with the invoice still held by the failed check. On a job nobody holds, he
+ * names who takes it. The customer's signature is left as it was.
+ */
+export async function askToPutRight(
+  db: Database,
+  principal: Principal,
+  input: { jobId: string; contractorPartyId?: string },
+  now: Date,
+): Promise<void> {
+  await withBusiness(db, principal, async (scope) => {
+    await lockJobRow(scope, input.jobId);
+    const open = await openException(scope, exceptionKey.completionValidation(input.jobId));
+    const [completion] = await scope.tx
+      .select()
+      .from(jobCompletions)
+      .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, input.jobId)));
+    if (!open || completion?.verdict !== 'not_happy') throw new JobCommandError('not_ready');
+    const holder = await handymanOf(scope, input.jobId);
+    if (holder && input.contractorPartyId) throw new JobCommandError('invalid');
+    if (!holder) {
+      if (!input.contractorPartyId) throw new JobCommandError('invalid');
+      await assignByOperator(
+        scope,
+        { jobId: input.jobId, contractorPartyId: input.contractorPartyId, by: principal },
+        now,
+      );
+    }
+    await enqueueJob(
+      scope,
+      {
+        type: 'handyman.notify',
+        payload: {
+          jobId: input.jobId,
+          contractorPartyId: holder ?? input.contractorPartyId!,
+          kind: 'complaint',
+          subjectId: open.id,
+          about: 'completion',
+        },
+        dedupeKey: `handyman.complaint:${open.id}`,
+      },
+      now,
+    );
+    await resolveException(scope, {
+      key: open.key,
+      resolution: 'assigned',
+      by: partyActor(principal.partyId),
       at: now,
     });
-    return 'raised';
   });
 }
