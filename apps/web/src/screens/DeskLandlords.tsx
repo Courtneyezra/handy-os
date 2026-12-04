@@ -94,8 +94,9 @@ export function DeskLandlords({ canManage }: { canManage: boolean }) {
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <div className="hs-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <div style={{ flex: '1 1 240px' }}>
+      <div className="hs-row" style={{ alignItems: 'flex-start' }}>
+        {/* The title takes only what the button leaves, so Add landlord stays top right on a phone. */}
+        <div style={{ flex: '1 1 0', minWidth: 0 }}>
           <PageTitle title="Landlords" about="Their homes and tenants, and who to ring next." />
         </div>
         {canManage && (

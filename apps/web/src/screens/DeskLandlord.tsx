@@ -180,7 +180,7 @@ function FormLink({ view }: { view: LandlordView }) {
             ? `One is open until ${dayOf(view.linkExpiresAt)}; making another closes it.`
             : 'None is open now.'}
         </Muted>
-        <div className="hs-row" style={{ flexWrap: 'wrap' }}>
+        <div className="hs-stack">
           <Button variant="dark" busy={make.isPending} onClick={() => ask(true)}>
             Text them a new link
           </Button>

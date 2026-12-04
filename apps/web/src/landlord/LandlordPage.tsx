@@ -22,7 +22,7 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <Screen surface="customer" layout="column" style={{ minHeight: '100dvh' }}>
       <TopBar surface="customer" logo title="Your homes" />
-      <Body>
+      <Body className="hs-landlord">
         {children}
         <PrivacyLink />
       </Body>
