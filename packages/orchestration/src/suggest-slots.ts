@@ -65,6 +65,10 @@ export interface SuggestSlotsInput {
   limit?: number;
   /** The job the days are for, when it already exists: its own offer is not work already on a day. */
   excludeJobId?: string;
+  /** The job's own place in the diary, read past. */
+  ignoreBookingId?: string;
+  /** Days read as if he had opened them (`CapacityQuery.openingDays`). */
+  openingDays?: readonly string[];
 }
 
 export interface SuggestedSlot {
@@ -244,7 +248,13 @@ export async function suggestSlots(
   const from = addDays(ukDay(now), input.startOffsetDays ?? 1);
   const diary = await capacityOverDays(
     scope,
-    { contractorPartyId: input.handymanPartyId, from, days: input.windowDays },
+    {
+      contractorPartyId: input.handymanPartyId,
+      from,
+      days: input.windowDays,
+      ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
+      ...(input.openingDays ? { openingDays: input.openingDays } : {}),
+    },
     now,
   );
   const work = await workOnDays(scope, input.handymanPartyId, diary, now, {

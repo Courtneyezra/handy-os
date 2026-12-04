@@ -3030,6 +3030,15 @@ export const jobClaims = pgTable(
      * booking that is not Priority with no day picked.
      */
     priorityThrough: date('priority_through'),
+    /**
+     * A flexible booking she picked no day for: the last day it is to be done by, with `day` the one
+     * held for it until a handyman picks. Null on a booked day, a repost after a drop included.
+     */
+    flexThrough: date('flex_through'),
+    /** The days she crossed out of a flexible booking: none of them is held or picked. */
+    excludedDays: jsonb('excluded_days').$type<string[]>(),
+    /** When a handyman picked a flexible job's day. */
+    pickedAt: at('picked_at'),
     urgent: boolean('urgent').notNull().default(false),
     /** When it was paid for, or reposted to claim. Null while the customer is paying. */
     openedAt: at('opened_at'),

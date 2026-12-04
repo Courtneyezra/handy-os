@@ -2268,7 +2268,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
         ? summary.page.firstDay
-          ? " Their page is Handy's fixed price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull)." +
+          ? (pageSentences?.flexible
+              ? " Their page is Handy's fixed price: when it is done is only what pageSentences.dates and pageSentences.flexible say, with no Flex dates. Its savings are Let us pick and paying in full (pageSentences.payInFull): only when they ask for something cheaper or say any day suits, send pageSentences.flexible word for word, and name no day for it."
+              : " Their page is Handy's fixed price: when it is done is only what pageSentences.dates says, with no day of their own to pick and no Flex or Relax dates; the only saving on it is paying in full (pageSentences.payInFull).") +
             (pageSentences?.priority
               ? ' Their page also offers Priority: only when they asked for sooner or said it is urgent, send pageSentences.priority word for word, and name no day for it.'
               : '')

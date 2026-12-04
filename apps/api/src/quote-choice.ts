@@ -475,6 +475,8 @@ export interface ResolvedChoice {
   places: Place[];
   /** Priority with no day picked: the last day it promises. Null for any other choice. */
   priorityThrough: string | null;
+  /** A flexible booking: no place named here, one is held clear of the days she crossed out. */
+  flexible: { notDays: readonly string[] } | null;
 }
 
 /** The part of a day to hold: the one the route gave, where the diary still has it, else the diary's first. */
@@ -546,6 +548,8 @@ export async function chargedDue(
  *
  * `instant` is Handy's price, which nobody holds yet: there Priority names no day, and every open
  * place in its reach is tried (`priorityPlaces`), `windowEnds` the last day of the customer's window.
+ * Relax there is the flexible booking, which names no day either: `notDays` are the ones she
+ * crossed out.
  */
 export async function resolveChoice(
   scope: BusinessScope,
@@ -555,7 +559,7 @@ export async function resolveChoice(
   dates: readonly DiaryDate[],
   firstDay: string,
   nextWorkingDay: string | null = null,
-  instant: { windowEnds: string | null } | null = null,
+  instant: { windowEnds: string | null; notDays?: readonly string[] } | null = null,
 ): Promise<ResolvedChoice> {
   const {
     version: picked,
@@ -574,7 +578,11 @@ export async function resolveChoice(
     if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
     const reach = priorityPlaces(rules, dates, firstDay, nextWorkingDay, instant.windowEnds);
     if (!reach) throw new ChoiceRefused('slot_unavailable');
-    return { ...resolved, places: reach.places, priorityThrough: reach.through };
+    return { ...resolved, places: reach.places, priorityThrough: reach.through, flexible: null };
+  }
+  if (instant && rule?.chooser === 'business_picks') {
+    if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
+    return { ...resolved, places: [], priorityThrough: null, flexible: { notDays: instant.notDays ?? [] } };
   }
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
@@ -627,7 +635,7 @@ export async function resolveChoice(
       if (!places.length) throw new ChoiceRefused('slot_unavailable');
     }
   }
-  return { ...resolved, places, priorityThrough: null };
+  return { ...resolved, places, priorityThrough: null, flexible: null };
 }
 
 /** The recorded answers, or none: what the page reads to say whether lines can still be declined. */

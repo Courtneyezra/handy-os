@@ -40,6 +40,7 @@ import {
   isServiceOptionLine,
   keptLinesPriced,
   keptTierPrice,
+  lessTierDiscount,
   loadFlexConfig,
   routeBanded,
   routeBandFor,
@@ -284,13 +285,5 @@ async function chargeWork(
   // The premium is on labour.
   if (premiumPence > 0) return { lines: onLabour(lines, premiumPence), ...none, premiumPence };
   if (discountPence === 0) return { lines, ...none };
-  const off = allocate(
-    discountPence,
-    lines.map((line) => (option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0)),
-  );
-  return {
-    lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
-    ...none,
-    discountPence,
-  };
+  return { lines: lessTierDiscount(lines, option, discountPence), ...none, discountPence };
 }

@@ -563,6 +563,49 @@
   text-transform: uppercase;
   color: var(--amber-400);
 }
+/* A job with no day yet: its days in one row that runs sideways, and the button that takes it. */
+.fj-days {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+.fj-days button {
+  flex: none;
+  min-width: 68px;
+  min-height: 44px;
+  border: 1.5px solid var(--slate-600);
+  border-radius: 12px;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+.fj-days button[data-near] {
+  border-color: var(--amber-400);
+}
+.fj-days button[aria-checked='true'] {
+  background: var(--amber-400);
+  border-color: var(--amber-400);
+  color: var(--slate-900);
+}
+.fj-take {
+  width: 100%;
+  min-height: 52px;
+  border: none;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+}
+.fj-take:disabled {
+  opacity: 0.6;
+}
+
 /* Handing back is there to find, not to be pushed: outlined, where the claim's slide would be. */
 .fj-handback {
   width: 100%;

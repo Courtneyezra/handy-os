@@ -380,6 +380,7 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
+export { flexibleSaleAllowed, lessTierDiscount } from './flexible-sale';
 export { priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,

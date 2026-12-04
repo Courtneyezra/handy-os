@@ -1486,6 +1486,11 @@ export const FounderWeek = z.object({
     sentWithoutMedia: Rate,
     neededBen: Count,
   }),
+  /**
+   * Flexible bookings ("Let us pick"): those paid for in the week, and the days handymen picked for
+   * flexible jobs in it.
+   */
+  flexible: z.object({ booked: Count, picked: Count }),
 });
 export type FounderWeek = z.infer<typeof FounderWeek>;
 

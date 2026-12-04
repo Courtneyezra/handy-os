@@ -4,13 +4,30 @@ import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 
 type FeedPages = InfiniteData<FeedView, string | null>;
 
-/** Why a job is on his Feed: a payment has just booked it to him, or it is paid for and his to claim. */
-export type FeedCardKind = 'hand_back' | 'claim';
+/**
+ * Why a job is on his Feed: a payment has just booked it to him, it is paid for and his to claim, or it
+ * is paid for with no day yet and his to take by picking one.
+ */
+export type FeedCardKind = 'hand_back' | 'claim' | 'pick';
 
 export const CARD_LABELS: Record<FeedCardKind, string> = {
   hand_back: 'Booked for you',
   claim: 'Up for grabs',
+  pick: 'Pick your day',
 };
+
+export type FlexibleDay = NonNullable<NonNullable<FeedPostView['picks']>['flexible']>['days'][number];
+
+const at = (day: string) => new Date(`${day}T12:00:00Z`);
+const LONG = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
+const SHORT = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' });
+/** "Tuesday". */
+export const weekdayName = (day: string) => LONG.format(at(day));
+/** "Tue 8". */
+export const chipDay = (day: string) => `${SHORT.format(at(day))} ${at(day).getUTCDate()}`;
+/** The line a day near his other work carries: "Close to your Tuesday job". */
+export const nearWords = (day: FlexibleDay): string | null =>
+  day.jobsThatDay > 0 ? `Close to your ${weekdayName(day.day)} job` : null;
 
 type Part = FeedPostView['parts'][number];
 

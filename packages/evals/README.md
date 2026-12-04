@@ -5,7 +5,7 @@ The specification, and the shared evaluation infrastructure. The combined messag
 
 | Here                                        | What it is                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journeys/*.json`                           | The journey catalogue: the fifteen signed customer journeys (decision Q6, 5 Oct 2026), the handyman Feed, and the five customer-picks journeys of 21 Nov 2026. A journey with `pending` says why it is not played.                                                                                 |
+| `journeys/*.json`                           | The journey catalogue: the fifteen signed customer journeys (decision Q6, 5 Oct 2026), the handyman Feed, the five customer-picks journeys of 21 Nov 2026, and the flexible booking a handyman picks the day of. A journey with `pending` says why it is not played.                               |
 | `journeys.signed.json`                      | Where the catalogue was copied from and the sha256 of each file. A changed journey fails the tests until this file is changed with it.                                                                                                                                                             |
 | `v1/*.json`                                 | The phase 1 journeys. A file with `pending` says why it is not played. The worker and API play the rest through stub doors.                                                                                                                                                                        |
 | `src/journey-schema.ts`                     | The journey format: the types, and `validateJourney`, which refuses a file that proves nothing.                                                                                                                                                                                                    |
@@ -101,7 +101,8 @@ drafted quote. The V1 journeys that told only that story are deleted; those whos
 customer picks and carry `pending` (always starting `Customer picks: `) until their door plays them.
 The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claimed` are a job scoped with confidence, one
 whose scope is not, and a paid instant booking two days out that Dev holds, his time to hand it back over, each with the same invented cast of
-handymen described in the journeys' notes; `apps/api/src/picks-journeys.test.ts` builds them.
+handymen described in the journeys' notes; `picks-flexible` is a confident job whose quote the quote agent drafted, so its price page
+can offer Let us pick; `apps/api/src/picks-journeys.test.ts` builds them.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
