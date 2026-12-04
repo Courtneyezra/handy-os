@@ -96,9 +96,9 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
 (approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1`,
-`quote_ready_picks_v3` and `extra_work_ask_v1` on 4 Dec 2026. They are "proposed" purposes in code
-(`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
-only with `"approved": true`.
+`quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026. They are "proposed"
+purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default id, and the
+setter takes one only with `"approved": true`.
 
 ```json
 {
@@ -115,7 +115,8 @@ only with `"approved": true`.
   "week_confirm_v1": { "id": "HX7503dfb26ae4e2182de05a9bbf6a87f8", "approved": true },
   "visit_running_late_v1": { "id": "HX42ccad21909f7d33a44d90faeb696133", "approved": true },
   "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true },
-  "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true }
+  "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true },
+  "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true }
 }
 ```
 
@@ -136,8 +137,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   `quote_ready_link`. `quote_ready_picks_v2`, whose words offered the price, was approved as
   marketing and is no longer a purpose in code. Nor is `quote_ready_picks_v1`, so the setter refuses
   a map that names either.
-- `tenant_welcome_v1` (a new tenant's welcome) is not in the map above. Until Meta approves it and it is
-  added, tenants' welcomes wait and none is lost.
+- `tenant_welcome_v1` (a new tenant's welcome) is **approved by Meta as utility**. With a map without it,
+  tenants' welcomes wait and none is lost.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
