@@ -573,8 +573,50 @@ describe('what Activity reads', () => {
     expect((await flowJob(fixtures.first.jobs.fence))?.paid).toBe(false);
   });
 
+  /** A message the handyman sends about the job, in his own thread. */
+  const heSaid = (at: Date) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const conversationId = randomUUID();
+      const partyId = seeded.first.parties.contractor;
+      await scope.tx
+        .insert(schema.conversations)
+        .values({ id: conversationId, businessId: scope.businessId, partyId, jobId });
+      await appendEvent(scope, {
+        type: 'conversation.opened',
+        actor: by,
+        subjectId: conversationId,
+        jobId,
+        payload: { partyId },
+        idempotencyKey: `desk-home-thread:${conversationId}`,
+        occurredAt: at,
+      });
+      const id = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId,
+        direction: 'inbound',
+        channel: 'whatsapp',
+        jobId,
+        occurredAt: at,
+        body: 'I can do Thursday.',
+        status: 'received',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        jobId,
+        payload: { conversationId, direction: 'inbound', channel: 'whatsapp', jobId },
+        idempotencyKey: `desk-home-said:${id}`,
+        occurredAt: at,
+      });
+    });
+
   it('lists messages in a row as one line, calls apart, and a handyman setting off by name', async () => {
     await said('outbound', ago(4));
+    await heSaid(ago(3));
     await said('inbound', ago(2), 'call');
     await withBusiness(t.db, seeded.first, (scope) =>
       appendEvent(scope, {
@@ -598,6 +640,8 @@ describe('what Activity reads', () => {
       view.team.find((man) => man.partyId === seeded.first.parties.contractor)!.name,
     );
     expect(view.doneSince).toBeNull();
+    // His own thread on the job is no customer's message, and she has waited only since her call.
+    expect(await flowJob(jobId)).toMatchObject({ turn: 'desk', waitingSince: ago(2).toISOString() });
   });
 
   it('lists a new enquiry', async () => {

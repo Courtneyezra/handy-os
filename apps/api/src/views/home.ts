@@ -603,40 +603,50 @@ async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
 /**
  * The customers' messages and calls. Those in a row on one conversation, with nothing sent between,
  * are one item at the newest, merged before the limit so one burst cannot fill the list.
+ *
+ * The events are ranked on their own and only the rows kept are looked up: joined into the ranking, a
+ * planner short of statistics read every turn again for each event.
  */
 async function customersWriting(
   scope: BusinessScope,
   now: Date,
   handymen: readonly string[],
 ): Promise<Source> {
+  const theirs = handymen.length
+    ? await scope.tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(eq(conversations.businessId, scope.businessId), inArray(conversations.partyId, [...handymen])),
+        )
+    : [];
   const kind = sql`case
     when ${events.payload}->>'direction' <> 'inbound' then 'sent'
     when ${events.payload}->>'channel' = 'call' then 'customer_called'
     else 'customer_wrote' end`;
-  const conversation = sql`${events.payload}->>'conversationId'`;
+  const conversation = sql<string>`${events.payload}->>'conversationId'`;
   const runs = scope.tx
     .select({
       id: events.id,
       seq: events.seq,
       at: events.occurredAt,
+      turnId: events.subjectId,
       kind: sql<'customer_wrote' | 'customer_called' | 'sent'>`${kind}`.as('kind'),
       following: sql<
         string | null
       >`lead(${kind}) over (partition by ${conversation} order by ${events.seq})`.as('following'),
-      jobId: sql<string | null>`coalesce(${turns.jobId}, ${conversations.jobId})`.as('job_id'),
-      partyId: conversations.partyId,
     })
     .from(events)
-    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
-    .innerJoin(
-      conversations,
-      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-    )
     .where(
       and(
         inWindow(scope, now),
         eq(events.type, 'turn.recorded'),
-        handymen.length ? notInArray(conversations.partyId, [...handymen]) : undefined,
+        theirs.length
+          ? notInArray(
+              conversation,
+              theirs.map((row) => row.id),
+            )
+          : undefined,
       ),
     )
     .as('runs');
@@ -646,17 +656,48 @@ async function customersWriting(
     .where(and(ne(runs.kind, 'sent'), sql`${runs.following} is distinct from ${runs.kind}`))
     .orderBy(desc(runs.seq))
     .limit(HOME_DONE_LIMIT);
+  const kept = rows.length
+    ? await scope.tx
+        .select({ id: turns.id, jobId: turns.jobId, conversationId: turns.conversationId })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            inArray(
+              turns.id,
+              rows.map((row) => row.turnId),
+            ),
+          ),
+        )
+    : [];
+  const about = kept.length
+    ? await scope.tx
+        .select({ id: conversations.id, jobId: conversations.jobId, partyId: conversations.partyId })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.businessId, scope.businessId),
+            inArray(conversations.id, [...new Set(kept.map((turn) => turn.conversationId))]),
+          ),
+        )
+    : [];
+  const turnOfId = new Map(kept.map((turn) => [turn.id, turn]));
+  const conversationOfId = new Map(about.map((row) => [row.id, row]));
   return {
     from: cutAt(rows, HOME_DONE_LIMIT),
-    happenings: rows.map((row): Happening => ({
-      id: row.id,
-      seq: row.seq,
-      at: row.at,
-      kind: row.kind as HomeDoneKind,
-      jobId: row.jobId,
-      customerPartyId: row.partyId,
-      handymanPartyId: null,
-    })),
+    happenings: rows.map((row): Happening => {
+      const turn = turnOfId.get(row.turnId)!;
+      const on = conversationOfId.get(turn.conversationId)!;
+      return {
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        kind: row.kind as HomeDoneKind,
+        jobId: turn.jobId ?? on.jobId,
+        customerPartyId: on.partyId,
+        handymanPartyId: null,
+      };
+    }),
   };
 }
 
@@ -707,18 +748,77 @@ async function latestOf(
   };
 }
 
+interface Talk {
+  lastOut: Date | null;
+  /** When the customer's first word since `lastOut` came. */
+  unanswered: Date | null;
+}
+
+/**
+ * What each job and its own customer last said to each other: a handyman's thread on the job says
+ * nothing about her, and a call out or an unsent message answers nothing she wrote. Folded here from
+ * two single-table reads, because as one join a planner short of statistics read every turn again for
+ * each job.
+ */
+async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<Map<string, Talk>> {
+  const theirs = await scope.tx
+    .select({ id: conversations.id, jobId: conversations.jobId, partyId: conversations.partyId })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.businessId, scope.businessId),
+        inArray(conversations.partyId, [...new Set(live.map((job) => job.customerPartyId))]),
+      ),
+    );
+  const said = theirs.length
+    ? await scope.tx
+        .select({
+          conversationId: turns.conversationId,
+          jobId: turns.jobId,
+          direction: turns.direction,
+          channel: turns.channel,
+          status: turns.status,
+          at: turns.occurredAt,
+        })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            inArray(
+              turns.conversationId,
+              theirs.map((row) => row.id),
+            ),
+          ),
+        )
+        .orderBy(asc(turns.occurredAt))
+    : [];
+  const conversationOfId = new Map(theirs.map((row) => [row.id, row]));
+  const customerOf = new Map(live.map((job) => [job.jobId, job.customerPartyId]));
+  const talk = new Map<string, Talk>();
+  for (const turn of said) {
+    const on = conversationOfId.get(turn.conversationId)!;
+    const jobId = turn.jobId ?? on.jobId;
+    if (!jobId || customerOf.get(jobId) !== on.partyId) continue;
+    const so = talk.get(jobId) ?? { lastOut: null, unanswered: null };
+    talk.set(jobId, so);
+    if (turn.direction === 'inbound') {
+      if (!so.unanswered && (!so.lastOut || turn.at > so.lastOut)) so.unanswered = turn.at;
+    } else if (turn.channel !== 'call' && turn.status !== 'pending' && turn.status !== 'failed') {
+      so.lastOut = turn.at;
+      so.unanswered = null;
+    }
+  }
+  return talk;
+}
+
 /** What each live job's record says about waiting, each read once for all of them. */
 async function jobClocks(
   scope: BusinessScope,
-  jobIds: readonly string[],
+  live: readonly LiveJob[],
   now: Date,
-): Promise<{
-  lastAt: Map<string, Date>;
-  talk: Map<string, { lastOut: Date | null; unanswered: Date | null }>;
-  paid: Set<string>;
-}> {
-  if (!jobIds.length) return { lastAt: new Map(), talk: new Map(), paid: new Set() };
-  const ids = [...jobIds];
+): Promise<{ lastAt: Map<string, Date>; talk: Map<string, Talk>; paid: Set<string> }> {
+  if (!live.length) return { lastAt: new Map(), talk: new Map(), paid: new Set() };
+  const ids = live.map((job) => job.jobId);
   const newest = await scope.tx
     .select({ jobId: events.jobId, at: max(events.occurredAt) })
     .from(events)
@@ -730,52 +830,14 @@ async function jobClocks(
       ),
     )
     .groupBy(events.jobId);
-  // The job's own customer only: a handyman's thread on the job says nothing about her.
-  const jobOfTurn = sql<string>`coalesce(${turns.jobId}, ${conversations.jobId})`;
-  const said = scope.tx
-    .select({
-      jobId: jobOfTurn.as('job_id'),
-      direction: turns.direction,
-      at: turns.occurredAt,
-      // A call out is no written word: it does not leave her with a question to answer.
-      lastOut: sql<string | null>`max(${turns.occurredAt}) filter (where ${turns.direction} = 'outbound'
-        and ${turns.channel} <> 'call' and ${turns.status} not in ('pending', 'failed'))
-        over (partition by ${jobOfTurn})`.as('last_out'),
-    })
-    .from(turns)
-    .innerJoin(
-      conversations,
-      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-    )
-    .innerJoin(
-      jobs,
-      and(
-        eq(jobs.businessId, turns.businessId),
-        eq(jobs.id, jobOfTurn),
-        eq(jobs.customerPartyId, conversations.partyId),
-      ),
-    )
-    .where(and(eq(turns.businessId, scope.businessId), inArray(jobs.id, ids)))
-    .as('said');
-  const talked = await scope.tx
-    .select({
-      jobId: said.jobId,
-      lastOut: sql<string | null>`max(${said.lastOut})`,
-      unanswered: sql<string | null>`min(${said.at}) filter (where ${said.direction} = 'inbound'
-        and (${said.lastOut} is null or ${said.at} > ${said.lastOut}))`,
-    })
-    .from(said)
-    .groupBy(said.jobId);
+  const talk = await jobTalk(scope, live);
   const taken = await scope.tx
     .selectDistinct({ jobId: payments.jobId })
     .from(payments)
     .where(and(eq(payments.businessId, scope.businessId), inArray(payments.jobId, ids)));
-  const time = (value: string | null) => (value === null ? null : new Date(value));
   return {
     lastAt: new Map(newest.flatMap((row) => (row.jobId && row.at ? [[row.jobId, row.at]] : []))),
-    talk: new Map(
-      talked.map((row) => [row.jobId, { lastOut: time(row.lastOut), unanswered: time(row.unanswered) }]),
-    ),
+    talk,
     paid: new Set(taken.map((row) => row.jobId)),
   };
 }
@@ -1045,11 +1107,7 @@ export async function deskHome(
         ).map((row) => row.jobId),
       )
     : new Set<string>();
-  const clocks = await jobClocks(
-    scope,
-    live.map((job) => job.jobId),
-    now,
-  );
+  const clocks = await jobClocks(scope, live, now);
   const flow: HomeFlowSegment[] = FLOW_STAGES.map((stage) => ({ stage, count: 0, stuck: 0, jobs: [] }));
   for (const job of live) {
     const stage = stageOf(job, quotesOf.get(job.jobId), week);
