@@ -45,6 +45,7 @@ const PHOTO_LABELS: Partial<Record<Sheet['photos'][number]['kind'], string>> = {
   before: 'Before',
   after: 'After',
   receipt: 'Receipt',
+  extra_work_photo: 'Extra work',
   signature: 'Signature',
 };
 

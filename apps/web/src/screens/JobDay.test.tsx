@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The day's two money-touching forms. Extra work can carry materials from the price list, each with
- * its trade cost and never a customer price. A receipt says which line of the job it is for, and the
+ * The day's two money-touching parts. Extra work is described and photographed, never priced by him:
+ * he reads the time and his pay and sends it. A receipt says which line of the job it is for, and the
  * screen says what became of it in his words.
  */
+import type { JobSheet as Sheet } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -17,22 +18,12 @@ const JOB_ID = sheet().job.jobId;
 const RECEIPT_DOC = '00000000-0000-4000-8000-000000000891';
 const at = `/jobs/${JOB_ID}`;
 const booked = sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) });
-const SEARCH = {
-  items: [
-    { ref: 'sku:MAT-PTFE', name: 'PTFE tape', unit: 'roll', unitCostPence: 120 },
-    { ref: 'sku:MAT-TAP-CART-35', name: 'Tap cartridge', unit: 'each', unitCostPence: 850 },
-  ],
-};
-const EXTRA = {
-  extraWorkId: '00000000-0000-4000-8000-000000000880',
-  status: 'proposed' as const,
-  lineKey: 'line_extra',
-};
+const EXTRA_ID = '00000000-0000-4000-8000-000000000880';
 
 const base = (): Record<string, unknown> => ({
   ...answer('me', meAs('contractor')),
   ...answer('jobSheet', booked, { jobId: JOB_ID }),
-  ...answer('jobExtraWork', EXTRA, { jobId: JOB_ID }),
+  ...answer('jobExtraWork', { extraWorkId: EXTRA_ID, status: 'pricing' }, { jobId: JOB_ID }),
   ...answer(
     'jobFileUpload',
     {
@@ -47,9 +38,6 @@ const base = (): Record<string, unknown> => ({
     { documentId: RECEIPT_DOC, durability: 'stored', url: null },
     { jobId: JOB_ID, documentId: RECEIPT_DOC },
   ),
-  ...answer('feedMaterialSearch', SEARCH),
-  // The search carries its words; the answer is the same for any.
-  '/v1/handyman/materials?q=tap': SEARCH,
 });
 
 const addReceipt = async (day: HTMLElement) => {
@@ -64,49 +52,104 @@ const addReceipt = async (day: HTMLElement) => {
   await userEvent.click(within(day).getByRole('button', { name: 'Add the receipt' }));
 };
 
+// The accepted plan for extra work: "Handy's AI should set the time, parts and price", and the
+// handyman's answer to the check: "Yes, the handyman sees the time and pay, then taps Send".
 describe('extra work on the day', () => {
-  it('sends the materials he chose, with their trade cost shown and no customer price', async () => {
+  const FIND = 'Two more curtain rails are loose, in the back bedroom and the landing';
+  const extraWork = (over: Partial<NonNullable<Sheet['extraWork']>>): Sheet['extraWork'] => ({
+    extraWorkId: EXTRA_ID,
+    status: 'checking',
+    description: FIND,
+    photoCount: 1,
+    withBen: false,
+    canCorrect: true,
+    priced: {
+      title: 'Refix two curtain rails',
+      minutes: 120,
+      parts: [{ name: 'Wall plugs', quantity: 8 }],
+      payPence: 5600,
+    },
+    ...over,
+  });
+  const answersWith = (extra: Sheet['extraWork']) => ({
+    ...base(),
+    ...answer('jobSheet', { ...booked, extraWork: extra }, { jobId: JOB_ID }),
+    ...answer('jobExtraWorkSend', { extraWorkId: EXTRA_ID, status: 'proposed' }, { jobId: JOB_ID }),
+    ...answer('jobExtraWorkNotRight', { extraWorkId: EXTRA_ID, status: 'pricing' }, { jobId: JOB_ID }),
+  });
+  const bodyOf = (calls: { path: string; body?: unknown }[], ending: string) =>
+    calls.find((call) => call.path.endsWith(ending))?.body;
+
+  it('asks for words and photos alone, and sends them for a price', async () => {
     const { calls } = renderApp({ at, answers: base() });
     const day = await screen.findByRole('region', { name: 'On the day' });
     await userEvent.click(within(day).getByText('Found more work', { exact: true }));
-    await userEvent.type(within(day).getByRole('textbox', { name: 'What else is needed' }), 'Swap the tap');
-    await userEvent.type(within(day).getByRole('searchbox', { name: 'Add a material' }), 'tap');
-    const found = (await within(day).findByRole('button', { name: 'Add Tap cartridge' })).closest('li');
-    expect(found).toHaveTextContent('£8.50 each');
-    await userEvent.click(await within(day).findByRole('button', { name: 'Add Tap cartridge' }));
-    await userEvent.click(within(day).getByRole('button', { name: 'More Tap cartridge' }));
-    const chosen = within(day).getByRole('region', { name: 'Materials for the extra work' });
-    expect(chosen).toHaveTextContent('£8.50 each · £17.00');
-    // Quantity never goes below one.
-    await userEvent.click(within(day).getByRole('button', { name: 'Fewer Tap cartridge' }));
-    expect(within(day).getByRole('button', { name: 'Fewer Tap cartridge' })).toBeDisabled();
-    await userEvent.click(within(day).getByRole('button', { name: 'More Tap cartridge' }));
-    await userEvent.click(within(day).getByRole('button', { name: 'Send the extra work' }));
-    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/extra-work'))).toBe(true));
-    expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
-      title: 'Swap the tap',
-      category: 'general_fixing',
-      minutes: 30,
-      materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 2 }],
-    });
+    const form = within(day).getByRole('textbox', { name: 'What else is needed' }).closest('form')!;
+    expect(within(form).queryByRole('combobox')).toBeNull();
+    expect(within(form).queryByRole('spinbutton')).toBeNull();
+    expect(within(form).queryByRole('searchbox')).toBeNull();
+    const ask = within(form).getByRole('button', { name: 'Get the price' });
+    expect(ask).toBeDisabled();
+    await userEvent.type(within(form).getByRole('textbox', { name: 'What else is needed' }), FIND);
+    const photo = new File([Uint8Array.from([1, 2, 3])], 'rail.png', { type: 'image/png' });
+    await userEvent.upload(within(form).getByLabelText('Photos, if it helps to see it'), photo);
+    expect(await within(form).findByRole('status')).toHaveTextContent('1 photo added');
+    await userEvent.click(ask);
+    await waitFor(() => expect(bodyOf(calls, '/extra-work')).toBeDefined());
+    expect(bodyOf(calls, '/extra-work')).toEqual({ description: FIND, photoIds: [RECEIPT_DOC] });
+    expect(bodyOf(calls, '/files')).toMatchObject({ kind: 'extra_work_photo' });
   });
 
-  it('omits materials when he added none, and lets him remove one', async () => {
-    const { calls } = renderApp({ at, answers: base() });
+  it('shows the work, the time and his pay, and sends it to the customer on one tap', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({})) });
     const day = await screen.findByRole('region', { name: 'On the day' });
-    await userEvent.click(within(day).getByText('Found more work', { exact: true }));
-    await userEvent.type(within(day).getByRole('textbox', { name: 'What else is needed' }), 'Swap the tap');
-    await userEvent.type(within(day).getByRole('searchbox', { name: 'Add a material' }), 'tap');
-    await userEvent.click(await within(day).findByRole('button', { name: 'Add Tap cartridge' }));
-    await userEvent.click(within(day).getByRole('button', { name: 'Remove Tap cartridge' }));
-    expect(within(day).getByText('No materials added.')).toBeInTheDocument();
-    await userEvent.click(within(day).getByRole('button', { name: 'Send the extra work' }));
-    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/extra-work'))).toBe(true));
-    expect(calls.find((call) => call.path.endsWith('/extra-work'))?.body).toEqual({
-      title: 'Swap the tap',
-      category: 'general_fixing',
-      minutes: 30,
-    });
+    expect(within(day).getByRole('heading', { name: 'Refix two curtain rails' })).toBeVisible();
+    expect(within(day).getByText('Time allowed').parentElement).toHaveTextContent('2h');
+    expect(within(day).getByText('Your pay').parentElement).toHaveTextContent('£56.00');
+    expect(within(day).getByRole('list', { name: 'Parts' })).toHaveTextContent('8 × Wall plugs');
+    await userEvent.click(within(day).getByRole('button', { name: 'Send to customer' }));
+    await waitFor(() => expect(bodyOf(calls, '/extra-work/send')).toEqual({ extraWorkId: EXTRA_ID }));
+  });
+
+  it('takes one correction in his words', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({})) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByRole('button', { name: 'That’s not right' }));
+    expect(bodyOf(calls, '/not-right')).toBeUndefined();
+    const words = within(day).getByRole('textbox', { name: 'What else is needed' });
+    expect(words).toHaveValue(FIND);
+    await userEvent.clear(words);
+    await userEvent.type(words, 'One curtain rail, on the landing');
+    await userEvent.click(within(day).getByRole('button', { name: 'Get the price again' }));
+    await waitFor(() =>
+      expect(bodyOf(calls, '/not-right')).toEqual({
+        extraWorkId: EXTRA_ID,
+        description: 'One curtain rail, on the landing',
+      }),
+    );
+  });
+
+  it('passes a second "not right" straight on to Ben', async () => {
+    const { calls } = renderApp({ at, answers: answersWith(extraWork({ canCorrect: false })) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent('If it is still not right, Ben prices it.');
+    await userEvent.click(within(day).getByRole('button', { name: 'That’s not right' }));
+    await waitFor(() => expect(bodyOf(calls, '/not-right')).toEqual({ extraWorkId: EXTRA_ID }));
+  });
+
+  it.each([
+    [{ status: 'pricing', withBen: false }, 'Handy is pricing it'],
+    [{ status: 'pricing', withBen: true }, 'Ben is pricing it'],
+    [{ status: 'held', withBen: true }, 'Ben is checking it'],
+  ] as const)('says who has it while he waits (%o)', async (over, words) => {
+    renderApp({ at, answers: answersWith(extraWork({ ...over, canCorrect: false, priced: undefined })) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent(words);
+    expect(day).toHaveTextContent(
+      'Carry on with the agreed work. Do not start the extra until she says yes.',
+    );
+    expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
+    expect(within(day).queryByRole('button', { name: 'Get the price' })).toBeNull();
   });
 });
 

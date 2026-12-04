@@ -121,6 +121,7 @@ import {
   raiseJobRefund,
   reassignDeskException,
   changeHeldPrice,
+  priceFoundWorkCard,
   resolveDeskException,
   type ReassignBody,
 } from './actions/exceptions';
@@ -150,6 +151,8 @@ import {
   postExtraAccept,
   postExtraDecline,
   postExtraWork,
+  postExtraSend,
+  postExtraNotRight,
   postJobFile,
   postJobFileStored,
   postProgress,
@@ -1044,6 +1047,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskErasurePerson'
       | 'resolveException'
       | 'deskHeldPriceChange'
+      | 'deskFoundWorkPrice'
       | 'reassignException'
       | 'openingBalances'
       | 'deskCallFacts'
@@ -1145,6 +1149,16 @@ export function createApp(options: AppOptions): Hono<Env> {
       params.exceptionId ?? '',
       API_ROUTES.deskHeldPriceChange.body.parse(body),
       now,
+    ),
+  );
+
+  servePost('deskFoundWorkPrice', ({ principal, params, body }) =>
+    priceFoundWorkCard(
+      auth.db,
+      principal,
+      params.exceptionId ?? '',
+      API_ROUTES.deskFoundWorkPrice.body.parse(body),
+      notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
     ),
   );
 
@@ -1372,6 +1386,8 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'jobRunningLate'
       | 'jobComplete'
       | 'jobExtraWork'
+      | 'jobExtraWorkSend'
+      | 'jobExtraWorkNotRight'
       | 'jobExtraWorkAccept'
       | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,
@@ -1492,6 +1508,12 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
+  command('jobExtraWorkSend', (principal, jobId, request) =>
+    postExtraSend(commands, principal, jobId, request),
+  );
+  command('jobExtraWorkNotRight', (principal, jobId, request) =>
+    postExtraNotRight(commands, principal, jobId, request),
+  );
   command('jobExtraWorkAccept', (principal, jobId, request) =>
     postExtraAccept(commands, principal, jobId, request),
   );

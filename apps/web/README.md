@@ -66,7 +66,7 @@ tracker and the web form:
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
   his pay, the customer and the address, with directions, a call through his masked number (see the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)) and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
-  work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
+  work found on site, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
   See [the money guide](../../packages/money/README.md#the-balance-invoice) for approved pay and receipt reimbursement.
 - **The handyman's Messages inbox** (`/messages`): existing job threads for his current lead
@@ -121,6 +121,9 @@ tracker and the web form:
   no preview before sending. Receipts and extra work open through disclosures.
   It books nothing itself and the customer price is not
   on it; he can accept the open offers on it from there.
+  **Found more work** (`FoundWork.tsx`) takes words and photos, then shows Handy's reading of the
+  work, its time, parts and his pay to send or correct once, and says when Ben has it. It reloads
+  the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -159,7 +162,9 @@ tracker and the web form:
   a card on the queue showing why, the figure and each line's time (an either-or option follows as
   an “Or:” line, which the figure leaves out, and where keeping it costs more the card says up to how
   much): Ben sends it as it stands, or
-  changes a line's time or removes a line and reads the new price before sending. All jobs and the job page
+  changes a line's time or removes a line and reads the new price before sending. An **Extra on site** card shows the
+  handyman's words, photos and Handy's estimate, with the time and parts Ben may set and send to the
+  customer (`FoundWorkCard.tsx`). All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
