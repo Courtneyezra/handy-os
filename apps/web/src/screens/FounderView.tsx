@@ -167,14 +167,14 @@ function WeekPanel({
         <b>Flexible bookings</b>
         <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
         <Trace
-          noun="flexible bookings"
+          noun={week.flexible.booked.count === 1 ? 'flexible booking' : 'flexible bookings'}
           jobs={week.flexible.booked.jobs}
           open={open === 'flexible'}
           onToggle={() => onToggle('flexible')}
         />
         <KeyValue rows={[['Days handymen picked', String(week.flexible.picked.count)]]} />
         <Trace
-          noun="days handymen picked"
+          noun={week.flexible.picked.count === 1 ? 'day a handyman picked' : 'days handymen picked'}
           jobs={week.flexible.picked.jobs}
           open={open === 'picked-days'}
           onToggle={() => onToggle('picked-days')}
