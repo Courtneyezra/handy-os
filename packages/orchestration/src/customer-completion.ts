@@ -12,13 +12,7 @@
  * pass the job, which clears the card, and never raises one. The invoice is held by the failed check
  * itself, card or no card.
  */
-import {
-  exceptionKey,
-  partyActor,
-  systemActor,
-  type CustomerCompletionRequest,
-  type Principal,
-} from '@handy-os/contracts';
+import { exceptionKey, partyActor, systemActor, type CustomerCompletionRequest } from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -37,6 +31,7 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
+import type { Principal } from '@handy-os/identity';
 import { CONTACT_HOURS } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, ne } from 'drizzle-orm';
