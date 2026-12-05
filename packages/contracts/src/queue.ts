@@ -307,8 +307,8 @@ export const QUEUE_REGISTRY = {
       subjectId: id,
       /**
        * `completion`: a `complaint` Ben passed on from the completion check, so the customer's words
-       * are on the job. `check_photos`: a `booked` job sold on an unsure scope, whose photos the
-       * handyman checks before going.
+       * are on the job. `check_photos`: a `booked` job sold on an unsure scope, whose handyman
+       * checks the work, against the customer's photos where there are any.
        */
       about: z.enum(['completion', 'check_photos']).optional(),
     }),

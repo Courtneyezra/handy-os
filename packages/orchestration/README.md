@@ -39,7 +39,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   (nobody vetted, nobody fits) and `apps/api/src/unsent-quotes.test.ts`.
 - **An unsure scope is its handyman's to check.** A job sold at once on a scope the quote agent was
   unsure of raises no card when it is paid: the booked handyman's notice asks them to check the
-  photos before going and to record a bigger job on video, and the job's sheet says the same
+  customer's photos before going, or the work before starting where there are none, and to record a
+  bigger job on video, and the job's sheet says the same
   (`bookedAbout`). Proved by `apps/api/src/picks-journeys.test.ts` ("check first").
 - **A paid job is booked straight to the handyman holding its day** (`instantBookingPaid`): he is
   made its lead through `assignLead`, which passes him the customer's conversation and the job's

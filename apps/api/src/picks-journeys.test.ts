@@ -1200,11 +1200,11 @@ describe('nobody to take it', () => {
 /**
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
  * was unsure of is sold at once all the same, 15% of Handy's price (to the pound) on top, charged as
- * the fixed-price guarantee's own line. Paid for, its handyman is asked to check her photos before
- * going. The handyman's pay stays his share of the base price.
+ * the fixed-price guarantee's own line. Paid for, its handyman is asked to check the work, against
+ * her photos where there are any. The handyman's pay stays his share of the base price.
  */
 describe('check first', () => {
-  it('sells an unsure job with the guarantee on top, charges it as its own line, and asks the handyman to check the photos', async () => {
+  it('sells an unsure job with the guarantee on top, charges it as its own line, and asks the handyman to check the work', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ unsure: true });
@@ -1252,8 +1252,8 @@ describe('check first', () => {
     await pay(started);
     await runQueue();
 
-    // The approved plan for quotes to send themselves (December 2026): its handyman checks the
-    // photos first, and no card waits on anyone.
+    // The approved plan for quotes to send themselves (December 2026): the job is its handyman's to
+    // check, and no card waits on anyone.
     const cards = await t.admin<{ kind: string; reason: string }>(
       `select kind, reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null`,
       [business.businessId, jobId],
