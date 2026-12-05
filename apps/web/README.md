@@ -492,10 +492,10 @@ behind a header above the card. The top bar switches between three views, **Card
   `deskFaces.tsx` says what each card shows and `deskJobFace.tsx` what an opened job shows; a reason
   neither knows reads as a reply, never as its stored word. The quote and money facts on an opened job
   come from the job sheet and are given to staff only.
-- **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote** where a
-  quote can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price,
-  take over the chat, the full card and job, her history). A card with no customer (money on no job,
-  the desk down) has no bar.
+- **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote**, or
+  **Change quote** where the job holds one, until the customer accepts, and **More** (move the booking,
+  refund or complaint, mark ready to price, take over the chat, the full card and job, her history). A
+  card with no customer (money on no job, the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
   with no button gets **Got it**.
