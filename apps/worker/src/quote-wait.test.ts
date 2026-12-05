@@ -27,6 +27,8 @@ import {
   QUOTE_DAY_OPEN_WORDS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
+  QUOTE_NO_DAY_NOTICE_WORDS,
+  QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
   QUOTE_WAIT_REVIEW_LINE,
   QUOTE_WAIT_UPDATE_LINE,
@@ -283,7 +285,9 @@ describe('the notice that no handyman fits yet', () => {
     const result = await tell(job, 'no_handyman');
     return {
       result,
-      said: sentTo(job.phone).filter((body) => body.includes(QUOTE_WAIT_NO_HANDYMAN_LINE)).length,
+      said: sentTo(job.phone).filter(
+        (body) => body.includes(QUOTE_WAIT_NO_HANDYMAN_LINE) || body === QUOTE_NO_HANDYMAN_NOTICE_WORDS,
+      ).length,
     };
   };
 
@@ -306,7 +310,7 @@ describe('the notice that no handyman fits yet', () => {
     pass(48 * 60 * MINUTE);
     expect(await tell(job, 'no_handyman')).toEqual({ outcome: 'sent' });
     expect(providers.messaging.sent.filter((m) => m.to === job.phone)).toMatchObject([
-      { channel: 'sms', body: QUOTE_WAIT_NO_HANDYMAN_LINE },
+      { channel: 'sms', body: QUOTE_NO_HANDYMAN_NOTICE_WORDS },
     ]);
     expect(await tell(job, 'no_handyman')).toMatchObject({ reason: 'already_told' });
   });
@@ -317,7 +321,7 @@ describe('the notice that no handyman fits yet', () => {
     const job = await scoped({ unsent: true, category: 'electrical_minor', texts: true });
     expect(await tell(job, 'no_handyman')).toEqual({ outcome: 'sent' });
     expect(providers.messaging.sent.filter((m) => m.to === job.phone)).toMatchObject([
-      { channel: 'sms', body: QUOTE_WAIT_NO_HANDYMAN_LINE },
+      { channel: 'sms', body: QUOTE_NO_HANDYMAN_NOTICE_WORDS },
     ]);
   });
 
@@ -363,7 +367,7 @@ describe('the notice that no handyman fits yet', () => {
     }
     const [opened] = QUOTE_DAY_OPEN_WORDS.split('{{1}}');
     const said = sentTo(job.phone);
-    expect(said.filter((body) => body === QUOTE_WAIT_NO_HANDYMAN_LINE)).toHaveLength(1);
+    expect(said.filter((body) => body === QUOTE_NO_DAY_NOTICE_WORDS)).toHaveLength(1);
     expect(said.filter((body) => body.startsWith(opened!))).toEqual([
       expect.stringMatching(/https:\/\/quotes\.invalid\/\S+$/),
     ]);

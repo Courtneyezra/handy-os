@@ -555,10 +555,10 @@ export const EXCEPTION_CONTEXT = {
     reviewDueAt: z.iso.datetime().optional(),
     /**
      * On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed
-     * it. Nothing writes it now; this object is strict, so it stays for the rows that carry it.
+     * it. Written for a tenant's repair, whose card is still raised.
      */
     daysReturned: z.literal(true).optional(),
-    /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
+    /** A price waiting for Ben's check before it goes (`quote_review`): the draft, and why. */
     review: z
       .strictObject({ quoteVersionId: id, reasons: z.array(z.enum(QUOTE_REVIEW_REASONS)).min(1) })
       .optional(),
@@ -648,7 +648,7 @@ export const exceptionKey = {
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** A quote drafted and never sent: one card per quote version, Ben's to send or close. */
   quoteNotSent: (versionId: string) => `quote_not_sent:${versionId}`,
-  /** A big or complex price waiting for Ben's check before it goes: one card per job. */
+  /** A price waiting for Ben's check before it goes: one card per job. */
   quoteReview: (jobId: string) => `quote_review:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,

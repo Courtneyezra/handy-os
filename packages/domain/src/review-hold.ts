@@ -5,7 +5,7 @@
  * measurements counts as complex too: the size decides the price.
  *
  * It reads what the job is, never what the customer said they would pay. A tenant's home is the one
- * reason read from who the customer is.
+ * reason read from who the customer is, and the one a price still waits on.
  */
 
 export type ReviewReason =

@@ -15,11 +15,12 @@
  *                    link still goes at once, at any hour.
  *   no_handyman      no handyman fits the job yet: the customer is told we will come back to them,
  *                    nothing more is promised, and the quote goes once somebody fits.
- *   review           a price still held for Ben's check from when big or complex ones were (his
- *                    `quote_review` card): a no-promise line, whatever the hour (rulings 159 and 273).
+ *   review           a price held for Ben's check (his `quote_review` card): one a tenant would be
+ *                    sent, or one held from when big or complex ones were. A no-promise line, whatever
+ *                    the hour (ruling 273).
  *
- * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says it
- * once, for the unsent-quote sweep that found nobody fits. It also tells a customer whose sent quote
+ * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says
+ * once that there is no handyman yet, for the unsent-quote sweep that found nobody fits. It also tells a customer whose sent quote
  * has no free day, and tells them once when one opens.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
@@ -48,6 +49,8 @@ import {
   exceptionKey,
   isRegisteredSettingKey,
   QUOTE_DAY_OPEN_WORDS,
+  QUOTE_NO_DAY_NOTICE_WORDS,
+  QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   QUOTE_WAIT_SETTINGS,
   QUOTE_WAIT_UPDATE_TEMPLATE,
   quoteWaitFrom,
@@ -550,8 +553,8 @@ const GOES_ANOTHER_WAY: ReadonlySet<SendRefusal> = new Set([
 
 /**
  * Tells a customer, once for the version, what the quote sweep found: no handyman fits their
- * standing draft yet or their sent quote has no free day (both in the business's `noHandymanLine`),
- * or a day has opened since (`QUOTE_DAY_OPEN_WORDS`, with their link).
+ * standing draft yet (`QUOTE_NO_HANDYMAN_NOTICE_WORDS`), their sent quote has no free day
+ * (`QUOTE_NO_DAY_NOTICE_WORDS`), or a day has opened since (`QUOTE_DAY_OPEN_WORDS`, with their link).
  *
  * It goes by the channel their quote link goes by. No WhatsApp template carries these lines, so with
  * the window shut they go by email, or else by text.
@@ -585,7 +588,7 @@ export async function sendAvailabilityNotice(
     if (conversation?.control === 'human' || conversation?.humanHoldsThread) return skipped('held_for_ben');
     if ((await optOutsOfParty(scope, customerPartyId)).some((optOut) => optOut.scope === 'all'))
       return skipped('opted_out');
-    let body = (await readQuoteWaitSettings(scope)).noHandymanLine;
+    let body = about === 'no_handyman' ? QUOTE_NO_HANDYMAN_NOTICE_WORDS : QUOTE_NO_DAY_NOTICE_WORDS;
     if (about === 'no_handyman' && conversation) {
       // A desk reply may have carried the line already.
       const said = await scope.tx
@@ -600,7 +603,9 @@ export async function sendAvailabilityNotice(
             gte(turns.occurredAt, version.createdAt),
           ),
         );
-      if (said.some((turn) => turn.body.includes(body))) return skipped('already_told');
+      const { noHandymanLine } = await readQuoteWaitSettings(scope);
+      if (said.some((turn) => turn.body.includes(body) || turn.body.includes(noHandymanLine)))
+        return skipped('already_told');
     }
     if (about === 'day_open') {
       const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
@@ -627,7 +632,8 @@ export async function sendAvailabilityNotice(
         approver: QUOTE_WAIT,
         toPartyId: prepared.customerPartyId,
         channel,
-        ...(channel === 'email' ? { subject: 'Your quote' } : {}),
+        // Only a day that has opened comes with a quote to read.
+        ...(channel === 'email' ? { subject: about === 'day_open' ? 'Your quote' : 'Your job' } : {}),
         body: prepared.body,
         jobId,
         idempotencyKey: `${key}:${channel}`,

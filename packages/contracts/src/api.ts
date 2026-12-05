@@ -1122,7 +1122,7 @@ export const HeldException = z.object({
    * Absent once the quote is sent or closed.
    */
   unsentQuote: UnsentQuote.optional(),
-  /** A big or complex price waiting for Ben before it goes (`quote_review`): why, and the draft. */
+  /** A price waiting for Ben before it goes (`quote_review`): why, and the draft. */
   review: z
     .object({
       versionId: id,

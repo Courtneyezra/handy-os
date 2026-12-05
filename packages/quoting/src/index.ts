@@ -178,6 +178,7 @@ export {
   acceptOfferedWithin,
   approveForPicks,
   endReviewHold,
+  heldForTenantsHome,
   priceDraft,
   sendHandyPrice,
   passUnheldPrice,

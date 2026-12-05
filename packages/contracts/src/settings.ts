@@ -657,8 +657,8 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   customer picks the link still goes at once at any hour, so the line says the
  *                   price is on its way and promises no time.
  *   noHandymanLine  no handyman fits the job yet: the desk comes back to the customer when one does.
- *   reviewLine      the price is still held for a person's check from when big or complex ones were:
- *                   one of ruling 273's no-promise lines, with no time and no fee.
+ *   reviewLine      the price is held for a person's check: one of ruling 273's no-promise lines,
+ *                   with no time and no fee.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
@@ -670,6 +670,14 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
 export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
+/**
+ * What the unsent-quote sweep tells a customer it found nobody, or no day, for. It reaches them on its
+ * own, weeks later perhaps, so unlike the desk's `noHandymanLine` it says what is missing.
+ */
+export const QUOTE_NO_HANDYMAN_NOTICE_WORDS =
+  "We don't have a handyman free to take your job yet. We'll message you as soon as we do.";
+export const QUOTE_NO_DAY_NOTICE_WORDS =
+  "There's no day free for your job just now. We'll message you as soon as one opens.";
 /** What a customer told no day was free hears once one opens. */
 export const QUOTE_DAY_OPEN_WORDS = 'A day has opened for your job. You can pick it on your quote: {{1}}';
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";

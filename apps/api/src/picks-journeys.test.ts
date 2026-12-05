@@ -44,6 +44,7 @@ import {
   type HandymanAvailabilityView,
   type PicksCustomerNoticeKind,
   type QueueJobPayload,
+  type QuoteAvailabilityNotice,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -89,7 +90,7 @@ import {
   runDayMove,
   raiseIfNothingToBook,
   sendGapAsk,
-  sendNoHandymanNotice,
+  sendAvailabilityNotice,
   setHandBackMinutes,
   vetHandyman,
   watchUnsentQuotes,
@@ -375,10 +376,10 @@ function picksDoor(
             break;
           case 'quote.tell_availability':
             if (p.jobId !== jobId) break;
-            await sendNoHandymanNotice(
+            await sendAvailabilityNotice(
               t.db,
               business,
-              { jobId: p.jobId!, versionId: p.versionId! },
+              { jobId: p.jobId!, versionId: p.versionId!, about: p.about as QuoteAvailabilityNotice },
               { providers, now: () => now },
             );
             break;

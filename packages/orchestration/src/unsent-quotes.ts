@@ -36,6 +36,7 @@ import {
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import {
   enqueueJob,
+  isTenantsRepair,
   queueSchema,
   schema,
   withBusiness,
@@ -69,6 +70,7 @@ import {
   awaitsRelease,
   declineUnsentQuote,
   endReviewHold,
+  heldForTenantsHome,
   instantPriceOf,
   judgeInstantPrice,
   loadQuoteVersion,
@@ -318,6 +320,17 @@ const belowFloorHonoured = (card: OpenRow) => {
     : null;
 };
 
+/** A card for a price check or a day to book that the rules no longer raise. */
+async function checkNoLongerRaised(scope: BusinessScope, card: OpenRow): Promise<boolean> {
+  if (card.reason === 'check_first') return true;
+  if (card.reason === 'quote_review') {
+    const { review } = card.context as RetiringContext;
+    return !review || !(await heldForTenantsHome(scope, review.quoteVersionId));
+  }
+  // None of a tenant's days to book is still the operator's.
+  return card.reason === 'no_bookable_dates' && !(await isTenantsRepair(scope, card.jobId!));
+}
+
 /** The case file and item behind a card for the draft hold the desk no longer places. */
 async function unreopenedHold(scope: BusinessScope, card: OpenRow) {
   const { caseFileId, itemId } = (card.context as RetiringContext).recovery ?? {};
@@ -344,7 +357,7 @@ async function retirableCards(scope: BusinessScope, now: Date): Promise<OpenRow[
     const retirable =
       card.kind === 'unassigned'
         ? card.reason === 'nobody_to_offer' || card.reason === 'check_first'
-        : ['check_first', 'quote_review', 'no_bookable_dates'].includes(card.reason) ||
+        : (await checkNoLongerRaised(scope, card)) ||
           !!belowFloorHonoured(card) ||
           (!!held && nobodyFits(standing.get(held.versionId))) ||
           !!(await unreopenedHold(scope, card));
@@ -428,7 +441,8 @@ async function sendStandingDraft(scope: BusinessScope, versionId: string, now: D
     await tellAvailability(scope, jobId, versionId, 'no_handyman', now);
     return false;
   }
-  if (state !== 'ready') return false;
+  // A tenant's repair is approved all the same: only its link waits for the days they are in.
+  if (state !== 'ready' && state !== 'awaiting_days') return false;
   // Under the contribution floor, and not a price already honoured: its economics card decides it.
   const pricing = version.pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
   if (pricing.marginCheckPassed === false && pricing.economics?.grandfathered !== true) return false;
@@ -471,7 +485,10 @@ const tellAvailability = (
     now,
   );
 
-/** The sent quotes on open jobs whose page last had no day to offer. */
+/**
+ * The sent quotes on open jobs whose page last had no day to offer. Never a tenant's repair: none of
+ * a tenant's days to book is the operator's card, and a free diary day is not one the tenant gave.
+ */
 async function quotesWithNoDay(scope: BusinessScope) {
   const rows = await scope.tx
     .select({ type: events.type, versionId: quoteVersions.id, jobId: quotes.jobId })
@@ -491,6 +508,7 @@ async function quotesWithNoDay(scope: BusinessScope) {
         inArray(events.type, ['quote.no_dates_found', 'quote.dates_found']),
         eq(quoteVersions.status, 'approved'),
         isNull(jobs.closedAt),
+        isNull(jobs.tenantPartyId),
         notInArray(jobs.stage, [...ENDED_JOB_STAGES]),
       ),
     )
@@ -575,7 +593,7 @@ export async function watchUnsentQuotes(
 
 /** Whether the watch itself will move a quote in this state, now or as handymen join. */
 const watchOwns = (found: UnsentQuoteStanding) =>
-  found.version.status === 'draft' && (found.state === 'ready' || found.state === 'nobody_fits');
+  found.version.status === 'draft' && ['ready', 'awaiting_days', 'nobody_fits'].includes(found.state);
 
 /** Cards each quote nothing will move, and closes the cards of quotes that have moved on. */
 async function cardUnsentQuotes(

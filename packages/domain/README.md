@@ -80,10 +80,10 @@ Distinct questions therefore remain independently required;
 ## What makes a price big or complex (`src/review-hold.ts`)
 
 `reviewReasons` says why Handy's price is complex (the jobs ruling 159 named), and returns nothing
-for any other. It reads only the job, and whether the customer rents the place. No price waits on it:
-it marks the job for the operator to keep an eye on. No price is read for its size: ruling 159's £500
-line was removed on the captain's word. `over_money_line` stays in the vocabulary only so a price held
-under it before then still reads.
+for any other. It reads only the job, and whether the customer rents the place. Only `tenant_home`
+holds a price: the rest mark the job for the operator to keep an eye on. No price is read for its
+size: ruling 159's £500 line was removed on the captain's word. `over_money_line` stays in the
+vocabulary only so a price held under it before then still reads.
 
 | A price is big or complex when                                               | Reason            |
 | ---------------------------------------------------------------------------- | ----------------- |

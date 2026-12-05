@@ -248,7 +248,12 @@ async function readQuote(
         )
       : { dates: [] };
     // The quote sweep re-reads the diaries for this version and tells them once a day opens.
-    if (assigned && !diary.dates.length && version.status === 'approved')
+    if (
+      assigned &&
+      !diary.dates.length &&
+      version.status === 'approved' &&
+      !(await isTenantsRepair(scope, quote.jobId))
+    )
       await noteBookableDates(scope, {
         jobId: quote.jobId,
         versionId: version.id,

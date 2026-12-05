@@ -28,7 +28,8 @@ import {
   VISIT_RUNNING_LATE_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   QUOTE_DAY_OPEN_WORDS,
-  quoteWaitFrom,
+  QUOTE_NO_DAY_NOTICE_WORDS,
+  QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   STOP_LINES,
   QUOTE_FOLLOW_UP_LINES,
   inboundHoldingBody,
@@ -415,23 +416,14 @@ export function quoteLinkSms(body: string, sender?: string, quoteVersionId?: str
   return (sender === 'system.quote' || own) && APPROVED_SMS_TEMPLATES.quote_ready.matches(body);
 }
 
-/**
- * The lines a customer waiting for a handyman or a day is texted. One is the business's own setting,
- * so these are no `APPROVED_SMS_TEMPLATES` entry, whose copy is fixed.
- */
-async function quoteNoticeSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
-  if (sender !== 'system.quote_wait') return false;
-  if (renderedFrom(QUOTE_DAY_OPEN_WORDS, body)) return true;
-  const [set] = await scope.tx
-    .select({ value: schema.settings.value })
-    .from(schema.settings)
-    .where(
-      and(
-        eq(schema.settings.businessId, scope.businessId),
-        eq(schema.settings.key, 'quote_wait.no_handyman_line'),
-      ),
-    );
-  return body === quoteWaitFrom({ 'quote_wait.no_handyman_line': set?.value }).noHandymanLine;
+/** The lines a customer waiting for a handyman or a day is texted: fixed copy, from that sender only. */
+function quoteNoticeSms(body: string, sender?: SenderKey): boolean {
+  return (
+    sender === 'system.quote_wait' &&
+    [QUOTE_DAY_OPEN_WORDS, QUOTE_NO_DAY_NOTICE_WORDS, QUOTE_NO_HANDYMAN_NOTICE_WORDS].some((words) =>
+      renderedFrom(words, body),
+    )
+  );
 }
 
 export async function approvedSms(
@@ -448,7 +440,7 @@ export async function approvedSms(
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     callReminderSms(body, sender) ||
     quoteLinkSms(body, sender, quoteVersionId) ||
-    (await quoteNoticeSms(scope, body, sender)) ||
+    quoteNoticeSms(body, sender) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) => template.sender === sender && template.matches(body),
     )

@@ -362,8 +362,9 @@ Proved by `apps/worker/src/tenant-repair.test.ts` and `apps/api/src/tenant-repai
 Ruling 159 named the jobs a person looked at before the link went: Handy's own price for a big or
 complex job, and any price for a tenant's own home. Big or complex prices now go like any other, priced
 and sent by the system, until there is a plan for handing them to a person (the founder, December 2026).
-A tenant's repair becomes the [landlord's](#a-tenants-repair) before it is priced. A price at a tenant's
-home that could not become the landlord's still waits for Ben: tenants never pay.
+A tenant's repair becomes the [landlord's](#a-tenants-repair) before it is priced, or, for a draft
+already standing, before AI approval judges it. A price at a tenant's home that could not become the
+landlord's still waits for Ben: tenants never pay.
 `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#what-makes-a-price-big-or-complex-srcreview-holdts) is still
 the rule for what is big or complex; `quoteReviewReasons` (`src/review.ts`) reads the draft and its
@@ -371,7 +372,7 @@ job for it. Size alone is no reason: the £500 money line (the `quoting.review_l
 removed on the captain's word. A draft with an either-or pair is read with every pick the customer may keep. Extra work found on site
 is still checked by Ben.
 
-A price still held for its check from before (`pricing.review`, with no release):
+A big or complex price still held for its check from before (`pricing.review`, with no release):
 
 - is passed by the system as it is next priced or by the quote watch (`endReviewHold`), which closes
   its `quote_review` card and names no person as having released it;

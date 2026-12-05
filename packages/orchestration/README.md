@@ -23,7 +23,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   his `ben_owns` card once a handyman is eligible (`raiseIfNothingToBook`); while none is, no card
   goes up. `unclear-job-no-offers`, `offer-lapses-after-a-day`.
 - **A complex price goes like any other** ([complex prices](../quoting/README.md#big-or-complex-prices)).
-  One still held for a check from when they waited is passed by the system and its card closed.
+  One still held for a check from when they waited is passed by the system and its card closed, unless
+  a tenant would be sent it.
   Proved by `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
@@ -307,7 +308,8 @@ closes a card whose quote has since been sent, closed or replaced.
 It also closes, as the system, the open cards these rules no longer raise: a big or complex price
 held for a check (the hold ends and the draft is priced), a paid job to check, a job nobody fits, a
 price page with no free day, a price honoured below the floor (it becomes a line in the founder's
-week), and a hold the desk put on a draft whose questions reopen nothing. Activity lists each as
+week), and a hold the desk put on a draft whose questions reopen nothing. A tenant's repair with none
+of their days to book keeps its card, and so does a price a tenant would be sent. Activity lists each as
 closed by the system.
 
 It re-reads the diaries for each sent quote whose page found no day to book (`dayOnOffer`). The

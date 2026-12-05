@@ -1,6 +1,6 @@
 /**
- * What makes a price big or complex (`reviewReasons` in @handy-os/domain): what a draft is read for,
- * whether a job still has a price held from when such prices waited for a person (ruling 159), and
+ * What makes a price big or complex, or one at a tenant's home (`reviewReasons` in @handy-os/domain):
+ * what a draft is read for, whether a job has a price held for a person, and
  * which jobs carry the keep-an-eye badge. Nothing here writes; ending a hold, a change and a pass are
  * the price writer's (`endReviewHold`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
  */

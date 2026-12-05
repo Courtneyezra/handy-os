@@ -4447,7 +4447,8 @@ export const PICKS_APPROVER = agentActor('picks');
  * first, with the fixed-price guarantee on top, on an unsure scope) or shows only the guide range and named
  * offers is `instantPriceOf`'s, read when the page is opened. A held version (outside the envelope) is not approved here: Ben decides it.
  * A big or complex draft goes like any other (the founder, December 2026: all of them are priced by the
- * system until there is a plan for handing them over). One still held from before is passed here.
+ * system until there is a plan for handing them over). One still held from before is passed here. A
+ * price at a tenant's home that could not become the landlord's is held for the operator instead.
  * True when the draft is approved (or already was, by this path).
  */
 export async function approveForPicks(scope: BusinessScope, versionId: string, now = new Date()) {
@@ -4466,7 +4467,13 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
   await assertQuoteScopeCurrent(scope, current);
-  const priced = (await endReviewHold(scope, versionId, now)) ?? current.pricing;
+  const ended = await endReviewHold(scope, versionId, now);
+  if (!ended && awaitsRelease(current)) return false;
+  if (!reviewOf(current.pricing) && (await forATenantToPay(scope, current))) {
+    await holdForReview(scope, current, await quoteReviewReasons(scope, current), now);
+    return false;
+  }
+  const priced = ended ?? current.pricing;
   const { settings } = await loadPricingSettings(scope);
   await scope.tx
     .update(quoteVersions)
@@ -4503,6 +4510,16 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   return true;
 }
 
+/** A tenant never pays, so a price at their home that is not the landlord's to pay waits for a person. */
+const forATenantToPay = async (scope: BusinessScope, version: QuoteVersionView) =>
+  (await quoteReviewReasons(scope, version)).includes('tenant_home');
+
+/** Whether the version's price is held and stays so: `forATenantToPay`. */
+export async function heldForTenantsHome(scope: BusinessScope, versionId: string): Promise<boolean> {
+  const version = await loadQuoteVersion(scope, versionId);
+  return !!version && awaitsRelease(version) && forATenantToPay(scope, version);
+}
+
 /**
  * A restarted draft waits for a person to read it and press Send (`releaseHeldPrice`), whatever its
  * size: the customer it is for has already been let down once, and nothing reaches them unseen.
@@ -4514,13 +4531,21 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 }
 
 /**
- * Ends the check on a price held from when big or complex ones were: no person is waited for, and its
- * card closes. It carries no `releasedBy`, so the customer is never told a person priced it. The
- * version's pricing after it, or null where nothing was held.
+ * What AI approval does for a standing draft before it judges it. A draft a tenant would be sent
+ * becomes the landlord's where their home's landlord stands (`handRepairToLandlord`): one written
+ * before that could happen. And it ends the check on a price held from when big or complex ones were:
+ * no person is waited for, and its card closes. It carries no `releasedBy`, so the customer is never
+ * told a person priced it. The version's pricing after that, or null where no check was ended.
  */
 export async function endReviewHold(scope: BusinessScope, versionId: string, now = new Date()) {
   const version = await loadQuoteVersion(scope, versionId);
-  if (!version || !awaitsRelease(version)) return null;
+  if (version?.status !== 'draft') return null;
+  // A restarted draft is held on purpose for a person to read: no automatic approval passes it.
+  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return null;
+  const tenants =
+    (await forATenantToPay(scope, version)) &&
+    !(await handRepairToLandlord(scope, { jobId: version.jobId, by: PICKS_APPROVER, at: now }));
+  if (!awaitsRelease(version) || tenants) return null;
   const review = { ...reviewOf(version.pricing)!, releasedAt: now.toISOString() };
   await markReview(scope, version, review);
   await appendEvent(scope, {
