@@ -823,7 +823,7 @@ export function houseRulesWords(rules: HouseRules): string {
     `- ${callRuleWords(rules)} A customer who asks for a call is always rung, and an emergency call is offered as before.`,
     `- ${emojiRuleWords(rules.emoji)}`,
     rules.quoteCallLine
-      ? `- A quote of ${poundsOf(rules.callThresholdPence)} or more goes out offering a call. A customer who takes it up is asking for a call: offer it with offer_call and say we will ring them, without saying who will.`
+      ? `- A quote of ${poundsOf(rules.callThresholdPence)} or more goes out offering a call. A customer who takes it up is asking for a call: offer it with offer_call, in the words it gives.`
       : '- A quote message offers no call; a customer who asks for one is rung as usual.',
     '- An address outside the area we cover gets the honest line the tools give, as written: no call, no promise to check, no quote.',
   ].join('\n');
