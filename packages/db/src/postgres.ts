@@ -17,12 +17,40 @@ export interface ProductionHandle {
   close(): Promise<void>;
 }
 
+/** The SSL modes pg 8 treats as `verify-full` and pg 9 gives libpq's weaker meanings. */
+const PG8_VERIFY_FULL_ALIASES = new Set(['prefer', 'require', 'verify-ca']);
+
+/**
+ * The URL with its SSL mode named as pg 8 already reads it. pg 8 checks the server's certificate and
+ * host name under `sslmode=require`, and warns at every start that pg 9 will give `require` libpq's
+ * meaning, which checks neither. `verify-full` keeps both checks under either version. Only the
+ * query changes, so the credentials pass through byte for byte. A URL that already asks for libpq's
+ * meanings (`uselibpqcompat=true`) is left as written.
+ */
+function withSslModeAsRead(databaseUrl: string): string {
+  const queryStart = databaseUrl.indexOf('?');
+  if (queryStart === -1) return databaseUrl;
+  const params = new URLSearchParams(databaseUrl.slice(queryStart + 1));
+  // pg reads the last of a repeated parameter.
+  const last = (name: string) => params.getAll(name).at(-1);
+  if (last('uselibpqcompat') === 'true' || !PG8_VERIFY_FULL_ALIASES.has(last('sslmode') ?? '')) {
+    return databaseUrl;
+  }
+  params.set('sslmode', 'verify-full');
+  return `${databaseUrl.slice(0, queryStart)}?${params.toString()}`;
+}
+
+function poolFor(databaseUrl: string, max: number): Pool {
+  return new Pool({ connectionString: withSslModeAsRead(databaseUrl), max });
+}
+
 /**
  * A pool for the live database. The URL is the founder's, including `sslmode=require` on the direct
- * Neon host. The pool is not connected until the first query.
+ * Neon host, which the pool connects with as `verify-full`. The pool is not connected until the first
+ * query.
  */
 export function openDatabase(databaseUrl: string): ProductionHandle {
-  const pool = new Pool({ connectionString: databaseUrl, max: 10 });
+  const pool = poolFor(databaseUrl, 10);
   // The database may end an idle connection (Neon does on a restart or suspend). The pool drops that
   // client; with no listener the process would die on the event.
   pool.on('error', (error) => reportFailure({ about: 'database pool' }, error));
@@ -36,7 +64,7 @@ export function openDatabase(databaseUrl: string): ProductionHandle {
  * the worker, and so each is closed on its own at shutdown.
  */
 export function openSystemPool(databaseUrl: string, max = 5): Pool {
-  const pool = new Pool({ connectionString: databaseUrl, max });
+  const pool = poolFor(databaseUrl, max);
   pool.on('error', (error) => reportFailure({ about: 'workflow runtime pool' }, error));
   return pool;
 }
@@ -50,7 +78,7 @@ export async function runMigrations(
   databaseUrl: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  const pool = new Pool({ connectionString: databaseUrl, max: 1 });
+  const pool = poolFor(databaseUrl, 1);
   try {
     const client = await pool.connect();
     try {

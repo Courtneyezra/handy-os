@@ -1,7 +1,8 @@
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import tls from 'node:tls';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openDatabase } from './postgres';
+import { openDatabase, openSystemPool, runMigrations } from './postgres';
 
 function message(type: string, body: Buffer = Buffer.alloc(0)): Buffer {
   const length = Buffer.alloc(4);
@@ -99,5 +100,58 @@ describe('openDatabase', () => {
 
     await handle.db.execute(sql`select 1`);
     expect(sessions).toHaveLength(2);
+  });
+});
+
+/** A Postgres that agrees to TLS, then hangs up at the client's first TLS message. */
+function tlsRefusingPostgres(): Server {
+  return createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => {
+      socket.write('S');
+      socket.once('data', () => socket.destroy());
+    });
+  });
+}
+
+// The production DATABASE_URL keeps sslmode=require (docs/deploy.md). pg 8 reads it as verify-full and
+// warns at every start that pg 9 will not; the error sweep found that warning on every api and worker
+// start. The pools must still check the certificate and host name as they do today.
+describe('the SSL mode of the production pools', () => {
+  const servers: Server[] = [];
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('connects with the certificate and host name checked, and pg warns of no SSL mode', async () => {
+    const server = tlsRefusingPostgres();
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const url = `postgres://handy:invented@127.0.0.1:${port}/handy?sslmode=require&channel_binding=require`;
+    // pg warns once per process, so every pool the api and worker open is opened in this one test:
+    // the first pool that hands pg an ambiguous mode is the one that warns.
+    const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+    const handshakes = vi.spyOn(tls, 'connect');
+
+    const handle = openDatabase(url);
+    const system = openSystemPool(url);
+    await expect(runMigrations(url)).rejects.toThrow();
+    await expect(handle.db.execute(sql`select 1`)).rejects.toThrow();
+    await expect(system.query('select 1')).rejects.toThrow();
+    await Promise.all([handle.close(), system.end()]);
+
+    expect(warned.mock.calls.map(([warning]) => String(warning)).filter((w) => /SSL mode/i.test(w))).toEqual(
+      [],
+    );
+    expect(handshakes).toHaveBeenCalledTimes(3);
+    for (const [options] of handshakes.mock.calls) {
+      const checks = options as tls.ConnectionOptions;
+      expect(checks.rejectUnauthorized).not.toBe(false);
+      expect(checks.checkServerIdentity).toBeUndefined();
+      expect(checks.host).toBe('127.0.0.1');
+    }
   });
 });
