@@ -171,7 +171,7 @@ describe('a signed-in landlord’s homes', () => {
       .map((heading) => heading.closest('li')!);
     expect(let_).toHaveTextContent('2 repairs open');
     expect(let_).toHaveTextContent('Gas check due 15 January 2027');
-    expect(let_).toHaveTextContent('Repairs this year: £43');
+    expect(let_).toHaveTextContent('Paid for repairs this year: £43');
     expect(
       within(let_!).getByRole('link', { name: 'Gas safety certificate, runs out 15 January 2027' }),
     ).toHaveAttribute('href', 'https://files.invalid/gas.pdf');

@@ -614,7 +614,7 @@ the half day of each home's next visit. Moving a tenant out is Ben's.
 A signed-in landlord has **Your homes** (`/my-homes`, `src/landlord/mine/`), also in the customer look
 and outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
 and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
-each home's tenant, open repairs, certificates and the year's repair cost, adds a home and downloads
+each home's tenant, open repairs, certificates and what was paid for repairs this year, adds a home and downloads
 the costs as a CSV. **Visits** shows the last finished visit's checks and picks or moves the next one.
 **Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. Who reads what is
 decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.

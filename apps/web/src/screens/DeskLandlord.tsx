@@ -152,6 +152,7 @@ function Papers({
           <summary>Add a certificate</summary>
           <form
             className="hs-stack"
+            style={{ paddingBlockStart: 'var(--space-gap)' }}
             noValidate
             aria-label={`Add a certificate for ${home.address}`}
             onSubmit={(event) => {

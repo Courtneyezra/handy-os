@@ -59,7 +59,7 @@ function HomeCard({ home, added }: { home: MyHome; added: boolean }) {
           </ul>
         </details>
       )}
-      <p>Repairs this year: {money(home.yearPence)}</p>
+      <p>Paid for repairs this year: {money(home.yearPence)}</p>
     </Card>
   );
 }
