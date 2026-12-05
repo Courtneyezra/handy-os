@@ -1294,7 +1294,6 @@ const NOT_SENT: Record<HeldReplyRefusal, (first: string) => string> = {
   personal_contact: () =>
     'The reply carries someone else’s phone number or email address, so nothing was sent.',
   superseded: (first) => `${first} has written since, so this reply was not sent.`,
-  already_refused: () => 'This reply was refused before and cannot be sent from this card. Nothing was sent.',
   unconfirmed: () => 'We could not confirm that went. Check the chat before sending it again.',
   not_delivered: () => 'That did not go through. It was not sent.',
 };

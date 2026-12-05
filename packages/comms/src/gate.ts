@@ -1182,6 +1182,36 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
   };
 }
 
+/**
+ * The key a person's next try at a send goes under, for a send a person may try again once what
+ * refused it is gone (approving a held reply). `sendMessage` answers every later send under a key
+ * from its record, a refusal included, so a refused try passes to the next numbered key
+ * (`<key>:try:2`, `<key>:try:3`, ...). A try that went, may have gone, failed at the provider or is
+ * still going keeps its key, and the record answers it: nothing is ever sent twice. A try is passed
+ * over only when no provider took a message under it, so a message recorded under its key and then
+ * refused (new input superseded it, or two sends raced under one key) holds the try where it is.
+ */
+export async function nextTryKey(scope: BusinessScope, key: string): Promise<string> {
+  const first = key.trim();
+  for (let attempt = 1; ; attempt += 1) {
+    const tryKey = attempt === 1 ? first : `${first}:try:${attempt}`;
+    const prior = await sendResultOf(scope, tryKey);
+    if (prior?.outcome !== 'refused') return tryKey;
+    const recorded = await scope.tx
+      .select({ status: turns.status, deliveryId: turns.deliveryId })
+      .from(events)
+      .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'turn.recorded'),
+          eq(events.idempotencyKey, recordedKey(tryKey)),
+        ),
+      );
+    if (recorded.some((turn) => turn.status !== 'failed' || turn.deliveryId !== null)) return tryKey;
+  }
+}
+
 /** Whether the approver is who the registry row allows. Access is asked of `can`, never of a role's name. */
 async function approverMaySend(
   scope: BusinessScope,

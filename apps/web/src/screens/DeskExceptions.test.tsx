@@ -1884,7 +1884,6 @@ it.each([
     'text_not_allowed',
     'Test has not written to us by text, so this reply cannot go by text. Nothing was sent.',
   ],
-  ['already_refused', 'This reply was refused before and cannot be sent from this card. Nothing was sent.'],
   [undefined, 'That cannot be sent from here. Nothing was sent.'],
 ])('holds a texted reply as written and says why approving it failed: %s', async (reason, said) => {
   const item: ExceptionItem = {
