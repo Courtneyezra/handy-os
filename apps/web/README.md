@@ -556,8 +556,8 @@ job, each with its own [read](../api/README.md#bens-team-tab), made when the tab
 - **Pay**: what is still to come, ready or not for Ben to approve, what is going out, and every
   statement.
 - **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
-  working days and bank and tax, each linking to the page that changes it, his mobile to call, and
-  his diary, whose days can be changed there.
+  working days and bank and tax, each linking to the page that changes it, on a phone his mobile to
+  call, and his diary, whose days can be changed there.
 
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 

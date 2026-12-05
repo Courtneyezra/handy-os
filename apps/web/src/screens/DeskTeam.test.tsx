@@ -9,9 +9,9 @@
 import type { DeskTeamJobsView, ExceptionItem, TeamJobRow } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { deskHandyman, emptyDeskHome, job, meAs, minutesAgo, uuid } from '../test/fixtures';
-import { answer, renderApp, type Answers } from '../test/harness';
+import { answer, asPhone, renderApp, type Answers } from '../test/harness';
 
 const RAVI = uuid(50);
 const KOFI = uuid(51);
@@ -365,21 +365,23 @@ describe('the Team tab', () => {
       ['Trades and area', `/desk/handymen/${RAVI}`],
       ['Working days', `/desk/handymen/${RAVI}/availability`],
       ['Bank and tax', '/desk/handymen'],
-      ['Mobile', 'tel:+447700900111'],
     ]);
     expect(about).toHaveTextContent('Plumbing, Tiling · NG1 4BU · travels 12 miles');
   });
 });
 
 describe('the Team tab on a phone', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  // The approved card plan: Call buttons show on a phone and never on a computer.
+  it('offers the call to his mobile under Details', async () => {
+    asPhone();
+    open(`/desk/team/${RAVI}`);
+    const details = await tab('Details');
+    const call = await within(details).findByRole('link', { name: /Call Ravi/ });
+    expect(call).toHaveAttribute('href', 'tel:+447700900111');
+  });
 
   it('shows the list, then the record, with All handymen to go back', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query === '(max-width: 899.98px)',
-      addEventListener() {},
-      removeEventListener() {},
-    }));
+    asPhone();
     const { path } = open();
     const team = await screen.findByRole('region', { name: 'Handymen' });
     expect(screen.queryByRole('tablist')).toBeNull();
