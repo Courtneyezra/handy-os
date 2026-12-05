@@ -524,6 +524,7 @@ async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): 
         expiresAt: null,
         bookedDays: [visit.day],
         bookedHalf: visit.slot,
+        bookingStatus: 'confirmed' as const,
       },
     ];
   });

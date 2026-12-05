@@ -496,6 +496,7 @@ describe('a booked visit beside the jobs', () => {
         state: 'accepted',
         durationMinutes: 120,
         payPence: 0,
+        booking: 'confirmed',
       })),
     );
 
