@@ -299,8 +299,8 @@ describe('Ben writes to a customer from a card', () => {
         }),
       ),
     });
-    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
-    await userEvent.click(screen.getByRole('button', { name: /^Repair the garden fence/ }));
+    const waiting = await screen.findByRole('list', { name: 'Waiting on a handyman' });
+    await userEvent.click(within(waiting).getByRole('button', { name: /^Repair the garden fence/ }));
     const card = await screen.findByRole('region', { name: 'Job' });
     await userEvent.click(await within(card).findByRole('button', { name: 'Write to the customer' }));
     const words = await within(card).findByRole('textbox', { name: /^Write to / });
