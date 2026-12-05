@@ -287,8 +287,9 @@ to the tenant.
 - WhatsApp inside the landlord's window and email carry fixed words naming the home and the days.
   Outside the window the landlord gets their own template, `landlord_repair_price_v1`: their tenant's
   home, the job and the days, with a **See the price** button to their link. Meta approved it as
-  utility on 5 Dec 2026. Until it is configured in `comms.approved_templates`, they get the customer's
-  quote-ready template with the home as its job, and a text carries those quote-ready words too.
+  utility on 5 Dec 2026, and production's `comms.approved_templates` holds it. A map without it sends
+  them the customer's quote-ready template with the home as its job, and a text carries those
+  quote-ready words too.
 - Only the landlord can confirm the finished work, so when the handyman finishes they are sent the
   link once (`packages/orchestration/src/landlord-notice.ts`).
 - A landlord who has not answered is reminded two hours after the price went and the next morning
