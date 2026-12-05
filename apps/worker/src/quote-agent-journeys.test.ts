@@ -943,7 +943,7 @@ describe('the WP5 journeys on the quote agent door', () => {
   it('keeps the price Ben typed on a job a change left alone, through each re-price', async () => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['kept-price'],
-      location: milesNorth(2),
+      base: milesNorth(2),
       now: NOW,
     });
     await withBusiness(t.db, business, (scope) =>
@@ -989,15 +989,13 @@ describe('the WP5 journeys on the quote agent door', () => {
         ],
       },
     });
-    const handys = await previewManualQuote(t.db, business, bens(), NOW);
+    const handys = await previewManualQuote(t.db, business, bens());
     const typedPricePence = handys.jobs[0]!.amountPence + 1700;
-    const checked = await previewManualQuote(t.db, business, bens(typedPricePence), NOW);
-    const sent = await startManualQuote(
-      t.db,
-      business,
-      { ...bens(typedPricePence), previewKey: checked.previewKey },
-      NOW,
-    );
+    const checked = await previewManualQuote(t.db, business, bens(typedPricePence));
+    const sent = await startManualQuote(t.db, business, {
+      ...bens(typedPricePence),
+      previewKey: checked.previewKey,
+    });
     // The change is to the tap. Handy's reading of the shelves differs from Ben's time all the same.
     const redraft = (tapHours: number, shelvesUnchanged: boolean): QuoteAgentOutput => ({
       lines: [
@@ -1067,7 +1065,7 @@ describe('the WP5 journeys on the quote agent door', () => {
   it('keeps Ben’s price on untouched TV and floorboard jobs the redraft files differently', async () => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['kept-added'],
-      location: milesNorth(2),
+      base: milesNorth(2),
       now: NOW,
     });
     await withBusiness(t.db, business, (scope) =>
@@ -1108,15 +1106,10 @@ describe('the WP5 journeys on the quote agent door', () => {
         })),
       },
     });
-    const handys = await previewManualQuote(t.db, business, bens(), NOW);
+    const handys = await previewManualQuote(t.db, business, bens());
     const typed = handys.jobs.map((job, i) => (i ? job.amountPence + 900 : null));
-    const checked = await previewManualQuote(t.db, business, bens(typed), NOW);
-    const sent = await startManualQuote(
-      t.db,
-      business,
-      { ...bens(typed), previewKey: checked.previewKey },
-      NOW,
-    );
+    const checked = await previewManualQuote(t.db, business, bens(typed));
+    const sent = await startManualQuote(t.db, business, { ...bens(typed), previewKey: checked.previewKey });
     const { file, turn } = openConversation(
       { personId: business.parties.customer, text: 'The tap needs more doing to it', at: NOW.toISOString() },
       { newId: () => randomUUID() },
@@ -1254,7 +1247,7 @@ describe('the WP5 journeys on the quote agent door', () => {
   it('keeps Ben’s price under the reading’s names for the jobs, and drops the one she took off', async () => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['kept-named'],
-      location: milesNorth(2),
+      base: milesNorth(2),
       now: NOW,
     });
     await withBusiness(t.db, business, (scope) =>
@@ -1293,15 +1286,10 @@ describe('the WP5 journeys on the quote agent door', () => {
         })),
       },
     });
-    const handys = await previewManualQuote(t.db, business, bens(), NOW);
+    const handys = await previewManualQuote(t.db, business, bens());
     const typed = handys.jobs[1]!.amountPence + 900;
-    const checked = await previewManualQuote(t.db, business, bens(typed), NOW);
-    const sent = await startManualQuote(
-      t.db,
-      business,
-      { ...bens(typed), previewKey: checked.previewKey },
-      NOW,
-    );
+    const checked = await previewManualQuote(t.db, business, bens(typed));
+    const sent = await startManualQuote(t.db, business, { ...bens(typed), previewKey: checked.previewKey });
     const answer: QuoteAgentOutput = {
       lines: [
         {
