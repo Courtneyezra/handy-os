@@ -1377,7 +1377,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
         expect(await approval).toMatchObject({ kind: 'started' });
       });
       expect(wallet.destroyed).toBe(0);
-      act(() => wallet.handlers!.onPaid());
+      act(() => wallet.handlers!.onPaid(null));
       if (change === 'checkout') {
         await waitFor(() => expect(wallet.destroyed).toBe(1));
         expect(screen.queryByTestId('wallet-slot')).toBeNull();
@@ -2135,7 +2135,7 @@ describe('booked', () => {
         });
         api.page = undated;
         await act(async () => {
-          if (path === 'wallet') wallet.handlers!.onPaid();
+          if (path === 'wallet') wallet.handlers!.onPaid(null);
           else wallet.handlers!.onFailed(null);
         });
       }
@@ -2209,7 +2209,7 @@ describe('booked', () => {
     await act(async () => {
       await wallet.handlers!.onApprove(undefined);
     });
-    act(() => wallet.handlers!.onPaid());
+    act(() => wallet.handlers!.onPaid(null));
     const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
     expect(waiting).toHaveTextContent('Your chosen visit');
     expect(waiting).not.toHaveTextContent(/is coming|Booked for|Your date is held|payment is in|Paid £/);
@@ -2277,7 +2277,7 @@ describe('booked', () => {
       show(NO_GIFT, { wallet });
       await ready();
       await onSheet(wallet);
-      act(() => wallet.handlers!.onPaid());
+      act(() => wallet.handlers!.onPaid(null));
       await screen.findByRole('dialog', { name: 'Confirming your payment' });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120001);
