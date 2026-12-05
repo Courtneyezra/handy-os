@@ -9,7 +9,12 @@
  * drama numbers.
  */
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
-import { COMMUNICATION_SYSTEM, TENANT_DAYS_ASK_LINE, TENANT_PRICE_SENDING_LINE } from '@handy-os/agents';
+import {
+  COMMUNICATION_SYSTEM,
+  TENANT_DAYS_ASK_LINE,
+  TENANT_PHOTO_ASK_LINE,
+  TENANT_PRICE_SENDING_LINE,
+} from '@handy-os/agents';
 import { ProviderSendError, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, systemActor } from '@handy-os/contracts';
@@ -380,7 +385,7 @@ describe('what a tenant is told once their repair is ready to price', () => {
    * A lead agent that takes this message as the answer to "Does it still lock?", asked on the first,
    * scopes the door well enough to price it, then says `text`.
    */
-  const scoping = (text: string, days?: string, cases: string[] = []) =>
+  const scoping = (text: string, days?: string, cases: string[] = [], readies = false) =>
     new FakeModelClient({
       specialist: () => ({
         lines: [
@@ -420,6 +425,7 @@ describe('what a tenant is told once their repair is ready to price', () => {
                       : [],
                   },
                 },
+                ...(readies ? [{ name: 'transition', input: { to_stage: 'ready' } }] : []),
                 { name: 'send_message', input: { text, template: null } },
               ],
             }
@@ -445,6 +451,24 @@ describe('what a tenant is told once their repair is ready to price', () => {
     expect(told).toContain(TENANT_DAYS_ASK_LINE);
     expect(told).not.toMatch(/your price/i);
     expect(read[0]).toContain('today: Monday 1 March 2027 (2027-03-01)');
+  }, 120_000);
+
+  // Plan, change 2: the tenant is asked for photos and days. A real model's days question is refused on
+  // the turn it readies the job, and its reply then carries no words about a price to replace.
+  it('asks for their days and a photo on the turn the lead readies the job itself', async () => {
+    goTo(Date.parse('2027-03-04T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it. Is there anything safe I can try in the meantime?',
+      scoping(meantime, undefined, [], true),
+    );
+
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toMatch(FIGURE_OR_LINK);
   }, 120_000);
 
   it('says the price is going to the landlord once the days are in', async () => {

@@ -631,7 +631,8 @@ below names the test or journey that proves it.
 - **What a tenant is told about their repair's price.** A tenant is sent none, so on their repair a
   reply that says their price is coming says instead which days are still needed, that the price is
   going to their landlord, or that the landlord has it (`tenantRepairWords`); with no day recorded,
-  "we're sending the price" is replaced too. The case carries the date of their latest message, so a
+  "we're sending the price" is replaced too. The turn that readies the repair asks for the missing
+  days whatever the reply says, and for a photo when none was sent or asked for. The case carries the date of their latest message, so a
   day they name ("Tuesday next week") can be recorded. Proved by
   [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
 

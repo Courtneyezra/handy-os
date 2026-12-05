@@ -519,6 +519,7 @@ export const TENANT_DAYS_ASK_LINE =
 export const TENANT_PRICE_SENDING_LINE =
   "We're sending the price to your landlord and will tell you when it's booked.";
 export const TENANT_PRICE_SENT_LINE = "The price is with your landlord and we'll tell you when it's booked.";
+export const TENANT_PHOTO_ASK_LINE = 'A photo of it would help too, if you can send one.';
 
 const RE_PRICE_SENDING =
   /\b(?:we['’](?:re|ll)|we (?:are|will))\s+(?:now\s+)?(?:be\s+)?send(?:ing)?\s+(?:the |your |a )?(?:price|quote)\b/i;
@@ -526,19 +527,31 @@ const RE_PRICE_SENDING =
 /**
  * A tenant is never sent a price, so words that promise them one say where their repair stands
  * instead. Without their days nothing goes to the landlord, so saying it is going is untrue too.
+ *
+ * The turn that readies the job asks for the days whatever the reply says: the send tool refuses a
+ * question on that turn, and without the days the landlord never gets the price. A photo still
+ * missing is asked for there too, in words that are no second question.
  */
-function tenantRepairWords(text: string, stands: { priceSent: boolean; daysKnown: boolean }): string {
+function tenantRepairWords(
+  text: string,
+  stands: { priceSent: boolean; daysKnown: boolean; readied: boolean; photoWanted: boolean },
+): string {
   const line = stands.priceSent
     ? TENANT_PRICE_SENT_LINE
     : stands.daysKnown
       ? TENANT_PRICE_SENDING_LINE
       : TENANT_DAYS_ASK_LINE;
-  const untrue =
-    stands.priceSent || stands.daysKnown
-      ? RE_QUOTE_PROMISE
-      : new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i');
-  return untrue.test(text) ? withQuoteWait(text, line, untrue) : text;
+  const daysDue = !stands.priceSent && !stands.daysKnown;
+  const untrue = daysDue
+    ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
+    : RE_QUOTE_PROMISE;
+  const said = untrue.test(text) || (daysDue && stands.readied) ? withQuoteWait(text, line, untrue) : text;
+  return daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)
+    ? withQuoteWait(said, TENANT_PHOTO_ASK_LINE, RE_NOTHING)
+    : said;
 }
+
+const RE_NOTHING = /(?!)/;
 
 const hasTenantDays = (notes: Readonly<Record<string, unknown>> | undefined): boolean =>
   Object.keys(notes ?? {}).some((key) => key.split('__')[0] === TENANT_DAYS_NOTE);
@@ -1624,21 +1637,28 @@ async function leadTurn(
   const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
   // The turn that made the held price keeps nothing about the quote but the line; a later turn may
   // still answer about it, with no time in it.
-  const staged =
+  const timed =
     wait?.promise === 'review'
       ? withoutQuotePromise(result.reply.text)
       : checking
         ? withoutQuoteTiming(result.reply.text)
-        : !tenant || undrafted || unbacked
-          ? result.reply.text
-          : uncovered
-            ? withoutQuotePromise(result.reply.text)
-            : tenantRepairWords(result.reply.text, {
-                priceSent: tenant.priceSentToLandlord,
-                daysKnown:
-                  hasTenantDays(leadCase.brief.notes) ||
-                  result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes)),
-              });
+        : result.reply.text;
+  const daysKnown =
+    hasTenantDays(leadCase.brief.notes) ||
+    result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
+  const staged =
+    !tenant || undrafted || unbacked || (checking && daysKnown)
+      ? timed
+      : uncovered
+        ? withoutQuotePromise(timed)
+        : tenantRepairWords(timed, {
+            priceSent: tenant.priceSentToLandlord,
+            daysKnown,
+            readied,
+            photoWanted: !leadCase.thread.some((m) =>
+              m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
+            ),
+          });
   const corrected =
     undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
   // A held price keeps its line when nobody can be offered the job either.
