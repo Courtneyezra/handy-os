@@ -16,11 +16,11 @@ import {
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
 import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
-import { WindowNote } from '../WindowNote';
+import { useWidening, WindowNote, type Widening } from '../WindowNote';
 import {
   choiceShort,
   dateOf,
@@ -62,7 +62,10 @@ export interface ExpressBarProps {
   /** The customer chose a visit in the grown bar. */
   onChoose: (choice: VisitChoice) => void;
   onPayOption: (option: 'deposit_then_balance' | 'pay_in_full') => void;
-  /** The yellow Book button: starts the payment when the choice is ready, else opens the choices. */
+  /**
+   * The yellow Book button: starts the payment when the choice is ready, else opens the choices.
+   * Pressed in the grown bar with nothing chosen, the bar itself then answers the press.
+   */
   onBook: () => void;
   busy: boolean;
   toast: string | null;
@@ -89,10 +92,35 @@ export function ExpressBar(props: ExpressBarProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open, props.onClose]);
 
+  const widening = useWidening(props.searched, props.client);
+  const bar = useRef<HTMLDivElement>(null);
+  const nothingChosen = open && state.blocker === 'day';
+  // With no day on the calendar and open days past her window, widening is the way to a day.
+  const showLater =
+    nothingChosen && state.calendar.length === 0 && Boolean(props.searched?.laterDates && widening.target);
+  /** Presses of "Pick a day" with nothing chosen: each one points at the choices again. */
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!nothingChosen) setAsked(0);
+  }, [nothingChosen]);
+  const press = () => {
+    props.onBook();
+    if (!nothingChosen) return;
+    if (showLater) return widening.go();
+    setAsked((n) => n + 1);
+    // Focusing scrolls the choice into view in the grown bar.
+    (
+      bar.current?.querySelector<HTMLElement>('.ex-cal-day:not(:disabled)') ??
+      bar.current?.querySelector<HTMLElement>('.ex-row')
+    )?.focus();
+  };
+
   const today = state.due ? pounds(state.due.todayPence) : '…';
   const bookText = open
     ? state.blocker === 'day'
-      ? 'Pick a day'
+      ? showLater
+        ? 'Show later dates'
+        : 'Pick a day'
       : state.blocker === 'early_start' &&
           (state.choice.kind === 'priority' || state.choice.kind === 'priority_48h')
         ? 'Tick to confirm'
@@ -101,7 +129,14 @@ export function ExpressBar(props: ExpressBarProps) {
   return (
     <div className="ex-bar-layer">
       {open && <button type="button" className="ex-scrim" aria-label="Close" onClick={props.onClose} />}
-      <div className="ex-bar" role="region" aria-label="Book and pay" data-open={open} data-theme={theme}>
+      <div
+        ref={bar}
+        className="ex-bar"
+        role="region"
+        aria-label="Book and pay"
+        data-open={open}
+        data-theme={theme}
+      >
         {!open && props.toast && (
           <div className="ex-toast" role="status">
             <span className="ex-toast-icon" aria-hidden="true">
@@ -116,7 +151,15 @@ export function ExpressBar(props: ExpressBarProps) {
             {props.nudge}
           </div>
         )}
-        {open && <Panel {...props} />}
+        {open && <Panel {...props} widening={widening} />}
+        {nothingChosen && !showLater && asked > 0 && (
+          // Keyed by the press, so a repeated one is seen and read out again.
+          <p key={asked} className="ex-bar-alert" role="status">
+            {state.calendar.length > 0
+              ? 'Tap a day above to choose it.'
+              : 'Tap one of the choices above to continue.'}
+          </p>
+        )}
         {props.problem && (
           <p className="ex-bar-alert" role="alert">
             {props.problem}
@@ -152,7 +195,12 @@ export function ExpressBar(props: ExpressBarProps) {
               )
             ) : (
               /* Book is always the page's own: the wallet's button is on the review sheet. */
-              <button type="button" className="ex-book" disabled={props.busy} onClick={props.onBook}>
+              <button
+                type="button"
+                className="ex-book"
+                disabled={props.busy || widening.pending}
+                onClick={press}
+              >
                 {bookText}
                 <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
               </button>
@@ -174,9 +222,9 @@ function Panel({
   onClose,
   searched,
   datesEmpty = false,
-  client,
   handyPrice = null,
-}: ExpressBarProps) {
+  widening,
+}: ExpressBarProps & { widening: Widening }) {
   const { choice, tiers } = state;
   const who = handymanName ?? 'Your handyman';
   const priority = handyPrice ? null : tierNamed(tiers, 'priority');
@@ -202,11 +250,11 @@ function Panel({
           Done
         </button>
       </div>
-      {searched && client && <WindowNote window={searched} datesEmpty={datesEmpty} client={client} />}
+      {searched && <WindowNote window={searched} datesEmpty={datesEmpty} widening={widening} />}
 
-      {state.availability && noDayOnOffer(state.availability.tiers, state.availability.dates) && (
-        <p className="ex-nodays">{NO_DAY_WORDS}</p>
-      )}
+      {state.availability &&
+        noDayOnOffer(state.availability.tiers, state.availability.dates) &&
+        !(searched?.laterDates && widening.target) && <p className="ex-nodays">{NO_DAY_WORDS}</p>}
 
       {handyPrice && handyPrice.priorityPence !== null && (
         <>

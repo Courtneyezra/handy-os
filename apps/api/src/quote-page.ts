@@ -135,7 +135,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
+import { customerWindow, priceBand, widenTarget, type CustomerWindow } from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -1377,7 +1377,7 @@ async function pageBody(
     quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
-    ...(windowed && payable && standing.handyman ? { window: windowOnPage(windowed, diary) } : {}),
+    ...(windowed && payable ? { window: windowOnPage(windowed, diary) } : {}),
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
@@ -1419,7 +1419,10 @@ const windowOnPage = (window: CustomerWindow & { byDate: string | null }, diary:
   urgency: window.urgency,
   through: window.through,
   byDate: window.byDate,
-  wider: widerUrgency(window.urgency),
+  wider: widenTarget(
+    window,
+    diary.dates.map((date) => date.day),
+  ),
   laterDates: diary.dates.some((date) => date.day > window.through),
 });
 
@@ -2014,7 +2017,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * The customer widens the window the dates are looked for in, to the next one out, on an open
+   * The customer widens the window the dates are looked for in, to a wider one, on an open
    * quote. Answers the page, with the dates of the wider window.
    */
   async function widenWindow(token: string, request: Request): Promise<Response> {

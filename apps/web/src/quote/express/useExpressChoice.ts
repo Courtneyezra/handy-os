@@ -190,6 +190,8 @@ export function useExpressChoice({
     [...declined].sort().join(','),
     activeGift,
     options.join(','),
+    // A widened window has more days: what was priced inside the narrower one is not reused.
+    view.window?.through ?? null,
   ];
   const choiceRequest = {
     declined: [...declined],

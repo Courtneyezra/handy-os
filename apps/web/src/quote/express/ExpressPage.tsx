@@ -236,9 +236,11 @@ export function ExpressPage({
   // first few. Each is a day the checkout accepts.
   const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
   const instantOn = Boolean(picks?.instant);
-  // No day on offer, once the page knows: Book cannot go anywhere, so the next step is a message.
+  // No day on offer, once the page knows, and none past her window to widen to: Book cannot go
+  // anywhere, so the next step is a message.
   const noDays = Boolean(
     !view.checkout &&
+    !(view.window?.laterDates && view.window.wider && client.widenWindow) &&
     !view.datesRefreshing &&
     state.availability &&
     noDayOnOffer(state.availability.tiers, state.availability.dates),
