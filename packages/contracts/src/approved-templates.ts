@@ -193,6 +193,8 @@ export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
 
 /** The proposed utility copy for a customer whose call did not reach their handyman (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_MISSED_CALL_TEMPLATE = 'handyman_missed_call_v1';
+/** The proposed utility copy for a customer who did not answer Ben's call (`PROPOSED_TEMPLATES`). */
+export const BEN_MISSED_YOU_TEMPLATE = 'ben_missed_you_v3';
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
@@ -278,7 +280,9 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  * sending legacy copy, as the photo ask is held for Ben.
  *
  *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
- *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
+ *   ben_missed_you_v3        Ben rang a lead and they did not answer, in his first person (ruling 89):
+ *                            a reply or photos, never a time for a call, which the desk no longer books
+ *   ben_missed_you_v2        retired: it asked them to name a time for a call
  *   handyman_missed_call_v1  the customer rang the handyman on their job and did not reach him
  *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
  *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
@@ -482,6 +486,21 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'marketing',
     variables: { '1': 'name', '2': 'link' },
   },
+  /**
+   * The customer did not answer Ben's call, or a call they asked for could not be connected, for a
+   * window that has shut: {{1}} their first name, {{2}} the job's title. It asks for no time to ring,
+   * since the desk books none (the captain unticked callbacks, 5 Dec 2026); the chat carries on.
+   * Inside the window the desk's own words go as free text. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [BEN_MISSED_YOU_TEMPLATE]: {
+    body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+  /**
+   * Retired: it asked the customer to name a time for a call. Nothing sends it; it stays a purpose so
+   * that a setting still naming its approval is accepted.
+   */
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",
     category: 'utility',

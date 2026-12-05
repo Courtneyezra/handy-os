@@ -96,9 +96,9 @@ export function callFirst(
  * Ben's leg of a system-placed call ended without the customer being dialled. A call-now
  * (`callNowFailed`) is not retried. A booked callback Ben missed (ruling 250) is rung once more,
  * five minutes on; missed again, or with no retry possible, the customer is told. No new time is
- * booked and the desk carries on in the chat, so Ben has a card only where that could not be said to
- * them, or where the only thing that could go promises his ring back (the captain unticked callbacks,
- * 5 Dec 2026). A missed booked callback's own card closes either way.
+ * booked and the desk carries on in the chat, so Ben has a card only where nothing could be said to
+ * them (the captain unticked callbacks, 5 Dec 2026). A missed booked callback's own card closes
+ * either way.
  */
 export async function benMissed(
   db: Database,
@@ -234,10 +234,9 @@ export async function benMissed(
       await land();
     }
   }
-  const toldInOurWords = sent?.outcome === 'sent' && !message?.template;
   const booked = callbackOfRun(key);
   await withBusiness(db, context, async (scope) => {
-    if (!toldInOurWords)
+    if (sent?.outcome !== 'sent')
       await raiseException(scope, {
         kind: 'held',
         reason: 'call_back_now',
@@ -285,10 +284,9 @@ async function emergencyAdviceFor(scope: BusinessScope, row: MissedBridge): Prom
  * A call-now nobody took (the founder, 19 Nov 2026): the office's leg rang out, a handset's voicemail
  * answered it, it was refused (the customer wrote again first, among others) or it failed. There is
  * no retry and no time is booked: the customer gets one message and the desk carries on in the chat.
- * Ben has a card only where that message could not go (the captain unticked callbacks, 5 Dec 2026),
- * or only a template promising his ring back could. A conversation Ben has taken over, or a customer
- * we may not contact by phone, gets nothing sent. Why it failed is recorded on the call offer, and in
- * the trace.
+ * Ben has a card only where that message could not go (the captain unticked callbacks, 5 Dec 2026).
+ * A conversation Ben has taken over, or a customer we may not contact by phone, gets nothing sent.
+ * Why it failed is recorded on the call offer, and in the trace.
  */
 async function callNowFailed(
   db: Database,
@@ -384,7 +382,7 @@ async function callNowFailed(
     }
   }
   await record(sent?.outcome === 'sent' ? sent.turnId : null);
-  if (sent?.outcome !== 'sent' || message?.template)
+  if (sent?.outcome !== 'sent')
     await withBusiness(db, context, (scope) =>
       raiseException(scope, {
         kind: 'held',
