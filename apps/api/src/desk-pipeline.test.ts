@@ -17,7 +17,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseComplaintWithHandyman, raiseLeadFlag, raiseUnassigned } from '@handy-os/desk';
+import { raiseComplaintWithHandyman, raiseException, raiseLeadFlag, raiseUnassigned } from '@handy-os/desk';
 import { approveForPicks, deliverQuoteNow, loadQuoteForJob } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
@@ -347,6 +347,28 @@ describe('the pipeline', () => {
       since: ago(15).toISOString(),
     });
     expect(held?.exceptionId).toEqual(expect.any(String));
+  });
+
+  // The tab names a failed completion check as its card does, so it is told which face the card shows.
+  it('says which completion check card holds a job', async () => {
+    const who = await customer(ago(70));
+    const jobId = await openJob(who, 'Fix a sticking door', ago(70));
+    await write((scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'completion_validation_failed',
+        key: `completion_validation:${jobId}`,
+        context: {},
+        jobId,
+        by: BY,
+        at: ago(5),
+      }),
+    );
+    expect((await cardsOf(jobId))[0]?.hold).toEqual({
+      kind: 'held',
+      reason: 'completion_validation_failed',
+      check: 'unchecked',
+    });
   });
 
   it('shows a call with no job yet while it rings or has just ended, and never a handyman’s', async () => {

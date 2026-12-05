@@ -10,6 +10,7 @@ import {
   PIPELINE_CALL_ENDED_MINUTES,
   PIPELINE_PLACES,
   PIPELINE_UNSTOPPING_REASONS,
+  completionCheckFaceOf,
   type BridgeStatus,
   type Channel,
   type DiarySlot,
@@ -207,6 +208,14 @@ function positionOf(
 /** Whether Ben's card stops the job it is about until he acts. */
 const stops = (item: ExceptionItem): boolean => !PIPELINE_UNSTOPPING_REASONS.includes(reasonOf(item) ?? '');
 
+const holdOf = (item: ExceptionItem): NonNullable<PipelineCard['hold']> => ({
+  kind: item.kind,
+  reason: reasonOf(item),
+  ...(item.kind === 'held' && item.reason === 'completion_validation_failed'
+    ? { check: completionCheckFaceOf(item) }
+    : {}),
+});
+
 export async function pipelineOf(
   scope: BusinessScope,
   now: Date,
@@ -262,7 +271,7 @@ export async function pipelineOf(
         since: since?.toISOString() ?? null,
         bookedDay: job.bookedDay,
         slot: job.bookedSlot,
-        hold: held ? { kind: held.kind, reason: reasonOf(held) } : null,
+        hold: held ? holdOf(held) : null,
       },
     ];
   });

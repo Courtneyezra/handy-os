@@ -298,6 +298,55 @@ describe('the address straight after payment', () => {
   });
 });
 
+describe('a day she picks after paying with none', () => {
+  /** Start a checkout on Friday morning and return the provider's reference. */
+  async function checkout(token: string) {
+    const response = await post(path('checkout', token), DEPOSIT);
+    expect(response.status).toBe(200);
+    return QuoteCheckoutStarted.parse(await response.json())
+      .payUrl.split('/')
+      .at(-1)!;
+  }
+  async function webhook(reference: string) {
+    const delivery = payments.webhookFor(reference, SECRET, now);
+    const hook = await routes(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    expect(hook.status).toBe(200);
+  }
+
+  it('books the day with no notice to him until her address is in', async () => {
+    const { token, jobId, handyman } = await quoted();
+    await postcodeOnly(jobId);
+    const reference = await checkout(token);
+    // Her hold lapses and another customer pays for Friday morning before her payment lands.
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = await checkout(other.token);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+
+    const offered = await page(token);
+    expect(offered.pickDay).toBe(true);
+    const day = offered.dates.find((date) => date.day !== FRI && date.slots.includes('pm'))!.day;
+    expect((await post(path('pickDay', token), { day, slot: 'pm' })).status).toBe(200);
+    expect((await queued(jobId)).filter((row) => row.dedupe_key.startsWith('handyman.booked:'))).toEqual([]);
+
+    expect((await post(path('serviceAddress', token), ADDRESS)).status).toBe(200);
+    expect((await queued(jobId)).filter((row) => row.dedupe_key.startsWith('handyman.booked:'))).toHaveLength(
+      1,
+    );
+  });
+});
+
 describe('her reminders', () => {
   it('reminds her through the gate while the address is missing, and says nothing once it is in', async () => {
     const { token, jobId } = await quoted();

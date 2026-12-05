@@ -3,7 +3,8 @@
  * on it and what it shows, and kept with the find; his photos are described; and the quote agent
  * drafts what is new, what agreed work changes and what comes off, or asks him what it cannot price
  * without. `recordFoundPrice` (@handy-os/orchestration) takes the questions or has the price writer
- * price the changes. The handyman gives no time estimate. The models are called outside every
+ * price the changes. Gas work stops here, as soon as it is read, and goes to the operator. The
+ * handyman gives no time estimate. The models are called outside every
  * transaction.
  *
  * The operator is asked after `FOUND_WORK_PRICE_WAIT_MS` without a price. `extra.chase` does that,
@@ -18,6 +19,7 @@ import { approvedKnowledge } from '@handy-os/desk';
 import {
   chaseFoundWork,
   foundWorkToPrice,
+  recordFoundGas,
   recordFoundPrice,
   recordVideoWords,
 } from '@handy-os/orchestration';
@@ -40,17 +42,20 @@ export async function priceFoundWorkJob(
   input: { extraWorkId: string; round: number },
   now: Date,
   deps: FoundWorkDeps,
-): Promise<'skipped' | 'priced'> {
+): Promise<'skipped' | 'priced' | 'gas'> {
   const waitMs = deps.waitMs ?? FOUND_WORK_PRICE_WAIT_MS;
   const find = await withBusiness(db, context, (scope) => foundWorkToPrice(scope, input));
   if (!find) return 'skipped';
+  // The queue runs one job at a time, so the operator is messaged from here rather than behind it.
+  const tellOperator = async (exceptionId: string, at: Date) => {
+    if (deps.gate) await alertApprover(db, context, { exceptionId }, { ...deps.gate, now: () => at });
+  };
   let chasing: Promise<unknown> = Promise.resolve();
   const clock = setTimeout(() => {
     chasing = (async () => {
       const at = new Date(now.getTime() + waitMs);
       const exceptionId = await chaseFoundWork(db, context, input, at);
-      if (exceptionId && deps.gate)
-        await alertApprover(db, context, { exceptionId }, { ...deps.gate, now: () => at });
+      if (exceptionId) await tellOperator(exceptionId, at);
     })();
     // The queued chase and alert still stand behind this one: a failure here is theirs to repeat.
     chasing.catch(() => undefined);
@@ -69,7 +74,11 @@ export async function priceFoundWorkJob(
       // The video is what he showed: without it there is nothing to price from.
       if (!read.ok) throw new Error(`Handy could not read the video of the work: ${read.reason}`);
       said = read.description;
-      await recordVideoWords(db, context, { ...input, words: said });
+      const gas = await recordVideoWords(db, context, { ...input, words: said }, now);
+      if (gas) {
+        await tellOperator(gas, now);
+        return 'gas';
+      }
     }
     const words = [find.description, said].filter(Boolean).join('\n');
     if (!words) throw new Error('there is nothing of the work Handy can read');
@@ -127,6 +136,11 @@ export async function priceFoundWorkJob(
       deps.quoteAgent.client,
     );
     if (!run.draft) throw new Error(`Handy could not price the extra work: ${run.error ?? 'no draft'}`);
+    if (run.draft.gasWork) {
+      const gas = await recordFoundGas(db, context, input, deps.quoteAgent.now?.() ?? now);
+      if (gas) await tellOperator(gas, now);
+      return 'gas';
+    }
     await recordFoundPrice(
       db,
       context,

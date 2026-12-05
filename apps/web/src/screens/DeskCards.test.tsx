@@ -2,7 +2,8 @@
 /**
  * The approved desk layout (the card panels change): every card that needs Ben and every opened job
  * is read the same way, a label and the wait, what he decides, up to three facts, the thing itself,
- * its buttons, and the bar of Chat, Call and More. One test a layout; no stored word reaches the page.
+ * its buttons, and the bar of Chat and More, with Call between them on a phone. One test a layout; no
+ * stored word reaches the page.
  */
 import {
   API_ROUTES,
@@ -15,7 +16,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { emptyDeskHome, job, meAs, minutesAgo, sheet, unassigned, uuid } from '../test/fixtures';
-import { answer, renderApp, type Answers } from '../test/harness';
+import { answer, asPhone, renderApp, type Answers } from '../test/harness';
 
 const base = {
   job: job(7, { title: 'Repair the garden fence', area: 'Nottingham NG2' }),
@@ -135,7 +136,7 @@ describe('the cards that need Ben, one layout each', () => {
       'Yes, we will match them.',
     );
     expect(buttons(card)).toEqual(['Send reply', 'Don’t send it']);
-    expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
+    expect(bar(card)).toEqual(['Chat', 'More']);
   });
 
   // Closing a frozen quote's card settles every change held on it, so the card lists them first.
@@ -170,6 +171,32 @@ describe('the cards that need Ben, one layout each', () => {
     expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
   });
 
+  // The goal: "gas work is never priced, Ben is told at once".
+  it('gas work found on site says on the card that it is gas, and asks no price', async () => {
+    open([
+      {
+        ...base,
+        id: `found_work:${uuid(881)}`,
+        kind: 'found_work',
+        reason: 'gas',
+        handymanName: 'Ravi Example',
+        description: 'They’ve asked if I can replace the gas valve while I’m here.',
+        video: null,
+        videoWords: null,
+        questions: [],
+        agreed: [],
+        removeLineKeys: [],
+        photos: [],
+        estimate: [],
+      },
+    ]);
+    const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: No price']);
+    expect(decision(card)).toBe('Gas work: what happens now?');
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
+      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
+    );
+  });
+
   // Filmed work may take agreed work off as well as add to it; neither reads as having no price.
   it('extra work that takes agreed work off is not shown as unpriced', async () => {
     open([
@@ -199,7 +226,8 @@ describe('the cards that need Ben, one layout each', () => {
     );
   });
 
-  it('a call to make: when they rang, by when, what they sent, ring or say it is done', async () => {
+  it('a call to make: when they rang, by when, what they sent, ring from a phone or say it is done', async () => {
+    asPhone();
     const { calls } = open(
       [
         held('call_task', {
@@ -288,7 +316,7 @@ describe('the cards that need Ben, one layout each', () => {
   });
 
   // The approved plan's unhappy finish card, in this layout: no close, and its refund under More.
-  it('an unhappy finish: the invoice on hold, their words, ask the handyman or ring, refund under More', async () => {
+  it('an unhappy finish: the invoice on hold, their words, ask the handyman or them, refund under More', async () => {
     const item = held('completion_validation_failed', {
       completionFailures: ['customer_not_happy'],
       completionReason: 'The new panel is loose.',
@@ -314,7 +342,7 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByRole('region', { name: 'What happens to the invoice' })).toHaveTextContent(
       'Ask Ravi to fix itIt waitsPriya confirmsIt goes by itselfRefundIt stays the same and waits',
     );
-    expect(buttons(card)).toEqual(['Ask Ravi to fix it', 'Call Priya']);
+    expect(buttons(card)).toEqual(['Ask Ravi to fix it', 'Ask Priya to confirm']);
     await userEvent.click(within(card).getByRole('button', { name: 'More' }));
     expect(within(card).getByText('Open a complaint', { selector: 'summary' })).toBeVisible();
     expect(within(card).queryByText('Ask for a refund')).toBeNull();
@@ -375,22 +403,22 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Refund £45.00', 'Close, no refund']);
   });
 
-  it('money that is wrong: the new total against what was paid, ring or settle', async () => {
+  it('money that is wrong: the new total against what was paid, write or settle', async () => {
     open([
       { ...base, id: `below_paid:${uuid(2)}`, kind: 'below_paid', proposedTotalPence: 3000, paidPence: 4900 },
     ]);
     const card = await settled(['New total: £30.00', 'Paid: £49.00', 'Accepted: No']);
     expect(label(card)).toBe('Extra below paid');
     expect(decision(card)).toBe('Settle the new total with Priya');
-    expect(buttons(card)).toEqual(['Call Priya', 'Close, it is settled']);
+    expect(buttons(card)).toEqual(['Write to Priya', 'Close, it is settled']);
   });
 
-  it('a message that did not arrive: who, when and why, ring them or say they were told', async () => {
+  it('a message that did not arrive: who, when and why, write to them or say they were told', async () => {
     open([{ ...base, id: `message_unsent:${uuid(3)}`, kind: 'message_unsent', reason: 'outside_window' }]);
     const card = await settled(['To: Priya Example', 'Tried: Tue 6 Oct, 9:30', 'Why: WhatsApp is closed']);
     expect(label(card)).toBe('Not delivered');
     expect(decision(card)).toBe('Priya did not get a message');
-    expect(buttons(card)).toEqual(['Call Priya', 'Done, I told Priya']);
+    expect(buttons(card)).toEqual(['Write to Priya', 'Done, I told Priya']);
   });
 
   it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
@@ -512,7 +540,7 @@ describe('an opened job, in the same layout', () => {
       'Side gate is unlocked.',
     );
     expect(within(card).getAllByText('Move the booking')[0]).toBeVisible();
-    expect(bar(card)).toEqual(['Chat', 'Call', 'More']);
+    expect(bar(card)).toEqual(['Chat', 'More']);
     expect(card.textContent).not.toMatch(RAW);
   });
 

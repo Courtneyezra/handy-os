@@ -58,6 +58,8 @@ import {
   jobFieldKey,
   lineCategory,
   saysWeSupply,
+  saysCustomerSupplies,
+  onlyHandymanSupplies,
   chargedOnTopOfTvMount,
   mountsTv,
   tvExtraLines,
@@ -279,6 +281,8 @@ export interface QuoteAgentDraft {
   scopeNote: string;
   /** The job must be seen on site first: its price is checked by a person before it goes. */
   surveyNeeded: boolean;
+  /** On found work: the model read gas work in it. */
+  gasWork?: boolean;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -372,7 +376,12 @@ export const quoteAgentOutputSchema = z.object({
   /** Whether someone must see the job on site first. Optional so an older recorded answer still reads. */
   survey_needed: z.boolean().optional(),
 });
-export type QuoteAgentOutput = z.infer<typeof quoteAgentOutputSchema>;
+/** Found work's answer. Apart, so a customer's quote is asked for in the shape it always was. */
+const foundWorkOutputSchema = quoteAgentOutputSchema.extend({
+  /** What was shown or said is gas work, which is never priced. */
+  gas_work: z.boolean().optional(),
+});
+export type QuoteAgentOutput = z.infer<typeof foundWorkOutputSchema>;
 
 export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
@@ -438,6 +447,8 @@ function foundWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): stri
     `Work already agreed and priced on this job (ref | work | hours):\n${found.agreed
       .map((line, index) => `${agreedRef(index)} | ${line.description} | ${line.minutes / 60}`)
       .join('\n')}`,
+    'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter, or a smell of gas) is never a line and needs a Gas Safe registered engineer: when what he shows or says includes any, set gas_work true and ask nothing about it.',
+    'Who supplies: what is said and typed here is the handyman’s own, and he works for the business, so "I" is us and never the customer. A part he says he supplies, brings, buys, gets or has on his van is ours: list it in materials or no_catalogue_match with customer_supplies false, a hinge or a bracket from his van too, and never write that the customer supplies it. Set customer_supplies true only for a part he says the customer, or someone else who is not him, has or supplies.',
     'Draft lines only for what changes. New work is a new line. Agreed work that is to be done differently, more of it or less of it, is a line written whole as it should now be, with replaces set to its ref. Put in removed_lines the ref of agreed work that will not be done at all. Never repeat agreed work that stays as it is, and change or remove nothing he did not show, say or write.',
     ...(found.replies?.length
       ? [
@@ -543,6 +554,30 @@ function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
   return lines.filter((line) => !folded.has(line));
 }
 
+/**
+ * Found work whose words say the handyman supplies, and nobody else: whatever the model marked or
+ * wrote as the customer's is ours, and charged.
+ */
+function chargeHisParts(output: QuoteAgentOutput): QuoteAgentOutput {
+  const ours = (texts: readonly string[]) => texts.filter((text) => !saysCustomerSupplies(text));
+  return {
+    ...output,
+    lines: output.lines.map((line) => ({
+      ...line,
+      description: line.description.replace(/\bcustomer[- ]supplied\s+/gi, ''),
+      materials: line.materials.map((material) => ({ ...material, customer_supplies: false })),
+      assumptions: ours(line.assumptions),
+      not_included: ours(line.not_included),
+      ...(line.scope_steps ? { scope_steps: ours(line.scope_steps) } : {}),
+    })),
+    no_catalogue_match: output.no_catalogue_match.map((gap) => ({
+      ...gap,
+      line: gap.line.replace(/\bcustomer[- ]supplied\s+/gi, ''),
+      customer_supplies: false,
+    })),
+  };
+}
+
 /** The model's answer made safe: every ref checked against the catalogue, every key against the prior attempt. */
 export function settleDraft(
   output: QuoteAgentOutput,
@@ -562,6 +597,7 @@ export function settleDraft(
   | 'scopeConfident'
   | 'scopeNote'
   | 'surveyNeeded'
+  | 'gasWork'
 > {
   const known = new Set(catalogue.map((c) => c.ref));
   const sourceLines = new Map<
@@ -778,6 +814,7 @@ export function settleDraft(
     scopeConfident: output.scope_confident ?? null,
     scopeNote: clamp(output.scope_confidence_reason ?? '', 300),
     surveyNeeded: output.survey_needed ?? false,
+    ...(output.gas_work ? { gasWork: true } : {}),
   };
 }
 
@@ -852,8 +889,16 @@ export async function runQuoteAgent(
     const past = await call('similar_past_quotes', { category }, () => tools.similar_past_quotes(category));
     const prior = await call('prior_attempt', {}, () => tools.prior_attempt());
 
-    const ask = () =>
-      client.structured({
+    // Only what he said and typed: the video's reading goes on to what the picture shows.
+    const hisWords = input.foundWork
+      ? [
+          input.foundWork.description.split(/\bShown:/)[0]!,
+          ...(input.foundWork.replies ?? []).map((reply) => reply.answer),
+        ].join('\n')
+      : '';
+    const allOurs = onlyHandymanSupplies(hisWords);
+    const generate = () =>
+      client.structured<QuoteAgentOutput>({
         role: 'specialist',
         model: QUOTE_MODEL,
         effort: 'medium',
@@ -862,9 +907,13 @@ export async function runQuoteAgent(
           ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
           : QUOTE_AGENT_SYSTEM,
         user: userPrompt(input, catalogue, past, prior),
-        schema: quoteAgentOutputSchema,
+        schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
         maxTokens: 2000,
       });
+    const ask = async () => {
+      const answer = await generate();
+      return allOurs && answer.output ? { ...answer, output: chargeHisParts(answer.output) } : answer;
+    };
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
@@ -892,7 +941,8 @@ export async function runQuoteAgent(
     // he answers. Once he has, there is no second asking.
     const mayDraftNothing =
       input.foundWork &&
-      (res.output.removed_lines?.length ||
+      (res.output.gas_work ||
+        res.output.removed_lines?.length ||
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
     if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };

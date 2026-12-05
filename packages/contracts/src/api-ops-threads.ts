@@ -118,6 +118,47 @@ export const ConversationThreadView = ThreadView.extend({
 export type ConversationThreadView = z.infer<typeof ConversationThreadView>;
 export type ConversationMessage = ConversationThreadView['messages'][number];
 
+/** Whether Ben's own typed words can go to this customer now, and how. */
+export const DeskWritingView = z.object({
+  channel: z.enum(['whatsapp', 'email']).nullable(),
+  /** Why nothing typed can go, in the words Ben reads; null when it can. */
+  blocked: z.string().nullable(),
+});
+export type DeskWritingView = z.infer<typeof DeskWritingView>;
+
+export const DeskSendRequest = z.strictObject({
+  words: z.string().trim().min(1).max(4096),
+  /** The same for a press and its retries, so the words go once. */
+  requestId: z.uuid(),
+  /** The job the card or page is about, which the message is recorded on. */
+  jobId: z.uuid().optional(),
+});
+export type DeskSendRequest = z.infer<typeof DeskSendRequest>;
+
+export const DeskSendResult = z.discriminatedUnion('outcome', [
+  z.object({ outcome: z.literal('sent'), turnId: z.uuid(), channel: z.enum(['whatsapp', 'email']) }),
+  z.object({ outcome: z.literal('blocked'), explanation: z.string() }),
+  z.object({ outcome: z.literal('failed'), explanation: z.string() }),
+]);
+export type DeskSendResult = z.infer<typeof DeskSendResult>;
+
+/** What a card's button asks or tells the customer: the words Chat opens with, for Ben to send. */
+export const DESK_READY_PURPOSES = [
+  'pick_day',
+  'pay_again',
+  'cannot_do',
+  'price_late',
+  'confirm_work',
+] as const;
+export type DeskReadyPurpose = (typeof DESK_READY_PURPOSES)[number];
+
+export const DeskReadyWords = z.object({
+  /** Null when no words can be made ready: `why` says what is missing. */
+  words: z.string().nullable(),
+  why: z.string().nullable(),
+});
+export type DeskReadyWords = z.infer<typeof DeskReadyWords>;
+
 /** Ben opened a call that has no summary. `queued` is false when one was already asked for this way. */
 export const SummariseCallResult = z.object({ queued: z.boolean() });
 export type SummariseCallResult = z.infer<typeof SummariseCallResult>;
@@ -162,6 +203,29 @@ export const OPS_THREAD_ROUTES = {
     path: '/v1/desk/threads/:conversationId',
     anyOf: ['approvals.decide'],
     response: ConversationThreadView,
+  },
+  /** Ben's box under the chat: whether his own words can go. `?jobId=` names the job in view. */
+  deskWriting: {
+    path: '/v1/desk/threads/:conversationId/writing',
+    query: ['jobId'],
+    anyOf: ['desk.reply'],
+    response: DeskWritingView,
+  },
+  /** Send Ben's own words through the gate (rulings 43, 145). */
+  deskSendMessage: {
+    path: '/v1/desk/threads/:conversationId/messages',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: DeskSendRequest,
+    response: DeskSendResult,
+  },
+  /** The words a card's button puts ready, with the customer's own link. Sends nothing. */
+  deskReadyWords: {
+    path: '/v1/desk/jobs/:jobId/ready-words',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: z.strictObject({ purpose: z.enum(DESK_READY_PURPOSES) }),
+    response: DeskReadyWords,
   },
   deskSummariseCall: {
     method: 'POST',

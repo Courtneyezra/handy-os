@@ -471,7 +471,12 @@ export async function recordManualFromDesk(
 /** Include verifying jobs so incomplete completion checks cannot hide a debt.
  * Unlike All jobs this queue has no newest-jobs cap that can hide an older debt.
  */
-export async function deskPayouts(scope: BusinessScope, now: Date): Promise<DeskPayoutsView> {
+export async function deskPayouts(
+  scope: BusinessScope,
+  now: Date,
+  /** One handyman's jobs alone. */
+  partyId?: string,
+): Promise<DeskPayoutsView> {
   const candidates = await scope.tx
     .select({ jobId: jobs.id, handymanName: parties.displayName })
     .from(jobs)
@@ -499,6 +504,7 @@ export async function deskPayouts(scope: BusinessScope, now: Date): Promise<Desk
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
+        partyId ? eq(assignments.contractorPartyId, partyId) : undefined,
         inArray(jobs.stage, ['verifying', 'done', 'closed']),
         or(isNull(payouts.id), notInArray(payouts.status, ['paid', 'reversed'])),
       ),

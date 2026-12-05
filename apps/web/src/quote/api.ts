@@ -60,6 +60,8 @@ export interface QuoteClient {
   /** Say a paid job is not right. Opens one complaint for the office. */
   concern(request: QuoteConcernRequest): Promise<QuotePageView>;
   confirmCompletion?(request: CustomerCompletionRequest): Promise<QuotePageView>;
+  /** Book a day for a paid job that has none. */
+  pickDay?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<QuotePageView>;
   holdDateChange?(request: { day: string; slot: 'am' | 'pm' | 'full_day' }): Promise<DateChangeHold>;
   confirmDateChange?(request: { changeId: string; acceptedFeePence: number }): Promise<QuotePageView>;
   /** What the lines kept come to at a date tier. Holds nothing. */
@@ -172,6 +174,7 @@ export function createQuoteClient({
   return {
     confirmCompletion: (body) =>
       ask('completion', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    pickDay: (body) => ask('pickDay', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     holdDateChange: (body) =>
       ask('holdDateChange', DateChangeHold, { method: 'POST', body: JSON.stringify(body) }),
     confirmDateChange: (body) =>

@@ -48,6 +48,7 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
+import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
 import { LANDLORD_ROUTES } from './api-landlords';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
@@ -578,8 +579,13 @@ export type MoveJobResult = z.infer<typeof MoveJobResult>;
 export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
-/** A part the extra work is priced with: its name and how many. Never what it costs. */
-const ExtraWorkPart = z.object({ name: z.string(), quantity: z.number().int().min(1) });
+/** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
+const ExtraWorkPart = z.object({
+  name: z.string(),
+  quantity: z.number().int().min(1),
+  /** The customer supplies it, so it is not charged. */
+  customerSupplies: z.literal(true).optional(),
+});
 
 /** One thing a find does to the job. `was` names the agreed line a changed one redoes. */
 const ExtraWorkChange = z.object({
@@ -602,6 +608,8 @@ export const JobSheetExtraWork = z.object({
   withBen: z.boolean(),
   /** He may still say the reading is not right and give it again. */
   canCorrect: z.boolean(),
+  /** It names gas work, which Handy never prices. `safety` is the safety step when he told of a smell. */
+  gas: z.object({ safety: z.string().optional() }).optional(),
   /** The work as it was understood: each change, the time and pay it adds or takes off, and the parts. */
   priced: z
     .object({
@@ -1344,44 +1352,6 @@ export const DeskHandymenView = z.object({
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
 
 /**
- * How one handyman has been running over the last `days` days, for Ben's glance at him: the offers
- * sent to him and what became of them, how fast he answers, the quotes he approved and how long one
- * waited on him, and the business's own rating of his work. Counts and times only.
- */
-export const HandymanStatsView = z.object({
-  days: z.number().int().positive(),
-  /** Offers that were sent to him. `missed` ran out unanswered. */
-  offers: z.object({ sent: count, accepted: count, declined: count, missed: count }),
-  /** The middle time he took to answer an offer, in minutes; null when he answered none. */
-  answerMinutes: z.number().nonnegative().nullable(),
-  /** Quotes he approved, and the middle time from the job becoming his to his approval, in minutes. */
-  quotes: z.object({ sent: count, medianMinutes: z.number().nonnegative().nullable() }),
-  /** The business's rating of his work, 1 to 5; null until somebody rates him. */
-  rating: z.number().min(1).max(5).nullable(),
-  /** The offers behind the counts, newest first. `response` is null while he has not answered. */
-  offerList: z.array(
-    z.object({
-      offerId: id,
-      jobId: id,
-      title: z.string(),
-      offeredAt: at,
-      response: z.enum(OFFER_RESPONSES).nullable(),
-    }),
-  ),
-  /** The quotes he approved, newest first. `accepted` once the customer has taken it. */
-  quoteList: z.array(
-    z.object({
-      jobId: id,
-      title: z.string(),
-      approvedAt: at,
-      totalPence: z.number().int().nonnegative(),
-      accepted: z.boolean(),
-    }),
-  ),
-});
-export type HandymanStatsView = z.infer<typeof HandymanStatsView>;
-
-/**
  * One customer as the desk sees them: how to reach them, their jobs, and what has happened across
  * all of those jobs, newest first. The timeline carries event types and times, never a person's words.
  */
@@ -2094,6 +2064,8 @@ export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
   dateChangeAsked: z.literal(true).optional(),
+  /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
+  pickDay: z.literal(true).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -2803,6 +2775,8 @@ export const QUOTE_PAGE_ROUTES = {
    * the next one out. Answers the view.
    */
   widenWindow: '/public/v1/quotes/:token/window',
+  /** POST a `DateChangeChoice`: a paid customer whose job has no day books one. Answers the view. */
+  pickDay: '/public/v1/quotes/:token/day',
   holdDateChange: '/public/v1/quotes/:token/date-change/hold',
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */
@@ -3567,7 +3541,8 @@ const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
 });
-const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.literal('pricing') });
+/** `held`: his answers name gas work, and the operator has it. */
+const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
 /** `held` or `pricing`: it could not be offered at that price, and the operator or Handy prices it again. */
 const ExtraSentResponse = z.object({ extraWorkId: id, status: z.enum(['proposed', 'held', 'pricing']) });
 const ExtraNotRightResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
@@ -3824,12 +3799,6 @@ export const API_ROUTES = {
     path: '/v1/desk/jobs/:jobId/customer',
     anyOf: ['desk.view_all'],
     response: DeskCustomerView,
-  },
-  /** One handyman's last thirty days: offers, answer speed, quotes approved and the business's rating. */
-  deskHandymanStats: {
-    path: '/v1/desk/handymen/:partyId/stats',
-    anyOf: ['approvals.decide'],
-    response: HandymanStatsView,
   },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
@@ -4267,6 +4236,7 @@ export const API_ROUTES = {
   ...KNOWLEDGE_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
+  ...DESK_TEAM_ROUTES,
   // The handyman Feed, and Ben's posting and taking down.
   ...FEED_ROUTES,
   ...PICKS_DESK_ROUTES,

@@ -262,6 +262,7 @@ function Priced({ priced }: { priced: NonNullable<JobSheetExtraWork['priced']> }
           {priced.parts.map((part, index) => (
             <li key={index}>
               {part.quantity} × {part.name}
+              {part.customerSupplies ? ' · customer supplies' : ''}
             </li>
           ))}
         </ul>
@@ -297,6 +298,17 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
       <div className="hs-stack">
         <Questions jobId={jobId} extra={extra} />
         <p>{waiting}</p>
+      </div>
+    );
+
+  if (extra.gas && status === 'held')
+    return (
+      <div role="status" className="hs-stack">
+        <b>This needs a Gas Safe registered engineer</b>
+        {extra.gas.safety && <p role="alert">{extra.gas.safety}</p>}
+        <p>Handy does not price gas work. Ben has been told.</p>
+        <Given extra={extra} />
+        <p>Leave the gas work alone. Nothing changes until she says yes.</p>
       </div>
     );
 

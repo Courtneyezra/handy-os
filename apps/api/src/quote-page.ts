@@ -179,6 +179,9 @@ import {
   instantCheckoutTakes,
   instantPageFlexible,
   startInstantBooking,
+  paidDayPicker,
+  PaidDayUnavailableError,
+  pickPaidDay,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -1230,10 +1233,12 @@ async function pageBody(
             throw error;
           })
         : null;
+    const choosing = kept ? null : await paidDayPicker(scope, standing.jobId, now);
     return {
       ...base,
       state: 'accepted',
-      dates: picker?.dates ?? [],
+      dates: picker?.dates ?? choosing?.dates ?? [],
+      ...(choosing ? { pickDay: true as const } : {}),
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
       ...(picker?.asked ? { dateChangeAsked: true as const } : {}),
       // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
@@ -1935,6 +1940,7 @@ const ROUTES = {
   declineExtraWork: pattern(QUOTE_PAGE_ROUTES.declineExtraWork),
   concern: pattern(QUOTE_PAGE_ROUTES.concern),
   widenWindow: pattern(QUOTE_PAGE_ROUTES.widenWindow),
+  pickDay: pattern(QUOTE_PAGE_ROUTES.pickDay),
   holdDateChange: pattern(QUOTE_PAGE_ROUTES.holdDateChange),
   confirmDateChange: pattern(QUOTE_PAGE_ROUTES.confirmDateChange),
   price: pattern(QUOTE_PAGE_ROUTES.price),
@@ -1990,6 +1996,65 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
+  }
+
+  /** What the customer's payment bought besides the days: the lines they declined and their gift. */
+  async function workPaidFor(scope: BusinessScope, jobId: string, versionId?: string) {
+    const checkout = await loadPaidCheckout(scope, jobId);
+    const version = checkout ? await loadQuoteVersion(scope, versionId ?? checkout.quoteVersionId) : null;
+    const answers = version ? await choices.lineAnswersOf(scope, version) : new Map();
+    const gift = checkout?.welcomeGift ?? null;
+    return {
+      checkout,
+      // A line the customer declined is no work for the handyman: it gets no task (PRD requirement 20).
+      declinedLineKeys: [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key),
+      // The welcome gift booked with the visit is work for the handyman too.
+      ...(gift
+        ? {
+            extraTasks: [
+              { key: 'welcome_gift', title: `Welcome gift: ${gift.label}`, minutes: gift.minutes },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  /** A paid customer whose job has no day books one (`pickPaidDay`). */
+  async function pickDay(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    const choice = DateChangeChoice.safeParse(value);
+    if (!choice.success) return json(422, { error: 'invalid' }, cors);
+    const now = clock();
+    try {
+      const page = await inBusinessOf(token, async (scope) => {
+        const standing = await standingOf(scope, token);
+        if (!standing) return null;
+        const { checkout, ...bought } = await workPaidFor(scope, standing.jobId);
+        if (!checkout) throw new PaidDayUnavailableError(standing.jobId);
+        await pickPaidDay(
+          scope,
+          { ...choice.data, ...bought, jobId: standing.jobId, by: partyActor(standing.customerPartyId) },
+          now,
+        );
+        const after = (await standingOf(scope, token))!;
+        return pageOf(scope, after, now, false, apiBase, payable, choices, express(token));
+      });
+      if (!page) return json(404, NOT_FOUND, cors);
+      return json(200, QuotePageView.parse(page), cors);
+    } catch (error) {
+      if (error instanceof SlotUnavailableError) return json(409, { error: 'slot_unavailable' }, cors);
+      if (error instanceof PaidDayUnavailableError) return json(409, { error: 'no_day_needed' }, cors);
+      throw error;
+    }
   }
 
   async function changeDate(token: string, request: Request, confirm: boolean): Promise<Response> {
@@ -2594,13 +2659,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const settledBookingId = settled.bookingId;
       // Booked against the clock as it is now: a payment that lands after its hold ran out keeps
       // the date only if nobody else has it.
-      // A line the customer declined is no work for the handyman: it gets no task (PRD requirement 20).
-      const paidVersion = await loadQuoteVersion(scope, settled.quoteVersionId);
-      const answers = paidVersion ? await choices.lineAnswersOf(scope, paidVersion) : new Map();
-      const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
-      // The welcome gift booked with the visit is work for the handyman too.
-      const paidCheckout = await loadPaidCheckout(scope, settled.jobId);
-      const gift = paidCheckout?.welcomeGift ?? null;
+      const { checkout: paidCheckout, ...bought } = await workPaidFor(
+        scope,
+        settled.jobId,
+        settled.quoteVersionId,
+      );
       if (settled.recorded)
         paidFor = {
           jobId: settled.jobId,
@@ -2612,17 +2675,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         {
           bookingId: settledBookingId,
           by: PROVIDER_ACTOR,
-          declinedLineKeys,
+          ...bought,
           // Her confirmation goes after the commit below; the queued one is its retry.
           ...(deps.notices
             ? { confirmationDueAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS) }
-            : {}),
-          ...(gift
-            ? {
-                extraTasks: [
-                  { key: 'welcome_gift', title: `Welcome gift: ${gift.label}`, minutes: gift.minutes },
-                ],
-              }
             : {}),
         },
         now,
@@ -3723,6 +3779,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.declineExtraWork)) ||
         (token = tokenOf(ROUTES.concern)) ||
         (token = tokenOf(ROUTES.widenWindow)) ||
+        (token = tokenOf(ROUTES.pickDay)) ||
         (token = tokenOf(ROUTES.holdDateChange)) ||
         (token = tokenOf(ROUTES.confirmDateChange)) ||
         (token = tokenOf(ROUTES.price)) ||
@@ -3760,6 +3817,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.widenWindow.test(pathname)) {
           name = 'quotes/window';
           return await widenWindow(token, request);
+        }
+        if (ROUTES.pickDay.test(pathname)) {
+          name = 'quotes/day';
+          return await pickDay(token, request);
         }
         if (ROUTES.holdDateChange.test(pathname) || ROUTES.confirmDateChange.test(pathname)) {
           name = 'quotes/date-change';

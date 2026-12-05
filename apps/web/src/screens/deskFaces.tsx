@@ -3,13 +3,15 @@
  * decides, up to three facts, the panel holding the thing itself, and the words on its buttons.
  *
  * It decides nothing and adds no action. A card's buttons are the ones `ExceptionCard` already
- * offers; a face may name one in plainer words, or put a call or a page beside it. A stored word is
- * never printed: each is turned into a sentence here, and one nobody has named reads as a plain card.
+ * offers; a face may name one in plainer words, or put a call, a message to the customer or a page
+ * beside it. A stored word is never printed: each is turned into a sentence here, and one nobody has
+ * named reads as a plain card.
  */
 import {
   HANDYMAN_NOTICE_REFUSAL,
   type CommunicationRecovery,
   type DeskHomeView,
+  type DeskReadyPurpose,
   type Escalation,
   type ExceptionItem,
   type HomeHandyman,
@@ -19,7 +21,7 @@ import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
 import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
-import { FoundWorkFacts } from './FoundWorkCard';
+import { FOUND_WORK_REASON_WORDS, FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
 import { bookedWords } from './MoveJob';
 import { OfferChain } from './JobSheet';
@@ -37,7 +39,9 @@ export interface FaceAction {
 export type Way =
   | { kind: 'call'; label: string }
   | { kind: 'handyman'; label: string; partyId: string }
-  | { kind: 'page'; label: string; href: string };
+  | { kind: 'page'; label: string; href: string }
+  /** Opens the customer's chat, with the words for `purpose` ready where it names one. */
+  | { kind: 'write'; label: string; purpose?: DeskReadyPurpose };
 
 export interface Face {
   label: string;
@@ -45,6 +49,8 @@ export interface Face {
   facts: Fact[];
   panels?: ReactNode;
   way?: Way | undefined;
+  /** A second way on, after the first. */
+  also?: Way | undefined;
   /** Words for the card's own buttons; one not named keeps the words it has. */
   rename?: (next: FaceAction) => string | undefined;
   /** A watch or a note: its one button is Got it. */
@@ -334,6 +340,10 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             value: spanLabel(new Date(item.since), now),
           },
         ],
+        way:
+          item.reason === 'nobody_to_offer'
+            ? { kind: 'write', label: `Tell ${first} we can’t`, purpose: 'cannot_do' }
+            : undefined,
         panels: (
           <>
             {free}
@@ -365,7 +375,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       const changes = item.removeLineKeys.length > 0 || item.estimate.some((line) => line.replaces);
       return {
         ...base,
-        decision: changes ? 'What should this change cost?' : 'What should the extra cost?',
+        decision:
+          item.reason === 'gas'
+            ? 'Gas work: what happens now?'
+            : changes
+              ? 'What should this change cost?'
+              : 'What should the extra cost?',
         facts: [
           { label: 'Found by', value: item.handymanName },
           {
@@ -380,6 +395,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: (
           <Panel title="What was found">
+            {item.reason === 'gas' && (
+              <p>
+                <b>{FOUND_WORK_REASON_WORDS.gas}</b>
+              </p>
+            )}
             <FoundWorkFacts item={item} />
           </Panel>
         ),
@@ -441,7 +461,8 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         decision: `${first} needs a day`,
         facts: [paid, waiting, holder],
         panels: job,
-        way: callThem,
+        way: { kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' },
+        also: callThem,
       };
     case 'receipt_to_check':
       return {
@@ -549,7 +570,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             }
           />
         ),
-        way: callThem,
+        way: { kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' },
       };
     case 'anomaly':
       return {
@@ -836,6 +857,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: job,
         way: page('Make the quote', fullJob),
+        also: { kind: 'write', label: `Write to ${first}`, purpose: 'price_late' },
       };
     case 'quote_economics':
       return {

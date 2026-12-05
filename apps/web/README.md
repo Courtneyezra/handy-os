@@ -124,7 +124,9 @@ tracker and the web form:
   **Extra or changed work** (`FoundWork.tsx`) records a video in the page (`VideoRecorder.tsx`; no file
   is picked from the phone, and one that did not upload is kept to send again), with words and photos
   if he likes, shows any questions Handy has, then what changes, the time, parts and his pay to send
-  or correct once, and says when Ben has it. It reloads the sheet every five seconds while a find is open.
+  or correct once, and says when Ben has it. The parts list marks what the customer supplies, and a
+  find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell. Ben's
+  card for it on Today says it is gas work, which is never priced. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -388,7 +390,7 @@ presentation and variation.
 | Priority at the instant price    | While the API gives `instant.priority` and the page's quote has a Priority tier to price it by, the grown bar has one **Priority · within 48 hours** row with its price and no day to pick. The bar and Review and pay read "Within 48 hours", Book waits for the `EARLY_START_REQUEST` tick, and the booking sends the tier alone. When the offer goes (the jobs kept leave no place inside it), the choice returns to the page's own default. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                               |
 | Let us pick at the instant price | While the API gives `instant.flexible` and the page's quote has a Relax tier, the grown bar has one **Let us pick** row with its price and last day, in place of the tier's own. Chosen, it lists the days to cross out, leaving at least one, and the booking sends the tier with those days. Paid, `picks/PicksBooked.tsx` says the last day and that the day follows at least 48 hours before. Proved by `picks/Picks.test.tsx`                                                                                                                                                                                                                                                                                                                                                                                             |
 | Card path                        | `ReviewSheet.tsx`, Review and pay, for everyone. It slides up while the page behind shrinks and dims (`sheetMotion.ts`, `express.css`); its ×, Escape, Change or a tap on the page showing above it closes it, the same way back. On it: the visit, the jobs, the price read back row by row, deposit or in full; then the wallet's button where the phone has one, and the hosted card page the app has always used. No address is asked before payment (the founder's decision of 23 Nov 2026); a job with no postcode from scoping is refused `postcode_required`                                                                                                                                                                                                                                                           |
-| Booked                           | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`. While payment is awaited it says it is confirming, and says so plainly after two minutes. An instant price paid for and not yet taken by a handyman shows `picks/PicksBooked.tsx`: the day booked (or Priority's 48 hours) and that the handyman is confirmed within 2 hours. Once booked, both ask "Where are we coming?" first thing while the job has no full address (`visitAddress.address` null; `AddressForm.tsx`: line 1, optional line 2, town, full postcode filled in from scoping, and one optional box for parking, access or pets)                                                                                                    |
+| Booked                           | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`, which offers **Pick your day** while the job waits for one (`#pick-day`). While payment is awaited it says it is confirming, and says so plainly after two minutes. An instant price paid for and not yet taken by a handyman shows `picks/PicksBooked.tsx`: the day booked (or Priority's 48 hours) and that the handyman is confirmed within 2 hours. Once booked, both ask "Where are we coming?" first thing while the job has no full address (`visitAddress.address` null; `AddressForm.tsx`: line 1, optional line 2, town, full postcode filled in from scoping, and one optional box for parking, access or pets)                          |
 | Portal                           | `portal/Portal.tsx`, her paid link as her portal, in the quote page's dark design: her booking at a glance, where we're coming with her notes (editable until he sets off, `visitAddress.editable`), moving the day (the page's own date picker), adding photos or videos for the handyman (`uploadMedia`), messaging the team, and cancelling on the terms shown before she confirms (`cancellation`)                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Presentation                     | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Customer picks                   | An instant price is the same page as any quote: its price, the day strip over the eligible handymen's days, the bar and Review and pay, with no card about who or what priced it and no handyman named. It books through the picks route (`picks/usePicks.ts`). A job kept to a guide shows the range once, with nothing to book                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -465,8 +467,8 @@ The page only reads; nothing on it starts a run. The
 morning brief, and decides nothing itself. It wears its own colours and type
 ([ruling 288](../../docs/rulings.md)), dark until he picks light colours from **More pages**. From
 900px it is two side panels and a stage; narrower, one column at a time (ruling 98), with each panel
-behind a header above the card. The top bar switches between two views, **Cards** (below) and
-**Pipeline**.
+behind a header above the card. The top bar switches between three views, **Cards** (below),
+**Pipeline** and **Team**.
 
 - **The card**: one at a time, in the order he works: customers waiting on a reply, calls to make or
   write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
@@ -479,10 +481,21 @@ behind a header above the card. The top bar switches between two views, **Cards*
   `deskFaces.tsx` says what each card shows and `deskJobFace.tsx` what an opened job shows; a reason
   neither knows reads as a reply, never as its stored word. The quote and money facts on an opened job
   come from the job sheet and are given to staff only.
-- **The bar** under a card: **Chat** (her thread, to read), **Call**, **Make a quote** where a quote
-  can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price, take
-  over the chat, the full card and job, her history). A card with no customer (a withheld number,
-  money on no job, the desk down) has no bar. A handyman's number is a button on a phone only.
+- **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote** where a
+  quote can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price,
+  take over the chat, the full card and job, her history). A card with no customer (a withheld number,
+  money on no job, the desk down) has no bar.
+- **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
+  card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
+  with no button gets **Got it**.
+- **Writing to her** (`screens/ChatWriter.tsx`): the box stays under the chat, beside a card, on an
+  opened job, on a card's full page and on her history. A button
+  that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
+  opens the chat with words ready, added after anything Ben has typed; nothing goes until Ben presses **Send**. Where nothing can go, the
+  box says why and Send is shut. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
+  owns what may be sent. An opened job that waits on his word (new, chatting, with the customer, paid
+  with no handyman, closed) leads with **Write to the customer**; a handyman's turn and a job on the
+  day keep it under **More**.
 - The arrows go round the pile. A card that arrives while he reads another is marked new and changes
   nothing under him. **Put aside** moves it out of the pile until something newer arrives on it: another
   card, or a message or call from that customer. A card of theirs clearing does not bring it back. It is
@@ -512,8 +525,8 @@ behind a header above the card. The top bar switches between two views, **Cards*
   not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
   card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
   them only in Activity, or under a customer's card when that customer has one.
-- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share. One opens his card
-  over the pile, where the **Diary** tab changes his days; one with no day left this week says so.
+- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share; one with no day left
+  this week says so. One opens his record on the Team tab.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
   without him, the night, today's jobs and what needs him.
 
@@ -528,17 +541,38 @@ joined by pipes that widen with their jobs, On hold a side loop; pressing a circ
 Board opens first and each browser remembers the last one used. Pressing a job goes back to Cards, on
 the card that holds it up or asks about it, or else on the job's or the caller's own.
 
+**Team** (`/desk/team`, and `/desk/team/:partyId` for one handyman) lists the handymen, each with
+what he is doing today and how full his week is, over **Nobody has picked up**: the paid jobs still
+waiting for a handyman. The chosen record fills the rest of the screen; a phone shows the list, then
+the record, with **All handymen** to go back. Five numbers cover the last 30 days: jobs done, picked
+up of those he was told about, given back, happy customers and pay. Six tabs go back to his first
+job, each with its own [read](../api/README.md#bens-team-tab), made when the tab is opened:
+
+- **Now**: the jobs that need Ben, then the jobs with the handyman. Pressing one that needs Ben opens
+  its card, and any other its job, both back on Cards.
+- **Jobs**: every job by month, with how it became his, time allowed, time taken and pay. Jobs from
+  before Handy priced them sit in their own group.
+- **Pick-ups**: each paid job he was told about, and what came of it.
+- **Feedback**: what customers said at the end, complaints and how they were settled, and late starts.
+- **Pay**: what is still to come, ready or not for Ben to approve, what is going out, and every
+  statement.
+- **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
+  working days and bank and tax, each linking to the page that changes it, on a phone his mobile to
+  call, and his diary, whose days can be changed there.
+
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 
 The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
 tools apart.
 The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
-and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
+leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
-[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline; a card's own behaviour is
+[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline,
+[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab; a card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
-layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx).
+layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx), and writing to a customer by
+[DeskWriting.test.tsx](src/screens/DeskWriting.test.tsx).
 
 To look at the desk with a believable morning on it, run the preview API from
 `tools/e2e/morning-server.ts` in place of `tools/e2e/server.ts` (same ports and web harness).

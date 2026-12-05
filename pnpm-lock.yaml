@@ -731,6 +731,9 @@ importers:
 
   packages/orchestration:
     dependencies:
+      '@handy-os/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@handy-os/comms':
         specifier: workspace:*
         version: link:../comms

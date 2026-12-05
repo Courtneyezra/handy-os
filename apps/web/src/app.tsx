@@ -453,16 +453,13 @@ function ScreenRoutes({
           <OpsConfig />
         </Gate>
       </Route>
-      {/* The old Today, Needs you and Team pages are the one overview now. */}
+      {/* The old Today and Needs you pages are the one overview now. */}
       <Route path="/desk/activity">
         <Gate me={me} route="deskHome">
           <DeskActivity />
         </Gate>
       </Route>
-      <Route path="/desk/team">
-        <Redirect to="/desk" replace />
-      </Route>
-      <Route path={/^\/desk(\/pipeline)?$/}>
+      <Route path={/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/}>
         <Gate me={me} route="deskHome">
           <DeskOverview />
         </Gate>

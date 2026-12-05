@@ -1,6 +1,6 @@
 /**
- * Ben's one screen, in two views: the cards, and the pipeline of every live job (`DeskPipeline`). A
- * job pressed on the pipeline opens its card among the cards.
+ * Ben's one screen, in three views: the cards, the pipeline of every live job (`DeskPipeline`) and
+ * the team (`DeskTeam`). A job pressed on the pipeline or in the team opens its card among the cards.
  *
  * In the cards view, a pile of cards in the middle, one at a time; the team to the left; to the right
  * Activity: what waits on him, what moves without him, the notes that need nothing from him and what
@@ -31,12 +31,14 @@ import {
   NeedCard,
   type DeskCardTarget,
 } from './DeskCard';
+import type { WriteAsk } from './ChatWriter';
 import { SettingsToCosign } from './DeskExceptions';
 import type { Opens } from './activityRows';
 import { DeskPipeline } from './DeskPipeline';
 import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
 import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
+import { DeskTeam } from './DeskTeam';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
 export { stacksOf } from './deskStacks';
@@ -57,15 +59,17 @@ export function DeskOverview() {
   const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const capabilities = me.data?.capabilities ?? [];
   const canManage = capabilities.includes('business.manage');
-  const canEdit = routeOpenTo('setHandymanAvailability', capabilities);
   const canDecide = routeOpenTo('deskTakeThread', capabilities);
 
   const narrow = useMediaQuery(NARROW);
   const [location, go] = useLocation();
   const pipeline = location === '/desk/pipeline';
+  const team = /^\/desk\/team(?:\/([^/]+))?$/.exec(location);
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
+  // A card's button opened the chat: on whose, which may be an older card's job, and for which card.
+  const [write, setWrite] = useState<(WriteAsk & { key: string; n: number }) | null>(null);
   const focusRef = useRef(false);
   const [focusToken, setFocusToken] = useState(0);
   const focus = { ref: focusRef, token: focusToken };
@@ -91,7 +95,7 @@ export function DeskOverview() {
           })),
         ]
       : undefined;
-  const showing = !pipeline && !note && !(narrow && panel);
+  const showing = !pipeline && !team && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
@@ -99,7 +103,13 @@ export function DeskOverview() {
   const noteStack =
     note?.kind === 'note' ? [...stacks, ...notes].find((one) => one.key === note.key) : undefined;
   const talk = note ? conversationOf(noteStack) : top && !top.gone ? conversationOf(stack) : null;
-  const beside = talking ? talk : null;
+  const shown = note ? (note.kind === 'note' ? note.key : undefined) : top?.key;
+  const ready = write && write.key === shown ? write : null;
+  const beside = talking ? (ready ?? talk) : null;
+  const shut = () => {
+    setTalking(false);
+    setWrite(null);
+  };
 
   const asked = () => {
     focusRef.current = true;
@@ -113,13 +123,13 @@ export function DeskOverview() {
   const openCard = (key: string) => {
     asked();
     setNote(null);
-    if (key !== top?.key) setTalking(false);
+    if (key !== top?.key) shut();
     pile.show(key);
   };
   const openRow = (opens: Opens) => {
     if (opens.kind === 'card') openCard(opens.key);
     else {
-      if (opens.kind === 'note') setTalking(false);
+      if (opens.kind === 'note') shut();
       openNote(opens);
     }
   };
@@ -132,13 +142,23 @@ export function DeskOverview() {
     else return;
     go('/desk');
   };
+  const openFromTeam = (jobId: string, exceptionId?: string) => {
+    const asking = stacks.find((one) => one.items.some((item) => item.id === exceptionId));
+    if (asking) openCard(asking.key);
+    else openNote({ kind: 'job', jobId });
+    go('/desk');
+  };
+  const openHandyman = (partyId: string) => {
+    setPanel(null);
+    go(`/desk/team/${partyId}`);
+  };
 
   useEffect(() => {
     // Escape shuts what lies over the card, one thing at a time; it never puts a card aside.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (panel) setPanel(null);
-      else if (beside) setTalking(false);
+      else if (beside) shut();
       else if (note) setNote(null);
     };
     document.addEventListener('keydown', onKey);
@@ -148,15 +168,13 @@ export function DeskOverview() {
   const onStage =
     note?.kind === 'job'
       ? note.jobId
-      : note?.kind === 'handyman'
-        ? note.partyId
-        : note?.kind === 'invoices'
-          ? 'invoices'
-          : note?.kind === 'note'
-            ? note.key
-            : note
-              ? null
-              : (top?.key ?? null);
+      : note?.kind === 'invoices'
+        ? 'invoices'
+        : note?.kind === 'note'
+          ? note.key
+          : note
+            ? null
+            : (top?.key ?? null);
 
   const panels: Record<PanelName, () => ReactElement> = {
     activity: () => (
@@ -171,13 +189,7 @@ export function DeskOverview() {
         onOpen={openRow}
       />
     ),
-    team: () => (
-      <TeamPanel
-        home={home}
-        open={onStage}
-        onHandyman={(partyId) => openNote({ kind: 'handyman', partyId })}
-      />
-    ),
+    team: () => <TeamPanel home={home} onHandyman={openHandyman} />,
   };
 
   /** A customer's cards or notes as one card, wherever it stands. */
@@ -196,9 +208,16 @@ export function DeskOverview() {
       refundLimitPence={queue.data?.refundLimitPence}
       conversationOpen={!!beside}
       focus={focus}
-      onConversation={() => setTalking(!beside)}
+      onConversation={() => {
+        setWrite(null);
+        setTalking(!beside);
+      }}
+      onWrite={(ask) => {
+        setWrite((last) => ({ ...ask, key, n: (last?.n ?? 0) + 1 }));
+        setTalking(true);
+      }}
       onAside={() => {
-        setTalking(false);
+        shut();
         on.aside();
       }}
       onDone={on.done}
@@ -214,10 +233,8 @@ export function DeskOverview() {
     ) : note ? (
       <DeskCard
         target={note}
-        home={home.data}
         now={now}
         canDecide={canDecide}
-        canEdit={canEdit}
         focus={focus}
         onOpen={openNote}
         onClose={() => setNote(null)}
@@ -265,7 +282,13 @@ export function DeskOverview() {
       {narrow && !note && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
-        {beside && <ConversationSide of={beside} onClose={() => setTalking(false)} />}
+        {beside && (
+          <ConversationSide
+            of={beside}
+            asked={ready ? { purpose: ready.purpose, n: ready.n } : undefined}
+            onClose={shut}
+          />
+        )}
       </div>
       {/* The place of the box where Ben will ask the desk to act. */}
       <div className="hb-foot" aria-hidden="true" />
@@ -282,6 +305,25 @@ export function DeskOverview() {
       <div className="hs-span hb-pipeline">
         <h1 className="hs-sr">Pipeline</h1>
         <DeskPipeline home={home} now={now} onOpen={openFromPipeline} />
+        {/* The place of the box where Ben will ask the desk to act. */}
+        <div className="hb-foot" aria-hidden="true" />
+      </div>
+    );
+
+  if (team)
+    return (
+      <div className="hs-span hb-team-tab">
+        <h1 className="hs-sr">Team</h1>
+        <DeskTeam
+          partyId={team[1] ?? null}
+          home={home.data}
+          now={now}
+          capabilities={capabilities}
+          onHandyman={openHandyman}
+          onList={() => go('/desk/team')}
+          onJob={openFromTeam}
+          onCard={(exceptionId, jobId) => openFromTeam(jobId, exceptionId)}
+        />
         {/* The place of the box where Ben will ask the desk to act. */}
         <div className="hb-foot" aria-hidden="true" />
       </div>

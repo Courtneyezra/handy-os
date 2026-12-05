@@ -1,29 +1,21 @@
 /**
  * The cards of Ben's Today screen, shown one at a time on its stage: a thing that needs him, or a
- * note he opened (a job, a handyman, a customer, the opening invoices). A thing that needs him is
+ * note he opened (a job, a customer, the opening invoices). A thing that needs him is
  * the job's card with what he has to decide, and its buttons, first; its conversation opens beside.
  *
- * It decides nothing itself: the job is the job sheet, the buttons are the exception card's, the
- * conversation is the thread, and the days are the diary, each as the API serves them.
+ * It decides nothing itself: the job is the job sheet, the buttons are the exception card's and the
+ * conversation is the thread, each as the API serves them.
  */
-import type {
-  DeskHomeView,
-  ExceptionItem,
-  HandymanProfileGap,
-  HeldException,
-  HomeHandyman,
-  JobStage,
-} from '@handy-os/contracts';
-import { formatPence } from '@handy-os/domain';
+import type { ExceptionItem, HeldException, JobStage } from '@handy-os/contracts';
 import { OutlineIcon } from '@handy-os/ui';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
-import { OFFER_RESPONSE_LABELS, plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
+import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
-import { DiaryRow } from './DeskAvailability';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
 import { faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
@@ -37,18 +29,10 @@ import { MoveJob } from './MoveJob';
 import { ThreadControl } from './ThreadControl';
 import { ThreadEntry } from './ThreadEntry';
 
-const DAY = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-});
-
-/** What Ben opened over the pile: a job, a handyman, a customer, the opening invoices, or a note. */
+/** What Ben opened over the pile: a job, a customer, the opening invoices, or a note. */
 export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
-  | { kind: 'handyman'; partyId: string }
-  | { kind: 'customer'; jobId?: string; partyId?: string }
+  | { kind: 'customer'; jobId?: string; partyId?: string; conversationId?: string }
   | { kind: 'invoices' }
   | { kind: 'note'; key: string; title: string };
 
@@ -88,9 +72,12 @@ function Shell({
   action,
   focus,
   onClose,
+  foot,
   children,
 }: {
   label: string;
+  /** Held in view under the card. */
+  foot?: ReactNode;
   /** Left out when what the card holds is headed already. */
   title?: string;
   about?: string;
@@ -125,6 +112,7 @@ function Shell({
         </header>
       )}
       <div className="hb-card-body">{children}</div>
+      {foot && <footer className="hb-card-foot">{foot}</footer>}
     </section>
   );
 }
@@ -158,7 +146,64 @@ function LastMessages({ jobId }: { jobId: string }) {
         <ThreadEntry key={message.id} conversationId={conversationId} message={message} />
       ))}
       {thread.data && messages.length === 0 && <p className="dk-quiet">No messages yet.</p>}
+      <NewestInView count={messages.length} />
     </div>
+  );
+}
+
+/**
+ * Put after a chat's messages. A card scrolls as one, so the newest is brought into view as the chat
+ * opens and after Ben sends; otherwise only if it was in view already, so he keeps his place.
+ */
+function NewestInView({ count }: { count: number }) {
+  const end = useRef<HTMLSpanElement>(null);
+  const follow = useRef(true);
+  const opened = useRef(false);
+  // Optional: the test DOM has no scrolling.
+  const show = () => end.current?.scrollIntoView?.({ block: 'nearest' });
+  useEffect(() => {
+    const mark = end.current!;
+    const chat = mark.closest('.hb-card, .hb-thread');
+    const sending = (event: Event) => {
+      if ((event.target as Element).matches('.hb-writer')) follow.current = true;
+    };
+    chat?.addEventListener('submit', sending);
+    // The test DOM has neither observer.
+    const seen =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver((entries) => (follow.current = entries.at(-1)!.isIntersecting));
+    seen?.observe(mark);
+    // The writing box under the card changes the card's height, as when its "Sent" line appears.
+    const card = mark.closest('.hb-card-body');
+    const sizes =
+      !card || typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => opened.current && follow.current && show());
+    if (card) sizes?.observe(card);
+    return () => {
+      chat?.removeEventListener('submit', sending);
+      seen?.disconnect();
+      sizes?.disconnect();
+    };
+  }, []);
+  // A layout effect: `follow` must still say where he was before the new message moved the end.
+  useLayoutEffect(() => {
+    if (!count) return;
+    if (!opened.current || follow.current) show();
+    opened.current = true;
+  }, [count]);
+  return <span ref={end} className="dk-end" />;
+}
+
+/** A conversation with no job, shown inside a card. */
+function CardThread({ conversationId }: { conversationId: string }) {
+  const thread = useRoute('deskThread', { conversationId });
+  return (
+    <>
+      <ConversationThread conversationId={conversationId} />
+      <NewestInView count={thread.data?.messages.length ?? 0} />
+    </>
   );
 }
 
@@ -193,6 +238,7 @@ function Bar({
     { enabled: canDecide && !!stage && UNPRICED.has(stage) },
   );
   const call = useRing(jobId ? { jobId } : { conversationId }, name);
+  const phone = usePhoneWidth();
   return (
     <>
       {call.line && (
@@ -204,7 +250,7 @@ function Bar({
         <button type="button" className="hb-btn" aria-expanded={chat} onClick={onChat}>
           Chat
         </button>
-        {call.can && (
+        {phone && call.can && (
           <button type="button" className="hb-btn" disabled={call.busy} onClick={call.ring}>
             Call
           </button>
@@ -231,7 +277,10 @@ function More({
   canDecide,
   now,
   onOpen,
+  write,
 }: {
+  /** A way to write to the customer that is not the card's main button. */
+  write?: { label: string; press: () => void } | undefined;
   jobId: string | undefined;
   conversationId: string | undefined;
   exceptionId?: string | undefined;
@@ -245,6 +294,11 @@ function More({
   const booking = sheet.data?.booking;
   return (
     <section className="dp-more" aria-label="More">
+      {write && (
+        <button type="button" className="dk-link" onClick={write.press}>
+          {write.label}
+        </button>
+      )}
       {canDecide && jobId && booking && (
         <details className="dk-fold">
           <summary>Move the booking</summary>
@@ -318,7 +372,16 @@ function JobCard({
   const phone = usePhoneWidth();
   const people = useRoute('deskHandymen', undefined, { enabled: phone });
   const [chat, setChat] = useState(false);
+  const [asked, setAsked] = useState<Asked>();
   const [more, setMore] = useState(false);
+  const write = () => {
+    setChat(true);
+    setAsked((last) => ({ n: (last?.n ?? 0) + 1 }));
+  };
+  const toggleChat = () => {
+    setAsked(undefined);
+    setChat(!chat);
+  };
   const data = sheet.data;
   const face = data
     ? jobFaceOf(
@@ -338,6 +401,20 @@ function JobCard({
         ? mobile
         : null
       : null;
+  // The points where the next thing is Ben's own word to the customer.
+  const theirTurn =
+    face &&
+    (face.point === 'new' ||
+      face.point === 'chatting' ||
+      face.point === 'quoted' ||
+      face.point === 'closed' ||
+      (face.point === 'paid' && !lead));
+  const underMore =
+    face?.point === 'handyman_turn'
+      ? 'Answer it yourself'
+      : face?.point === 'on_the_day'
+        ? 'Write to the customer'
+        : null;
   const main =
     !data || !face ? null : face.point === 'pricing' ? (
       <Link href={`/jobs/${jobId}`} className="hs-btn hs-btn-dark">
@@ -350,6 +427,10 @@ function JobCard({
         <summary>Move the booking</summary>
         <MoveJob jobId={jobId} booking={data.booking} handymanName={lead?.name ?? null} now={now} />
       </details>
+    ) : theirTurn && conversationId ? (
+      <button type="button" className="hs-btn hs-btn-dark" onClick={write}>
+        Write to the customer
+      </button>
     ) : null;
   const about = [data?.visit?.customerName, data?.job.area].filter(Boolean).join(' · ');
   return (
@@ -400,17 +481,34 @@ function JobCard({
           </Panel>
         )}
         {more && (
-          <More jobId={jobId} conversationId={undefined} canDecide={canDecide} now={now} onOpen={onOpen} />
+          <More
+            jobId={jobId}
+            conversationId={undefined}
+            canDecide={canDecide}
+            now={now}
+            onOpen={onOpen}
+            write={underMore && conversationId ? { label: underMore, press: write } : undefined}
+          />
         )}
       </div>
       <footer className="hb-card-foot">
+        {chat && conversationId && (
+          <ChatWriter
+            key={conversationId}
+            conversationId={conversationId}
+            jobId={jobId}
+            name={data?.visit?.customerName?.split(' ')[0] ?? 'the customer'}
+            asked={asked}
+            onBack={toggleChat}
+          />
+        )}
         <Bar
           jobId={jobId}
           conversationId={undefined}
           name={data?.visit?.customerName?.split(' ')[0] ?? 'The customer'}
           canDecide={canDecide}
           chat={chat}
-          onChat={() => setChat(!chat)}
+          onChat={toggleChat}
           more={more}
           onMore={() => setMore(!more)}
         />
@@ -438,6 +536,7 @@ export function NeedCard({
   conversationOpen,
   focus,
   onConversation,
+  onWrite,
   onAside,
   onDone,
   doneWords,
@@ -454,6 +553,7 @@ export function NeedCard({
   conversationOpen: boolean;
   focus: FocusAsked;
   onConversation: () => void;
+  onWrite: (ask: WriteAsk) => void;
   onAside: () => void;
   onDone: () => void;
   doneWords: string;
@@ -488,6 +588,7 @@ export function NeedCard({
       slim
       older={under}
       onSaid={setSaid}
+      onWrite={onWrite}
       {...(under ? {} : { onAside })}
     />
   );
@@ -577,9 +678,11 @@ export function NeedCard({
 /** The customer's thread, beside the card, or in its place on a phone. */
 export function ConversationSide({
   of,
+  asked,
   onClose,
 }: {
   of: NonNullable<ReturnType<typeof conversationOf>>;
+  asked?: Asked | undefined;
   onClose: () => void;
 }) {
   return (
@@ -599,6 +702,13 @@ export function ConversationSide({
           <ConversationThread key={of.conversationId} conversationId={of.conversationId!} />
         )}
       </div>
+      <CardWriter
+        jobId={of.jobId}
+        conversationId={of.conversationId}
+        name={of.name.split(' ')[0]!}
+        asked={asked}
+        onBack={onClose}
+      />
     </aside>
   );
 }
@@ -637,224 +747,6 @@ function Rows({
         </li>
       ))}
     </ul>
-  );
-}
-
-const GAP_WORDS: Record<HandymanProfileGap, string> = {
-  photo: 'No photo',
-  intro: 'No introduction',
-  working_week: 'No confirmed working week',
-  sign_in: 'Has not signed in',
-  masked_number: 'No customer-facing number',
-  tax_profile: 'No tax details',
-  cis: 'Not verified with HMRC',
-  payout_recipient: 'No bank details for pay',
-};
-
-/** A length of time a person reads at a glance: minutes, then hours, then days. */
-function waitLabel(minutes: number): string {
-  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 6) / 10} hr`;
-  return `${Math.round(minutes / 144) / 10} days`;
-}
-
-function HandymanCard({
-  handyman,
-  today,
-  now,
-  canEdit,
-  focus,
-  onOpen,
-  onClose,
-}: {
-  handyman: HomeHandyman;
-  today: string;
-  now: Date;
-  canEdit: boolean;
-  focus: FocusAsked;
-  onOpen: (target: DeskCardTarget) => void;
-  onClose: () => void;
-}) {
-  const people = useRoute('deskHandymen');
-  const stats = useRoute('deskHandymanStats', { partyId: handyman.partyId });
-  const person = people.data?.people.find((one) => one.partyId === handyman.partyId);
-  const figures = stats.data;
-  const noDays = handyman.week.filter((day) => day.day >= today).every((day) => day.off);
-  // What stops him being offered work or paid: shown only when something does.
-  const flags = [
-    person && !person.active ? 'Work stopped' : null,
-    noDays ? 'No working days left this week' : null,
-    ...(person?.profileGaps ?? []).map((gap) => GAP_WORDS[gap]),
-  ].filter((flag): flag is string => !!flag);
-  const [tab, setTab] = useState<'jobs' | 'offers' | 'sent' | 'accepted' | 'diary'>('jobs');
-  const tabs = [
-    { key: 'jobs', label: 'Jobs', count: handyman.customers.length },
-    { key: 'offers', label: 'Offers', count: figures?.offerList.length },
-    { key: 'sent', label: 'Quotes sent', count: figures?.quoteList.length },
-    {
-      key: 'accepted',
-      label: 'Quotes accepted',
-      count: figures?.quoteList.filter((quote) => quote.accepted).length,
-    },
-    { key: 'diary', label: 'Diary', count: undefined },
-  ] as const;
-  const answered = figures ? figures.offers.accepted + figures.offers.declined + figures.offers.missed : 0;
-  const initials = handyman.name
-    .split(' ')
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('');
-  return (
-    <Shell
-      label="Handyman"
-      title={handyman.name}
-      about={[
-        person?.skills.join(', '),
-        person?.basePostcode ? `Home ${person.basePostcode}` : 'No home postcode',
-        person?.radiusMiles ? `travels ${person.radiusMiles} miles` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      lead={
-        person?.photoUrl ? (
-          <img src={person.photoUrl} alt="" className="dk-face" />
-        ) : (
-          <span className="dk-face" aria-hidden="true">
-            {initials}
-          </span>
-        )
-      }
-      action={
-        person?.mobile ? (
-          <a href={`tel:${person.mobile}`} className="dk-call">{`Call ${handyman.name.split(' ')[0]}`}</a>
-        ) : undefined
-      }
-      focus={focus}
-      onClose={onClose}
-    >
-      {person && (
-        <ul className="dk-flags" aria-label="What needs sorting">
-          {flags.length ? (
-            flags.map((flag) => <li key={flag}>{flag}</li>)
-          ) : (
-            <li className="dk-ok">Set up and ready for work</li>
-          )}
-        </ul>
-      )}
-      <Part title={`Last ${figures?.days ?? 30} days`}>
-        <dl className="dk-figures dk-four">
-          <div>
-            <dt>Offers</dt>
-            <dd>{figures ? figures.offers.sent : '–'}</dd>
-            <small>
-              {figures && answered
-                ? `${Math.round((figures.offers.accepted / answered) * 100)}% accepted · ${figures.offers.missed} missed`
-                : 'None answered yet'}
-            </small>
-          </div>
-          <div>
-            <dt>Answers in</dt>
-            <dd>{figures?.answerMinutes != null ? waitLabel(figures.answerMinutes) : '–'}</dd>
-            <small>Typical time to answer an offer</small>
-          </div>
-          <div>
-            <dt>Quotes sent</dt>
-            <dd>{figures ? figures.quotes.sent : '–'}</dd>
-            <small>
-              {figures?.quotes.medianMinutes != null
-                ? `Typically ${waitLabel(figures.quotes.medianMinutes)} to approve`
-                : 'None approved yet'}
-            </small>
-          </div>
-          <div>
-            <dt>Rating</dt>
-            <dd>{figures?.rating != null ? `${figures.rating.toFixed(1)} / 5` : '–'}</dd>
-            <small>{figures?.rating != null ? 'Set by the business' : 'Not rated yet'}</small>
-          </div>
-        </dl>
-      </Part>
-      <div className="dk-tabs" role="tablist" aria-label="His work">
-        {tabs.map((one) => (
-          <button
-            key={one.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === one.key}
-            onClick={() => setTab(one.key)}
-          >
-            {one.label}
-            {one.count !== undefined && <span>{one.count}</span>}
-          </button>
-        ))}
-      </div>
-      <div className="dk-tabpanel" role="tabpanel">
-        {tab === 'jobs' && (
-          <>
-            <p className="dk-week-line">
-              <b>{`${handyman.bookedPercent ?? 0}% booked this week`}</b>
-              <span>{formatPence(handyman.bookedPence)}</span>
-            </p>
-            <Rows
-              empty="Nothing live with him."
-              rows={handyman.customers.map((job) => ({
-                key: job.jobId,
-                jobId: job.jobId,
-                title: job.title,
-                about: [
-                  job.district,
-                  STAGE_LABELS[job.stage],
-                  job.bookedDay ? `Booked ${DAY.format(new Date(`${job.bookedDay}T12:00:00Z`))}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              }))}
-              onOpen={onOpen}
-            />
-          </>
-        )}
-        {tab === 'offers' && (
-          <Rows
-            empty="No offers sent to him in this time."
-            rows={(figures?.offerList ?? []).map((offer) => ({
-              key: offer.offerId,
-              jobId: offer.jobId,
-              title: offer.title,
-              about: `Offered ${timeLabel(offer.offeredAt, now)}`,
-              tag: offer.response ? OFFER_RESPONSE_LABELS[offer.response] : 'waiting',
-              tone: offer.response === 'accepted' ? 'good' : offer.response ? 'bad' : 'wait',
-            }))}
-            onOpen={onOpen}
-          />
-        )}
-        {(tab === 'sent' || tab === 'accepted') && (
-          <Rows
-            empty={
-              tab === 'sent' ? 'He has sent no quotes in this time.' : 'No customer has accepted one yet.'
-            }
-            rows={(figures?.quoteList ?? [])
-              .filter((quote) => tab === 'sent' || quote.accepted)
-              .map((quote) => ({
-                key: quote.jobId,
-                jobId: quote.jobId,
-                title: quote.title,
-                about: `${formatPence(quote.totalPence)} · sent ${timeLabel(quote.approvedAt, now)}`,
-                tag: quote.accepted ? 'accepted' : 'with customer',
-                tone: quote.accepted ? 'good' : 'wait',
-              }))}
-            onOpen={onOpen}
-          />
-        )}
-        {tab === 'diary' &&
-          (canEdit ? (
-            <DiaryRow
-              partyId={handyman.partyId}
-              booked={Object.fromEntries(handyman.week.map(({ day, am, pm }) => [day, { am, pm }]))}
-            />
-          ) : (
-            <p className="dk-quiet">You cannot change his days.</p>
-          ))}
-      </div>
-    </Shell>
   );
 }
 
@@ -906,7 +798,11 @@ function CustomerLink({
   if (!thread.data) return null;
   const partyId = thread.data.partyId;
   return (
-    <button type="button" className="dk-link" onClick={() => onOpen({ kind: 'customer', partyId })}>
+    <button
+      type="button"
+      className="dk-link"
+      onClick={() => onOpen({ kind: 'customer', partyId, conversationId })}
+    >
       See this customer's timeline
     </button>
   );
@@ -936,6 +832,12 @@ function CustomerCard({
   const [tab, setTab] = useState<'timeline' | 'jobs'>('timeline');
   const [everything, setEverything] = useState(false);
   const [only, setOnly] = useState<string | null>(null);
+  const onPhone = usePhoneWidth();
+  const [writing, setWriting] = useState<Asked>();
+  const writeJob = target.jobId ?? customer?.jobs[0]?.jobId;
+  const thread = useRoute('deskJobThread', { jobId: writeJob ?? '' }, { enabled: !!writeJob });
+  // The first job only finds their conversation: his words are filed on a job only where one is named.
+  const conversationId = (target.jobId ? undefined : target.conversationId) ?? thread.data?.conversationId;
   const phone = customer?.contact.find((one) => one.value.startsWith('+'));
   const email = customer?.contact.find((one) => one.value.includes('@'));
   const titles = new Map((customer?.jobs ?? []).map((job) => [job.jobId, job.title]));
@@ -958,9 +860,24 @@ function CustomerCard({
         </span>
       }
       action={
-        phone ? (
+        onPhone && phone ? (
           <a href={`tel:${phone.value}`} className="dk-call">{`Call ${name.split(' ')[0]}`}</a>
         ) : undefined
+      }
+      foot={
+        !conversationId ? undefined : writing ? (
+          <ChatWriter
+            conversationId={conversationId}
+            jobId={target.jobId}
+            name={name.split(' ')[0]!}
+            asked={writing}
+            onBack={() => setWriting(undefined)}
+          />
+        ) : (
+          <button type="button" className="hb-btn" onClick={() => setWriting({ n: 1 })}>
+            {`Write to ${name.split(' ')[0]}`}
+          </button>
+        )
       }
       focus={focus}
       onClose={onClose}
@@ -1053,26 +970,29 @@ function CustomerCard({
           </div>
         </>
       )}
+      {/* Last, so the writing box sits directly under the chat. */}
+      {writing && target.jobId && (
+        <Part title="Conversation">
+          <LastMessages jobId={target.jobId} />
+        </Part>
+      )}
+      {writing && !target.jobId && conversationId && <CardThread conversationId={conversationId} />}
     </Shell>
   );
 }
 
 export function DeskCard({
   target,
-  home,
   now,
   canDecide,
-  canEdit,
   focus,
   onOpen,
   onClose,
 }: {
   /** A note's card is the stack's own, drawn by the screen. */
   target: Exclude<DeskCardTarget, { kind: 'note' }>;
-  home: DeskHomeView | undefined;
   now: Date;
   canDecide: boolean;
-  canEdit: boolean;
   focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
@@ -1082,22 +1002,9 @@ export function DeskCard({
     return <JobCard key={target.jobId} jobId={target.jobId} canDecide={canDecide} now={now} {...shared} />;
   if (target.kind === 'customer')
     return <CustomerCard key={target.jobId ?? target.partyId} target={target} now={now} {...shared} />;
-  if (target.kind === 'invoices')
-    return (
-      <Shell label="Money" focus={focus} onClose={onClose}>
-        <OpeningInvoices />
-      </Shell>
-    );
-  const handyman = home?.team.find((one) => one.partyId === target.partyId);
-  if (!handyman) return null;
   return (
-    <HandymanCard
-      key={handyman.partyId}
-      handyman={handyman}
-      today={home?.day ?? ''}
-      now={now}
-      canEdit={canEdit}
-      {...shared}
-    />
+    <Shell label="Money" focus={focus} onClose={onClose}>
+      <OpeningInvoices />
+    </Shell>
   );
 }

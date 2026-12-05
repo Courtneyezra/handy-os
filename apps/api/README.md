@@ -118,6 +118,13 @@ of the agreed charge through later versions. The API records answers in the chec
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
 
+## Paid with no date, and Ben writing
+
+| Rule                                                                                                                                                                                                                                                                                                    | Where                                                         | Proof                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A paid job waiting on Ben's `paid_without_date` card gives its page `pickDay` and the days on offer; `POST /public/v1/quotes/:token/day` books one at the price already paid (`slot_unavailable` for a day gone, `no_day_needed` when none is wanted)                                                   | `src/quote-page.ts`, `packages/orchestration/src/paid-day.ts` | `src/quote-page.test.ts` ("lets a paid customer with no day book another"), `src/picks-journeys.test.ts` |
+| Ben reads whether he can write (`GET /v1/desk/threads/:conversationId/writing`), sends his own words (`POST …/messages`) and asks for a card button's ready words (`POST /v1/desk/jobs/:jobId/ready-words`), which carry the customer's job page link where they ask for something there (`desk.reply`) | `src/desk-writing.ts`, `packages/comms/src/desk-writing.ts`   | `src/desk-writing.test.ts`                                                                               |
+
 ## Landlords, homes and tenants
 
 Ben's routes (`LANDLORD_ROUTES` in `@handy-os/contracts`; reads need `desk.view_all`, changes
@@ -167,6 +174,16 @@ needing Ben, is left out of the 8am brief, and clears itself when he taps that h
 booking moves. Days off are read through the one resolver. What leaves about a customer is a job's
 title and its postcode district; the contract's objects are strict so that cannot change by accident.
 Proved by `src/desk-home.test.ts`.
+
+## Ben's Team tab
+
+The seven reads under `GET /v1/desk/team` (`src/views/team.ts`), all for `approvals.decide`: the list
+of handymen with the paid jobs nobody has picked up, one handyman's heading and five numbers, and one
+read for each history tab (`now`, `jobs`, `pickups`, `feedback`, `pay`). A history comes a page at a
+time: send `next` back as `after`. Nothing is stored for any of it; every row is worked out from
+assignments, claims, alerts, bookings, completions, exceptions and payouts. About a customer, what
+leaves is a job's title, its postcode district, and words written about the work with contact
+details and the customer's name taken out. Proved by `src/desk-team.test.ts`.
 
 ## A handyman's profile and his quote-page skin
 

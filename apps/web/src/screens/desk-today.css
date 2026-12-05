@@ -525,12 +525,6 @@
 .hs-bens-desk .hb-man:hover {
   background: var(--desk-bg-3);
 }
-.hs-bens-desk .hb-man[aria-current='true'] {
-  background: var(--desk-accent-dim);
-}
-.hs-bens-desk .hb-man[aria-current='true'] .hb-mono {
-  color: var(--desk-fg-2);
-}
 .hs-bens-desk .hb-man-line {
   display: grid;
   grid-template-columns: 6px minmax(0, 1fr) 53px 34px;
@@ -846,7 +840,8 @@
 .hs-bens-desk .hb-thread-body {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  /* Reversed, a scrolling chat stays on its newest message as one arrives or the box under it grows. */
+  flex-direction: column-reverse;
   gap: 10px;
   min-height: 0;
   overflow-y: auto;
@@ -854,6 +849,31 @@
 }
 .hs-bens-desk .hb-thread-body > * {
   flex: none;
+  /* A chat too short to scroll still starts at the top. */
+  margin-bottom: auto;
+}
+
+.hs-bens-desk .hb-writer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 100%;
+  gap: 8px;
+  color: var(--desk-fg-2);
+  font-size: 12.5px;
+}
+.hs-bens-desk .hb-writer textarea {
+  width: 100%;
+  min-height: 64px;
+  max-height: 35dvh;
+  resize: vertical;
+}
+.hs-bens-desk .hb-writer p {
+  margin: 0;
+}
+.hs-bens-desk .hb-thread > .hb-writer {
+  flex: none;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--desk-line-1);
 }
 
 .hs-bens-desk .hb-pager {
@@ -1311,13 +1331,15 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.hs-bens-desk .dk-figures.dk-four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .hs-bens-desk .dk-thread {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.hs-bens-desk .dk-end {
+  display: block;
+  /* An empty box on a scroller's very edge can read as out of view. */
+  min-height: 1px;
 }
 .hs-bens-desk .dk-thread .hs-msg {
   max-width: 85%;
@@ -1366,25 +1388,6 @@
   font-weight: 500;
   text-decoration: none;
 }
-.hs-bens-desk .dk-flags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.hs-bens-desk .dk-flags li {
-  padding: 3px 9px;
-  border-radius: var(--desk-radius-sm);
-  background: var(--desk-warn-dim);
-  color: var(--desk-warn);
-  font-size: 11.5px;
-}
-.hs-bens-desk .dk-flags li.dk-ok {
-  background: var(--desk-accent-dim);
-  color: var(--desk-accent-text);
-}
 .hs-bens-desk .dk-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1420,13 +1423,6 @@
   display: grid;
   align-content: start;
   gap: 8px;
-}
-.hs-bens-desk .dk-week-line {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 16px;
-  margin: 0;
 }
 .hs-bens-desk .dv-list {
   display: flex;
@@ -1841,9 +1837,6 @@
 }
 
 @media (max-width: 640px) {
-  .hs-bens-desk .dk-figures.dk-four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .hs-bens-desk .dk-timeline li {
     grid-template-columns: 1fr;
     gap: 2px;

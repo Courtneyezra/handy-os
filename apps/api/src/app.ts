@@ -117,6 +117,7 @@ import {
 } from '@handy-os/quoting';
 import { Hono } from 'hono';
 import { JobMoveError, moveDeskJob } from './actions/job-move';
+import { mountDeskWriting } from './desk-writing';
 import {
   DeskActionError,
   raiseJobComplaint,
@@ -193,7 +194,6 @@ import {
 } from './job-money';
 import { deskBrief } from './views/brief';
 import { deskCustomer, deskJobCustomer } from './views/customer';
-import { handymanStats } from './views/handyman-stats';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
 import {
@@ -214,6 +214,15 @@ import {
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
+import {
+  deskTeamFeedback,
+  deskTeamJobs,
+  deskTeamList,
+  deskTeamNow,
+  deskTeamPay,
+  deskTeamPickups,
+  deskTeamRecord,
+} from './views/team';
 import { deskHome } from './views/home';
 import { nudgeHandyman } from './actions/nudge';
 import {
@@ -1060,8 +1069,23 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskJobCustomer', ({ scope, params }) =>
     isUuid(params.jobId) ? deskJobCustomer(scope, params.jobId) : Promise.resolve(null),
   );
-  serve('deskHandymanStats', ({ scope, params, now }) =>
-    isUuid(params.partyId) ? handymanStats(scope, params.partyId, now) : Promise.resolve(null),
+  serve('deskTeamList', ({ scope, now }) => deskTeamList(scope, now));
+  serve('deskTeamRecord', ({ scope, params, now }) => deskTeamRecord(scope, params.partyId ?? '', now));
+  serve('deskTeamNow', ({ scope, params, now }) =>
+    deskTeamNow(scope, params.partyId ?? '', now, exceptionSources),
+  );
+  const after = (requestUrl: string) => new URL(requestUrl).searchParams.get('after');
+  serve('deskTeamJobs', ({ scope, params, requestUrl }) =>
+    deskTeamJobs(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamPickups', ({ scope, params, requestUrl }) =>
+    deskTeamPickups(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamFeedback', ({ scope, params, requestUrl }) =>
+    deskTeamFeedback(scope, params.partyId ?? '', after(requestUrl)),
+  );
+  serve('deskTeamPay', ({ scope, params, now, requestUrl }) =>
+    deskTeamPay(scope, params.partyId ?? '', now, after(requestUrl)),
   );
   serve('deskHandymen', ({ scope, now, requestUrl }) => deskHandymen(scope, now, { photos, requestUrl }));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>
@@ -1468,6 +1492,12 @@ export function createApp(options: AppOptions): Hono<Env> {
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,
   };
+  mountDeskWriting(app, {
+    db: auth.db,
+    providers,
+    quoteLinkUrl: commands.quoteLinkUrl ?? null,
+    now: () => auth.now?.() ?? new Date(),
+  });
   // Ben moves a booked job: to another handyman on the same day, or to another day the customer picks.
   const move = API_ROUTES.deskMoveJob;
   app.post(move.path, async (c) => {
