@@ -327,7 +327,7 @@
   /* Room for the focus ring of the rows at the edges. */
   padding: 3px;
 }
-.hs-bens-desk .hb-tabs {
+.hs-bens-desk .hb-activity-tabs {
   display: flex;
   flex: none;
   gap: 2px;
@@ -336,7 +336,7 @@
   border-radius: 999px;
   background: var(--desk-bg-3);
 }
-.hs-bens-desk .hb-tabs button {
+.hs-bens-desk .hb-activity-tabs button {
   flex: 1 0 auto;
   min-height: 26px;
   padding: 3px 6px;
@@ -348,10 +348,10 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.hs-bens-desk .hb-tabs button:hover {
+.hs-bens-desk .hb-activity-tabs button:hover {
   color: var(--desk-fg-1);
 }
-.hs-bens-desk .hb-tabs button[aria-pressed='true'] {
+.hs-bens-desk .hb-activity-tabs button[aria-pressed='true'] {
   background: var(--desk-accent-dim);
   color: var(--desk-fg-1);
 }
@@ -1814,7 +1814,7 @@
     height: 44px;
   }
   .hs-bens-desk :is(.hb-out, .hb-row, .hb-man, .hb-fold, .hb-new, .hb-btn, .hs-btn),
-  .hs-bens-desk :is(.hb-tabs button, .hb-all, .hb-live a),
+  .hs-bens-desk :is(.hb-activity-tabs button, .hb-all, .hb-live a),
   /* Named in full: the sort box's own height would outrank the plain select below. */
   .hs-bens-desk .hb-sort select,
   .hs-bens-desk .hb-nudge > .hs-btn,
