@@ -77,8 +77,8 @@ export const inWindow = (window: Pick<CustomerWindow, 'from' | 'through'>, day: 
   day >= window.from && day <= window.through;
 
 /**
- * The next window out, when the customer widens theirs on the quote page: urgent to this week, this
- * week to two weeks, two weeks (or a date) to any time. Null once it is any time already.
+ * The next window out: urgent to this week, this week to two weeks, two weeks (or a date) to any
+ * time. Null once it is any time already.
  */
 export function widerUrgency(urgency: WindowUrgency): WindowUrgency | null {
   switch (urgency) {

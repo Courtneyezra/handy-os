@@ -1331,7 +1331,7 @@ async function pageBody(
           await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id),
         )
       : await picksDiary(scope, standing.jobId, minutes, now);
-  // The dates stay inside the customer's window; the page says which, and offers the next one out.
+  // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(diary, windowed);
   const quote = await quoteOnPage(
