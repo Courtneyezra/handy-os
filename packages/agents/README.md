@@ -633,10 +633,11 @@ below names the test or journey that proves it.
   going to their landlord, or that the landlord has it (`tenantRepairWords`); with no day recorded,
   "we're sending the price" is replaced too. The turn that readies the repair asks for the missing
   days whatever the reply says, and for a photo when none was sent or asked for; when the price
-  draft only starts on a retry, the retry asks, and a repair nobody can be offered yet asks too. The
-  photo line, then the reply's trailing sentences, give way when the channel cannot carry them. The
-  case carries the date of their latest message, so a day they name ("Tuesday next week") can be
-  recorded. Proved by
+  draft only starts on a retry, the retry asks, and a repair nobody can be offered yet asks too. Once
+  that repair's days are in, its price waits for Ben to place the job, so no reply says it is going:
+  the tenant is told we will come back to them. The photo line, then the reply's trailing
+  sentences, give way when the channel cannot carry them. The case carries the date of their latest
+  message, so a day they name ("Tuesday next week") can be recorded. Proved by
   [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
 
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)

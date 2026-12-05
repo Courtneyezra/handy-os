@@ -527,6 +527,8 @@ const RE_PRICE_SENDING =
 interface TenantStands {
   priceSent: boolean;
   daysKnown: boolean;
+  /** The price is held while Ben has the job to place, so it is not on its way to anybody. */
+  nobodyFree: boolean;
   readied: boolean;
   photoWanted: boolean;
 }
@@ -543,15 +545,19 @@ interface TenantStands {
  * given up first, then the reply's own trailing sentences.
  */
 function tenantRepairWords(text: string, stands: TenantStands, fits: (said: string) => boolean): string {
+  const daysDue = !stands.priceSent && !stands.daysKnown;
+  const held = !stands.priceSent && stands.daysKnown && stands.nobodyFree;
   const line = stands.priceSent
     ? TENANT_PRICE_SENT_LINE
-    : stands.daysKnown
-      ? TENANT_PRICE_SENDING_LINE
-      : TENANT_DAYS_ASK_LINE;
-  const daysDue = !stands.priceSent && !stands.daysKnown;
-  const untrue = daysDue
-    ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
-    : RE_QUOTE_PROMISE;
+    : daysDue
+      ? TENANT_DAYS_ASK_LINE
+      : held
+        ? QUOTE_WAIT_NO_HANDYMAN_LINE
+        : TENANT_PRICE_SENDING_LINE;
+  const untrue =
+    daysDue || held
+      ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
+      : RE_QUOTE_PROMISE;
   if (!untrue.test(text) && !(daysDue && stands.readied)) return text;
   const said = withQuoteWait(text, line, untrue);
   if (daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)) {
@@ -1620,6 +1626,8 @@ async function leadTurn(
     hasTenantDays(leadCase.brief.notes) ||
     !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
   const daysOwed = !!tenant && drafted && !tenant.priceSentToLandlord && !daysKnown;
+  // Read on later turns too: the price stays held for as long as Ben's card is open.
+  const nobodyFree = uncovered || (!!tenant && (await lead.ports(file, leadCase).coverage?.()) === false);
   // A draft run again has no reply of its own: the host's wait line goes when the quote could not,
   // so its clocks still start, and a tenant who still owes their days is asked for them.
   if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
@@ -1680,6 +1688,7 @@ async function leadTurn(
         {
           priceSent: forTenant.priceSentToLandlord,
           daysKnown,
+          nobodyFree,
           readied,
           photoWanted: !leadCase.thread.some((m) =>
             m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),

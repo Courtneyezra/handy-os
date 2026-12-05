@@ -589,6 +589,33 @@ describe('what a tenant is told once their repair is ready to price', () => {
     expect(told).not.toContain(QUOTE_WAIT_NO_HANDYMAN_LINE);
   }, 120_000);
 
+  // Plan, change 2: a tenant hears that the price went to their landlord only when it can.
+  it('never says the price is going while nobody can be offered the repair', async () => {
+    goTo(Date.parse('2027-04-19T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const onTheDraft = await heard(
+      repair.tenantPhone,
+      'It still locks. I am in on Thursday morning.',
+      scoping("Thanks for that. We'll get your price over shortly.", '2027-04-22 am', [], true),
+    );
+    const later = await heard(
+      repair.tenantPhone,
+      'Any news?',
+      scoping("We're sending the price to your landlord."),
+    );
+
+    expect(onTheDraft).toContain('Thanks for that.');
+    for (const told of [onTheDraft, later]) {
+      expect(told).toContain(QUOTE_WAIT_NO_HANDYMAN_LINE);
+      expect(told).not.toMatch(/price/i);
+    }
+  }, 120_000);
+
   it('says the price is going to the landlord once the days are in', async () => {
     goTo(Date.parse('2027-03-08T10:00:00Z'));
     const repair = await aReportedRepair();
