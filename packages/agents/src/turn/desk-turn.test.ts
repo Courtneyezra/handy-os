@@ -2088,12 +2088,10 @@ describe('the lead agent on the desk', () => {
     expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
-  it.each([
-    ['empty', 1],
-    ['available', 0],
-  ] as const)(
-    'tells Ben when read_quote finds no day on the picker, though no date was searched: %s (golden conversation 143)',
-    async (availability, cards) => {
+  // The captain unticked "No handyman fits the job, or no day to book" as a reason to hold for Ben.
+  it.each(['empty', 'available'] as const)(
+    'holds nothing for Ben when read_quote reads the picker, with or without a day: %s (golden conversation 143)',
+    async (availability) => {
       const { door } = leadDoor(
         [
           {
@@ -2141,7 +2139,7 @@ describe('the lead agent on the desk', () => {
         text: 'When could you come and do it?',
       });
       expect(result.delivered).toBe(true);
-      expect(file.held.filter((item) => /to ben, no_dates/.test(item.reason))).toHaveLength(cards);
+      expect(file.held.map((item) => item.reason)).toEqual([]);
     },
   );
 
@@ -3324,6 +3322,45 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(answers).toEqual(['Lovely, no problem at all.']);
     expect(file.turns.at(-1)!.id).toBe('quote-turn');
     expect(file.held).toEqual([]);
+  });
+
+  // The same intent: the queued send can win the race with the later turn, which then sends nothing
+  // of its own and must leave the desk's reply to go.
+  it('sends the desk’s reply where the quote had already gone by its queued send', async () => {
+    const outcomes: ('unread' | 'sent')[] = ['unread', 'sent'];
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Lovely, no problem at all.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: (file) => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async () =>
+            file.stage === 'ready' ? { outcome: outcomes.shift()!, sent: null } : null,
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    const { received } = await made.door.message({
+      from: DRAMA_PHONE,
+      text: 'Does that include the handles?',
+    });
+    expect(outcomes).toEqual([]);
+    expect(received).toEqual(['Lovely, no problem at all.']);
   });
 
   /** The turn that readies the job, its quote going by `channel`, the lead reporting the ask answered. */

@@ -1481,29 +1481,6 @@ async function leadTurn(
   let held = first.held;
   let undrafted = first.undrafted;
   let unstarted = first.unstarted;
-  // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
-  // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
-  // day is chosen when it is accepted, so nothing is his.
-  // read_quote says when the picker on the quote's link has no day (golden 143 read only the quote).
-  const pickerEmpty = result.toolCalls.some(
-    (call) =>
-      call.name === 'read_quote' &&
-      !call.refused &&
-      (call.result as { picker?: unknown } | null)?.picker === 'no_days',
-  );
-  const noDays = leadCase.state === 'quoted' && pickerEmpty;
-  if (
-    noDays &&
-    !result.effects.some(
-      (e) =>
-        (e.kind === 'escalate' && e.target === 'ben') ||
-        (e.kind === 'flag_human' && e.reason !== 'new_job' && e.reason !== 'fact_not_approved'),
-    ) &&
-    !file.held.some((item) => item.reason.includes('to ben, no_dates:'))
-  ) {
-    hooks.hold('lead_escalation', 'to ben, no_dates: the diary has no day to offer this job');
-    held = true;
-  }
   // Stress or anger in the customer's own words is Ben's to see (ruling 238), on an item beside the
   // reply, whether or not the agent escalated it (the live golden 153: "I'm panicking" was scoped
   // and never reached him). Once a conversation: an item already open for it stands.
@@ -1623,7 +1600,7 @@ async function leadTurn(
       hooks.log(`lead agent: the quote was not sent as the reply (${messageOf(error)})`);
       return null;
     });
-    if (delivery?.outcome === 'sent') {
+    if (delivery?.outcome === 'sent' && (delivery.sent || readied || hooks.repriced === 'updated')) {
       const unanswered =
         trigger === 'inbound' && !staged && delivery.sent
           ? unansweredNote('The quote went in its approved words, so', hooks.questions)
