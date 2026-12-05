@@ -66,6 +66,8 @@ export const NOTE_HOLD_REASONS = [
   'lead_flag',
   'late_start',
   'commercial_acceptance_pullback',
+  'withheld_call',
+  'call_not_fit',
 ] as const;
 
 /**
@@ -82,6 +84,9 @@ export const isNoteItem = (item: {
   (NOTE_HOLD_REASONS as readonly string[]).includes(item.reason ?? '') &&
   !item.recovery &&
   !item.turnId;
+
+/** Who closes the open call cards today's rules would not raise. Activity lists what it closed. */
+export const CALL_CARDS_ACTOR = systemActor('call_card_rules');
 
 /** How the refusal on a `message_unsent` card begins when the message was a notice to the handyman. */
 export const HANDYMAN_NOTICE_REFUSAL = 'handyman_notice_';

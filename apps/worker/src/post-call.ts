@@ -1,8 +1,9 @@
 /**
  * Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved
- * acknowledgement. An answered inbound call that is not clear still gets the generic request that
- * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
- * sale, or a person has it; only a clear call is handed to scoping. The facts an unclear call
+ * acknowledgement. An answered call that is not clear still gets the generic request that claims no
+ * agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a sale, or
+ * a person has it, and a call Ben placed only while its case is still being scoped; only a clear call
+ * is handed to scoping. The facts an unclear call
  * evidences go on the brief unconfirmed, so the chat does not ask them again (answer 186).
  *
  * An answered inbound call that has no transcript (recording off, or none in `TRANSCRIPT_WAIT_MS`)
@@ -16,12 +17,13 @@
  *
  * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
  *
- * Ben's fit card (the founder's instruction of 23 Nov 2026: a card only when the system has no next
- * step of its own). A call that is not a fit is his to decline (`call_not_fit`). An unclear call
- * whose generic request reached the customer, or that a person has already followed up, has no card:
- * the desk carries on in the chat. An unclear call keeps its card (`call_fit_uncertain`) when nothing
- * could be read from it, when the generic request does not suit it, or when the request was not sent
- * (a person holds the conversation, or the customer has opted out), so nobody is dropped in silence.
+ * No card for a call the desk can follow up (the captain, 5 Dec 2026). An unclear call, one whose
+ * words could not be read included, gets the generic request and the desk carries on in the chat.
+ * Ben has `call_fit_uncertain` only when the request could not reach them: it was refused or they
+ * opted out, nobody at the desk has written since and nor have they. A call the request does not
+ * suit raises nothing here, and an escalation has the router's card. A call that is not a fit is a
+ * line in Activity (`call_not_fit`, a note). A voicemail's follow-up is the missed-call text, and
+ * its card is the missed call's (@handy-os/comms `checkMissedCall`).
  */
 import { randomUUID } from 'node:crypto';
 import { readCompletedCall, type ModelClient } from '@handy-os/agents';
@@ -45,7 +47,14 @@ import {
   systemActor,
   type BenCallFacts,
 } from '@handy-os/contracts';
-import { enqueueJob, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import {
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   factFor,
   answered,
@@ -66,7 +75,7 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
-import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
@@ -91,6 +100,24 @@ const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
   'handyman_ops',
   'recruitment',
 ]);
+
+/** Whether the customer has written on the conversation since `at`. */
+async function wroteSince(scope: BusinessScope, conversationId: string, at: Date): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, conversationId),
+        eq(schema.turns.direction, 'inbound'),
+        ne(schema.turns.channel, 'call'),
+        gt(schema.turns.occurredAt, at),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
 
 /** The first name a message greets, or nothing when the record has none. */
 export function greetingName(name: string): string {
@@ -391,13 +418,15 @@ export async function handleCallTurn(
       );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
-    // Ruling 158: an answered inbound call that is not clear still gets the generic request, unless
-    // it is not a fit or the router read it as something the request does not suit.
+    const unscoped = held.file.stage === 'first_contact' || held.file.stage === 'scoping';
+    // Ruling 158: a call that is not clear still gets the generic request, unless it is not a fit or
+    // the router read it as something the request does not suit. A call Ben placed, or one nothing
+    // could be read from, may be about work already priced, so only a case still being scoped is asked.
     const generic =
       !clear &&
       !prepared.voicemail &&
-      (prepared.wordless || (!!facts && facts.fit !== 'not_fit')) &&
-      bridge.direction === 'inbound' &&
+      facts?.fit !== 'not_fit' &&
+      ((bridge.direction === 'inbound' && (prepared.wordless || !!facts)) || unscoped) &&
       !prepared.routed?.escalations.length &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     // For an unclear answered call, what the call evidences goes
@@ -469,16 +498,17 @@ export async function handleCallTurn(
     if (!generic && (!facts || (!clear && !prepared.voicemail))) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
-        await raiseException(scope, {
-          kind: 'held',
-          reason: facts?.fit === 'not_fit' ? 'call_not_fit' : 'call_fit_uncertain',
-          context: {},
-          key: `call_fit:${bridge.id}`,
-          jobId: held.jobId,
-          conversationId: held.conversationId,
-          by: ACTOR,
-          at: deps.now(),
-        });
+        if (facts?.fit === 'not_fit' && !prepared.voicemail)
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_not_fit',
+            context: {},
+            key: `call_fit:${bridge.id}`,
+            jobId: held.jobId,
+            conversationId: held.conversationId,
+            by: ACTOR,
+            at: deps.now(),
+          });
         held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
         held = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       });
@@ -641,11 +671,16 @@ export async function handleCallTurn(
       }
       if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
       // Not clear: the generic request went and the desk carries on in the chat, with no card for
-      // Ben; he has one only when the request did not reach them and nobody has followed up.
+      // Ben; he has one only when the request could not reach them and nothing else has been said.
       // Stopped: nothing is sent, and Ben has spoken to them. Neither is handed to scoping.
       const handOver = !generic && !stopped;
       if (generic) {
-        if (sent?.outcome === 'sent' || humanFollowedUp)
+        const carriedOn =
+          sent?.outcome === 'sent' ||
+          humanFollowedUp ||
+          contact?.control === 'human' ||
+          (await wroteSince(scope, held.conversationId, bridge.endedAt ?? bridge.occurredAt));
+        if (carriedOn)
           await resolveException(scope, {
             key: `call_fit:${bridge.id}`,
             resolution: 'cleared',

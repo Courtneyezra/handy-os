@@ -98,8 +98,7 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
   // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as "we" (the
   // rule above, answer 269: no line names him in the third person), so the default says it as
-  // "we're on a job", which tells the customer the same thing. The next three free call slots are numbered under
-  // either by the send path, never written into the stem. No timing word, by his ruling: never
+  // "we're on a job", which tells the customer the same thing. No timing word, by his ruling: never
   // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
   bridge_ben_missed: "Sorry, we're on a job at the moment and couldn't pick up. When suits for a call back?",

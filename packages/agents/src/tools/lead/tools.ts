@@ -37,7 +37,6 @@ import {
   contentWords,
   internalMechanicsMatch,
   isSafetyLine,
-  nextCallMorning,
   render,
   sentencesOf,
   unacceptedHandymanNamed,
@@ -247,35 +246,20 @@ export function questionsIn(text: string): string[] {
 
 /** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
 const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall we give you a ring now?'] as const;
+/** The offers the desk sent before (a named morning, third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const RE_MORNING_INVITATION =
   /^shall (?:we|i) give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
-/** The offers the desk sent before (third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const EARLIER_INVITATIONS = [
   'shall i give you a ring now?',
   'would you like ben to call now?',
   'would you like ben to call next working morning?',
 ];
 
-/**
- * The next working morning's call offer, naming the day truly from the UK office clock: this
- * morning before opening on a working day, tomorrow, or the weekday after a weekend.
- */
-export function morningCallInvitation(now: Date): string {
-  const { ahead, weekday } = nextCallMorning(now);
-  if (ahead === 0) return 'Shall we give you a ring this morning?';
-  const day = WEEKDAYS[weekday]!;
-  return ahead === 1
-    ? 'Shall we give you a ring tomorrow morning?'
-    : `Shall we give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
-}
-
-export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
+/** Whether the words are a call offer. `now` takes only the wording `offer_call` authorizes today. */
+export function isCallInvitation(text: string, when?: 'now'): boolean {
   const said = text.trim().toLowerCase();
-  const now = CALL_NOW_INVITATIONS.some((phrase) => phrase.toLowerCase() === said);
-  const morning = RE_MORNING_INVITATION.test(said);
-  if (when === 'now') return now;
-  if (when === 'next_working_morning') return morning;
-  return now || morning || EARLIER_INVITATIONS.includes(said);
+  if (CALL_NOW_INVITATIONS.some((phrase) => phrase.toLowerCase() === said)) return true;
+  return !when && (RE_MORNING_INVITATION.test(said) || EARLIER_INVITATIONS.includes(said));
 }
 
 /** The most sentences one WhatsApp bubble carries (ruling 93: about 160 characters, one or two sentences). */
@@ -437,6 +421,7 @@ export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): bool
 export function callDue(c: LeadCase): boolean {
   return (
     !!c.callFirst &&
+    c.workingHours &&
     callWantedFirst(c) &&
     c.state === 'chat_scoping' &&
     !c.callOffered &&
@@ -465,14 +450,19 @@ export function photoDue(c: LeadCase): boolean {
     !c.thread.some((m) => m.media.length > 0) &&
     !c.thread.some((m) => m.from === 'customer' && RE_MEDIA_DECLINED.test(m.text)) &&
     mediaAsksIn(c.thread) === 0 &&
-    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
+    (!callWantedFirst(c) ||
+      !c.callFirst ||
+      c.callOffered ||
+      c.prefersText ||
+      c.spokeToPerson ||
+      !c.workingHours)
   );
 }
 
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
   if (!c.callFirst || c.state !== 'chat_scoping' || !callWantedFirst(c)) return false;
-  if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
+  if (c.callOffered || c.prefersText || c.spokeToPerson || !c.workingHours) return false;
   return (await ladderLevel(ctx, 'offer_call')) !== 'never';
 }
 
@@ -1322,11 +1312,11 @@ const updateBrief: LeadToolDef<{
   },
 };
 
-const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
+const offerCall: LeadToolDef<{ when: 'now' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
-  input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
+    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Only a call now, inside working hours: no call time is offered or booked. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+  input: z.strictObject({ when: z.literal('now') }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
@@ -1344,14 +1334,14 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
       return atNever('offer_call', 'no call is offered by the agent; flag_human if the customer wants one');
     if (ctx.effects.some((e) => e.kind === 'offer_call') || (c.callOffered && !(asked && c.callDeclined)))
       return refuse('a call has already been offered in this conversation: do not offer it again');
-    if (args.when === 'now' && !c.workingHours)
-      return refuse('outside working hours the call is offered for the next working morning');
+    if (!c.workingHours)
+      return refuse('outside working hours no call is offered and no time is booked: carry on in the chat');
     if (ctx.state.reply && !sentencesOf(ctx.state.reply.text).some((s) => isCallInvitation(s, args.when)))
       return refuse('the staged reply must contain the authorized call invitation');
     ctx.effects.push({ kind: 'offer_call', when: args.when });
     return ok({
       offered: args.when,
-      wording: args.when === 'now' ? CALL_NOW_INVITATIONS[0] : morningCallInvitation(ctx.now),
+      wording: CALL_NOW_INVITATIONS[0],
       note: 'make the offer in your one reply; use the exact wording when supplied',
     });
   },
@@ -1824,11 +1814,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('a call invitation needs offer_call with the matching time on this turn');
     if (offer?.kind === 'offer_call' && !questions.some((q) => isCallInvitation(q, offer.when)))
       return refuse('a call offer needs its authorized invitation in the reply');
-    const morning = morningCallInvitation(ctx.now);
-    const wrongDay = questions.find(
-      (q) => isCallInvitation(q, 'next_working_morning') && q.trim().toLowerCase() !== morning.toLowerCase(),
-    );
-    if (wrongDay) return refuse(`"${wrongDay}" names the wrong day: say "${morning}" exactly`);
     // One question a reply, the call offer aside: a second question of its own waits for their answer
     // (the live sweep, 26 Oct 2026: "Which edges need doing...? Roughly how long a run is it?").
     // "Is it X, and is it Y?" stays one sentence, two parts.

@@ -163,6 +163,11 @@ export const QUEUE_REGISTRY = {
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   /**
+   * Two working hours after a call to the business went unanswered and a text could go to the caller:
+   * Ben's "Call back now." card only if they have neither written nor been connected since.
+   */
+  'call.missed_check': { payload: z.strictObject({ bridgeId: id }) },
+  /**
    * A call the office should know about now, told by a push alert to Ben and the founder in place of
    * a whisper (the founder, 23 Nov 2026): the office leg has started ringing, a handyman missed his
    * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the

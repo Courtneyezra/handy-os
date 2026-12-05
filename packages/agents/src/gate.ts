@@ -19,7 +19,7 @@
  * The tests hand the desk a gate that records what it was asked to send (@handy-os/agents/testing).
  */
 import { agentActor, type Actor } from '@handy-os/contracts';
-import type { CallSlot, FixedLine, ReplyChannel } from '@handy-os/desk';
+import type { FixedLine, ReplyChannel } from '@handy-os/desk';
 
 /** The sender-registry row the desk's own words leave under. */
 export const DESK_SENDER = 'agent.desk' as const;
@@ -30,8 +30,8 @@ export const DESK_APPROVER: Actor = agentActor('desk');
 /** WhatsApp copy is written as short bursts; the gate carries each burst between lone `---` lines and joins them for SMS. */
 export const BUBBLE_BREAK = '\n---\n';
 
-/** One of the business's fixed lines the words carry; a call offer carries the times it put to them. */
-export type GateLine = FixedLine & { offer?: { nowOffered: boolean; slots: CallSlot[] } };
+/** One of the business's fixed lines the words carry; a call offer says whether it offered a call now. */
+export type GateLine = FixedLine & { offer?: { nowOffered: boolean } };
 
 export interface GateMessage {
   sender: typeof DESK_SENDER;

@@ -50,11 +50,11 @@ import {
   openEnquiryJob,
   resolveException,
   ringUsLineText,
-  bookedLineText,
-  callNowBookedLineText,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { bookCallback, nextCallbackSlots, dueCallback } from '@handy-os/scheduling';
+import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
 import { benMissed, callFirst, ringCallback } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
@@ -237,6 +237,14 @@ describe('production call-first', () => {
         composer: () => composerWrites('Thanks for getting in touch.'),
       });
       const arrived = await write(phone, 'My kitchen tap is leaking, NG9 2AB.');
+      console.log(
+        'DBG',
+        at.toISOString(),
+        await callFirst(t.db, seeded.first, bridge, now).times.nowCanRing(at),
+        await t.admin(
+          "select run_id,status from bridge_calls where status in ('ringing_assignee','connecting','connected','ringing_business')",
+        ),
+      );
       await work(client);
       expect(
         providers.messaging.sent
@@ -296,19 +304,15 @@ describe('production call-first', () => {
     ).toEqual([]);
   });
 
-  it('persists request action evidence for booked callbacks and emergency voice initiation', async () => {
+  it('persists request action evidence for a call taken now and for emergency voice initiation', async () => {
     const phone = `+447700900${n++}`;
     const client = new FakeModelClient({
-      // The customer's pick of a day and time is read as the time they state for the call.
-      router: (call) => {
-        const said = callReplySource(call);
-        if (said !== null) return { answer: 'at_time', time: said };
-        return routerReading({
+      router: () =>
+        routerReading({
           intent: 'quote_request',
           exception: 'callback',
           asks: [{ intent: 'asking_for_call', words: 'Can you call me about a new repair job?' }],
-        });
-      },
+        }),
     });
     const lead = await write(phone, 'Can you call me about a new repair job?');
     await work(client);
@@ -316,21 +320,18 @@ describe('production call-first', () => {
     expect(offered.file.requests!.find((request) => request.turnId === lead.turnId)?.outcome).not.toBe(
       'action',
     );
-    const slot = offered.file.callOffer!.slots[0]!;
-    await write(phone, `${slot.label.split(' ')[0]} at ${slot.label.split(', ')[1]}`);
+    await write(phone, 'Yes please ring me now');
     await work(client);
     const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
-    const booked = (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).find(
-      (row) => row.reason === 'callback_booked' && row.conversationId === lead.conversationId,
-    )!;
-    expect(booked).toBeDefined();
+    const rungId = stored.file.callOffer!.bridgeId!;
+    expect(rungId).toBeTruthy();
     expect(
       stored.file.requests!.find(
         (request) => request.turnId === lead.turnId && request.intent === 'asking_for_call',
       ),
     ).toMatchObject({
       outcome: 'action',
-      evidenceId: booked.id,
+      evidenceId: rungId,
     });
     expect(
       stored.file.requests!.find(
@@ -340,14 +341,14 @@ describe('production call-first', () => {
       outcome: 'unresolved',
       evidenceId: null,
     });
-    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-      "we'll ring you",
+    // His leg ends, so the line is free for the emergency below.
+    await onAssigneeStatus(
+      t.db,
+      seeded.first,
+      rungId,
+      { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+      bridge,
     );
-    expect(
-      await withBusiness(t.db, seeded.first, (scope) =>
-        bookCallback(scope, lead.conversationId, slot, now(), stored.jobId),
-      ),
-    ).toMatchObject({ ok: true, exceptionId: booked.id, slot });
     const emergencyPhone = `+447700900${n++}`;
     const emergency = await write(emergencyPhone, 'Emergency: water is pouring out everywhere.');
     const emergencyModels = new FakeModelClient({
@@ -409,29 +410,35 @@ describe('production call-first', () => {
     ['Can you ring me, but not now?', true],
     ['Call me in ten minutes', true],
     ['Can you ring me tomorrow afternoon?', false],
-  ] as const)('asks when suits for a deferred emergency call: %s (model fails: %s)', async (text, fails) => {
-    const phone = `+447700900${n++}`;
-    const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
-    await work(new FakeModelClient({ router: () => routerReading() }));
-    const before = voice.placed.length;
-    await write(phone, text);
-    await work(
-      new FakeModelClient({
-        router: (call) =>
-          callReplySource(call) !== null
-            ? fails
-              ? { error: 'provider down' }
-              : { answer: 'not_an_answer', time: '' }
-            : routerReading(),
-      }),
-    );
-    expect(voice.placed.slice(before)).toEqual([]);
-    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-      'When would suit you for a quick call?',
-    );
-    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(fails);
-  });
+  ] as const)(
+    'answers a deferred emergency call in the chat, booking nothing: %s (model fails: %s)',
+    async (text, fails) => {
+      const phone = `+447700900${n++}`;
+      const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
+      await work(new FakeModelClient({ router: () => routerReading() }));
+      const before = voice.placed.length;
+      await write(phone, text);
+      await work(
+        new FakeModelClient({
+          router: (call) =>
+            callReplySource(call) !== null
+              ? fails
+                ? { error: 'provider down' }
+                : { answer: 'not_an_answer', time: '' }
+              : routerReading(),
+        }),
+      );
+      expect(voice.placed.slice(before)).toEqual([]);
+      expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+        CALL_IN_CHAT_LINE,
+      );
+      const stored = await withBusiness(t.db, seeded.first, (scope) =>
+        openCaseFileOf(scope, arrived.partyId),
+      );
+      // No time is booked and no card asks Ben to arrange one (the approved call-card rules, 5 Dec 2026).
+      expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(false);
+    },
+  );
 
   it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 279)', async () => {
     const previous = at;
@@ -478,7 +485,7 @@ describe('production call-first', () => {
     }
   });
 
-  it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the next free callback is booked and named once, then an ordinal reply is offered the nearest free times', async () => {
+  it('offers after the job description and rings Ben before connecting the customer; a miss is not retried: the customer is told once, nothing is booked, and a named time is answered in the chat', async () => {
     const phone = `+447700900${n++}`;
     const client = models();
     const arrived = await write(phone, 'My kitchen tap is leaking.');
@@ -522,51 +529,34 @@ describe('production call-first', () => {
     // No five-minute retry: the fallback runs at once.
     expect(new Date(queued[0]!.run_at).getTime()).toBe(at.getTime());
     const open = () => withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
-    const [slot] = await withBusiness(t.db, seeded.first, (scope) =>
-      nextCallbackSlots(scope, new Date(at.getTime() + 15 * 60_000)),
-    );
     const placed = voice.placed.length;
     await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
     await benMissed(t.db, seeded.first, bridgeId!, bridge, now);
     expect(voice.placed.length).toBe(placed);
-    const booked = (await open()).filter(
-      (row) => row.reason === 'callback_booked' && row.conversationId === arrived.conversationId,
-    );
-    expect(booked).toHaveLength(1);
-    expect((booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt).toBe(slot!.startsAt);
     expect(
       sentTo()
         .slice(before)
         .map((message) => [message.channel, message.body]),
-    ).toEqual([['whatsapp', callNowBookedLineText(slot!)]]);
-    expect(sentTo().slice(before)[0]!.body).toMatch(
-      /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at Tuesday 6 October, \d{1,2}:\d\d(am|pm)\. Reply here if another time suits better\.$/,
-    );
-    // The booked callback is Ben's; no "call back now" card beside it.
+    ).toEqual([['whatsapp', CALL_UNCONNECTED_LINE]]);
+    // Told in our own words, so nothing is booked and Ben has no card.
     expect(
       (await open()).filter(
-        (row) => row.reason === 'call_back_now' && row.conversationId === arrived.conversationId,
+        (row) =>
+          row.conversationId === arrived.conversationId &&
+          (row.reason === 'callback_booked' || row.reason === 'call_back_now'),
       ),
     ).toEqual([]);
     const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(after?.file.callOffer).toMatchObject({
-      state: 'offered',
-      nowOffered: false,
-      slotStartsAt: slot!.startsAt,
-    });
+    expect(after?.file.callOffer).toMatchObject({ state: 'offered', nowOffered: false, slotStartsAt: null });
     expect(
       after?.file.callOffer?.history.filter((h) => h.event === 'call_now_failed').map((h) => h.detail),
-    ).toEqual([`bridge ${bridgeId}: Ben's phone rang out; callback booked for ${slot!.label}`]);
+    ).toEqual([`bridge ${bridgeId}: Ben's phone rang out`]);
     expect(await withBusiness(t.db, seeded.second, (scope) => listOpenExceptions(scope))).toEqual([]);
 
     await write(phone, 'The first one please');
     await work(client);
-    // No menu was shown, so "the first one" picks nothing: the nearest free times are put to them,
-    // and nothing more is held for a person (the founder's instruction of 23 Nov 2026).
-    expect(sentTo().at(-1)?.body).toMatch(/^We could ring you on .+ about .+ or .+\. Which suits\?$/);
+    expect(sentTo().at(-1)?.body).toBe(CALL_IN_CHAT_LINE);
     const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(handed?.file.callOffer).toMatchObject({ state: 'offered', takenAs: null, slotMenuShown: true });
-    expect(handed?.file.callOffer?.slots).toHaveLength(2);
     expect(handed?.file.held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
@@ -620,7 +610,6 @@ describe('production call-first', () => {
     );
     const reopened = (await read()).callOffer!;
     expect(reopened).toMatchObject({ state: 'offered', takenAs: null, nowOffered: false });
-    expect(reopened.slots).toHaveLength(3);
     expect(reopened.history.filter((h) => h.event === 'customer_missed')).toHaveLength(1);
     // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
     expect(
@@ -634,7 +623,7 @@ describe('production call-first', () => {
     ).toEqual([
       [
         'whatsapp',
-        'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.',
+        'Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.',
         null,
       ],
     ]);
@@ -642,8 +631,8 @@ describe('production call-first', () => {
     await write(phone, 'Sorry, missed you, can you call me later?');
     await work(client);
     const sent = providers.messaging.sent.filter((message) => message.to === phone);
-    expect(sent.at(-1)?.body).toBe('When would suit you for a quick call?');
-    expect((await read()).callOffer!.state).toBe('offered');
+    expect(sent.at(-1)?.body).toBe(CALL_IN_CHAT_LINE);
+    expect((await read()).held.some((item) => item.exception === 'callback')).toBe(false);
   });
 
   it.each([false])(
@@ -969,7 +958,7 @@ describe('production call-first', () => {
         `call.ben_missed:${id}`,
       ]);
 
-    it("answered by the office handset's voicemail: the customer is not rung, one message naming the booked callback, no retry", async () => {
+    it("answered by the office handset's voicemail: the customer is not rung, one message that the chat carries on, no retry", async () => {
       const call = await callNowRinging();
       const placed = voice.placed.length;
       // A handset's leg is placed with detection, since there is no key to press: a machine is a miss.
@@ -995,27 +984,20 @@ describe('production call-first', () => {
       expect(voice.placed.length).toBe(placed);
       const sent = call.sentTo().slice(call.before);
       expect(sent).toHaveLength(1);
-      expect(sent[0]!.body).toMatch(
-        /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at /,
-      );
+      expect(sent[0]!.body).toBe(CALL_UNCONNECTED_LINE);
       const failed = (await call.read()).callOffer!.history.filter((h) => h.event === 'call_now_failed');
       expect(failed).toHaveLength(1);
       expect(failed[0]!.detail).toContain("a machine answered Ben's phone");
       expect(failed[0]!.turnId).toBe(sent[0] && (await call.read()).turns.at(-1)!.id);
 
-      // A plain yes takes the time named; it is not asked about again.
-      await write(call.phone, 'Yes please');
+      // Asking to be rung again rings Ben at once: a customer who asks for a call is always rung.
+      await write(call.phone, 'Can you ring me now?');
       await work(call.client);
-      expect((await call.read()).callOffer).toMatchObject({ state: 'taken', takenAs: 'slot' });
-      expect(
-        call
-          .sentTo()
-          .slice(call.before)
-          .map((m) => m.body),
-      ).not.toContain('When would suit you for a quick call?');
+      expect((await call.read()).callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+      expect(voice.placed.length).toBe(placed + 1);
     });
 
-    it('superseded by a newer message before the office answered: the customer is not rung, and is still told when we will ring', async () => {
+    it('superseded by a newer message before the office answered: the customer is not rung, and is still told the chat carries on', async () => {
       const call = await callNowRinging();
       await write(call.phone, 'Oh and it is the hot tap');
       const dial = await onAssigneeAnswered(
@@ -1031,13 +1013,13 @@ describe('production call-first', () => {
       await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
       const sent = call.sentTo().slice(call.before);
       expect(sent.map((m) => m.body)).toHaveLength(1);
-      expect(sent[0]!.body).toContain("We've booked you in for a call at");
+      expect(sent[0]!.body).toBe(CALL_UNCONNECTED_LINE);
       expect(
         (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
       ).toContain('the customer wrote again before Ben answered');
     });
 
-    it('books and sends nothing once Ben has taken the conversation, and records why', async () => {
+    it('sends nothing once Ben has taken the conversation, and records why', async () => {
       const call = await callNowRinging();
       await withBusiness(t.db, seeded.first, (scope) =>
         setConversationControl(scope, {
@@ -1063,10 +1045,10 @@ describe('production call-first', () => {
       ).toEqual([]);
       expect(
         (await call.read()).callOffer!.history.find((h) => h.event === 'call_now_failed')?.detail,
-      ).toContain('no free callback to book');
+      ).toContain(call.bridgeId);
     });
 
-    it('a better time replied with replaces the booked callback, so Ben is rung once', async () => {
+    it('a customer who asks to be rung again after it is rung once', async () => {
       const call = await callNowRinging();
       await onAssigneeStatus(
         t.db,
@@ -1076,31 +1058,13 @@ describe('production call-first', () => {
         bridge,
       );
       await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
-      const booked = () =>
-        withBusiness(t.db, seeded.first, async (scope) =>
-          (await listOpenExceptions(scope)).filter(
-            (row) => row.reason === 'callback_booked' && row.conversationId === call.arrived.conversationId,
-          ),
-        );
-      const [first] = await booked();
-      const [later] = (
-        await withBusiness(t.db, seeded.first, (scope) =>
-          nextCallbackSlots(scope, new Date(at.getTime() + 3 * 3_600_000)),
-        )
-      ).filter(
-        (slot) => slot.startsAt !== (first!.context as { callback: { startsAt: string } }).callback.startsAt,
-      );
-      await withBusiness(t.db, seeded.first, (scope) =>
-        bookCallback(scope, call.arrived.conversationId, later!, at, null, 'better-time'),
-      );
-      const open = await booked();
-      expect(open).toHaveLength(1);
-      expect((open[0]!.context as { callback: { startsAt: string } }).callback.startsAt).toBe(
-        later!.startsAt,
-      );
+      const placed = voice.placed.length;
+      await write(call.phone, 'Can you ring me now?');
+      await work(call.client);
+      expect(voice.placed.length).toBe(placed + 1);
     });
 
-    it("books the next free callback when Ben's leg cannot even be placed", async () => {
+    it("says the chat carries on when Ben's leg cannot even be placed", async () => {
       await benFree();
       const phone = `+447700900${n++}`;
       const client = models();
@@ -1112,9 +1076,7 @@ describe('production call-first', () => {
       await write(phone, 'Now please');
       await work(client);
       const last = providers.messaging.sent.filter((message) => message.to === phone).at(-1)!;
-      expect(last.body).toMatch(
-        /^Sorry, we couldn't get to the phone just then\. We've booked you in for a call at .+\. Reply here if another time suits better\.$/,
-      );
+      expect(last.body).toBe(CALL_UNCONNECTED_LINE);
     });
   });
 
@@ -1151,13 +1113,12 @@ describe('production call-first', () => {
     expect(queued[0]?.count).toBe(0);
   });
 
-  it('offers a call when Ben has no handset, and a booked callback goes on his desk', async () => {
+  it('offers no call when Ben has no handset, and a callback booked earlier goes on his desk', async () => {
     const phone = `+447700900${n++}`;
     await write(phone, 'Are you a real person?', seeded.second);
     await work(models(), seeded.second);
     const offer = providers.messaging.sent.filter((message) => message.to === phone).map((m) => m.body);
-    expect(offer).toEqual(['Want a quick call with Ben?']);
-    expect(offer[0]).not.toContain('now');
+    expect(offer).toEqual([]);
 
     const lead = await write(`+447700900${n++}`, 'Need a shelf put up.', seeded.second);
     const [slot] = await withBusiness(t.db, seeded.second, (scope) => nextCallbackSlots(scope, now()));
@@ -1217,8 +1178,11 @@ describe('production call-first', () => {
       const tap = await openCase('tap repair');
       const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
       if (!slot) throw new Error('No callback slot');
-      const deps = callFirst(t.db, seeded.first, bridge, now);
-      expect(await deps.acts!.bookSlot(tap.file, slot)).toMatchObject({
+      expect(
+        await withBusiness(t.db, seeded.first, (scope) =>
+          bookCallback(scope, arrived.conversationId, slot, now(), tap.jobId),
+        ),
+      ).toMatchObject({
         ok: true,
         exceptionId: expect.any(String),
       });
@@ -1720,88 +1684,46 @@ describe('communication transport sources round 1', () => {
   });
 });
 
-it('replays a committed emergency callback using the durable slot for its record and confirmation', async () => {
-  const lead = await write(`+447700900${n++}`, 'Please repair my tap');
-  await work(models());
-  const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+it('answers a later call asked in an emergency without booking, and not again on replay', async () => {
+  const phone = '+447700900299';
   const replayAt = new Date('2028-10-03T10:00:00Z');
   await withBusiness(t.db, seeded.first, (scope) =>
     writeSetting(scope, { key: 'call.first_enabled', value: true, by: actor }),
   );
   const production = callFirst(t.db, seeded.first, bridge, () => replayAt);
-  const proposed: string[] = [];
+  const asked = 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?';
   const door = new StubDoor({
     now: () => replayAt,
-    models: {
-      router: callRepliesRead({
-        'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?': {
-          answer: 'at_time',
-          time: 'tomorrow afternoon',
-        },
-      }),
-    },
+    models: { router: callRepliesRead({ [asked]: { answer: 'at_time', time: 'tomorrow afternoon' } }) },
     ringUs: async () => seeded.first.businessPhone,
     emergencyCard: async () => {},
     callOffer: {
       ...production,
       acts: {
         ringNow: async () => {
-          throw new Error('must book, never ring');
-        },
-        bookSlot: async (_file, slot, sourceTurnId) => {
-          proposed.push(slot.startsAt);
-          return production.acts!.bookSlot(stored.file, slot, sourceTurnId);
+          throw new Error('asked for later, so never rung now');
         },
       },
     },
   });
   const { file, turn } = openConversation({
-    personId: door.personOf('+447700900299'),
-    text: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+    personId: door.personOf(phone),
+    text: asked,
     at: replayAt.toISOString(),
   });
   const before = structuredClone(file);
-  const firstResult = await door.desk.handleTurn(file, turn);
-  expect(firstResult.delivered, JSON.stringify(firstResult)).toBe(true);
-  const original = file.callOffer!.slotStartsAt!;
-  const cards = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
-  const reservation = cards.find(
-    (card) => card.reason === 'callback_booked' && card.conversationId === lead.conversationId,
-  )!;
-  expect(reservation).toBeDefined();
-  const sentBefore = door.gate.asked.length;
+  const first = await door.desk.handleTurn(file, turn);
+  expect(first.delivered, JSON.stringify(first)).toBe(true);
+  const sentKeys = () =>
+    door.gate.asked
+      .filter((message) => message.body === CALL_IN_CHAT_LINE)
+      .map((message) => message.idempotencyKey);
+  expect(sentKeys()).toHaveLength(1);
   await door.desk.handleTurn(
     before,
     before.turns.find((item) => item.id === turn.id)!,
   );
-  expect(proposed).toHaveLength(2);
-  expect(proposed[1]).not.toBe(original);
-  expect(before.callOffer!.slotStartsAt).toBe(original);
-  const saved = await withBusiness(t.db, seeded.first, (scope) =>
-    dueCallback(scope, reservation.id, new Date(original)),
-  );
-  expect(saved!.callback.startsAt).toBe(original);
-  const retried = await withBusiness(t.db, seeded.first, (scope) =>
-    bookCallback(
-      scope,
-      lead.conversationId,
-      {
-        startsAt: proposed[1]!,
-        endsAt: new Date(Date.parse(proposed[1]!) + 30 * 60_000).toISOString(),
-        label: 'retry candidate',
-      },
-      replayAt,
-      stored.jobId,
-      turn.id,
-    ),
-  );
-  expect(retried.ok).toBe(true);
-  if (!retried.ok) throw new Error('the callback retry failed');
-  expect(retried.slot.startsAt).toBe(original);
-  expect(
-    door.gate.asked
-      .slice(sentBefore)
-      .map((message) => message.body)
-      .join(' '),
-  ).toContain(bookedLineText(retried.slot));
+  // The replay asks under the same key, so the gate sends it once.
+  expect(new Set(sentKeys()).size).toBe(1);
+  expect(file.held.some((item) => item.exception === 'callback')).toBe(false);
 });

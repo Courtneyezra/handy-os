@@ -64,7 +64,7 @@ interface TurnPlan {
   /** The fixture's desk line that answered this message, if it has one. */
   line: string | null;
   last: boolean;
-  offer: 'now' | 'next_working_morning' | null;
+  offer: 'now' | null;
 }
 
 const ACK = 'Thanks for that.';
@@ -212,7 +212,7 @@ export function turnPlans(fixture: ScopingFixture): TurnPlan[] {
       upTo: m.n,
       line: m.from === 'customer' ? (lines[customers++] ?? null) : null,
       last: false,
-      offer: offer ? ((setup?.working_hours ?? true) ? 'now' : 'next_working_morning') : null,
+      offer: offer && (setup?.working_hours ?? true) ? 'now' : null,
     });
   }
   if (plans.length) plans.at(-1)!.last = true;

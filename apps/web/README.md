@@ -152,8 +152,8 @@ tracker and the web form:
   owns the disposition requirements. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
-  time; Ben marks it Done after the call. A withheld-call card shows the call or voicemail words
-  when available; Ben marks it Done after dealing with it. A card for a call Ben took about a
+  time; Ben marks it Done after the call. A withheld-call line in Activity shows the call or
+  voicemail words when available. A card for a call Ben took about a
   handyman's job shows any available words and asks him to pass them on or reply to the customer,
   then mark it Done. The [worker guide](../worker/README.md#the-call-first-flow-wp2) owns call-card
   routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
@@ -486,8 +486,8 @@ behind a header above the card. The top bar switches between three views, **Card
   come from the job sheet and are given to staff only.
 - **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote** where a
   quote can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price,
-  take over the chat, the full card and job, her history). A card with no customer (a withheld number,
-  money on no job, the desk down) has no bar.
+  take over the chat, the full card and job, her history). A card with no customer (money on no job,
+  the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
   with no button gets **Got it**.

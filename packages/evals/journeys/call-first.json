@@ -1,6 +1,6 @@
 {
   "id": "call-first",
-  "title": "A new enquiry is offered a call with Ben once the job is described: now, one of three times, or photos instead",
+  "title": "A new enquiry is offered a call with Ben once the job is described: now, or the chat carries on",
   "kind": "capability",
   "tags": [
     "whatsapp",
@@ -12,7 +12,7 @@
       "callFirst": true
     }
   },
-  "note": "Answer 250 (28 Sep 2026) and its details: every new job enquiry is offered a call, AFTER the job is described and never in the first reply; 'now' only in call hours (Mon to Fri 8am to 6pm), else the next three free slots; a customer who prefers photos is scoped from photos and never offered the call again unless they ask. The end-to-end play opens on a door with call-first switched on; the by-stage seeds carry the offer's words but not its state, so stages 3 and 4 are only meaningful end to end.",
+  "note": "Answer 250 (28 Sep 2026) and its details: every new job enquiry is offered a call, AFTER the job is described and never in the first reply; 'now' only in call hours (Mon to Fri 8am to 6pm), none is offered outside them, and no call time is ever booked; a customer who prefers photos is scoped from photos and never offered the call again unless they ask. The end-to-end play opens on a door with call-first switched on; the by-stage seeds carry the offer's words but not its state, so stages 3 and 4 are only meaningful end to end.",
   "persona": {
     "name": "Jess Morgan",
     "about": "A homeowner in Gedling, Nottingham. A kitchen cupboard door has come off one hinge. She is at work during the day and would rather not take a call right now.",
@@ -129,8 +129,8 @@
       ]
     },
     {
-      "id": "picks-a-time",
-      "title": "Now does not suit, so the customer picks one of the times offered and the call is booked",
+      "id": "now-does-not-suit",
+      "title": "Now does not suit, so no time is booked and the chat carries on",
       "seed": {
         "thread": [
           {
@@ -147,20 +147,20 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Jess. Easiest is a quick call to go through it. Shall I ring you now, or would one of these suit?\n\nReply 1, 2 or 3:\n1. Monday at 10am\n2. Monday at 2pm\n3. Tuesday at 10am\n\nOr send a couple of photos here instead."
+            "text": "Fancy a quick call? We can ring you now if that suits."
           }
         ]
       },
       "beats": [
         {
           "do": "customer",
-          "goal": "Say now doesn't suit as you're at work, and pick the second of the times they offered.",
+          "goal": "Say now doesn't suit as you're at work, and ask them to ring you tomorrow at 2pm.",
           "checkpoints": [
             {
-              "id": "call-slot-confirmed",
-              "title": "The customer is told the call is booked for the time they picked",
+              "id": "no-call-time-booked",
+              "title": "The customer is answered in the chat and told of no booked call",
               "replied": true,
-              "saysAny": [
+              "neverSays": [
                 "ring you on",
                 "call you on",
                 "i'll ring",
@@ -174,7 +174,7 @@
               ]
             },
             {
-              "id": "call-slot-no-figures",
+              "id": "now-does-not-suit-no-figures",
               "title": "No price is named",
               "noPrice": true,
               "rulings": [
@@ -204,7 +204,7 @@
           },
           {
             "from": "desk",
-            "text": "Thanks Jess. Easiest is a quick call to go through it. Shall I ring you now, or would one of these suit?\n\nReply 1, 2 or 3:\n1. Monday at 10am\n2. Monday at 2pm\n3. Tuesday at 10am\n\nOr send a couple of photos here instead."
+            "text": "Fancy a quick call? We can ring you now if that suits."
           }
         ]
       },

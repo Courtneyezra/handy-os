@@ -379,12 +379,12 @@ describe('Ben call handoff', () => {
     await work();
     expect(await file(call)).toBeNull();
     expect(sent(call)).toEqual([]);
-    // Missing transcript is visible even while the original inbound queue row is settled.
+    // A call with no words yet asks nothing of Ben (the approved call-card rules, 5 Dec 2026).
     expect(
-      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-        (e) => e.kind === 'call_to_reconcile',
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.kind === 'call_to_reconcile' && e.conversationId === call.conversation_id,
       ),
-    ).toBe(true);
+    ).toEqual([]);
     await noteBridgeRecording(t.db, seeded.first, call.callSid, {
       ...call.deps,
       transcriber: createFakeTranscriber(transcript),
@@ -1484,8 +1484,6 @@ describe('an answered call whose words never arrive, and the reminders after the
   }
 
   const textReminder = APPROVED_TEMPLATES.call_request!.body.replace('{{1}}', 'there');
-  /** A wordless call leaves one card of its own, whatever its reminders do. */
-  const ownCard = [expect.objectContaining({ kind: 'call_to_reconcile' })];
 
   // The project's limit on any ask for a photo or video: the ask, then at most one reminder.
   it('reminds a caller who never writes back once, with the approved request and no model', async () => {
@@ -1514,7 +1512,7 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await nudge(2)).toBe('skipped');
       expect(sent(call).slice(before)).toMatchObject([{ channel: 'sms', body: textReminder }]);
       expect(model.calls).toEqual([]);
-      expect(await cards()).toEqual(ownCard);
+      expect(await cards()).toEqual([]);
     },
   );
 
@@ -1529,7 +1527,7 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await nudge(1)).toBe('skipped');
     expect(sent(call)).toHaveLength(1);
     expect(model.calls).toEqual([]);
-    expect(await cards()).toEqual(ownCard);
+    expect(await cards()).toEqual([]);
   });
 
   // Intent: words Meta classes as marketing are treated as marketing, and an opt-out blocks them
@@ -1615,6 +1613,6 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await texted.nudge(2, resumed.fromTurnId)).toBe('skipped');
     expect(sent(texted.call)).toHaveLength(2);
     expect(texted.model.calls).toEqual([]);
-    expect(await texted.cards()).toEqual(ownCard);
+    expect(await texted.cards()).toEqual([]);
   });
 });

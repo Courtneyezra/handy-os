@@ -4,13 +4,13 @@
  * web form's fields (ids, counts and field names: the conversation holds the words). It is due
  * `call.callback_target_minutes` working minutes after the lead came in, 15 by default: within
  * working hours that is 15 minutes; out of hours, or on a bank holiday, it is due 15 minutes into
- * the next working morning, while the desk scopes in chat and offers the call for then. Ben's call
- * connecting closes it (the call bridge).
+ * the next working morning, while the desk scopes in chat. Ben's call connecting closes it (the call
+ * bridge).
  *
  * The founder’s decision of 18 Nov 2026 supersedes the task on every lead: none is raised unless the business switches
  * `call.task_on_new_lead` on, or Ben must ring them (`mustRing`). The desk offers a call only
- * where it helps (answer 270), a yes rings Ben through the bridge, and he gets a card only when that
- * call fails to connect after its retry (`benMissed`, apps/worker/src/call-first.ts).
+ * where it helps (answer 270) and a yes rings Ben through the bridge; one that does not connect is
+ * carried on in the chat (apps/worker/src/call-first.ts).
  */
 import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
