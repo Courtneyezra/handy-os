@@ -466,7 +466,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .orderBy(asc(schema.events.seq));
         if (sources.length !== (turn.burst ?? [turn.id]).length) return null;
         const ids = sources.map((source) => source.id);
-        const reads = [];
+        const reads: Awaited<ReturnType<typeof communicationOf>>[] = [];
         for (const id of ids) reads.push(await communicationOf(scope, id));
         if (reads.some((read) => !read)) return null;
         const preference = reads.findLast(
