@@ -459,6 +459,13 @@ function mergeCatalogue(first: readonly CatalogueItem[], more: readonly Catalogu
 /** Hours to the quarter, never below a quarter. */
 const quarterHours = (hours: number): number => Math.max(0.25, Math.round(hours * 4) / 4);
 
+/** Lines of the prior attempt as a drafter is told them: each by its key and its words. */
+const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
+  (prior?.lines ?? [])
+    .filter((line) => keys.includes(line.lineKey))
+    .map((line) => `${line.lineKey} "${line.description}"`)
+    .join('; ');
+
 /** The ref an agreed line goes by in the prompt: its own key could be read as a drafted line's. */
 const agreedRef = (index: number): string => `A${index + 1}`;
 
@@ -517,6 +524,12 @@ function userPrompt(
     if (prior.openQuestions.length)
       parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);
     if (prior.clarification) parts.push(`The handyman's clarification:\n${prior.clarification}`);
+    // Said before the first answer: a reading can name one job's work in another's detail too, and
+    // the rule that a TV mount is one line then draws a quoted cable job into the mount.
+    if (input.standingKeys?.length)
+      parts.push(
+        `Quoted on their own: ${named(prior, input.standingKeys)}. Each is answered under its line_key, and its work is in no other line’s time or materials, whatever another line’s detail says of it.`,
+      );
   }
   return parts.join('\n\n');
 }
@@ -1057,12 +1070,8 @@ export async function runQuoteAgent(
     }
     const left = res.output ? unanswered(res.output) : [];
     if (left.length) {
-      const named = prior?.lines
-        .filter((line) => left.includes(line.lineKey))
-        .map((line) => `${line.lineKey} "${line.description}"`)
-        .join('; ');
       res = await ask(
-        `Your last answer gave no line under: ${named}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
+        `Your last answer gave no line under: ${named(prior, left)}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
       );
       // Stored without it, the job would be charged inside another line or not at all.
       if (res.output && unanswered(res.output).length)

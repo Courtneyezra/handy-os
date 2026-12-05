@@ -113,7 +113,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
   cable run keeps its own line, as does cable work on a quote that mounts no TV, and cable or
   bracket work the earlier quote holds as a line of its own, so a change to it never re-prices an
-  untouched mount; the drafter is told to leave it so. Cable work or a bracket offered either way
+  untouched mount; the drafter is told to leave it so, and a re-price names the jobs quoted on their
+  own before its first answer. Cable work or a bracket offered either way
   stays as its own either-or lines, and a mount offered either way carries the extras on both. Proved
   by `src/quoting/quote-agent.test.ts`.
 - **A re-priced line is unchanged on the drafter's word or on its figures.** A line the reading of

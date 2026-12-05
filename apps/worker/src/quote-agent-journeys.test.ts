@@ -1173,8 +1173,13 @@ describe('the WP5 journeys on the quote agent door', () => {
       no_catalogue_match: [],
       explanation: 'The tap, a floorboard and the TV.',
     };
+    let asked: FakeModelClient['calls'] = [];
     const reprice = async (sourceVersionId: string, titles: string[], ...answers: QuoteAgentOutput[]) => {
       let asks = 0;
+      const client = new FakeModelClient({
+        specialist: () => answers[Math.min(asks++, answers.length - 1)]!,
+      });
+      asked = client.calls;
       const drafted = await draftScopedQuote(
         t.db,
         business,
@@ -1192,12 +1197,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         {
           llm: createFakeModel(),
           runner: createFakeRunner(async () => {}),
-          quoteAgent: {
-            client: new FakeModelClient({
-              specialist: () => answers[Math.min(asks++, answers.length - 1)]!,
-            }),
-            now: () => NOW,
-          },
+          quoteAgent: { client, now: () => NOW },
         },
       );
       return withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
@@ -1212,6 +1212,9 @@ describe('the WP5 journeys on the quote agent door', () => {
     const read = ['Replace the tap too', ...added.slice(1).map(([, title]) => title)];
     // Answering so twice stores nothing: the quote she has stands.
     await expect(reprice(sent.versionId, read, folded)).rejects.toThrow('without its own line');
+    // The first ask already says the cables are quoted on their own: a real drafter that read them
+    // in the mount's detail too folded them in, and folded them in again when asked once more.
+    expect(asked[0]!.user).toMatch(/Quoted on their own: [^\n]*cables "Hide the TV cables"/);
     // Asked once more by name, it answers the cables apart.
     const version = await reprice(sent.versionId, read, folded, redraft);
     expect(version!.lines).toMatchObject([
