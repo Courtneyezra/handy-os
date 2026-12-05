@@ -549,8 +549,14 @@ async function queueAfterReading(
       scope,
       {
         type: 'quote.send_link',
-        payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId },
-        dedupeKey: `quote.send_link:${input.versionId}:unread:${runAt.toISOString()}`,
+        payload: {
+          jobId: input.jobId,
+          quoteId: input.quoteId,
+          versionId: input.versionId,
+          // A person's press keeps trying past recorded refusals, however long it waits to be read.
+          ...(input.again ? { again: true as const } : {}),
+        },
+        dedupeKey: `quote.send_link:${input.versionId}:unread:${input.again ? 'again:' : ''}${runAt.toISOString()}`,
         runAt,
       },
       now,

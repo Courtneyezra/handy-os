@@ -135,8 +135,9 @@ the WhatsApp window the approved `quote_ready_link` template goes, except to a l
 template their [tenant's repair](#a-tenants-repair) names where it is configured. A text is the
 approved quote-ready words whoever sends them, on the same reason to text as the system's quote link: a
 refused number or one that texts in; a person's own free messages are never texted by this. A message of the customer's
-that arrived since the price was made stops a send, which answers why it waits. A live Feed post
-follows the work quoted. The headline
+that arrived since the price was made stops a send, which answers why it waits; the quote then goes by
+itself once the message is read, still past earlier refusals where a person sent it again. A live Feed
+post follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same, unless the request
 carries Handy's words for these jobs ([below](#handy-drafts-it-for-ben)).
 
