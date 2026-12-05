@@ -457,23 +457,41 @@ describe('the lead turn loop', () => {
   });
 
   // The owner's approved plan: a flag is a note that holds nothing and the desk carries on, so a note
-  // alone never stands in for the reply.
-  it('tells a closing answer that says it replied after only flagging, once, and sends what it stages then', async () => {
-    const replied = { final: { rationale: 'noted it', outcome: 'replied', declined: false } };
-    const client = scripted([
-      { tools: [{ name: 'flag_human', input: { reason: 'customer_request', note: 'May be moving soon' } }] },
-      replied,
-      {
-        tools: [{ name: 'send_message', input: { text: 'Thanks. Is it the side gate?', template: null } }],
-      },
-      replied,
-    ]);
-    const result = await turn(client, {
-      leadCase: leadCase({ thread: thread(['customer', 'My gate hinge broke, I may be moving soon']) }),
-    });
-    expect(result.reply?.text).toBe('Thanks. Is it the side gate?');
-    expect(result.effects.map((e) => e.kind)).toEqual(['flag_human', 'reply']);
-  });
+  // never stands in for the reply, whatever the turn read or recorded before it.
+  it.each([
+    { before: 'nothing', calls: [] },
+    { before: 'a business fact read', calls: [{ name: 'business_facts', input: { topic: 'hours' } }] },
+    {
+      before: 'a brief update',
+      calls: [
+        { name: 'update_brief', input: { category: 'odd_jobs', fields: [], notes: 'May be moving soon' } },
+      ],
+    },
+  ])(
+    'tells a closing answer that says it replied after a flag, with $before first, once, and sends what it stages then',
+    async ({ calls }) => {
+      const replied = { final: { rationale: 'noted it', outcome: 'replied', declined: false } };
+      const client = scripted([
+        {
+          tools: [
+            ...calls,
+            { name: 'flag_human', input: { reason: 'customer_request', note: 'May be moving soon' } },
+          ],
+        },
+        replied,
+        {
+          tools: [{ name: 'send_message', input: { text: 'Thanks. Is it the side gate?', template: null } }],
+        },
+        replied,
+      ]);
+      const result = await turn(client, {
+        leadCase: leadCase({ thread: thread(['customer', 'My gate hinge broke, I may be moving soon']) }),
+      });
+      expect(result.reply?.text).toBe('Thanks. Is it the side gate?');
+      expect(result.effects.map((e) => e.kind)).toContain('flag_human');
+      expect(result.toolCalls.filter((c) => c.refused)).toEqual([]);
+    },
+  );
 
   // Golden conversation 144 (26 Oct 2026): "Fair enough, I'll have a think" closed silent with no tool.
   it('tells a silent closing answer once that a message saying more than thanks gets a reply', async () => {
