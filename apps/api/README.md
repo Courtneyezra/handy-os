@@ -169,6 +169,16 @@ booking moves. Days off are read through the one resolver. What leaves about a c
 title and its postcode district; the contract's objects are strict so that cannot change by accident.
 Proved by `src/desk-home.test.ts`.
 
+## Ben's Team tab
+
+The seven reads under `GET /v1/desk/team` (`src/views/team.ts`), all for `approvals.decide`: the list
+of handymen with the paid jobs nobody has picked up, one handyman's heading and five numbers, and one
+read for each history tab (`now`, `jobs`, `pickups`, `feedback`, `pay`). A history comes a page at a
+time: send `next` back as `after`. Nothing is stored for any of it; every row is worked out from
+assignments, claims, alerts, bookings, completions, exceptions and payouts. About a customer, what
+leaves is a job's title, its postcode district, and words written about the work with contact
+details and the customer's name taken out. Proved by `src/desk-team.test.ts`.
+
 ## A handyman's profile and his quote-page skin
 
 The business keeps each handyman's profile complete from Ben's handymen screens. Ben uploads his

@@ -466,8 +466,8 @@ The page only reads; nothing on it starts a run. The
 morning brief, and decides nothing itself. It wears its own colours and type
 ([ruling 288](../../docs/rulings.md)), dark until he picks light colours from **More pages**. From
 900px it is two side panels and a stage; narrower, one column at a time (ruling 98), with each panel
-behind a header above the card. The top bar switches between two views, **Cards** (below) and
-**Pipeline**.
+behind a header above the card. The top bar switches between three views, **Cards** (below),
+**Pipeline** and **Team**.
 
 - **The card**: one at a time, in the order he works: customers waiting on a reply, calls to make or
   write up, [quotes not sent](../../packages/orchestration/README.md#a-quote-never-sent), jobs nobody
@@ -513,8 +513,8 @@ behind a header above the card. The top bar switches between two views, **Cards*
   not do, the desk's question for Ben, a late start and a pricing factor pulled back. They put up no
   card, are not counted as waiting on him, hold no invoice and close with **Got it**, so he finds
   them only in Activity, or under a customer's card when that customer has one.
-- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share. One opens his card
-  over the pile, where the **Diary** tab changes his days; one with no day left this week says so.
+- **Team**: the left-hand panel, each handyman's Monday to Friday and booked share; one with no day left
+  this week says so. One opens his record on the Team tab.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
   without him, the night, today's jobs and what needs him.
 
@@ -529,15 +529,35 @@ joined by pipes that widen with their jobs, On hold a side loop; pressing a circ
 Board opens first and each browser remembers the last one used. Pressing a job goes back to Cards, on
 the card that holds it up or asks about it, or else on the job's or the caller's own.
 
+**Team** (`/desk/team`, and `/desk/team/:partyId` for one handyman) lists the handymen, each with
+what he is doing today and how full his week is, over **Nobody has picked up**: the paid jobs still
+waiting for a handyman. The chosen record fills the rest of the screen; a phone shows the list, then
+the record, with **All handymen** to go back. Five numbers cover the last 30 days: jobs done, picked
+up of those he was told about, given back, happy customers and pay. Six tabs go back to his first
+job, each with its own [read](../api/README.md#bens-team-tab), made when the tab is opened:
+
+- **Now**: the jobs that need Ben, then the jobs with the handyman. Pressing one that needs Ben opens
+  its card, and any other its job, both back on Cards.
+- **Jobs**: every job by month, with how it became his, time allowed, time taken and pay. Jobs from
+  before Handy priced them sit in their own group.
+- **Pick-ups**: each paid job he was told about, and what came of it.
+- **Feedback**: what customers said at the end, complaints and how they were settled, and late starts.
+- **Pay**: what is still to come, ready or not for Ben to approve, what is going out, and every
+  statement.
+- **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
+  working days and bank and tax, each linking to the page that changes it, his mobile to call, and
+  his diary, whose days can be changed there.
+
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 
 The top bar of Ben's screen holds every other desk page once under **More pages**, with the builder
 tools apart.
 The other desk pages keep one bar of **Today** and a **More** menu holding the same pages. `/desk/needs`
-and `/desk/team` lead to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
+leads to `/desk`. The layout, colours and type are adapted from Infinitary; its MIT
 notice and the fonts' licence are in [third-party-notices.txt](public/third-party-notices.txt).
 [Screen coverage](src/screens/DeskOverview.test.tsx) exercises each part of Cards, and
-[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline; a card's own behaviour is
+[DeskPipeline.test.tsx](src/screens/DeskPipeline.test.tsx) the pipeline,
+[DeskTeam.test.tsx](src/screens/DeskTeam.test.tsx) the Team tab; a card's own behaviour is
 covered at its full page ([DeskExceptions.test.tsx](src/screens/DeskExceptions.test.tsx)), and each
 layout by [DeskCards.test.tsx](src/screens/DeskCards.test.tsx).
 

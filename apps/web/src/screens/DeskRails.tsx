@@ -56,7 +56,7 @@ function Panel({
   );
 }
 
-const Dot = ({ tone }: { tone?: 'warn' | 'danger' | 'ok' | 'ring' }) => (
+export const Dot = ({ tone }: { tone?: 'warn' | 'danger' | 'ok' | 'ring' }) => (
   <span className={`hb-dot${tone ? ` hb-dot-${tone}` : ''}`} aria-hidden="true" />
 );
 
@@ -334,11 +334,9 @@ export const workingThisWeek = (view: DeskHomeView): string =>
 
 export function TeamPanel({
   home,
-  open,
   onHandyman,
 }: {
   home: Read<DeskHomeView>;
-  open: string | null;
   onHandyman: (partyId: string) => void;
 }) {
   const view = home.data;
@@ -365,12 +363,7 @@ export function TeamPanel({
               const noDays = noDaysLeft(handyman, view.day);
               return (
                 <li key={handyman.partyId}>
-                  <button
-                    type="button"
-                    className="hb-man"
-                    aria-current={open === handyman.partyId ? 'true' : undefined}
-                    onClick={() => onHandyman(handyman.partyId)}
-                  >
+                  <button type="button" className="hb-man" onClick={() => onHandyman(handyman.partyId)}>
                     <span className="hb-man-line">
                       <Dot tone={noDays ? undefined : 'ok'} />
                       <span className="hb-row-title">{handyman.name}</span>
