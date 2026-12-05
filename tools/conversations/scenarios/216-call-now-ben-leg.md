@@ -3,8 +3,8 @@
 Production, 17 and 18 Nov 2026: three call-now attempts, none connected. Ben answered and never pressed
 1; his voicemail took it twice; a newer message superseded the leg. Each time the customer had been
 told "OK, we'll give you a ring now." The founder, 19 Nov 2026: never tell the customer "now" until a
-person has accepted the leg. Ben's leg is rung at once and gets one attempt; when nobody takes it, the
-next free callback slot is booked and named in one message, with a reply to change it. Since
+person has accepted the leg. Ben's leg is rung at once and gets one attempt. The captain, 5 Dec 2026,
+unticked callbacks: when nobody takes it, nothing is booked and one message carries the chat on. Since
 23 Nov 2026 his answering is his acceptance: he hears no whisper and presses no key, and a handset's
 leg is placed with answering-machine detection so its voicemail is a miss.
 
@@ -32,23 +32,23 @@ Checks: `silent`. The customer's phone ringing is the confirmation.
 _After turn 3 above._
 
 **Event:** Ben does not answer the call-now leg.
-> Sorry, we couldn't get to the phone just then. We've booked you in for a call at Wednesday 18 November, 11:00am. Reply here if another time suits better.
+> Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos.
 
-Checks: one message, naming the booked slot; no retry call.
+Checks: one message carrying the chat on; nothing booked; no retry call.
 
 ## Branch: Ben's voicemail answers
 
 _After turn 3 above._
 
 **Event:** Ben's voicemail answers the call-now leg.
-> (the same booked-slot message)
+> (the same message)
 
 ## Branch: Ben answers and the customer's voicemail answers
 
 _After turn 3 above._
 
 **Event:** Ben answers the call-now leg, and the customer's voicemail answers.
-> Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.
+> Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.
 
 Checks: the customer's leg carries background answering-machine detection, so the bridge is the
 customer's miss, not a completed call: the greeting is never read as a conversation, and no "good to
@@ -62,6 +62,6 @@ _After turn 3 above._
 > Thanks, noted.
 
 **Event:** Ben answers the call-now leg, but the customer has written since.
-> (the same booked-slot message)
+> (the same message)
 
-Checks: the leg is refused as superseded, and the customer is still told when we will ring.
+Checks: the leg is refused as superseded, and the customer is still told the chat carries on.

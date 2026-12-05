@@ -188,6 +188,7 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *   offer_card_closed   the system closed a card of the retired offers to one handyman at a time
  *   notice_card_closed  the system closed a card for one undelivered notice to a handyman whose
  *                       number is not on WhatsApp
+ *   call_card_closed  the system closed a call card the desk's rules would not raise
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -204,6 +205,7 @@ export const HOME_DONE_KINDS = [
   'finished',
   'offer_card_closed',
   'notice_card_closed',
+  'call_card_closed',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
@@ -324,7 +326,7 @@ export const PIPELINE_PLACES = [
 export type PipelinePlace = (typeof PIPELINE_PLACES)[number];
 
 /**
- * Queue reasons that put nothing on hold. The first five are notes, which tell Ben something. The
+ * Queue reasons that put nothing on hold. The first seven are notes, which tell Ben something. The
  * rest ask him to ring the customer while the job carries on (`raiseCallTask`: the call never holds
  * the job up).
  */
@@ -334,6 +336,8 @@ export const PIPELINE_UNSTOPPING_REASONS: readonly string[] = [
   'lead_flag',
   'late_start',
   'commercial_acceptance_pullback',
+  'withheld_call',
+  'call_not_fit',
   'call_task',
   'call_back_now',
   'callback_booked',

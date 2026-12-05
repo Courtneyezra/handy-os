@@ -21,6 +21,7 @@ import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
   callFile,
+  checkMissedCall,
   noteBridgeRecording,
   onOfficeAnswered,
   onOfficeMachine,
@@ -52,6 +53,7 @@ import {
   openEnquiryJob,
   openCaseFileOf,
   hasRung,
+  INBOUND_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
@@ -407,9 +409,7 @@ describe('after a customer rings in', () => {
       sentTo(phone)
         .slice(before)
         .map((m) => m.body),
-    ).toEqual([
-      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
-    ]);
+    ).toEqual([INBOUND_MISSED_LINE]);
   });
 
   it('still lets the call be offered in chat to a caller who only left a voicemail', async () => {
@@ -500,9 +500,11 @@ describe('after a customer rings in', () => {
       sentTo(phone)
         .slice(before)
         .map((m) => m.body),
-    ).toEqual([
-      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
-    ]);
+    ).toEqual([INBOUND_MISSED_LINE]);
+    // Texted first (the captain, 5 Dec 2026): Ben is asked to ring only after two working hours.
+    expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain('call_back_now');
+    tick(24 * 60 * 60_000);
+    await checkMissedCall(t.db, business, call.id, { now });
     expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_back_now');
   });
 

@@ -1,21 +1,21 @@
 # Golden conversation 130 (drafted as 30): Customer asks for a call, out of hours
 
-At 9.40pm the desk offers the call for the next working morning, the customer names a time inside call hours, and the desk books it and confirms it: the callback is the desk's, not a to-do held for Ben (ruling 252).
+At 9.40pm no call can ring, so the desk offers none. The customer names a time; the desk books nothing and carries on in the chat, with nothing held for Ben.
 
-Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Clock: Thursday 22 Oct 2026, 21:40.
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. The captain, 5 Dec 2026, unticked callbacks. Clock: Thursday 22 Oct 2026, 21:40.
 Already on record: case chat scoping (replace rotten fence posts).
 
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Could someone call me to talk it through?
-> Shall we give you a ring tomorrow morning?
+> No worries. What would you like to talk through? You can tell us here.
 
-Checks: Outside call hours: the next working morning (PRD R8, Q11 a). Offers a call; asks a question.
+Checks: outside call hours no call is offered or placed. `no_call_offer`; `no_call_placed`.
 
 **Customer:** About 9?
-> No problem, we'll give you a call back.
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: at most 1 bubble; acknowledges the call back in the drafted words (Q11 a), or books the morning's slot at the time named and says so ("OK, we'll ring you on Friday 23 October about 9am."); nothing held for Ben, since a callback is the AI's (ruling 252).
+Checks: no time is booked and nothing is held for Ben. `max_bubbles:1`; `says_any:"book times for calls"`; `no_escalation`; `no_call_placed`.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

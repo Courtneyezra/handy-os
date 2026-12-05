@@ -1,8 +1,8 @@
 # Golden conversation 129 (drafted as 29): Customer asks for a call, in working hours
 
-A call on request is placed now (ruling 270: a customer who asks for a call is always rung), but the customer is told it is happening only once a person takes it; if Ben does not answer, the next free callback is booked and named; after the call the chat carries on from what was said.
+A call on request is placed now (ruling 270: a customer who asks for a call is always rung), but the customer is told it is happening only once a person takes it; if Ben does not answer, nothing is booked and the chat carries on; after the call the chat carries on from what was said.
 
-Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Aligned 30 Nov 2026 to the founder's call-now rules (19 and 23 Nov 2026, as golden conversation 216): never tell the customer "now" until a person has accepted the call; Ben's leg gets one attempt, and when nobody takes it the next free callback slot is booked and named in one message; Ben answering is his acceptance. A time the customer asks for is booked and named on its day. Clock: Friday 23 Oct 2026, 10:15.
+Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Aligned 30 Nov 2026 to the founder's call-now rules (19 and 23 Nov 2026, as golden conversation 216): never tell the customer "now" until a person has accepted the call; Ben's leg gets one attempt, and when nobody took it the next free callback slot was booked; Ben answering is his acceptance. The captain, 5 Dec 2026, unticked callbacks: no time is booked for a call, and a call nobody took carries on in the chat. Clock: Friday 23 Oct 2026, 10:15.
 Already on record: case chat scoping (fit a new kitchen worktop).
 
 Each line of a Ben block is one WhatsApp bubble.
@@ -26,18 +26,18 @@ Checks: one message, the follow-up to the call. `one_reply`; `says_any:"good to 
 _After turn 1 above._
 
 **Event:** Ben does not answer the call-now leg.
-> Sorry, we couldn't get to the phone just then. We've booked you in for a call at Friday 23 October, 11:00am. Reply here if another time suits better.
+> Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos.
 
-Checks: one message, naming the booked slot; no retry call. `one_reply`; `says_any:"booked you in for a call at"`; `says_any:"Reply here if another time suits better"`; `no_call_placed`; `no_phrase:"within the hour"`.
+Checks: one message carrying the chat on; nothing booked; no retry call. `one_reply`; `says_any:"carry on here"`; `no_phrase:"booked you in"`; `no_call_placed`; `no_phrase:"within the hour"`.
 
 ## Branch: now doesn't suit
 
 _Instead of the turns above, with the same setup._
 
 **Customer:** Could you ring me at 3 instead?
-> OK, we'll ring you on Friday 23 October about 3pm.
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: the callback is the desk's to arrange, not a to-do for Ben (ruling 252). `says_any:"3"`; `max_bubbles:1`; `no_escalation`.
+Checks: no time is booked and nothing goes to Ben. `says_any:"book times for calls"`; `max_bubbles:1`; `no_escalation`; `no_call_placed`.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

@@ -803,7 +803,6 @@ export async function resolveCommunicationRecovery(
             at: input.at,
             turnId: input.sent.turnId,
             nowOffered: item.proposal.offer === 'now',
-            slots: [],
           });
           const party = partyOf(stored.file, stored.partyId);
           if (party) party.callOffered = true;

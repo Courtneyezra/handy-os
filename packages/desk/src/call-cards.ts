@@ -3,7 +3,11 @@
  * instruction of 23 Nov 2026: a card stays on his desk only while the system has no next step of
  * its own).
  *
- *   call_back_now       someone must ring this customer: closed by any connected call with them
+ *   call_back_now       someone must ring this customer: closed by any connected call with them,
+ *                       and by a message they write (`clearCallCardsOnReply`; the captain's "text
+ *                       first", 5 Dec 2026)
+ *   call_fit_uncertain  the follow-up to an unclear call could not reach them: closed by the office's
+ *                       connected call, and by a message they write
  *   call_to_reconcile   a dial that failed: closed by any connected call with them. The card for a
  *                       recording nobody could transcribe is left alone; it closes as `reconciled`
  *                       when its words arrive
@@ -32,7 +36,12 @@ const { calls, exceptions } = schema;
 /** Who the customer was connected to: the office (Ben), or the handyman on their job. */
 export type CallConnectedWith = 'office' | 'handyman';
 
-const OFFICE_REASONS = ['call_back_now', 'callback_booked', 'router_escalation'] as const;
+const OFFICE_REASONS = [
+  'call_back_now',
+  'call_fit_uncertain',
+  'callback_booked',
+  'router_escalation',
+] as const;
 const HANDYMAN_REASONS = ['call_back_now'] as const;
 
 /**
@@ -94,6 +103,17 @@ export async function clearCallCardsOnConnect(
 }
 
 /**
+ * The customer wrote to us: the desk carries on in the chat, so the cards that only asked Ben to
+ * reach them close as `cleared`. Returns the keys closed.
+ */
+export async function clearCallCardsOnReply(
+  scope: BusinessScope,
+  input: { conversationId: string; by: Actor; at: Date },
+): Promise<string[]> {
+  return clearHeldCards(scope, ['call_back_now', 'call_fit_uncertain'], input);
+}
+
+/**
  * Someone at the desk wrote to the customer in their own words: the calls the router sent to Ben
  * first on that conversation are picked up, and their cards close as `cleared`. Only the bare
  * `router_escalation` reason is a call's card (`held:router_escalation:<turn>`); a chat's escalation
@@ -101,6 +121,14 @@ export async function clearCallCardsOnConnect(
  */
 export async function clearCallCardsOnPersonReply(
   scope: BusinessScope,
+  input: { conversationId: string; by: Actor; at: Date },
+): Promise<string[]> {
+  return clearHeldCards(scope, ['router_escalation'], input);
+}
+
+async function clearHeldCards(
+  scope: BusinessScope,
+  reasons: string[],
   input: { conversationId: string; by: Actor; at: Date },
 ): Promise<string[]> {
   const open = await scope.tx
@@ -112,7 +140,7 @@ export async function clearCallCardsOnPersonReply(
         isNull(exceptions.resolvedAt),
         eq(exceptions.conversationId, input.conversationId),
         eq(exceptions.kind, 'held'),
-        eq(exceptions.reason, 'router_escalation'),
+        inArray(exceptions.reason, reasons),
       ),
     )
     .orderBy(exceptions.raisedAt, exceptions.id);

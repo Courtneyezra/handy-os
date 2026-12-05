@@ -97,7 +97,7 @@ export function videoShots(c: Pick<LeadCase, 'brief'>): string {
 
 /** A call can still be offered on this case: for the budget's end, not only when call-first makes it due. */
 const callStillOffered = (c: LeadCase) =>
-  !!c.callFirst && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
+  !!c.callFirst && c.workingHours && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
 
 const RE_STRUGGLING =
   /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;

@@ -1,16 +1,16 @@
 /**
  * A customer rings the business number. The office answering is the acceptance (the founder,
  * 23 Nov 2026): nothing is said to the caller before the ringing or to the office as it answers, and
- * a push alert says who it is. A missed call leaves Ben one card, and a card closes only once a call
- * has lasted. A stop covers messages, not their call; outside call hours nobody is rung, the caller is
- * told when we ring back and a morning call task is raised; a withheld caller's call has somewhere to
- * land. A call back soon after the office rang them is the office's, whoever holds the job; and while
+ * a push alert says who it is. A missed caller is texted first, and Ben has one card only if no text
+ * can reach them or they stay silent (the approved "text first", 5 Dec 2026). A card closes only once
+ * a call has lasted. A stop covers messages, not their call; outside call hours nobody is rung and
+ * the caller is told when we ring back; a withheld caller's call has somewhere to land. A call back soon after the office rang them is the office's, whoever holds the job; and while
  * the office is on a call a second caller is told the line is busy and rings nobody.
  * Everyone is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exceptionKey, systemActor } from '@handy-os/contracts';
+import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -22,6 +22,7 @@ import { listOpenExceptions, openEnquiryJob, raiseException } from '@handy-os/de
 import {
   OFFICE_BUSY,
   beginInboundCall,
+  checkMissedCall,
   beginOfficeDial,
   onBridgeAccepted,
   onBridgeWhisper,
@@ -341,11 +342,16 @@ describe('the office on an inbound call', () => {
     expect(call.twiml).toContain(`/bridge/${call.bridge.id}/direct`);
     expect(said(call.twiml)).toBe('');
     await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('no-answer'), deps());
-    const reasons = (await openCards(call.bridge.conversation_id)).map((c) => c.reason);
-    expect(reasons.filter((r) => r.startsWith('call_'))).toEqual(['call_back_now']);
+    const callCards = async () =>
+      (await openCards(call.bridge.conversation_id))
+        .map((c) => c.reason)
+        .filter((r) => r.startsWith('call_'));
+    expect(await callCards()).toEqual([]);
+    await checkMissedCall(t.db, business, call.bridge.id, deps());
+    expect(await callCards()).toEqual(['call_back_now']);
     // Their WhatsApp window is open: Ben's own words go, once.
     expect(sentTo(phone).map((m) => m.body)).toContain(
-      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
+      "Sorry we missed your call. Reply here with what needs doing or some photos, or leave it and we'll ring you back.",
     );
   });
 });
@@ -416,7 +422,7 @@ describe('the office handset’s voicemail answering', () => {
       await reading(call.bridge.id, answeredBy, greeting, voice);
       expect(await row(call.bridge.id)).toMatchObject({ status: 'missed', error: OFFICE_MACHINE });
       expect(voice.ended).toEqual([greeting]);
-      expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
+      expect(await openCards(call.bridge.conversation_id)).toEqual([]);
       // The text waits for the dial's end, which the hang-up brings.
       expect(sentTo(from)).toEqual([]);
       const after = await onInboundDialEnded(
@@ -431,6 +437,8 @@ describe('the office handset’s voicemail answering', () => {
       expect(after).toContain('<Record ');
       expect(sentTo(from)).toMatchObject([{ template: { id: MISSED } }]);
       expect(await row(call.bridge.id)).toMatchObject({ status: 'missed' });
+      await checkMissedCall(t.db, business, call.bridge.id, deps());
+      expect((await openCards(call.bridge.conversation_id)).map((c) => c.reason)).toEqual(['call_back_now']);
     },
   );
 
@@ -585,22 +593,25 @@ describe('a caller who has said stop', () => {
 });
 
 describe('outside call hours', () => {
-  it.each([true, false])('rings nobody and raises the morning task with call-first=%s', async (enabled) => {
-    await setTestSetting(t.db, business, 'call.first_enabled', enabled, now);
-    now = SATURDAY_NIGHT;
-    const call = await ring(mobile());
-    expect(call.bridge.status).toBe('missed');
-    expect(call.twiml).not.toContain('<Dial');
-    expect(said(call.twiml)).toContain("We're closed now, we'll ring you back on Monday from 8am.");
-    expect(call.twiml).toContain('<Record ');
-    // Nobody was rung, so nobody is alerted.
-    expect(await alertsFor(call.bridge.id)).toEqual([]);
-    await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
-    const cards = await openCards(call.bridge.conversation_id);
-    expect(cards.map((c) => c.reason)).toEqual(['call_task']);
-    expect(cards[0]).toMatchObject({ key: exceptionKey.callTask(call.bridge.conversation_id!) });
-    await setTestSetting(t.db, business, 'call.first_enabled', true, now);
-  });
+  it.each([true, false])(
+    'rings nobody, and asks Ben to ring a caller no message can reach, with call-first=%s',
+    async (enabled) => {
+      await setTestSetting(t.db, business, 'call.first_enabled', enabled, now);
+      now = SATURDAY_NIGHT;
+      const call = await ring(mobile());
+      expect(call.bridge.status).toBe('missed');
+      expect(call.twiml).not.toContain('<Dial');
+      expect(said(call.twiml)).toContain("We're closed now, we'll ring you back on Monday from 8am.");
+      expect(call.twiml).toContain('<Record ');
+      // Nobody was rung, so nobody is alerted.
+      expect(await alertsFor(call.bridge.id)).toEqual([]);
+      await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+      const cards = await openCards(call.bridge.conversation_id);
+      // A new caller, and no approved template: the text cannot go, so the card does not wait.
+      expect(cards.map((c) => c.reason)).toEqual(['call_back_now']);
+      await setTestSetting(t.db, business, 'call.first_enabled', true, now);
+    },
+  );
 
   it('rings the office at any hour when call.inbound_hours is always', async () => {
     await setTestSetting(t.db, business, 'call.inbound_hours', 'always', now);
@@ -613,7 +624,7 @@ describe('outside call hours', () => {
     await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('no-answer'), deps());
   });
 
-  it('says the captain’s words when the next morning is tomorrow, and gives a known job its call task too', async () => {
+  it('promises a ring back only to a caller who stays silent, and cards nobody until two hours into the morning', async () => {
     now = TUESDAY_EVENING;
     const phone = mobile();
     await receiveMessage(
@@ -629,10 +640,21 @@ describe('outside call hours', () => {
       { now: () => now },
     );
     const call = await ring(phone);
-    expect(said(call.twiml)).toContain("We're closed now, we'll ring you back from 8am.");
-    const reasons = (await openCards(call.bridge.conversation_id)).map((c) => c.reason);
-    expect(reasons).toContain('call_task');
-    expect(reasons).not.toContain('call_back_now');
+    await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
+    expect(said(call.twiml)).toContain(
+      "We're closed now. We've just sent you a message. Reply with what needs doing and a photo, and we'll start on your price straight away. If we don't hear from you, we'll ring you back from 8am.",
+    );
+    const reasons = async () => (await openCards(call.bridge.conversation_id)).map((c) => c.reason);
+    expect(await reasons()).toEqual([]);
+    const [check] = await t.admin<{ run_at: Date }>(
+      `select run_at from queue.jobs where type = 'call.missed_check' and payload->>'bridgeId' = $1`,
+      [call.bridge.id],
+    );
+    // Wednesday 14 October, 10:00 UK time: two working hours after the office opens.
+    expect(new Date(check!.run_at).toISOString()).toBe('2026-10-14T09:00:00.000Z');
+    now = new Date('2026-10-14T09:00:00Z');
+    await checkMissedCall(t.db, business, call.bridge.id, deps());
+    expect(await reasons()).toEqual(['call_back_now']);
   });
 });
 

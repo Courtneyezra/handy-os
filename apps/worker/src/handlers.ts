@@ -11,6 +11,7 @@ import {
   maskedUnclearBackstop,
   storeCallRecording,
   notifyCustomerOfHandyman,
+  checkMissedCall,
   notifyHandyman,
   sendPicksAlert,
   sendPicksCustomerNotice,
@@ -238,6 +239,8 @@ export function queueHandlers({
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.missed_check': (work, now) =>
+      checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
     'home_visit.report': (work, now) => {

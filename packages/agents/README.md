@@ -62,7 +62,7 @@ summary. The [worker](../../apps/worker/README.md#call-summaries) owns when it r
 ## Reading call replies
 
 `src/call-reply.ts` owns the shared reading for ordinary offers, direct requests and emergencies;
-`offerAnswerOf` in `@handy-os/desk` maps that reading to an action and resolver slot. Customer-facing
+`offerAnswerOf` in `@handy-os/desk` maps that reading to an action. Customer-facing
 rules belong to the [product guide](../../README.md#notification-and-message-tone).
 
 Plain yes/no replies are read in code. Other replies go to a structured router-model call with the
@@ -72,10 +72,10 @@ call words skip the model. A model time excerpt must occur in the customer's mes
 recognized time or deferral words occur, otherwise `now`.
 
 On provider failure, refusal or unparseable output, an explicit call request with recognized time
-or deferral words asks when suits and raises Ben's callback card; without those words it becomes
-`now`. Other failed readings return no answer. The recognized fallback vocabulary lives in
-`RE_DEFERRED_CALL` in `src/call-reply.ts`. An ordinary model-read `later` asks when suits without
-raising that fallback card. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
+or deferral words reads as `later`; without those words it becomes `now`. Other failed readings
+return no answer. The recognized fallback vocabulary lives in `RE_DEFERRED_CALL` in
+`src/call-reply.ts`. No time for a call is booked: a `later` answer is told so and the job carries
+on in the chat. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
 `src/turn/desk-turn.test.ts` and the worker's `src/call-first.test.ts`.
 
 ## The quote agent (WP5)
@@ -493,8 +493,9 @@ below names the test or journey that proves it.
   and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
   The trouble a connected call already covered (`coveredByCall`) is the job, not an emergency, on
-  the desk and in the loop (`LeadCase.coveredEmergencies`). A call that cannot be placed goes on a
-  callback card.
+  the desk and in the loop (`LeadCase.coveredEmergencies`). A call that does not connect books
+  nothing and raises no card: the customer is asked to tell us what is happening in the chat. Where
+  the desk cannot place calls at all, a requested one goes on a callback card.
   Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the

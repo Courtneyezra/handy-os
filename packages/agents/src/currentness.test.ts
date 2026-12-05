@@ -553,10 +553,8 @@ it.each([
             enabled: async () => null,
             times: {
               nowCanRing: async () => false,
-              nextSlots: async () => ({ ok: true as const, slots: [] }),
             },
             acts: {
-              bookSlot: async () => ({ ok: true as const }),
               ringNow: async () => {
                 expect(reviewed).toBe(turn.id);
                 rings++;
@@ -970,7 +968,7 @@ it.each(['date picker', 'call offer'])(
     );
     const source = file.turns[0]!;
     source.unopened = ['voice note'];
-    if (kind === 'call offer') recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    if (kind === 'call offer') recordOffer(file, { at, turnId: null, nowOffered: true });
     const gate = new RecordingGate();
     const result = await new Desk({
       client: new FakeModelClient({ router: () => routerReading() }),
@@ -979,10 +977,9 @@ it.each(['date picker', 'call offer'])(
       dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 }),
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        times: { nowCanRing: async () => true },
         acts: {
           ringNow: async () => ({ ok: true, bridgeId: 'test-bridge' }),
-          bookSlot: async () => ({ ok: true }),
         },
       },
       lead: { config: () => null, ports: () => ({ knowledge: () => [] }), recordDecisions: async () => {} },

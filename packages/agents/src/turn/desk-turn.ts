@@ -52,7 +52,6 @@ import {
   render,
   sentencesOf,
   stressMatch,
-  nextCallMorning,
   readCaseContext,
   recordOffer,
   recordSaidContext,
@@ -864,10 +863,7 @@ function recordReplyWent(
     recordOffer(file, {
       at: hooks.now,
       turnId: sent.turnId,
-      nowOffered: offer.when === 'now',
-      slots: [],
-      // The morning the invitation named: a yes books its first free slot.
-      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
+      nowOffered: true,
     });
     party.callOffered = true;
   }

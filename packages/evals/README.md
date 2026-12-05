@@ -459,7 +459,7 @@ checking what can still be read of the customer and that the event record is unc
 ([packages/compliance](../compliance/README.md)).
 
 The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
-V1 call handoff and its missing-transcript exception. `call-first-lead-reaches-chat-scoping` is
+V1 call handoff and a call whose recording has no words, which raises no card. `call-first-lead-reaches-chat-scoping` is
 WP2's done-when journey. It plays a WhatsApp lead, Ben's call task, his operative-first call from
 the recorded Twilio and Deepgram exchange, the seeded brief and the follow-up within two minutes of
 `call.ended`, and the next message scoped in chat (`apps/worker/src/v1-call-first-lead.test.ts`). The
