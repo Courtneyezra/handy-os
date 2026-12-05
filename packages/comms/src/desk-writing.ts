@@ -63,7 +63,7 @@ interface Writing {
   bubbles: Extract<PersonMessageCheck, { ok: true }>['bubbles'];
 }
 
-type Decided = { ok: true; writing: Writing } | { ok: false; blocked: string };
+type Decided = { ok: true; writing: Writing } | { ok: false; blocked: string; chatPartyId: string };
 
 /** The case the words land on: the job's own, else the conversation's latest. */
 async function caseOf(scope: BusinessScope, target: DeskWritingTarget): Promise<StoredCaseFile | null> {
@@ -114,7 +114,7 @@ async function decide(
   const first = greetingFirstName(customer.name);
   const Who = first ?? 'The customer';
   const who = first ?? 'the customer';
-  const blocked = (why: string): Decided => ({ ok: false, blocked: why });
+  const blocked = (why: string): Decided => ({ ok: false, blocked: why, chatPartyId: customer.partyId });
   if ((await allContactStops(scope, customer.partyId)).length)
     return blocked(`${Who} asked not to be contacted, so nothing can be sent.`);
 
@@ -296,7 +296,9 @@ interface PickDayMessage {
 
 /**
  * The approved message that carries the pick-a-day link, where Ben's own words cannot go and
- * WhatsApp can still take a template. Whether the job is waiting for a day is the caller's to know.
+ * WhatsApp can still take a template. Only in the paying customer's own chat: a tenant's repair opens
+ * the tenant's, who is never sent the link. Whether the job is waiting for a day is the caller's to
+ * know.
  */
 async function pickDayMessage(
   scope: BusinessScope,
@@ -316,7 +318,8 @@ async function pickDayMessage(
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, target.jobId)));
-  if (!job || (await allContactStops(scope, job.customerPartyId)).length) return null;
+  if (!job || job.customerPartyId !== typed.chatPartyId) return null;
+  if ((await allContactStops(scope, job.customerPartyId)).length) return null;
   const phone = (await addressesOfParty(scope, job.customerPartyId)).find((a) => a.kind === 'phone_e164');
   if (!phone || isUkNonMobile(phone.value) || (await notOnWhatsApp(scope, phone.identifierId))) return null;
   const template = {

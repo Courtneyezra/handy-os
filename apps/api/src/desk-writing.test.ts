@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
 import { customerInputSequence, receiveMessage, sendMessage, setApprovedTemplates } from '@handy-os/comms';
 import { createCaseFile, loadCaseFile } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -26,7 +27,7 @@ import {
   systemActor,
   type DeskReadyPurpose,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -40,6 +41,7 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
+import { recordTenantDays } from '@handy-os/quoting';
 import { createApp } from './app';
 import {
   seedFixtureCustomer,
@@ -610,6 +612,63 @@ describe('the approved pick-a-day message', () => {
     expect((await writing(job.conversationId, job.jobId)).pickDay).toBeUndefined();
     expect(await sendPickDay(job.conversationId, job.jobId)).toMatchObject({ outcome: 'blocked' });
     expect(templates()).toHaveLength(1);
+  });
+
+  // The tenant-repair rule: a tenant is never sent the price or the link, which go to whoever pays.
+  it('is offered on a tenant’s repair in the paying landlord’s chat, never the tenant’s', async () => {
+    await approve();
+    const job = await shutWindow();
+    const tenant = await seedFixtureCustomer(t.db, seeded.first, 'Maya Example');
+    const tenantPhone = '+447700900642';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await addIdentifier(scope, {
+        partyId: tenant,
+        address: { kind: 'phone_e164', value: tenantPhone },
+        source: 'test',
+        by: TEST,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: tenant })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: job.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `desk-writing-test:tenant:${job.jobId}`,
+        jobId: job.jobId,
+      });
+      // A tenant's repair offers only days the tenant gave.
+      await recordTenantDays(scope, { jobId: job.jobId, days: [{ day: THU, slot: 'pm' }], by: TEST });
+    });
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: tenantPhone,
+        to: seeded.first.businessPhone,
+        body: 'The tap is still dripping.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => minutesOn(25) },
+    );
+    const [theirs] = await t.admin<{ id: string }>('select id from conversations where party_id = $1', [
+      tenant,
+    ]);
+    providers.messaging.sent.length = 0;
+
+    expect(await writing(theirs!.id, job.jobId)).toEqual({
+      channel: null,
+      blocked: 'WhatsApp is closed until Maya writes again. Your words cannot go by text instead.',
+    });
+    expect(await sendPickDay(theirs!.id, job.jobId)).toMatchObject({ outcome: 'blocked' });
+    expect(providers.messaging.sent).toEqual([]);
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toEqual({
+      words,
+      button: 'Pick your day',
+    });
   });
 
   it('is offered to a customer who has only texted', async () => {

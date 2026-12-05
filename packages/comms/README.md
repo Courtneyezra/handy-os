@@ -50,7 +50,8 @@ Where neither can carry them and a paid customer still has a day to pick, `readP
 `sendPickDayMessage` offer one fixed message instead: the `pick_day_ask_v1` utility template, with a
 **Pick your day** button to the customer's own quote link. It is offered only once the template is
 configured as approved, to a UK mobile WhatsApp has not refused, and never where the customer asked
-not to be contacted. Ben presses to send it; nothing sends it by itself. It goes through the same
+not to be contacted. On a tenant's repair it is offered in the paying landlord's chat, never the
+tenant's. Ben presses to send it; nothing sends it by itself. It goes through the same
 sender, in Ben's name, once for one `requestId`. Proved by the same file.
 
 ## STOP confirmation delivery
