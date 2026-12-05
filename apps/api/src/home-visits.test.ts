@@ -296,6 +296,8 @@ describe('a home’s visits', () => {
       slot: 'pm',
       finished: false,
       payPence: 6000,
+      owedPence: 0,
+      paidPence: 0,
     });
     const shut = await call('handyman', 'POST', path('setHandymanAvailability', { partyId: handyman() }), {
       days: [{ day: '2026-11-10', isAvailable: false }],
@@ -541,6 +543,12 @@ describe('a finished visit’s pay', () => {
       money: { owedPence: 6000, payoutId: null, blockers: [] },
     });
 
+    const card = async () =>
+      (await ok<ApiResponse<'handymanWork'>>(call('handyman', 'GET', path('handymanWork')))).visits!.find(
+        (each) => each.visitId === visitId,
+      );
+    expect(await card()).toMatchObject({ finished: true, owedPence: 6000, paidPence: 0 });
+
     const transfer = { reference: 'TEST-VISIT-71', paidOn: '2026-11-23', verified: true };
     // Nothing is recorded as paid before Ben has approved it, and the handyman approves nothing.
     expect(
@@ -565,6 +573,7 @@ describe('a finished visit’s pay', () => {
       call('ben', 'POST', path('signOffVisit', { visitId }), {}),
     );
     expect(approved.money).toMatchObject({ status: 'owed', owedPence: 4800, taxDeductionPence: 1200 });
+    expect(await card()).toMatchObject({ owedPence: 4800, paidPence: 0 });
     expect(
       await refused(
         call('ben', 'POST', path('recordManualVisitPayout', { visitId }), { ...transfer, amountPence: 6000 }),
@@ -581,6 +590,7 @@ describe('a finished visit’s pay', () => {
       transferReference: 'TEST-VISIT-71',
     });
     expect(await listed()).toBeUndefined();
+    expect(await card()).toMatchObject({ owedPence: 0, paidPence: 4800 });
     expect((await teamPay()).statements.rows).toContainEqual(
       expect.objectContaining({
         jobId: null,

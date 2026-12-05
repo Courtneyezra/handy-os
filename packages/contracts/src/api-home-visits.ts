@@ -104,6 +104,10 @@ export const HandymanVisitCard = z.object({
   finished: z.boolean(),
   /** What the visit earns him, before any deduction. */
   payPence: z.number().int().positive(),
+  /** Finished and not yet paid: after tax once approved, before it until then. */
+  owedPence: z.number().int().nonnegative(),
+  /** What has reached him. */
+  paidPence: z.number().int().nonnegative(),
 });
 export type HandymanVisitCard = z.infer<typeof HandymanVisitCard>;
 

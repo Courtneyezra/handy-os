@@ -4,8 +4,10 @@ import type { HandymanAvailabilityView } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { ukDayOf } from '../quote/format';
 import { meAs } from '../test/fixtures';
 import { answer, renderApp, type Call } from '../test/harness';
+import { weekDays } from './WeekStrip';
 
 const ME = '00000000-0000-4000-8000-000000000900';
 const OWN = `/v1/handymen/${ME}/availability`;
@@ -94,6 +96,31 @@ describe('Me', () => {
     expect(days[4]).toHaveTextContent(/^9$/);
     expect(screen.getByRole('link', { name: 'My working days' })).toHaveAttribute('href', '/days');
     expect(screen.getByRole('link', { name: 'My pay' })).toHaveAttribute('href', '/statements');
+  });
+
+  // The task's goal: a home visit pays him through the same payouts as a job, so his week counts it.
+  it('counts a home visit’s pay in this week’s cards', async () => {
+    const visit = {
+      visitId: '00000000-0000-4000-8000-000000000001',
+      address: '14 Test Road, Beeston, NG9 2AB',
+      // This week's Thursday: the cards read the browser's own week, whatever day the test runs.
+      day: weekDays(ukDayOf(new Date()))[3]!,
+      slot: 'am' as const,
+      finished: false,
+      payPence: 6000,
+      owedPence: 0,
+      paidPence: 0,
+    };
+    renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('handymanWork', { offers: [], quoted: [], booked: [], visits: [visit] }),
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'My pay' })).toHaveTextContent('Booked£60.00'),
+    );
   });
 
   // Confirmed days only: a lapsed usual day is closed to customers, and his diary must say why.

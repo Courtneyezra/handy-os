@@ -74,7 +74,10 @@ async function blockersOf(scope: BusinessScope, { visit, payout }: Finished, now
   return blockers;
 }
 
-const visitPayView = (finished: { visit: Finished['visit']; payout: Finished['payout'] }): JobPayView =>
+export const visitPayView = (finished: {
+  visit: Finished['visit'];
+  payout: Finished['payout'];
+}): JobPayView =>
   payView({
     payout: finished.payout ?? undefined,
     approvedPayPence: finished.visit.payPence ?? HOME_VISIT_PAY_PENCE,

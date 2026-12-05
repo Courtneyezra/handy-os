@@ -5,8 +5,9 @@ import { HOME_VISIT_PAY_PENCE } from '@handy-os/domain';
 import { addressLine } from '@handy-os/identity';
 import { homeVisitDays, ukDay, type HomeVisitRow } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, ne, or } from 'drizzle-orm';
+import { visitPayView } from '../visit-money';
 
-const { homeVisitChecks, homeVisits, parties, properties, tenancies } = schema;
+const { homeVisitChecks, homeVisits, parties, payouts, properties, tenancies } = schema;
 
 /** How far back a finished visit stays in the handyman's work. */
 const FINISHED_SHOWN_DAYS = 28;
@@ -134,11 +135,24 @@ export async function handymanVisitCards(
 ): Promise<HandymanVisitCard[]> {
   const since = new Date(now.getTime() - FINISHED_SHOWN_DAYS * 86_400_000);
   const rows = await scope.tx
-    .select({ visit: homeVisits, address: properties.address, postcode: properties.postcode })
+    .select({
+      visit: homeVisits,
+      payout: payouts,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
     .from(homeVisits)
     .innerJoin(
       properties,
       and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .leftJoin(
+      payouts,
+      and(
+        eq(payouts.businessId, homeVisits.businessId),
+        eq(payouts.homeVisitId, homeVisits.id),
+        eq(payouts.contractorPartyId, partyId),
+      ),
     )
     .where(
       and(
@@ -149,13 +163,19 @@ export async function handymanVisitCards(
     )
     .orderBy(asc(homeVisits.day), asc(homeVisits.slot), asc(homeVisits.id));
   return rows
-    .map(({ visit, address, postcode }) => ({
-      visitId: visit.id,
-      address: addressLine(address, postcode),
-      day: visit.day!,
-      slot: visit.slot!,
-      finished: visit.status === 'done',
-      payPence: visit.payPence ?? HOME_VISIT_PAY_PENCE,
-    }))
+    .map(({ visit, payout, address, postcode }) => {
+      const finished = visit.status === 'done';
+      const money = visitPayView({ visit, payout });
+      return {
+        visitId: visit.id,
+        address: addressLine(address, postcode),
+        day: visit.day!,
+        slot: visit.slot!,
+        finished,
+        payPence: visit.payPence ?? HOME_VISIT_PAY_PENCE,
+        owedPence: finished ? money.owedPence : 0,
+        paidPence: money.paidPence,
+      };
+    })
     .sort((a, b) => Number(a.finished) - Number(b.finished));
 }

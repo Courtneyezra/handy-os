@@ -600,7 +600,9 @@ The landlord's desk page shows each home's next visit (its day, who makes it, wh
 been told), books, moves or unbooks it, lists finished ones with what needs work, and makes a new link
 to a report. A finished one links to its handyman's payment (`/desk/visits/:visitId`), which **Owed
 money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, and
-open at `/visits/:visitId`, where the checklist is answered one room at a time. The report (`/visit-report/:token`, `src/visits/`) wears the customer
+open at `/visits/:visitId`, where the checklist is answered one room at a time. This week's pay on
+**Work** and **Me** counts a visit in the week of its day: booked before it is finished, then owed or
+paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
 look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
