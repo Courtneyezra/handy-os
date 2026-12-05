@@ -134,8 +134,8 @@ const plain = (message: string, at = AT, fields: Record<string, string> = {}) =>
 
 const after = (ms: number) => new Date(Date.parse(AT) + ms).toISOString();
 
-/** The lines of one write, a few milliseconds apart as the host stamps them. */
-const burst = (from: number, lines: string[]) => lines.map((line, i) => plain(line, after(from + i * 5)));
+/** The lines of one write. The host stamps them microseconds apart; these are 1 ms, a test stamp's step. */
+const burst = (from: number, lines: string[]) => lines.map((line, i) => plain(line, after(from + i)));
 
 const sslWarning = (pid: number) => [
   `(node:${pid}) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.`,
@@ -564,7 +564,7 @@ describe('the production error sweep', () => {
     answer({
       'api errors': [
         ...burst(0, SHELL_WARNING),
-        plain('server closed the connection', after(11)),
+        plain('server closed the connection', after(7)),
         plain(queryWarning(41), after(1_000)),
         plain('TypeError: Cannot read properties of undefined', after(1_001)),
         plain('    at solve (/app/src/index.js:41:7)', after(1_002)),
@@ -625,7 +625,7 @@ describe('the production error sweep', () => {
     const [early, late] = splitReads(dir) as Read[];
     // The window's halves meet at ten, between the fourth line and the fifth; both halves hold the fourth.
     const lines = [...sslWarning(1), TRACE_HINT].map((line, i) =>
-      plain(line, new Date(Date.parse('2026-12-05T10:00:00.000Z') + (i - 3) * 5).toISOString()),
+      plain(line, new Date(Date.parse('2026-12-05T10:00:00.000Z') + (i - 3)).toISOString()),
     );
     save(early!.file, lines.slice(0, 4).join('\n'));
     save(late!.file, lines.slice(3).join('\n'));
