@@ -480,6 +480,11 @@ export const JOURNEY_FIXTURES = [
   'picks-claimed',
   /** Customer picks: the same cast, and a job of three lines drafted by the quote agent, so its price carries the date options, Let us pick among them. */
   'picks-flexible',
+  /**
+   * A landlord on Handy's record with their home and its one tenant, and a vetted handyman who fits
+   * doors: a repair the tenant reports, whose price goes to the landlord (ruling 26).
+   */
+  'tenant-repair',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
