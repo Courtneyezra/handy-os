@@ -288,6 +288,8 @@ to the tenant.
   text, or a WhatsApp outside the window once the proposed quote-ready template is approved, names the
   home. Until then a landlord outside the window gets the ordinary approved quote-ready wording, which
   does not.
+- Only the landlord can confirm the finished work, so when the handyman finishes they are sent the
+  link once (`packages/orchestration/src/landlord-notice.ts`).
 - A landlord who has not answered is reminded two hours after the price went and the next morning
   (`apps/worker/src/landlord-reminder.ts`), then leads Ben's list to ring.
 

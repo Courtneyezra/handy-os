@@ -30,15 +30,12 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { addressesOfParty, addressLine, liveTenanciesOf } from '@handy-os/identity';
+import { addressLine, liveTenanciesOf } from '@handy-os/identity';
+import { landlordLinkMessage } from '@handy-os/orchestration';
 import {
   customerWroteAfter,
-  findQuoteLinkForJob,
   LANDLORD_REMINDERS_OVER_MS,
-  FOLLOW_UP_WINDOW_MARGIN_MS,
   nextSociable,
-  publicSiteOriginOf,
-  quoteLink,
   BEFORE_BOOKING,
   quoteLinkStandingOf,
   quotePageStepsOf,
@@ -144,25 +141,12 @@ async function reminderDue(
   const conversation = await conversationOf(scope, job.landlordId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
 
-  const link = await findQuoteLinkForJob(scope, jobId);
-  const origin = await publicSiteOriginOf(scope, configuredOrigin);
-  if (!link || !origin) return null;
-  const [landlord] = await scope.tx
-    .select({ name: parties.displayName })
-    .from(parties)
-    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, job.landlordId)));
-  const slots = [greetingFirstName(landlord?.name ?? '') ?? 'there', quoteLink(link.token, origin)];
-  const windowEnds = await customerWhatsappWindowEnds(scope, job.landlordId);
-  const open = !!windowEnds && windowEnds.getTime() - now.getTime() >= FOLLOW_UP_WINDOW_MARGIN_MS;
-  const hasPhone = (await addressesOfParty(scope, job.landlordId)).some((a) => a.kind === 'phone_e164');
-  const channel = open ? ('whatsapp' as const) : hasPhone ? ('sms' as const) : ('email' as const);
-  return {
-    toPartyId: job.landlordId,
-    channel,
-    body: LANDLORD_REMINDER_WORDS.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!),
-    ...(channel === 'email' ? { subject: 'Your quote' } : {}),
-    preparedThrough: await customerInputSequence(scope, job.landlordId),
-  };
+  return landlordLinkMessage(
+    scope,
+    { jobId, landlordPartyId: job.landlordId, words: LANDLORD_REMINDER_WORDS, subject: 'Your quote' },
+    now,
+    configuredOrigin,
+  );
 }
 
 /**

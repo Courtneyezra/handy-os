@@ -9,6 +9,7 @@ import {
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
   LANDLORD_EMERGENCY_WORDS,
+  LANDLORD_FINISHED_WORDS,
   LANDLORD_LINK_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
@@ -135,6 +136,10 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_emergency: {
     sender: 'system.notification',
     matches: (body: string) => renderedFrom(LANDLORD_EMERGENCY_WORDS, body),
+  },
+  landlord_finished: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_FINISHED_WORDS, body),
   },
   landlord_price_reminder: {
     sender: 'system.quote_followup',

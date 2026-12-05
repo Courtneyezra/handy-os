@@ -65,6 +65,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'quote.send_link': note,
     'landlord.price_reminder': note,
     'landlord.emergency_notice': note,
+    'landlord.finished_notice': note,
     'quote.follow_up': note,
     'booking.confirm_notice': note,
     'booking.reminder_run': note,

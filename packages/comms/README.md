@@ -352,6 +352,8 @@ inbox show the tenant's conversation alone. The gate refuses a system
 message carrying a price or a quote link to that tenant, or to anyone once the tenant no longer rents the
 home from the landlord who would pay. Once it is booked the tenant is told, and the landlord once for the
 job (`booking.confirmed.landlord`, `@handy-os/scheduling`), whether or not the tenant's message went. When
+the handyman finishes, the tenant is asked whether everything works and the landlord is sent their
+link once, to confirm and pay (`landlord.finished_notice`, `@handy-os/orchestration`). When
 a tenant reports an emergency their landlord is told at once, once a conversation a day, and a notice
 that fails is tried again (`apps/worker/src/landlord-reminder.ts`). Each has fixed words registered in `src/sms-policy.ts`.
 Proved by `apps/api/src/tenant-repair-booking.test.ts` and `apps/worker/src/tenant-repair.test.ts`.

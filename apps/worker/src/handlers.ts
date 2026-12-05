@@ -55,6 +55,7 @@ import {
   lapseOffer,
   sendGapAsk,
   raiseIfNothingToBook,
+  sendLandlordFinishedNotice,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -303,6 +304,15 @@ export function queueHandlers({
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the landlord's emergency notice has no transport configured");
       return sendLandlordEmergencyNotice(db, work, now, { gate });
+    },
+    'landlord.finished_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's finished-work notice has no transport configured");
+      return sendLandlordFinishedNotice(db, { businessId: work.businessId }, work.payload.jobId, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
     },
     'booking.confirm_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);

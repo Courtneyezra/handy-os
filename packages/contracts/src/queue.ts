@@ -343,6 +343,8 @@ export const QUEUE_REGISTRY = {
    * `turnId` is the message that reported it.
    */
   'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
+  /** Tell a landlord the repair their tenant reported is finished (orchestration `landlord-notice.ts`). */
+  'landlord.finished_notice': { payload: z.strictObject({ jobId: id }) },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does

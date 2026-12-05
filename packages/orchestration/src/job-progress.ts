@@ -476,6 +476,13 @@ export async function completeJob(
       payload: { jobId: input.jobId },
       dedupeKey: `feed.post_job:${input.jobId}`,
     });
+    // The words below go to the tenant; the landlord is the one who has to confirm and pay.
+    if (job.tenantsRepair)
+      await enqueueJob(scope, {
+        type: 'landlord.finished_notice',
+        payload: { jobId: input.jobId },
+        dedupeKey: `landlord.finished_notice:${input.jobId}`,
+      });
     return {
       words,
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),

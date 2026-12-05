@@ -7,10 +7,11 @@
  * Everything the landlord does goes through the real public quote routes and the payment webhook, and
  * what is sent through the queue's own work and the one gate. The same intent covers a repair that
  * cannot go as it stands: no day left, a tenant who has moved out, an erasure asked for, a tenant who
- * cannot be told. Fake providers, an embedded Postgres, no model; everyone here is invented, on
- * Ofcom's drama numbers.
+ * cannot be told. Once the handyman finishes, the landlord, who alone can confirm the work, is sent
+ * their link, and the invoice follows their confirmation (the plan's "the landlord approves and pays").
+ * Fake providers, an embedded Postgres, no model; everyone here is invented, on Ofcom's drama numbers.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   customerInputSequence,
@@ -52,7 +53,17 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { closeUnsentQuote, memoryObjectStore, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
+import {
+  closeUnsentQuote,
+  completeJob,
+  confirmJobFile,
+  memoryObjectStore,
+  prepareJobFile,
+  reportProgress,
+  sendLandlordFinishedNotice,
+  vetHandyman,
+  watchUnsentQuotes,
+} from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   createQuoteLink,
@@ -91,6 +102,7 @@ const MONEY_OR_LINK = /£|https?:\/\/\S*\/q\//;
 
 let t: TestDatabase;
 let joiner: string;
+const photos = memoryObjectStore();
 let business: SeededBusiness;
 let providers: FakeProviders;
 let payments: FakePaymentProvider;
@@ -138,7 +150,7 @@ beforeAll(async () => {
       clerkWebhookSigningSecret: null,
       now: () => new Date(),
     },
-    photos: memoryObjectStore(),
+    photos,
     notices: { providers, now: () => new Date() },
     quotePage: {
       payments,
@@ -350,6 +362,8 @@ async function runQueue() {
         await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, deps);
       if (work.type === 'booking.confirm_notice')
         await retryBookingConfirmation(t.db, business, p.bookingId!, deps);
+      if (work.type === 'landlord.finished_notice')
+        await sendLandlordFinishedNotice(t.db, business, p.jobId!, { ...deps, publicSiteOrigin: WEB });
     }
   }
 }
@@ -635,5 +649,114 @@ describe("a tenant's repair that cannot go as it stands", () => {
       expect.objectContaining({ reason: 'no_bookable_dates', tenantsRepair: true }),
     );
     vi.setSystemTime(NOW);
+  });
+});
+
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
+
+/** The handyman travels, arrives, photographs each task before and after, and finishes. */
+async function finishTheVisit(forJob: string) {
+  const deps = { providers, now: () => new Date() };
+  for (const step of ['on_my_way', 'arrived'] as const)
+    await reportProgress(t.db, business, { jobId: forJob, byPartyId: joiner, step }, deps);
+  const tasks = await t.admin<{ id: string }>(
+    "select id from tasks where business_id = $1 and job_id = $2 and status <> 'cancelled'",
+    [business.businessId, forJob],
+  );
+  for (const task of tasks)
+    for (const kind of ['before', 'after'] as const) {
+      const prepared = await prepareJobFile(
+        t.db,
+        business,
+        {
+          jobId: forJob,
+          byPartyId: joiner,
+          kind,
+          taskId: task.id,
+          contentType: 'image/png',
+          byteLength: PNG.byteLength,
+          sha256: createHash('sha256').update(PNG).digest('hex'),
+        },
+        photos,
+      );
+      if ('durability' in prepared) throw new Error('the photo was already there');
+      await photos.receive(prepared.url.slice('/object-uploads/'.length), PNG, 'image/png');
+      await confirmJobFile(
+        t.db,
+        business,
+        { jobId: forJob, byPartyId: joiner, documentId: prepared.documentId },
+        photos,
+      );
+    }
+  const finish = () =>
+    completeJob(
+      t.db,
+      business,
+      {
+        jobId: forJob,
+        byPartyId: joiner,
+        verdict: null,
+        reason: null,
+        signature: null,
+        nothingToReport: true,
+        snags: null,
+        extras: null,
+        accessNotes: null,
+      },
+      photos,
+      deps,
+    );
+  await finish();
+  await runQueue();
+  // His phone sends the tap again, and the queue runs the work a second time.
+  await finish();
+  await runQueue();
+}
+
+describe("a tenant's repair once the handyman has finished", () => {
+  it('asks the landlord once to confirm and pay, and sends the invoice to the landlord only', async () => {
+    const [landlordPhone, tenantPhone] = ['+447700900979', '+447700900980'];
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: '79 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-18', slot: 'am' }],
+    );
+    await post('open', {}, repair.token);
+    await payFor(repair.token, '2026-12-18', 'am');
+    const landlordHad = sentTo(landlordPhone).length;
+    const tenantHad = sentTo(tenantPhone).length;
+    // The visit is two weeks on, so the landlord's WhatsApp window has long shut.
+    vi.setSystemTime(new Date('2026-12-18T10:00:00Z'));
+
+    await finishTheVisit(repair.jobId);
+
+    expect(sentTo(landlordPhone).slice(landlordHad)).toEqual([
+      `Hi Robin, the repair your tenant reported is finished. See the photos, confirm the work and pay anything left here: ${WEB}/q/${repair.token}`,
+    ]);
+    expect(
+      providers.messaging.sent.filter((message) => message.body.includes('is finished.')).at(-1)?.channel,
+    ).toBe('sms');
+    const toTenant = sentTo(tenantPhone).slice(tenantHad);
+    expect(toTenant).toContain('Sam Lowe has finished. Is everything working properly now?');
+    expect(toTenant.filter((body) => MONEY_OR_LINK.test(body))).toEqual([]);
+
+    const tenantBeforeConfirming = sentTo(tenantPhone);
+    const confirmed = await post('completion', { verdict: 'happy' }, repair.token);
+    expect(confirmed.status).toBe(200);
+
+    expect(
+      await t.admin<{ party: string }>(
+        `select party_id as party from documents
+          where business_id = $1 and job_id = $2 and kind = 'invoice_pdf'`,
+        [business.businessId, repair.jobId],
+      ),
+    ).toEqual([{ party: repair.landlordPartyId }]);
+    const asked = sentTo(landlordPhone).slice(landlordHad + 1);
+    expect(asked.join('\n')).toContain('£');
+    expect(sentTo(tenantPhone)).toEqual(tenantBeforeConfirming);
   });
 });

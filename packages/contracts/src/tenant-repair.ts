@@ -34,6 +34,10 @@ export const LANDLORD_REMINDER_WORDS =
 export const LANDLORD_VISIT_WORDS =
   'The repair your tenant reported is booked for {{1}}, arriving {{2}}. We will arrange the visit with your tenant.';
 
+/** What a landlord is told once the handyman has finished: only they can confirm the work. */
+export const LANDLORD_FINISHED_WORDS =
+  'Hi {{1}}, the repair your tenant reported is finished. See the photos, confirm the work and pay anything left here: {{2}}';
+
 /** What a landlord is told at once when their tenant reports an emergency. */
 export const LANDLORD_EMERGENCY_WORDS =
   'Hi {{1}}, your tenant at {{2}} has reported an emergency to us. They have had safety advice and we are dealing with it.';
