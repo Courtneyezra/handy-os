@@ -277,6 +277,11 @@ quote link through the outbound gate. A failed or blocked send leaves the approv
 `quoteLinkWasSent` reads the gate's `sent` or `delivered` record for that version's link;
 approval alone is not evidence of a send. For the resulting review messages and Work groups, see
 [the web app README](../../apps/web/README.md).
+Once the link has gone, its job moves from enquiry or scoping to quoted (`system:quote`), and stays
+there until the customer accepts; a job she has already paid for is never moved back, though the
+queued send of its link runs after. Jobs sent a link before this move existed are moved by the
+deploy's migrate step (`backfillQuotedStages`, run for each business), and a second run moves
+nothing. Proved by `src/price-writer.test.ts` ("the job’s stage once its quote has gone").
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
 The floor and the ceiling the engine held each line to are stored on the line, so the price can be

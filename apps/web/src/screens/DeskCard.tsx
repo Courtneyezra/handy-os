@@ -283,7 +283,7 @@ function Bar({
             Call
           </button>
         )}
-        {/* A sent quote leaves its job at scoping, so the words come from whether the job holds one. */}
+        {/* A job at scoping can hold a draft, so the words come from whether the job holds a quote. */}
         {jobId && quote.data?.available && (
           <Link href={quotePath(jobId)} className="hb-btn">
             {quote.data.quote === 'none' ? 'Make a quote' : 'Change quote'}

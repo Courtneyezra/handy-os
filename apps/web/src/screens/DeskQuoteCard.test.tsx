@@ -536,11 +536,12 @@ describe('checking a quote', () => {
 });
 
 describe('a job’s card', () => {
-  // A sent quote leaves its job at scoping, so the words come from whether the job holds a quote.
+  // A job at scoping can hold a draft, so the words come from whether the job holds a quote.
   it.each([
     ['scoping', { quote: 'none', versionId: null, jobs: [] }, 'Make a quote'],
-    ['scoping', { quote: 'sent' }, 'Change quote'],
-    ['scoping', { quote: 'sent', available: false }, null],
+    ['scoping', { quote: 'draft' }, 'Change quote'],
+    ['quoted', { quote: 'sent' }, 'Change quote'],
+    ['quoted', { quote: 'sent', available: false }, null],
     ['accepted', { quote: 'sent' }, null],
   ] as const)('offers a job at %s holding %o: %s', async (stage, held, words) => {
     const home = emptyDeskHome();
@@ -576,7 +577,8 @@ describe('a job’s card', () => {
     const waiting = await screen.findByRole('list', { name: 'Waiting on a customer' });
     await userEvent.click(within(waiting).getByRole('button', { name: /Hang two shelves/ }));
     const note = await screen.findByRole('region', { name: 'Job' });
-    await within(note).findByText('The job');
+    // A quoted job's card shows what went and its follow-ups in place of the scoped job.
+    await within(note).findByText(stage === 'quoted' ? 'Follow-ups' : 'The job');
     if (!words) {
       const asked = () => queries.getQueryState(['deskManualQuote', { jobId: work.jobId }]);
       // No link is also what the card shows before the quote's own reading arrives, and its arrival

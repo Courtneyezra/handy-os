@@ -38,6 +38,10 @@ import { instantPriceOf } from './picks';
  * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Under customer picks that
  * approver is the system (`agent:picks`, `approveForPicks`), with the authorization the database checks. Proved by
  * `price-writer.test.ts` and `agent-quote.test.ts`.
+ *
+ * A link that has gone moves its job from enquiry or scoping to quoted (`system:quote`), where it
+ * stays until she accepts; a job she has already paid for is never moved back. Jobs sent a link
+ * before this move existed are moved by the deploy's migrate step (`backfillQuotedStages`).
  */
 import {
   exceptionKey,
@@ -55,6 +59,7 @@ import {
   greetingFirstName,
   systemActor,
   type Actor,
+  type JobStage,
   type SendRefusal,
 } from '@handy-os/contracts';
 import {
@@ -73,7 +78,7 @@ import {
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
-import { leadReplyChannel, raiseException, resolveException } from '@handy-os/desk';
+import { leadReplyChannel, raiseException, resolveException, transitionJobStage } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
@@ -83,7 +88,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
@@ -544,7 +549,68 @@ async function deliverQuoteLink(
           ...(input.now ? { at: input.now } : {}),
         });
     }).catch(() => null);
+  // The message has gone whatever the move does: the queued send of this version, which answers
+  // `sent` for a link already gone, runs it again.
+  if (outcome === 'sent')
+    await withBusiness(db, context, (scope) =>
+      moveToQuoted(scope, {
+        jobId: input.jobId,
+        versionId: input.versionId,
+        by: systemActor('quote'),
+        ...(input.now ? { at: input.now } : {}),
+      }),
+    ).catch(() => null);
   return outcome;
+}
+
+/** The stages a job is at before its quote has gone. */
+const BEFORE_QUOTED: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping'];
+
+/**
+ * Move a job whose quote has gone to quoted. Only from a stage before it: the machine also lets an
+ * accepted job go back to quoted, and a queued send can run after she paid. A closed job stays.
+ */
+async function moveToQuoted(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+): Promise<boolean> {
+  // Locked before it is read, so a payment moving the job on cannot land between this read and the move.
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('no key update');
+  if (!job || job.closedAt || !BEFORE_QUOTED.includes(job.stage)) return false;
+  const { moved } = await transitionJobStage(scope, {
+    jobId: input.jobId,
+    to: 'quoted',
+    by: input.by,
+    evidence: `quote_version:${input.versionId}`,
+    ...(input.at ? { at: input.at } : {}),
+  });
+  return moved;
+}
+
+/**
+ * Move every job whose quote went before a sent link moved it, and still waits at enquiry or scoping,
+ * to quoted. The deploy's migrate step runs it for each business; a second run moves nothing.
+ */
+export async function backfillQuotedStages(scope: BusinessScope): Promise<void> {
+  const waiting = await scope.tx
+    .select({ jobId: jobs.id, quoteId: schema.quotes.id })
+    .from(jobs)
+    .innerJoin(
+      schema.quotes,
+      and(eq(schema.quotes.businessId, jobs.businessId), eq(schema.quotes.jobId, jobs.id)),
+    )
+    .where(
+      and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, BEFORE_QUOTED), isNull(jobs.closedAt)),
+    );
+  for (const { jobId, quoteId } of waiting) {
+    const sent = await lastSentQuote(scope, quoteId);
+    if (sent)
+      await moveToQuoted(scope, { jobId, versionId: sent.id, by: systemActor('quoted-stage-backfill') });
+  }
 }
 
 /** Ben's card for a tenant's repair price whose home is no longer the payer's, sent or not. */
