@@ -1109,3 +1109,50 @@ it('keeps estimation input, scope, materials, dates and money invariant under pr
   expect(b.flexDates).toEqual(a.flexDates);
   expect(previewQuotePrice(b)).toEqual(previewQuotePrice(a));
 });
+
+/**
+ * The goal: "a part the handyman says he will supply is charged for". His words are the video
+ * readings from the trial of extra-work pricing on invented footage, where the real model marked the
+ * first two parts as the customer's.
+ */
+describe('who supplies a part on found work', () => {
+  it.each([
+    ['I’d be supplying the grout white.', false],
+    ["Said: that'll be a new mixer tap, I'll supply it.", false],
+    ["Said: I haven't got any on the van so I need to get them.", false],
+    [
+      "Said: The customer's already bought the new one, it's here in the box, so there's nothing for me to supply.",
+      true,
+    ],
+    ["Said: They want three now. They've already got the third one here.", true],
+  ])('is settled by his words: %s', async (words, theirs) => {
+    const output: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [
+        {
+          ...ANSWER.lines[0]!,
+          materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1, customer_supplies: true }],
+          assumptions: ['Customer supplies the new mixer tap', 'Isolation valves work'],
+        },
+      ],
+      no_catalogue_match: [],
+      open_questions: [],
+    };
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'plumbing_minor' },
+        handyman: 'party:h',
+        address: null,
+        tiers: [],
+        foundWork: { description: words, agreed: [] },
+      },
+      tools(),
+      new FakeModelClient({ specialist: () => output }),
+    );
+    const [line] = run.draft!.lines;
+    expect(line!.materials.map((material) => material.customerSupplies ?? false)).toEqual([theirs]);
+    expect(line!.assumptions).toEqual(
+      theirs ? ['Customer supplies the new mixer tap', 'Isolation valves work'] : ['Isolation valves work'],
+    );
+  });
+});

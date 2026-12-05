@@ -20,6 +20,7 @@ export const FOUND_WORK_REASON_WORDS: Readonly<Record<FoundWorkBenReason, string
   checks: 'A check every quote gets held Handy’s price.',
   margin: 'Handy’s price does not cover its costs.',
   corrected: 'The handyman said twice that Handy’s reading was not right.',
+  gas: 'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
 };
 
 export function FoundWorkFacts({ item }: { item: FoundWork }) {

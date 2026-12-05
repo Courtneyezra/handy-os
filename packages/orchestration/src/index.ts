@@ -80,6 +80,7 @@ export {
   foundWorkForOperator,
   foundWorkToPrice,
   priceFoundWork,
+  recordFoundGas,
   recordFoundPrice,
   recordVideoWords,
   reportFoundWork,

@@ -97,14 +97,25 @@ describe('area work with no measurements', () => {
     '3 x 4 metres',
     '3.2m by 2m',
     '10ft x 8ft',
+    // "A size said aloud counts as a measurement": the first is a video's reading of invented footage.
+    "He wants raking out and regrouting I'd say about two square meters of it.",
+    'about twenty five square metres',
+    'half a square metre',
+    'two and a half metres squared',
+    'three by four metres',
   ])('reads %s as a measurement', (words) => {
     expect(givesAreaMeasurement(words)).toBe(true);
   });
 
-  it.each(['a 2 m worktop', '600x600mm tiles', '3 x 4', 'call me by 3 pm', 'flat 2, 30 Mill Road'])(
-    'does not read %s as a measurement',
-    (words) => {
-      expect(givesAreaMeasurement(words)).toBe(false);
-    },
-  );
+  it.each([
+    'a 2 m worktop',
+    '600x600mm tiles',
+    '3 x 4',
+    'call me by 3 pm',
+    'flat 2, 30 Mill Road',
+    "It's about three metres.",
+    'one or two square tiles have cracked',
+  ])('does not read %s as a measurement', (words) => {
+    expect(givesAreaMeasurement(words)).toBe(false);
+  });
 });

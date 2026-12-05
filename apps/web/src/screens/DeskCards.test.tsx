@@ -170,6 +170,32 @@ describe('the cards that need Ben, one layout each', () => {
     expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
   });
 
+  // The goal: "gas work is never priced, Ben is told at once".
+  it('gas work found on site says on the card that it is gas, and asks no price', async () => {
+    open([
+      {
+        ...base,
+        id: `found_work:${uuid(881)}`,
+        kind: 'found_work',
+        reason: 'gas',
+        handymanName: 'Ravi Example',
+        description: 'They’ve asked if I can replace the gas valve while I’m here.',
+        video: null,
+        videoWords: null,
+        questions: [],
+        agreed: [],
+        removeLineKeys: [],
+        photos: [],
+        estimate: [],
+      },
+    ]);
+    const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: No price']);
+    expect(decision(card)).toBe('Gas work: what happens now?');
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
+      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
+    );
+  });
+
   // Filmed work may take agreed work off as well as add to it; neither reads as having no price.
   it('extra work that takes agreed work off is not shown as unpriced', async () => {
     open([

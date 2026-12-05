@@ -19,9 +19,12 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { SAFETY_LINES } from '@handy-os/desk';
 import {
   answerFoundQuestions,
+  chaseFoundWork,
   confirmJobFile,
+  correctFoundWork,
   extraWorkForHandyman,
   memoryObjectStore,
   prepareJobFile,
@@ -89,7 +92,7 @@ afterAll(async () => {
 });
 
 /** A quoted job booked on a Monday, with the handyman arrived and a photo of the new work filed. */
-async function find(day: string) {
+async function find(day: string, words = FIND) {
   const jobId = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
@@ -215,10 +218,10 @@ async function find(day: string) {
   const reported = await reportFoundWork(
     t.db,
     business,
-    { jobId, byPartyId: handyman(), videoId, description: FIND, photoIds: [photoId] },
+    { jobId, byPartyId: handyman(), videoId, description: words, photoIds: [photoId] },
     NOW,
   );
-  return { jobId, extraWorkId: reported.extraWorkId, videoId, photoId };
+  return { jobId, extraWorkId: reported.extraWorkId, status: reported.status, videoId, photoId };
 }
 
 const describeMedia = (seen: DescribeCall[]) => async (input: DescribeCall) => {
@@ -394,5 +397,143 @@ describe('pricing extra work found on site', () => {
     expect(toBen()).toHaveLength(before + 1);
     expect(toBen().at(-1)).toMatchObject({ channel: 'whatsapp' });
     expect(await reading(found.jobId)).toMatchObject({ status: 'checking', withBen: true });
+  });
+});
+
+/**
+ * The goal: "gas work is never priced, Ben is told at once and the handyman is told it needs a Gas
+ * Safe registered engineer". The video readings and answers are the real model's, from the trial of
+ * extra-work pricing on invented footage, where this find was questioned and priced at nothing.
+ */
+describe('gas work found on site', () => {
+  const GAS_SAID =
+    "Said: \"So while I'm in the kitchen, the boiler here keeps cutting out, and there's a bit of a smell of gas round the pipe underneath it. They've asked if I can replace the gas valve while I'm here.\"";
+  const KITCHEN_SHOWN =
+    'Shown: A kitchen wall with coffee-patterned tiles, showing an open cabinet containing a wall-mounted boiler with visible pipework, valves, and a yellow pipe underneath.';
+  const TAP_SAID =
+    "Said: So the kitchen tap was booked to repair. It's not going to work, the body's cracked right round the base. It needs a whole new mixer tap instead of the repair. I'd supply a new one.";
+  const HOB = "The hob in the kitchen won't light, she wants it swapping.";
+
+  const saying = (words: string) => async (input: DescribeCall) => ({
+    ...(await describeMedia([])(input)),
+    description: words,
+  });
+  const price = (found: { extraWorkId: string }, client: FakeModelClient, words: string, round = 0) =>
+    priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round }, NOW, {
+      quoteAgent: { client, vroom: null, now: () => NOW },
+      describe: saying(words),
+      gate: { providers, now: () => NOW },
+    });
+  const answering = (output: QuoteAgentOutput) => new FakeModelClient({ specialist: () => output });
+  const card = (extraWorkId: string) =>
+    t.admin<{ reason: string }>(
+      "select reason from exceptions where kind = 'found_work' and context->>'extraWorkId' = $1",
+      [extraWorkId],
+    );
+  const quoted = (extraWorkId: string) =>
+    t.admin('select quote_version_id from extra_work where id = $1', [extraWorkId]);
+
+  it('is never priced when his video speaks of it: Ben is messaged and he is told who it needs', async () => {
+    const found = await find('2027-02-01', '');
+    const client = answering(ANSWER);
+    const before = toBen().length;
+    expect(await price(found, client, `${GAS_SAID}\n${KITCHEN_SHOWN}`)).toBe('gas');
+    expect(client.calls).toHaveLength(0);
+    expect(toBen()).toHaveLength(before + 1);
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+    expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
+    expect(await reading(found.jobId)).toMatchObject({
+      status: 'held',
+      withBen: true,
+      gas: { safety: SAFETY_LINES.gas },
+    });
+  });
+
+  it('goes to Ben as it is reported when his typed words name it', async () => {
+    const found = await find('2026-11-30', "They've asked if I can replace the gas valve while I'm here.");
+    expect(found.status).toBe('held');
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+    const client = answering(ANSWER);
+    expect(await price(found, client, VIDEO_READ)).toBe('skipped');
+    expect(client.calls).toHaveLength(0);
+    const read = (await reading(found.jobId))!;
+    expect(read).toMatchObject({ status: 'held', gas: {} });
+    expect(read.gas!.safety).toBeUndefined();
+  });
+
+  it('is not read into a boiler the video only shows behind other work', async () => {
+    const found = await find('2026-12-07', '');
+    expect(await price(found, answering(ANSWER), `${TAP_SAID}\n${KITCHEN_SHOWN}`)).toBe('priced');
+    expect(await reading(found.jobId)).toMatchObject({ status: 'checking' });
+    expect((await reading(found.jobId))!.gas).toBeUndefined();
+  });
+
+  it('stops at his answers when they name it', async () => {
+    const found = await find('2026-12-14', '');
+    const unsure: QuoteAgentOutput = {
+      ...ANSWER,
+      lines: [],
+      open_questions: [{ question: 'Which valve exactly needs replacing?', impact: 'high', field: null }],
+    };
+    await price(found, answering(unsure), 'Said: they want the valve replacing under here.');
+    const answers = () =>
+      answerFoundQuestions(
+        t.db,
+        business,
+        {
+          jobId: found.jobId,
+          byPartyId: handyman(),
+          extraWorkId: found.extraWorkId,
+          answers: ['The gas valve inside the boiler.'],
+        },
+        NOW,
+      );
+    expect(await answers()).toMatchObject({ status: 'held' });
+    expect(await answers()).toMatchObject({ status: 'held' });
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+  });
+
+  it.each([
+    ['the model reads it as gas work', '2026-12-21', { ...ANSWER, lines: [], gas_work: true }],
+    [
+      'a drafted line names it',
+      '2027-01-11',
+      { ...ANSWER, lines: [{ ...ANSWER.lines[0]!, description: 'Replace the gas hob' }] },
+    ],
+  ])('is held where his words do not name it but %s', async (_case, day, output) => {
+    const found = await find(day, HOB);
+    expect(found.status).toBe('pricing');
+    await price(found, answering(output), `Said: ${HOB}`);
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+    expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
+  });
+
+  it('retells a card already up for a late price as gas work', async () => {
+    const found = await find('2027-01-18', '');
+    await chaseFoundWork(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW);
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'no_price' }]);
+    await price(found, answering(ANSWER), GAS_SAID);
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+  });
+
+  it('takes Handy’s price off when his second correction names it', async () => {
+    const found = await find('2027-01-25');
+    const client = answering(ANSWER);
+    const correct = (description: string) =>
+      correctFoundWork(
+        t.db,
+        business,
+        { jobId: found.jobId, byPartyId: handyman(), extraWorkId: found.extraWorkId, description },
+        NOW,
+      );
+    await price(found, client, VIDEO_READ);
+    await correct('One curtain rail, on the landing');
+    await price(found, client, VIDEO_READ, 1);
+    expect(await reading(found.jobId)).toMatchObject({ status: 'checking' });
+    expect(await correct('It is the gas valve under the boiler')).toMatchObject({ status: 'held' });
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
+    const read = (await reading(found.jobId))!;
+    expect(read).toMatchObject({ status: 'held', gas: {} });
+    expect(read.priced).toBeUndefined();
   });
 });

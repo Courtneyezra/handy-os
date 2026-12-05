@@ -286,6 +286,8 @@ export {
   lineCategory,
   mountsTv,
   saysWeSupply,
+  onlyHandymanSupplies,
+  saysCustomerSupplies,
   tvExtraLines,
   chargedOnTopOfTvMount,
   type LineWords,
