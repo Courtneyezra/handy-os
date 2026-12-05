@@ -400,16 +400,37 @@ describe('pricing extra work found on site', () => {
   });
 });
 
+const saying = (words: string, photo: string) => async (input: DescribeCall) => ({
+  ...(await describeMedia([])(input)),
+  description: input.kind === 'video' ? words : photo,
+});
+const price = (
+  found: { extraWorkId: string },
+  client: FakeModelClient,
+  words: string,
+  round = 0,
+  photo = words,
+) =>
+  priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round }, NOW, {
+    quoteAgent: { client, vroom: null, now: () => NOW },
+    describe: saying(words, photo),
+    gate: { providers, now: () => NOW },
+  });
+const answering = (output: QuoteAgentOutput) => new FakeModelClient({ specialist: () => output });
+const card = (extraWorkId: string) =>
+  t.admin<{ reason: string }>(
+    "select reason from exceptions where kind = 'found_work' and context->>'extraWorkId' = $1",
+    [extraWorkId],
+  );
+const quoted = (extraWorkId: string) =>
+  t.admin('select quote_version_id from extra_work where id = $1', [extraWorkId]);
+
 /**
  * The goal: "gas work is never priced, Ben is told at once and the handyman is told it needs a Gas
  * Safe registered engineer". The video readings and answers are the real model's, from the trial of
  * extra-work pricing on invented footage, where this find was questioned and priced at nothing.
- *
- * And the goal: "Extra work whose words name asbestos is never priced by Handy: Ben has it and the
- * handyman is told not to disturb it." The trial filmed no asbestos: its words are written as those
- * readings are.
  */
-describe('gas work and asbestos found on site', () => {
+describe('gas work found on site', () => {
   const GAS_SAID =
     "Said: \"So while I'm in the kitchen, the boiler here keeps cutting out, and there's a bit of a smell of gas round the pipe underneath it. They've asked if I can replace the gas valve while I'm here.\"";
   const KITCHEN_SHOWN =
@@ -417,31 +438,6 @@ describe('gas work and asbestos found on site', () => {
   const TAP_SAID =
     "Said: So the kitchen tap was booked to repair. It's not going to work, the body's cracked right round the base. It needs a whole new mixer tap instead of the repair. I'd supply a new one.";
   const HOB = "The hob in the kitchen won't light, she wants it swapping.";
-
-  const saying = (words: string, photo: string) => async (input: DescribeCall) => ({
-    ...(await describeMedia([])(input)),
-    description: input.kind === 'video' ? words : photo,
-  });
-  const price = (
-    found: { extraWorkId: string },
-    client: FakeModelClient,
-    words: string,
-    round = 0,
-    photo = PHOTO_READ,
-  ) =>
-    priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round }, NOW, {
-      quoteAgent: { client, vroom: null, now: () => NOW },
-      describe: saying(words, photo),
-      gate: { providers, now: () => NOW },
-    });
-  const answering = (output: QuoteAgentOutput) => new FakeModelClient({ specialist: () => output });
-  const card = (extraWorkId: string) =>
-    t.admin<{ reason: string }>(
-      "select reason from exceptions where kind = 'found_work' and context->>'extraWorkId' = $1",
-      [extraWorkId],
-    );
-  const quoted = (extraWorkId: string) =>
-    t.admin('select quote_version_id from extra_work where id = $1', [extraWorkId]);
 
   it('is never priced when his video speaks of it: Ben is messaged and he is told who it needs', async () => {
     const found = await find('2027-02-01', '');
@@ -546,11 +542,18 @@ describe('gas work and asbestos found on site', () => {
     expect(read).toMatchObject({ status: 'held', gas: {} });
     expect(read.priced).toBeUndefined();
   });
+});
 
+/**
+ * The goal: "Extra work whose words name asbestos is never priced by Handy: Ben has it and the
+ * handyman is told not to disturb it." The trial filmed no asbestos, so his words are written as its
+ * readings are.
+ */
+describe('asbestos found on site', () => {
   const PANEL = "The panel over the cupboard's cracked. They want it taking down and a new one put up.";
   const ASBESTOS = 'It looks like old asbestos board to me.';
 
-  it('asbestos goes to Ben as it is reported when his typed words name it', async () => {
+  it('goes to Ben as it is reported when his typed words name it', async () => {
     const found = await find('2027-02-08', `${PANEL} ${ASBESTOS}`);
     expect(found.status).toBe('held');
     expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
@@ -571,7 +574,7 @@ describe('gas work and asbestos found on site', () => {
       `Said: ${PANEL}`,
       'A cracked grey ceiling panel with a label reading "Danger: asbestos".',
     ],
-  ])('asbestos is never priced when %s', async (_case, day, video, photo) => {
+  ])('is never priced when %s', async (_case, day, video, photo) => {
     const found = await find(day, '');
     const client = answering(ANSWER);
     const before = toBen().length;
@@ -599,14 +602,14 @@ describe('gas work and asbestos found on site', () => {
         ],
       },
     ],
-  ])('asbestos his words do not name is never priced when Handy %s', async (_case, day, output) => {
+  ])('is never priced where his words do not name it but Handy %s', async (_case, day, output) => {
     const found = await find(day, PANEL);
     await price(found, answering(output), `Said: ${PANEL}`);
     expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
     expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
   });
 
-  it('asbestos named in his answers stops there, however often they are sent', async () => {
+  it('stops at his answers when they name it, however often they are sent', async () => {
     const found = await find('2027-03-22', '');
     const unsure: QuoteAgentOutput = {
       ...ANSWER,
@@ -622,6 +625,13 @@ describe('gas work and asbestos found on site', () => {
       );
     expect(await answers()).toMatchObject({ status: 'held' });
     expect(await answers()).toMatchObject({ status: 'held' });
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
+  });
+
+  it('retells a card already up for a late price as asbestos', async () => {
+    const found = await find('2027-04-12', '');
+    await chaseFoundWork(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW);
+    await price(found, answering(ANSWER), `Said: ${PANEL} ${ASBESTOS}`);
     expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
   });
 
