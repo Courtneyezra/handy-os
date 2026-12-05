@@ -7,6 +7,11 @@
 export const HOME_VISIT_MINUTES = 120;
 /** The small fixing the landlord's fee includes at each visit. */
 export const HOME_VISIT_FIX_MINUTES = 60;
+/**
+ * What a handyman earns for finishing a visit, its small fixes included, before any deduction. £60
+ * is the figure the landlord plan assumed for planning; it can be changed here.
+ */
+export const HOME_VISIT_PAY_PENCE = 6_000;
 /** How long before the visit a tenant must have had written notice of it. */
 export const HOME_VISIT_NOTICE_HOURS = 24;
 /** The first day a visit can be given counts from today: sooner leaves no time for the notice. */

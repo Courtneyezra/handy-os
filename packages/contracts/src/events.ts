@@ -422,7 +422,11 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ bookingNo: z.number().int().positive() }),
   },
   'home_visit.started': { subject: 'home_visits', version: 1, payload: none },
-  'home_visit.finished': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.finished': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ payPence: z.number().int().positive().optional() }),
+  },
   /** A new link to the visit's report; the one before it no longer opens. */
   'home_visit.report_link_issued': { subject: 'home_visits', version: 1, payload: none },
   'home_visit.report_link_revoked': { subject: 'home_visits', version: 1, payload: none },
@@ -1409,7 +1413,8 @@ export const EVENT_REGISTRY = {
     subject: 'payouts',
     version: 1,
     payload: z.strictObject({
-      jobId: id,
+      jobId: id.optional(),
+      homeVisitId: id.optional(),
       contractorPartyId: id,
       labourPence: Pence,
       materialsPence: Pence,
@@ -1928,6 +1933,8 @@ export const EVENT_REGISTRY = {
       /** The job it is about; absent before there is one, when it is about a conversation instead. */
       jobId: id.optional(),
       conversationId: id.optional(),
+      /** A visit is not a job: a card about its payout names the visit. */
+      homeVisitId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
       escalations: z.array(z.enum(ESCALATIONS)).min(1).optional(),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),

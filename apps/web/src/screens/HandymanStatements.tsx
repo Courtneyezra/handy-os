@@ -1,6 +1,6 @@
 /**
  * His paperwork: his pay week by week (PRD requirement 19), the monthly payment and deduction
- * statements issued to him, and a statement for each job.
+ * statements issued to him, and a statement for each job and home visit.
  */
 import type { WeeklyStatement } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -38,7 +38,10 @@ function WeeklyPay() {
   if (view.isError) return <Failed what="your weekly pay" onRetry={() => void view.refetch()} />;
   const { weeks } = view.data;
   return (
-    <Section title="Weekly pay" about="Handy pays you by bank transfer once a job is signed off.">
+    <Section
+      title="Weekly pay"
+      about="Handy pays you by bank transfer once a job or home visit is signed off."
+    >
       {weeks.length ? (
         <ul className="hs-stack" aria-label="Weeks">
           {weeks.map((week) => (
@@ -55,7 +58,8 @@ function WeeklyPay() {
                     {week.lines.map((line) => (
                       <li key={line.payoutId} className="hs-stack">
                         <p>
-                          <b>Statement {line.statementNumber}</b> · {PAY_WORDS[line.status] ?? line.status}
+                          <b>Statement {line.statementNumber}</b>
+                          {line.homeVisitId ? ' · Home visit' : ''} · {PAY_WORDS[line.status] ?? line.status}
                         </p>
                         <Muted>
                           Labour {formatPence(line.labourPence)} · Materials{' '}
@@ -80,7 +84,8 @@ function WeeklyPay() {
         </ul>
       ) : (
         <Empty title="No weekly pay yet">
-          Once a job of yours is signed off, its pay is approved and Handy pays you by bank transfer.
+          Once a job or home visit of yours is signed off, its pay is approved and Handy pays you by bank
+          transfer.
         </Empty>
       )}
     </Section>
@@ -96,7 +101,7 @@ export function HandymanStatements() {
     <div className="hs-stack hs-span">
       <PageTitle
         title="Statements"
-        about="Your pay week by week, your payment and deduction statement for each tax month, and a statement for every job you were paid for."
+        about="Your pay week by week, your payment and deduction statement for each tax month, and a statement for every job and home visit you were paid for."
       />
       <WeeklyPay />
       <Section title="Monthly deduction statements">
@@ -138,7 +143,7 @@ export function HandymanStatements() {
           </Empty>
         )}
       </Section>
-      <Section title="Job statements">
+      <Section title="Job and visit statements">
         {jobs.length ? (
           <ul className="hs-stack">
             {jobs.map((job) => (
@@ -148,6 +153,7 @@ export function HandymanStatements() {
                     <h2 className="hs-big">
                       {job.document === 'self_billed_invoice' ? 'Self-billed invoice' : 'Statement'}{' '}
                       {job.statementNumber}
+                      {job.homeVisitId ? ' · Home visit' : ''}
                     </h2>
                     <Chip tone={job.status === 'paid' ? undefined : 'a'}>
                       {PAY_WORDS[job.status] ?? job.status}
@@ -172,7 +178,7 @@ export function HandymanStatements() {
             ))}
           </ul>
         ) : (
-          <Empty title="No job statements yet" />
+          <Empty title="No job or visit statements yet" />
         )}
       </Section>
     </div>

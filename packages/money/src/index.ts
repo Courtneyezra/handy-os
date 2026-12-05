@@ -46,6 +46,7 @@ export * from './settings';
 export * from './statements';
 export * from './threshold-watch';
 export * from './vat';
+export * from './visit-payouts';
 export * from './stripe';
 export * from './balance-notice';
 

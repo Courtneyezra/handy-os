@@ -557,6 +557,8 @@ export const homeVisits = pgTable(
     startedAt: at('started_at'),
     finishedAt: at('finished_at'),
     finishedBy: uuid('finished_by'),
+    /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
+    payPence: integer('pay_pence'),
     /** The sha256 of the live link to its report, hex. Never the token itself. */
     reportTokenHash: text('report_token_hash'),
     reportExpiresAt: at('report_expires_at'),
@@ -588,6 +590,10 @@ export const homeVisits = pgTable(
     check(
       'home_visits_finished_check',
       sql`(${t.status} = 'done') = (${t.finishedAt} is not null) and (${t.finishedAt} is null) = (${t.finishedBy} is null) and (${t.finishedAt} is null or ${t.startedAt} is not null)`,
+    ),
+    check(
+      'home_visits_pay_check',
+      sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
     ),
     check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
   ],
@@ -3547,7 +3553,9 @@ export const payouts = pgTable(
   {
     id: id(),
     businessId: businessId(),
-    jobId: uuid('job_id').notNull(),
+    /** What is paid for: a job, or a home visit, which is not a job. Exactly one of the two. */
+    jobId: uuid('job_id'),
+    homeVisitId: uuid('home_visit_id'),
     contractorPartyId: uuid('contractor_party_id').notNull(),
     /** The number on his statement or self-billed invoice: one unbroken sequence per business. */
     statementNumber: integer('statement_number').notNull(),
@@ -3591,6 +3599,8 @@ export const payouts = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('payouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('payouts_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
+    check('payouts_about_check', sql`(${t.jobId} is null) <> (${t.homeVisitId} is null)`),
     within('payouts_run_fk', [t.businessId, t.runId], [payoutRuns.businessId, payoutRuns.id]),
     within(
       'payouts_contractor_party_fk',
@@ -3610,6 +3620,8 @@ export const payouts = pgTable(
     unique('payouts_statement_number_key').on(t.businessId, t.statementNumber),
     // One payout per handyman per job, after sign-off.
     unique('payouts_job_contractor_key').on(t.businessId, t.jobId, t.contractorPartyId),
+    // A visit has one handyman, the one who finished it, and is paid for once.
+    unique('payouts_home_visit_key').on(t.businessId, t.homeVisitId),
     index('payouts_contractor_idx').on(t.businessId, t.contractorPartyId, t.paidOn),
     oneOf('payouts_cis_status_check', t.cisStatus, CIS_STATUSES),
     oneOf('payouts_status_check', t.status, PAYOUT_STATUSES),
@@ -3780,6 +3792,8 @@ export const exceptions = pgTable(
     jobId: uuid('job_id'),
     /** The customer's conversation, for a card raised before there is a job (an enquiry's failed message or call). */
     conversationId: uuid('conversation_id'),
+    /** The home visit it is about, for a visit's payout: a visit is not a job. */
+    homeVisitId: uuid('home_visit_id'),
     kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
     /** A word (`offers_ran_out`), never a sentence someone wrote. */
     reason: text('reason').notNull(),
@@ -3801,12 +3815,16 @@ export const exceptions = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('exceptions_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
     within(
       'exceptions_conversation_fk',
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
-    check('exceptions_about_check', sql`${t.jobId} is not null or ${t.conversationId} is not null`),
+    check(
+      'exceptions_about_check',
+      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null`,
+    ),
     // One open exception per public key. A resolved one leaves the key free to be raised again.
     uniqueIndex('exceptions_open_key')
       .on(t.businessId, t.publicKey)

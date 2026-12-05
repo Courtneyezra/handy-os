@@ -586,7 +586,7 @@ function PayTab({ partyId, today }: { partyId: string; today: string }) {
             {[
               ...pages[0]!.toCome.map((job) => (
                 <Line
-                  key={job.jobId}
+                  key={job.jobId ?? job.homeVisitId}
                   tone={job.blockers.length ? 'ring' : 'warn'}
                   title={job.title}
                   about={

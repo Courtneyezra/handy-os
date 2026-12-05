@@ -72,6 +72,7 @@ it('lists ready and blocked payments with the handyman, amounts and a route to r
             },
           },
         ],
+        visits: [],
       }),
     },
   });
@@ -104,7 +105,7 @@ it('shows an empty queue when all payments have been recorded', async () => {
     answers: {
       ...answer('me', meAs('operator')),
       ...answer('deskPayoutRuns', { ...runs, runs: [], waiting: 0 }),
-      ...answer('deskPayouts', { jobs: [] }),
+      ...answer('deskPayouts', { jobs: [], visits: [] }),
     },
   });
   expect(await screen.findByText('No handyman payments outstanding')).toBeInTheDocument();
@@ -112,4 +113,44 @@ it('shows an empty queue when all payments have been recorded', async () => {
     await screen.findByText('No bank is connected, so the weekly run sends no money.'),
   ).toBeInTheDocument();
   expect(screen.getByText('0 payouts approved and waiting to be paid by hand')).toBeInTheDocument();
+});
+
+// A finished home visit pays its handyman through the same payouts as jobs, so Ben owes it from here.
+it('lists a finished home visit’s pay with a route to its payment', async () => {
+  const visitId = '55555555-5555-4555-8555-555555555555';
+  renderApp({
+    at: '/desk/payouts',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskPayoutRuns', { ...runs, runs: [], waiting: 0 }),
+      ...answer('deskPayouts', {
+        jobs: [],
+        visits: [
+          {
+            visitId,
+            landlordId: '66666666-6666-4666-8666-666666666666',
+            address: '14 Test Road, Beeston, NG9 2AB',
+            visitedOn: '2026-10-08',
+            handymanName: 'Taylor Example',
+            money: {
+              approvedPayPence: 6000,
+              materialsPence: 0,
+              owedPence: 6000,
+              paidPence: 0,
+              status: 'awaiting_sign_off',
+              paidOn: null,
+              payoutId: null,
+              blockers: [],
+              transferReference: null,
+            },
+          },
+        ],
+      }),
+    },
+  });
+  const link = await screen.findByRole('link', { name: /14 Test Road/ });
+  expect(link).toHaveAttribute('href', `/desk/visits/${visitId}`);
+  expect(link).toHaveTextContent('Taylor Example');
+  expect(link).toHaveTextContent('Owed £60.00');
+  expect(screen.queryByText('No handyman payments outstanding')).not.toBeInTheDocument();
 });

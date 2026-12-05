@@ -143,7 +143,8 @@ The channel rule and the templates are in the [deployment guide](../../docs/depl
 ## Home visits
 
 A visit to a landlord's home is its own record (`home_visits`), not a job: it has no price, quote or
-payment. What proves each rule below is `apps/api/src/home-visits.test.ts`, and for the clock
+customer payment. Finishing it earns the handyman a fixed sum
+([the money guide](../money/README.md#the-rules)). What proves each rule below is `apps/api/src/home-visits.test.ts`, and for the clock
 `apps/worker/src/home-visits.test.ts`.
 
 - Every landlord's home has one visit waiting. The first is planned when the home is added; finishing

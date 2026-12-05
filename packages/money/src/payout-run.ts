@@ -7,7 +7,7 @@ import { BankAdapterNotBuiltError, type BankTransfer, type PayoutProvider } from
 import { latestCisVerification } from './cis-verification-store';
 import { issueCisStatements, type IssuedStatements } from './cis-statements';
 import { addDays, isoDate, ukDate } from './dates';
-import { lockJobMoney } from './job-lock';
+import { lockJobMoney, lockVisitMoney } from './job-lock';
 import { payoutRecipientFor } from './payout-recipients';
 import { markPayoutFailed, markPayoutPaid, markPayoutSending } from './payouts';
 
@@ -43,9 +43,14 @@ export interface WeeklyRunInput {
   by?: Actor;
 }
 
-export interface SentPayout {
+/** What a payout in a run is for: a job, or a home visit. Exactly one is set. */
+interface RunSubject {
+  jobId: string | null;
+  homeVisitId: string | null;
+}
+
+export interface SentPayout extends RunSubject {
   payoutId: string;
-  jobId: string;
   partyId: string;
   netPence: number;
   reference: string;
@@ -64,9 +69,9 @@ export interface WeeklyRunReport {
   /** Paid by the bank and posted. */
   sent: SentPayout[];
   /** The bank refused these; each is on Ben's queue and still owed. */
-  failed: Array<{ payoutId: string; jobId: string; partyId: string; failure: string }>;
+  failed: Array<RunSubject & { payoutId: string; partyId: string; failure: string }>;
   /** The bank's answer is not known; these stay in flight and the next run asks again. */
-  unknown: Array<{ payoutId: string; jobId: string; partyId: string }>;
+  unknown: Array<RunSubject & { payoutId: string; partyId: string }>;
   /** Not asked for: the handyman cannot be paid yet. */
   skipped: SkippedPayout[];
   sentPence: number;
@@ -78,9 +83,8 @@ export interface WeeklyRunReport {
   alreadyRan: boolean;
 }
 
-interface Candidate {
+interface Candidate extends RunSubject {
   payoutId: string;
-  jobId: string;
   partyId: string;
   netPence: number;
   recipient: string;
@@ -127,9 +131,14 @@ export async function runWeeklyPayouts(
         ),
       )
       .orderBy(asc(payouts.statementNumber));
-    const jobIds = [...new Set((await dueQuery).map((payout) => payout.jobId))].sort();
+    const found = await dueQuery;
+    const jobIds = [...new Set(found.flatMap((payout) => payout.jobId ?? []))].sort();
     for (const jobId of jobIds) await lockJobMoney(scope, jobId);
-    const due = (await dueQuery).filter((payout) => jobIds.includes(payout.jobId));
+    const visitIds = [...new Set(found.flatMap((payout) => payout.homeVisitId ?? []))].sort();
+    for (const visitId of visitIds) await lockVisitMoney(scope, visitId);
+    // Read again now the locks are held; one approved since the first read waits for the next run.
+    const locked = new Set([...jobIds, ...visitIds]);
+    const due = (await dueQuery).filter((payout) => locked.has((payout.jobId ?? payout.homeVisitId)!));
     const candidates: Candidate[] = [];
     const skipped: SkippedPayout[] = [];
     for (const payout of due) {
@@ -159,6 +168,7 @@ export async function runWeeklyPayouts(
       candidates.push({
         payoutId: payout.id,
         jobId: payout.jobId,
+        homeVisitId: payout.homeVisitId,
         partyId: payout.contractorPartyId,
         netPence: payout.netPence,
         recipient: recipient.recipientReference,
@@ -251,7 +261,7 @@ export async function runWeeklyPayouts(
             postedPence: posted,
           });
           await raiseException(scope, {
-            jobId: candidate.jobId,
+            ...aboutOf(candidate),
             kind: 'payout_failed',
             reason: 'unreconciled',
             context: {
@@ -278,11 +288,12 @@ export async function runWeeklyPayouts(
         report.failed.push({
           payoutId: candidate.payoutId,
           jobId: candidate.jobId,
+          homeVisitId: candidate.homeVisitId,
           partyId: candidate.partyId,
           failure,
         });
         await raiseException(scope, {
-          jobId: candidate.jobId,
+          ...aboutOf(candidate),
           kind: 'payout_failed',
           reason: failure,
           context: { payoutId: candidate.payoutId, runId: run.id, attempts: candidate.attempt, failure },
@@ -294,10 +305,11 @@ export async function runWeeklyPayouts(
         report.unknown.push({
           payoutId: candidate.payoutId,
           jobId: candidate.jobId,
+          homeVisitId: candidate.homeVisitId,
           partyId: candidate.partyId,
         });
         await raiseException(scope, {
-          jobId: candidate.jobId,
+          ...aboutOf(candidate),
           kind: 'payout_failed',
           reason: 'outcome_unknown',
           context: {
@@ -345,6 +357,9 @@ export async function runWeeklyPayouts(
   );
   return report;
 }
+
+const aboutOf = (subject: RunSubject) =>
+  subject.jobId ? { jobId: subject.jobId } : { homeVisitId: subject.homeVisitId! };
 
 async function startRun(
   scope: BusinessScope,
@@ -414,6 +429,7 @@ async function finishedReport(
     sent: sent.map((p) => ({
       payoutId: p.id,
       jobId: p.jobId,
+      homeVisitId: p.homeVisitId,
       partyId: p.contractorPartyId,
       netPence: p.netPence,
       reference: p.providerReference ?? '',

@@ -3,13 +3,16 @@
  * connected in this release (packages/money/README.md), so the weekly run sends no money and the
  * words here promise none: Ben pays by hand and records it on the job.
  */
+import type { DeskVisitMoneyView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Chip } from '@handy-os/ui';
+import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { CardLink, Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
+import { dayOf } from './landlordWords';
 import { jobHref } from './HandymanWork';
 import { BLOCKER_WORDS } from './JobMoney';
 
@@ -54,56 +57,97 @@ export function PayoutRuns() {
   );
 }
 
+function OwedCard({
+  href,
+  title,
+  about,
+  money,
+  children,
+}: {
+  href: string;
+  title: string;
+  about: string;
+  money: DeskVisitMoneyView;
+  children: ReactNode;
+}) {
+  return (
+    <CardLink href={href}>
+      <h2 className="hs-big">{title}</h2>
+      <p>{about}</p>
+      <Chip tone={money.blockers.length ? 'a' : undefined}>
+        {money.blockers.length
+          ? 'Waiting'
+          : money.payoutId
+            ? 'Approved: pay by bank transfer, then record it'
+            : 'Ready for payout approval'}
+      </Chip>
+      {children}
+      {!money.payoutId && (
+        <Muted>Approved pay before tax; the exact transfer amount is fixed at payout approval.</Muted>
+      )}
+      {money.blockers.map((word) => (
+        <Muted key={word}>{BLOCKER_WORDS[word] ?? word}</Muted>
+      ))}
+    </CardLink>
+  );
+}
+
 export function DeskPayouts() {
   const list = useRoute('deskPayouts', {}, { refetchInterval: LIVE_REFRESH_MS });
   if (list.isPending) return <Loading label="Loading owed money" />;
   if (list.isError) return <Failed what="owed money" onRetry={() => void list.refetch()} />;
-  const { jobs } = list.data;
+  const { jobs, visits } = list.data;
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
       <PageTitle title="Owed money" about="Finished work waiting to be paid, oldest first." />
       <Muted>
-        Payments are made by hand. Open a job to approve its payout, pay the handyman from the business bank
-        account, then choose Record bank transfer on the job to mark it as paid. Recording a transfer sends no
-        money.
+        Payments are made by hand. Open a job or home visit to approve its payout, pay the handyman from the
+        business bank account, then choose Record bank transfer there to mark it as paid. Recording a transfer
+        sends no money.
       </Muted>
       <PayoutRuns />
       <Link className="hs-tap" href="/desk/cis-return">
         Monthly CIS return
       </Link>
-      {jobs.length ? (
+      {jobs.length > 0 && (
         <ul className="hs-stack">
           {jobs.map(({ jobId, title, handymanName, money }) => (
             <li key={jobId}>
-              <CardLink href={jobHref(jobId)}>
-                <h2 className="hs-big">{title}</h2>
-                <p>{handymanName ?? 'No lead handyman'}</p>
-                <Chip tone={money.blockers.length ? 'a' : undefined}>
-                  {money.blockers.length
-                    ? 'Waiting'
-                    : money.payoutId
-                      ? 'Approved: pay by bank transfer, then record it'
-                      : 'Ready for payout approval'}
-                </Chip>
+              <OwedCard
+                href={jobHref(jobId)}
+                title={title}
+                about={handymanName ?? 'No lead handyman'}
+                money={money}
+              >
                 <p>
                   Owed {formatPence(money.owedPence)} · Materials {formatPence(money.materialsPence)}
                 </p>
-                {!money.payoutId && (
-                  <Muted>
-                    Approved pay before tax; the exact transfer amount is fixed at payout approval.
-                  </Muted>
-                )}
-                {money.blockers.map((word) => (
-                  <Muted key={word}>{BLOCKER_WORDS[word] ?? word}</Muted>
-                ))}
-              </CardLink>
+              </OwedCard>
             </li>
           ))}
         </ul>
-      ) : (
-        <Empty title="No handyman payments outstanding" />
       )}
+      {visits.length > 0 && (
+        <section className="hs-stack" aria-label="Home visits">
+          <h2 className="hs-big">Home visits</h2>
+          <ul className="hs-stack">
+            {visits.map(({ visitId, address, visitedOn, handymanName, money }) => (
+              <li key={visitId}>
+                <OwedCard
+                  href={`/desk/visits/${visitId}`}
+                  title={address}
+                  about={`${handymanName} · visited ${dayOf(visitedOn)}`}
+                  money={money}
+                >
+                  <p>Owed {formatPence(money.owedPence)}</p>
+                </OwedCard>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!jobs.length && !visits.length && <Empty title="No handyman payments outstanding" />}
     </div>
   );
 }

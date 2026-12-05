@@ -41,6 +41,7 @@ import { Gallery } from './screens/Gallery';
 import { DeskManualQuote } from './screens/DeskManualQuote';
 import { DeskDeadLetters } from './screens/DeskDeadLetters';
 import { DeskPayouts } from './screens/DeskPayouts';
+import { DeskVisitPay } from './screens/DeskVisitPay';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanFeed } from './screens/HandymanFeed';
 import { HandymanMessages } from './screens/HandymanMessages';
@@ -404,6 +405,13 @@ function ScreenRoutes({
         {({ jobId }) => (
           <Gate me={me} route="deskManualQuote">
             <DeskManualQuote jobId={jobId} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk/visits/:visitId">
+        {({ visitId }) => (
+          <Gate me={me} route="deskVisitMoney">
+            <DeskVisitPay visitId={visitId} />
           </Gate>
         )}
       </Route>
