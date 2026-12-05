@@ -1,8 +1,8 @@
 /**
- * The check before a big or complex price goes (the founder's ruling 159, `reviewReasons` in
- * @handy-os/domain): what a draft is read for, whether a job's price is waiting, and which jobs
- * carry the keep-an-eye badge. Nothing here writes; the hold, a change and a pass are the price
- * writer's (`approveForPicks`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
+ * What makes a price big or complex (`reviewReasons` in @handy-os/domain): what a draft is read for,
+ * whether a job still has a price held from when such prices waited for a person (ruling 159), and
+ * which jobs carry the keep-an-eye badge. Nothing here writes; ending a hold, a change and a pass are
+ * the price writer's (`endReviewHold`, `reviseHeldPrice`, `releaseHeldPrice`, `passUnheldPrice`).
  */
 import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';

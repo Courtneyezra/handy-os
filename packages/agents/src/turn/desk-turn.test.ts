@@ -3217,15 +3217,17 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       ],
       async () => null,
       {
-        ports: () => ({
+        ports: (file) => ({
           knowledge: () => [],
           coverage: async () => true,
           quoteWait: async () => null,
           deliverQuote: async ({ answer }) => {
+            // No approved quote waits until the job is ready.
+            if (file.stage !== 'ready') return null;
             answers.push(answer);
             return {
               outcome: 'sent',
-              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage },
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: quoteMessage, answered: true },
             };
           },
           gate: (brief, c) => {
@@ -3274,6 +3276,56 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
   });
 
+  // Intent: the approved plan for quotes to send themselves (December 2026): "The next reply delivers
+  // an approved unsent quote". The first try fails while the customer's message is still being read.
+  it('sends the approved quote that could not go with the desk’s next reply', async () => {
+    const outcomes: ('unread' | 'sent')[] = ['unread', 'sent'];
+    const answers: (string | null)[] = [];
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Lovely, no problem at all.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: (file) => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => null,
+          deliverQuote: async ({ answer }) => {
+            if (file.stage !== 'ready') return null;
+            const outcome = outcomes.shift()!;
+            if (outcome === 'unread') return { outcome, sent: null };
+            answers.push(answer);
+            return {
+              outcome,
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: 'Your quote.', answered: true },
+            };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    const { received, file } = await made.door.message({
+      from: DRAMA_PHONE,
+      text: 'Does that include the handles?',
+    });
+    expect(received).toEqual([]);
+    expect(answers).toEqual(['Lovely, no problem at all.']);
+    expect(file.turns.at(-1)!.id).toBe('quote-turn');
+    expect(file.held).toEqual([]);
+  });
+
   /** The turn that readies the job, its quote going by `channel`, the lead reporting the ask answered. */
   const quotedBy = (channel: 'sms' | 'email', over: Partial<LeadPorts> = {}, reply = PROMISE) => {
     const answer = {
@@ -3297,14 +3349,22 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
             .map((request) => ({ requestId: request.id, outcome: 'answered' }));
           return leadCase;
         },
-        ports: () => ({
+        ports: (file) => ({
           knowledge: () => [],
           coverage: async () => true,
           quoteWait: async () => null,
-          deliverQuote: async () => ({
-            outcome: 'sent',
-            sent: { turnId: 'quote-turn', channel, body: 'Your quote: https://q.example.invalid/q/x' },
-          }),
+          deliverQuote: async () =>
+            file.stage !== 'ready'
+              ? null
+              : {
+                  outcome: 'sent',
+                  sent: {
+                    turnId: 'quote-turn',
+                    channel,
+                    body: 'Your quote: https://q.example.invalid/q/x',
+                    answered: false,
+                  },
+                },
           gate: (brief, c) => {
             const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
             return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
@@ -3356,16 +3416,24 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   // has not accepted the job.
   it('holds an answer beside a texted quote that names a handyman who has not accepted', async () => {
     let quoted = false;
+    let asked = 0;
     const { door } = quotedBy(
       'sms',
       {
         // The send tool's read names nobody; the desk's own read, once the quote has gone, does.
         handymen: async () => ({ names: quoted ? ['Ezekiel Testerton'] : [], accepted: null }),
         deliverQuote: async () => {
+          // Asked on the first turn too, where no approved quote waits yet.
+          if (!asked++) return null;
           quoted = true;
           return {
             outcome: 'sent',
-            sent: { turnId: 'quote-turn', channel: 'sms', body: 'Your quote: https://q.example.invalid/q/x' },
+            sent: {
+              turnId: 'quote-turn',
+              channel: 'sms',
+              body: 'Your quote: https://q.example.invalid/q/x',
+              answered: false,
+            },
           };
         },
       },
@@ -3966,7 +4034,7 @@ describe('a question on a new web form that is quoted on its first turn', () => 
             if (held) return null;
             return {
               outcome: 'sent',
-              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS },
+              sent: { turnId: 'quote-turn', channel: 'whatsapp', body: QUOTE_WORDS, answered: true },
             };
           },
           gate: (brief, c) => {

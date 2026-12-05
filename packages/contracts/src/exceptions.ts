@@ -529,10 +529,16 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     /**
-     * The customer was told their price was on its way and none has gone (`quote_wait`): the wait
-     * message they were sent and when, so the card can say how long they have waited.
+     * The customer was told their price was on its way, none has gone and nothing the system does will
+     * send it (`quote_wait`): the wait message they were sent, when, and why it cannot go.
      */
-    quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
+    quoteWait: z
+      .strictObject({
+        turnId: id,
+        waitingSince: z.iso.datetime(),
+        why: z.enum(UNSENT_QUOTE_STATES).optional(),
+      })
+      .optional(),
     /**
      * A quote drafted and never sent (`quote_not_sent`): which version, when it was drafted, and who
      * pressed Send on the card, so a link that goes on a later retry is recorded as their decision.

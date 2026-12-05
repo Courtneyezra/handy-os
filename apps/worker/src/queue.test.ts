@@ -99,6 +99,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'quote.restart': note,
     'quote.wait_update': note,
     'quote.wait_alert': note,
+    'quote.tell_no_handyman': note,
     'quote.refresh_flex': note,
     'quote.flex_refresh': note,
     'quote.flex_renew': note,

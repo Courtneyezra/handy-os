@@ -45,8 +45,8 @@ another running instance. `BENCH_ALLOWED_HOST` optionally allows a specific deve
 The bench places a postcode by its outward district ([`postcodes.ts`](postcodes.ts)): any full
 postcode in NG1 to NG25, DE7 or DE72 lands within the demo handyman's 30 miles, so its quote is
 offered to him to approve. A postcode outside those districts is unplaced, as a postcode missing
-from production's `HANDY_POSTCODE_LOCATIONS` is: nobody can be offered the job, Ben gets the
-`nobody_to_offer` card, and the customer is told "We'll come back to you".
+from production's `HANDY_POSTCODE_LOCATIONS` is: no handyman fits the job, the price stands unsent,
+and the customer is told "We'll come back to you".
 
 `BENCH_PERSIST=1` keeps the synthetic database, objects, chat, complete trace history and inspection
 checkpoints under ignored `eval-results/bench-data`. Give each bench its own `BENCH_DATA_DIR`.

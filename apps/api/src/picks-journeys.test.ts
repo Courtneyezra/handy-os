@@ -89,8 +89,10 @@ import {
   runDayMove,
   raiseIfNothingToBook,
   sendGapAsk,
+  sendNoHandymanNotice,
   setHandBackMinutes,
   vetHandyman,
+  watchUnsentQuotes,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -371,18 +373,28 @@ function picksDoor(
               { providers, now: () => now },
             );
             break;
+          case 'quote.tell_no_handyman':
+            if (p.jobId !== jobId) break;
+            await sendNoHandymanNotice(
+              t.db,
+              business,
+              { jobId: p.jobId!, versionId: p.versionId! },
+              { providers, now: () => now },
+            );
+            break;
           case 'customer.handyman_assigned':
             await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, { providers, now: () => now });
             break;
           case 'handyman.notify':
-            if (p.kind !== 'booked' && p.kind !== 'gap_booked' && p.kind !== 'gap_kept') break;
+            if (!['booked', 'gap_booked', 'gap_kept'].includes(p.kind!) && p.about !== 'check_photos') break;
             await notifyHandyman(
               t.db,
               business,
               {
                 jobId: p.jobId!,
                 contractorPartyId: p.contractorPartyId!,
-                kind: p.kind,
+                kind: p.kind as 'booked',
+                ...(p.about ? { about: p.about as 'check_photos' } : {}),
                 idempotencyKey: `handyman.${p.kind}:${p.subjectId}`,
               },
               { providers, now: () => now },
@@ -1097,11 +1109,10 @@ describe('fast-track', () => {
 });
 
 /**
- * With nobody to take the job, her page would have no day to book: no handyman approved and insured,
- * or none of those who are doing all its trades and working where it is (the seed's own handyman
- * does plumbing only). The job raises Ben's `nobody_to_offer` card, the price waits on it, and
- * nothing tells her prices are coming (the fix asked for on 30 Nov 2026). His assigning a handyman
- * from the card sends the price.
+ * The approved plan for quotes to send themselves (December 2026): a job nobody fits (no handyman
+ * approved and insured, or none of those who are doing all its trades and working where it is; the
+ * seed's own handyman does plumbing only) raises no card. The customer is told once, and the price
+ * goes by itself once a handyman who fits it has joined.
  */
 describe('nobody to take it', () => {
   it.each([
@@ -1110,15 +1121,16 @@ describe('nobody to take it', () => {
     { nobody: 'doing shelves', options: { noneFits: 'trade' as const }, id: 'instant-booking-claimed' },
     { nobody: 'working in Beeston', options: { noneFits: 'area' as const }, id: 'unclear-job-no-offers' },
   ])(
-    "nobody $nobody: holds the price of $id on Ben's card and tells her nothing until he assigns a handyman",
+    'nobody $nobody: tells her once, raises no card and sends the price of $id once a handyman fits',
     async ({ options, id }) => {
       const { journeys } = loadJourneys();
       const door = picksDoor(options);
       await door.prepare(journeys.find((j) => j.id === id)!);
-      const { jobId, runQueue, assign, toHer } = door.probe();
+      const { jobId, runQueue, toHer } = door.probe();
+      const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
       const held = async () => ({
         cards: await t.admin(
-          `select reason, resolved_at is null as open from exceptions where business_id = $1 and job_id = $2`,
+          `select reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null`,
           [business.businessId, jobId],
         ),
         versions: await t.admin(
@@ -1126,49 +1138,59 @@ describe('nobody to take it', () => {
             where q.business_id = $1 and q.job_id = $2`,
           [business.businessId, jobId],
         ),
-        links: await t.admin(
-          `select id from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload->>'jobId' = $2`,
-          [business.businessId, jobId],
-        ),
-        toHer: toHer(),
+        links: toHer().filter((body) => body.includes(`${WEB}/q/`)).length,
+        told: toHer().length,
       });
-      const waiting = {
-        cards: [{ reason: 'nobody_to_offer', open: true }],
-        versions: [{ status: 'draft' }],
-        links: [],
-        toHer: [],
+      // The draft's row takes the database's own clock, so the sweep runs after that, and she writes
+      // again to keep her WhatsApp window open.
+      const sweep = async (minutes: number) => {
+        vi.setSystemTime(new Date(vi.getRealSystemTime() + minutes * 60_000));
+        await receiveMessage(
+          t.db,
+          business,
+          {
+            channel: 'whatsapp',
+            from: CUSTOMER_PHONE,
+            to: business.businessPhone,
+            body: 'Any news on a price?',
+            providerMessageId: `SM${randomUUID()}`,
+          },
+          { now: () => new Date() },
+        );
+        await watchUnsentQuotes(t.db, business, { now: new Date() });
+        await runQueue();
       };
       await runQueue();
-      expect(await held()).toEqual(waiting);
-      // Past the no-offer alert, the offers window's close and the moment a job becomes Ben's.
-      for (const minutes of [10, 15, 30]) {
-        vi.setSystemTime(new Date(NOW.getTime() + minutes * 60_000));
-        await runQueue();
-        expect(await held(), `${minutes} minutes on`).toEqual(waiting);
+      for (const minutes of [30, 60]) {
+        await sweep(minutes);
+        expect(await held(), `${minutes} minutes on`).toEqual({
+          cards: [],
+          versions: [{ status: 'draft' }],
+          links: 0,
+          told: 1,
+        });
       }
 
-      if (options.nobodyVetted)
-        await withBusiness(t.db, business, async (scope) => {
-          const [dev] = await scope.tx
-            .select({ id: schema.parties.id })
-            .from(schema.parties)
-            .where(
-              and(
-                eq(schema.parties.businessId, scope.businessId),
-                eq(schema.parties.displayName, 'Dev Patel'),
-              ),
-            );
-          await vetHandyman(
-            scope,
-            { partyId: dev!.id, approved: true, insuredUntil: '2027-11-01', by: BY },
-            new Date(),
-          );
-        });
-      // Ben's call: he sends Dev, even where Dev does not fit the job on paper.
-      expect((await assign('Dev')).status).toBe(200);
-      await runQueue();
-      expect((await held()).versions).toEqual([{ status: 'approved' }]);
-      expect(toHer().filter((body) => body.includes(`${WEB}/q/`))).toHaveLength(1);
+      const partyId = await addTestHandyman(t.db, business, {
+        skills: SKILLS,
+        base: BEESTON,
+        radiusMiles: 10,
+        rating: null,
+        days: [0, 1, 2, 3, 4, 5, 6],
+        now: new Date(),
+        displayName: 'Asha Cole',
+      });
+      await scoped((scope) =>
+        vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: BY }, new Date()),
+      );
+      await sweep(90);
+      // The job sold by guide range only has nothing to book, so once somebody fits it is Ben's.
+      expect(await held()).toEqual({
+        cards: id === 'unclear-job-no-offers' ? [{ reason: 'ben_owns' }] : [],
+        versions: [{ status: 'approved' }],
+        links: 1,
+        told: 2,
+      });
     },
     300_000,
   );
@@ -1177,16 +1199,16 @@ describe('nobody to take it', () => {
 /**
  * Handy AI always bookable (the founder's decision of 22 Nov 2026): a job whose scope the quote agent
  * was unsure of is sold at once all the same, 15% of Handy's price (to the pound) on top, charged as
- * the fixed-price guarantee's own line. Paid for, Ben is asked to check her photos before a handyman
- * goes. The handyman's pay stays his share of the base price.
+ * the fixed-price guarantee's own line. Paid for, its handyman is asked to check her photos before
+ * going. The handyman's pay stays his share of the base price.
  */
 describe('check first', () => {
-  it('sells an unsure job with the guarantee on top, charges the guarantee as its own line, and flags Ben', async () => {
+  it('sells an unsure job with the guarantee on top, charges it as its own line, and asks the handyman to check the photos', async () => {
     const { journeys } = loadJourneys();
     const journey = journeys.find((j) => j.id === 'instant-booking-claimed')!;
     const door = picksDoor({ unsure: true });
     await door.prepare(journey);
-    const { app, jobId, quotePath, publicPost, pay, runQueue, feedPost } = door.probe();
+    const { app, jobId, quotePath, publicPost, pay, runQueue, feedPost, toHandyman } = door.probe();
     await runQueue();
     await publicPost(quotePath('open'));
 
@@ -1229,12 +1251,16 @@ describe('check first', () => {
     await pay(started);
     await runQueue();
 
-    // Ben checks her photos before a handyman goes.
+    // The approved plan for quotes to send themselves (December 2026): its handyman checks the
+    // photos first, and no card waits on anyone.
     const cards = await t.admin<{ kind: string; reason: string }>(
       `select kind, reason from exceptions where business_id = $1 and job_id = $2 and resolved_at is null`,
       [business.businessId, jobId],
     );
-    expect(cards).toContainEqual({ kind: 'held', reason: 'check_first' });
+    expect(cards).toEqual([]);
+    expect(
+      toHandyman('Joel').filter((body) => body.includes('Check the photos before you go.')),
+    ).toHaveLength(1);
 
     // The guarantee is Handy's fee: his labour, and so his pay, is the base price's.
     const [invoice] = await t.admin<{ lines: PricedLine[] }>(

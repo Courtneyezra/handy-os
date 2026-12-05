@@ -234,8 +234,21 @@ export function JobSheet({
       </div>
     );
 
-  const { job, viewer, scope, tasks, materials, photos, visit, lead, putRight, booking, offers, timeline } =
-    sheet.data;
+  const {
+    job,
+    viewer,
+    scope,
+    tasks,
+    materials,
+    photos,
+    visit,
+    lead,
+    putRight,
+    checkFirst,
+    booking,
+    offers,
+    timeline,
+  } = sheet.data;
   return (
     <div className="hs-stack">
       {back}
@@ -263,6 +276,17 @@ export function JobSheet({
                 Message the customer
               </Link>
             )}
+          </Card>
+        </Section>
+      )}
+
+      {checkFirst && (
+        <Section title="Check the photos first">
+          <Card>
+            <p>
+              This job was sold before the work was certain. Look at the photos before you go. If the job is
+              bigger, record the extra work on video.
+            </p>
           </Card>
         </Section>
       )}

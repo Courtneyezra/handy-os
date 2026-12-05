@@ -656,9 +656,9 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
  *                   "within the hour" and no morning either (the founder, 24 Nov 2026). Under
  *                   customer picks the link still goes at once at any hour, so the line says the
  *                   price is on its way and promises no time.
- *   noHandymanLine  the job waits for Ben to place it: it is with him, and he comes back to the customer.
- *   reviewLine      the price is big or complex and waits for a person's check (ruling 159): one of
- *                   ruling 273's no-promise lines, with no time and no fee.
+ *   noHandymanLine  no handyman fits the job yet: the desk comes back to the customer when one does.
+ *   reviewLine      the price is still held for a person's check from when big or complex ones were:
+ *                   one of ruling 273's no-promise lines, with no time and no fee.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
  * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change

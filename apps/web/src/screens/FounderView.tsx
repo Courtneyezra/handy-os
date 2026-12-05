@@ -2,6 +2,7 @@
  * The founder's week and month. Figures come from the API for the last closed London week and
  * month, each against the one before. A figure the record cannot count says so. Tapping a figure
  * opens the jobs behind it. The refunds that are the founder's are listed; the provider still takes the refund.
+ * So are the jobs waiting for a handyman and the under-floor prices honoured lately, which raise no card.
  */
 import { BEN_REFUND_LIMIT_PENCE, type Channel, type FounderWeek } from '@handy-os/contracts';
 import { Button, Funnel, KeyValue, Kpi, Meter, TabBar } from '@handy-os/ui';
@@ -253,6 +254,23 @@ function WeekPanel({
   );
 }
 
+function JobList({ title, rows }: { title: string; rows: readonly { job: JobRef; note: string }[] }) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label={title} className="hs-card hs-stack">
+      <b>{title}</b>
+      <ul className="hs-stack">
+        {rows.map((row) => (
+          <li key={`${row.job.jobId}:${row.note}`}>
+            <Link href={jobHref(row.job.jobId)}>{row.job.title}</Link>
+            <span className="hs-mut"> {row.note}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function FounderView() {
   const view = useRoute('founderView');
   const [period, setPeriod] = useState<'week' | 'month'>('week');
@@ -341,6 +359,17 @@ export function FounderView() {
           />
         </div>
       )}
+      <JobList
+        title="Waiting for a handyman"
+        rows={data.waitingForHandyman.map((row) => ({
+          ...row,
+          note: row.why === 'nobody_fits' ? 'no handyman fits yet' : 'no day is free',
+        }))}
+      />
+      <JobList
+        title="Honoured below the floor, last 7 days"
+        rows={data.honouredBelowFloor.map((row) => ({ ...row, note: 'price agreed before' }))}
+      />
       <section aria-label={`Refunds past ${limit} on the job`} className="hs-card hs-stack">
         <b>Past {limit} on the job</b>
         {data.founderRefunds.length ? (

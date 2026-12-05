@@ -255,6 +255,8 @@ export function emptyFounderView(): FounderView {
     previousWeek: emptyWeek('2026-09-21', '2026-09-27'),
     month: emptyMonth('2026-09-01', '2026-09-30'),
     previousMonth: emptyMonth('2026-08-01', '2026-08-31'),
+    waitingForHandyman: [],
+    honouredBelowFloor: [],
     founderRefunds: [],
   };
 }

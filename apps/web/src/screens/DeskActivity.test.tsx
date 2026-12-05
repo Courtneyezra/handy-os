@@ -57,6 +57,35 @@ describe('live conversations', () => {
     expect(within(section).getAllByRole('listitem')).toHaveLength(6);
   });
 
+  // The approved plan for quotes to send themselves (December 2026): a card the rules no longer
+  // raise is listed here as closed by the system.
+  it('lists a card the system closed', async () => {
+    renderApp({
+      at: '/desk/activity',
+      answers: {
+        ...ME,
+        ...answer(
+          'deskHome',
+          emptyDeskHome({
+            done: [
+              {
+                id: uuid(698),
+                at: minutesAgo(2),
+                kind: 'card_retired',
+                jobId: uuid(898),
+                title: 'Fix a tap',
+                district: 'NG1',
+                handymanName: null,
+              },
+            ],
+          }),
+        ),
+      },
+    });
+    expect(await screen.findByText('Card closed by the system')).toBeVisible();
+    expect(screen.getByText(/Fix a tap/)).toBeVisible();
+  });
+
   it('is linked from the foot of Latest on the overview and from More', async () => {
     renderApp({
       at: '/desk',

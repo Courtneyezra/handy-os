@@ -3684,12 +3684,17 @@ describe('the welcome gift', () => {
       expect(retried).toEqual(started);
       const stored = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
       expect(stored.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
-      expect(await exceptionsOf(jobId)).toContainEqual(
-        expect.objectContaining({
-          reason: 'quote_economics',
-          economics: expect.objectContaining({ grandfathered: true }),
-        }),
+      // The approved plan for quotes to send themselves (December 2026): an honoured old price below
+      // the floor is a line in the founder's week, never a card.
+      expect(await exceptionsOf(jobId)).not.toContainEqual(
+        expect.objectContaining({ reason: 'quote_economics' }),
       );
+      expect(
+        await t.admin(
+          `select subject_id from events where job_id = $1 and type = 'quote.below_floor_honoured'`,
+          [jobId],
+        ),
+      ).toEqual([{ subject_id: versionId }]);
       expect(await t.admin('select id from checkouts where job_id = $1', [jobId])).toHaveLength(1);
       const changed = await post(path('price', token), {});
       expect(await changed.json()).toEqual({ needsConfirmation: true });
@@ -3964,13 +3969,20 @@ describe('a handyman whose diary is only typed days', () => {
     expect(await openCards(fixture.jobId)).toEqual([]);
   });
 
-  it('goes to Ben when no tier has a day, though his diary has days further off', async () => {
+  // The approved plan for quotes to send themselves (December 2026): running out of days is no
+  // card; it is recorded, for the founder's week.
+  it('records that no tier has a day, with no card, though his diary has days further off', async () => {
     now = SENT;
     const fixture = await callum(['2026-12-10', '2026-12-11']);
     const view = await page(fixture.token, 'open');
     expect(view.dates.map((d) => d.day)).toEqual(['2026-12-10', '2026-12-11']);
     expect(view.quote!.dateTiers.flatMap((tier) => tier.days)).toEqual([]);
-    expect(await openCards(fixture.jobId)).toEqual([{ reason: 'no_bookable_dates' }]);
+    expect(await openCards(fixture.jobId)).toEqual([]);
+    expect(
+      await t.admin(`select subject_id from events where job_id = $1 and type = 'quote.no_dates_found'`, [
+        fixture.jobId,
+      ]),
+    ).toEqual([{ subject_id: fixture.versionId }]);
   });
 });
 

@@ -1,18 +1,18 @@
 /**
- * A QUOTE NEVER SENT: a draft that has stood past `QUOTE_UNSENT_AFTER_HOURS` goes on Ben's queue,
- * and he sends it or closes it. Nothing here sends one by itself.
+ * A QUOTE NEVER SENT. A draft is priced only as it is written, so one left behind then would never be
+ * looked at again. The watch reads the quotes themselves, so it finds such a draft whatever left it
+ * behind, and takes each one standing for `DRAFT_GRACE_MS` to AI approval (`priceDraft`), asking
+ * again who fits the job. A customer whose job nobody fits is told so, once for a version.
  *
- * Handymen price no quote, so a draft or revision once put to one to approve goes on the queue at
- * once: nobody else is looking at it. A revision is only ever one of those.
+ * Ben has a card only for a quote the system has no next step for: one that has stood past
+ * `QUOTE_UNSENT_AFTER_HOURS`, which he sends or closes. Handymen price no quote, so a revision once
+ * put to one to approve goes on the queue at once: nobody else is looking at it.
  *
- * A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked
- * at again. The watch reads the quotes themselves, so it finds such a draft whatever left it behind.
- * A price held for its check is left to that card, which offers no Close; Ben's Send of a big or
- * complex draft that was never held is its check.
- *
- *   watchUnsentQuotes    raises one `quote_not_sent` card for each such quote, and closes a card whose
- *                        quote has since been sent, closed or replaced. A sent tenant's repair price
- *                        keeps its card while the home is no longer the payer's
+ *   watchUnsentQuotes    closes the cards the rules no longer raise, sends the standing drafts, raises
+ *                        one `quote_not_sent` card for each quote nothing will move, and closes a card
+ *                        whose quote has since been sent, closed or replaced
+ *                        A sent tenant's repair price keeps its card while the home is no longer the
+ *                        payer's
  *   readUnsentQuote      where a card's quote stands now (`UNSENT_QUOTE_STATES`)
  *   readUnsentQuotes     the same for a screen's cards at once, locking nothing
  *   approveUnsentQuote   Ben's Send, up to the approved version; the caller delivers its link
@@ -21,6 +21,7 @@
  *                        stands; only its card closes
  */
 import {
+  RETIRED_CARDS_ACTOR,
   RETIRED_OFFER_CARD_REASONS,
   exceptionKey,
   partyActor,
@@ -31,6 +32,7 @@ import {
 } from '@handy-os/contracts';
 import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import {
+  enqueueJob,
   queueSchema,
   schema,
   withBusiness,
@@ -41,10 +43,14 @@ import {
 import {
   hasPendingQuoteInput,
   listOpenExceptions,
+  loadCaseFile,
+  noteBookableDates,
   openException,
   pendingQuoteInputs,
   raiseException,
+  releaseItem,
   resolveException,
+  saveCaseFile,
   type OpenException,
 } from '@handy-os/desk';
 import {
@@ -59,19 +65,23 @@ import {
   approveOrEditQuote,
   awaitsRelease,
   declineUnsentQuote,
+  endReviewHold,
   instantPriceOf,
+  judgeInstantPrice,
   loadQuoteVersion,
   loadQuoteVersions,
   overrideInstantPrice,
   passUnheldPrice,
+  priceDraft,
   quoteLinkWasSent,
   quoteLinksWereSent,
+  recordHonouredBelowFloor,
   sendHandyPrice,
   StaleQuoteVersionError,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { eligibleForJob } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNull, like, lte, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, lte, notInArray, or } from 'drizzle-orm';
 import { liveLead, liveLeads } from './assignments';
 import { openSentJob } from './picks';
 
@@ -82,6 +92,13 @@ export const UNSENT_QUOTES = systemActor('unsent_quotes');
 const REASON = 'quote_not_sent';
 const HOUR = 60 * 60_000;
 const ENDED: readonly string[] = ENDED_JOB_STAGES;
+/** A draft this new may still be going out on the desk's turn that made it. */
+export const DRAFT_GRACE_MS = 10 * 60_000;
+/**
+ * The words of a hold the desk used to put on a draft that waited for answers no question would
+ * fetch. Nothing writes it now; the draft goes to AI approval once it is released.
+ */
+const UNREOPENED_DRAFT_HOLD = 'the draft waits on questions the gate does not reopen';
 
 export interface UnsentQuoteStanding {
   version: QuoteVersionView;
@@ -256,102 +273,299 @@ export async function readUnsentQuotes(
   return out;
 }
 
+type OpenRow = Pick<typeof exceptions.$inferSelect, 'publicKey' | 'kind' | 'reason' | 'jobId' | 'context'>;
+
+const openRows = (scope: BusinessScope): Promise<OpenRow[]> =>
+  scope.tx
+    .select({
+      publicKey: exceptions.publicKey,
+      kind: exceptions.kind,
+      reason: exceptions.reason,
+      jobId: exceptions.jobId,
+      context: exceptions.context,
+    })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), isNull(exceptions.resolvedAt)));
+
+interface RetiringContext {
+  review?: { quoteVersionId: string };
+  failures?: readonly string[];
+  economics?: { versionId?: string; grandfathered?: boolean };
+  recovery?: { caseFileId?: string; itemId?: string };
+  unsentQuote?: { versionId: string; chosenBy?: string; undeliverable?: boolean };
+}
+
 /**
- * One pass over a business's drafts and its open cards. A job whose changed quote already waits for
- * Ben (`outside_guardrails`) gets no second card: deciding that one decides the draft under it.
+ * Closes one open card that the rules no longer raise, as the system, doing whatever the rule that
+ * replaced it does. True when it closed one.
+ */
+async function retireCard(scope: BusinessScope, card: OpenRow, now: Date): Promise<boolean> {
+  const context = card.context as RetiringContext;
+  const close = async () =>
+    !!(await resolveException(scope, {
+      key: card.publicKey,
+      resolution: 'cleared',
+      by: RETIRED_CARDS_ACTOR,
+      at: now,
+    }));
+  if (card.reason === 'check_first') return close();
+  if (card.kind === 'unassigned') return card.reason === 'nobody_to_offer' ? close() : false;
+  if (card.reason === 'quote_review') {
+    if (context.review) await endReviewHold(scope, context.review.quoteVersionId, now);
+    await close();
+    return true;
+  }
+  if (card.reason === 'no_bookable_dates') {
+    const versionId = card.publicKey.slice(card.publicKey.indexOf(':') + 1);
+    await noteBookableDates(scope, {
+      jobId: card.jobId!,
+      versionId,
+      hasDates: false,
+      by: RETIRED_CARDS_ACTOR,
+      at: now,
+    });
+    return true;
+  }
+  if (card.reason === 'quote_economics') {
+    const { economics, failures } = context;
+    if (!economics?.grandfathered || !economics.versionId || failures?.join() !== 'contribution_floor')
+      return false;
+    await recordHonouredBelowFloor(scope, card.jobId!, economics.versionId);
+    return close();
+  }
+  if (card.reason === REASON) {
+    const held = context.unsentQuote;
+    // One Ben pressed Send on, or that can only be closed, is still his.
+    if (!held || held.chosenBy || held.undeliverable) return false;
+    const standing = await readUnsentQuote(scope, held.versionId, now);
+    if (standing?.state !== 'nobody_fits' || standing.version.status !== 'draft') return false;
+    return close();
+  }
+  const { caseFileId, itemId } = context.recovery ?? {};
+  if (!caseFileId || !itemId) return false;
+  const stored = await loadCaseFile(scope, caseFileId);
+  const item = stored?.file.held.find((one) => one.id === itemId);
+  if (!stored || item?.reason !== UNREOPENED_DRAFT_HOLD) return false;
+  const released = releaseItem(stored.file, item.id, item.approver, UNREOPENED_RELEASE, { now: () => now });
+  if (!released.ok) throw new TypeError(released.reason);
+  // Saving the released file closes its card.
+  await saveCaseFile(scope, stored, { by: RETIRED_CARDS_ACTOR, now });
+  return true;
+}
+
+const UNREOPENED_RELEASE = 'The draft goes to AI approval with its questions as assumptions.';
+
+/** The follow-on of Handy's price going out on a job nobody holds. */
+async function afterSending(scope: BusinessScope, jobId: string, by: Actor, now: Date) {
+  const unassigned = await openException(scope, exceptionKey.unassigned(jobId));
+  // Sending the price answers a card of the retired offers that the clock has not closed yet.
+  if (unassigned && (RETIRED_OFFER_CARD_REASONS.unassigned as readonly string[]).includes(unassigned.reason))
+    await resolveException(scope, {
+      key: exceptionKey.unassigned(jobId),
+      resolution: 'cleared',
+      by,
+      at: now,
+    });
+  await resolveException(scope, { key: exceptionKey.visitNeeded(jobId), resolution: 'cleared', by, at: now });
+  await openSentJob(scope, jobId, now);
+}
+
+/** AI approval of one standing draft. True when its price went out. */
+async function sendStandingDraft(scope: BusinessScope, versionId: string, now: Date): Promise<boolean> {
+  await endReviewHold(scope, versionId, now);
+  const standing = await readUnsentQuote(scope, versionId, now);
+  if (!standing || standing.version.status !== 'draft') return false;
+  const { version, state } = standing;
+  const { jobId } = version;
+  if (state === 'nobody_fits') {
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.tell_no_handyman',
+        payload: { jobId, versionId },
+        dedupeKey: `quote.tell_no_handyman:${versionId}`,
+        runAt: now,
+      },
+      now,
+    );
+    return false;
+  }
+  if (state !== 'ready') return false;
+  // Under the contribution floor, and not a price already honoured: its economics card decides it.
+  const pricing = version.pricing as { marginCheckPassed?: boolean; economics?: { grandfathered?: boolean } };
+  if (pricing.marginCheckPassed === false && pricing.economics?.grandfathered !== true) return false;
+  const led = !!(await liveLead(scope, jobId));
+  // A draft written before drafts were judged would reach the customer with nothing to book: it is
+  // sold as an unsure scope is, checked first with the fixed-price guarantee.
+  if (!led && (await instantPriceOf(scope, jobId)).reason === 'not_judged')
+    await judgeInstantPrice(scope, {
+      quoteId: version.quoteId,
+      jobId,
+      scopeVersion: version.scopeVersion,
+      modelConfident: false,
+      note: null,
+      lineConfidences: [],
+      openQuestionImpacts: [],
+      by: UNSENT_QUOTES,
+      attemptKey: `unsent:${version.id}`,
+      now,
+    });
+  if (!(await priceDraft(scope, jobId, version.id, now))) return false;
+  if (!led) await afterSending(scope, jobId, UNSENT_QUOTES, now);
+  return true;
+}
+
+/**
+ * One pass over a business's drafts and its open cards. Each card retired and each draft sent has its
+ * own transaction, so one that fails stops no other; the failures are thrown once the pass is done.
+ * A job whose changed quote already waits for Ben (`outside_guardrails`) is left to that card:
+ * deciding that one decides the draft under it.
  */
 export async function watchUnsentQuotes(
   db: Database,
   context: BusinessContext,
   { now = new Date() }: { now?: Date } = {},
-): Promise<{ raised: number; cleared: number }> {
-  return withBusiness(db, context, async (scope) => {
-    const openCards = await scope.tx
-      .select({
-        key: exceptions.publicKey,
-        kind: exceptions.kind,
-        reason: exceptions.reason,
-        jobId: exceptions.jobId,
-        context: exceptions.context,
-      })
-      .from(exceptions)
-      .where(and(eq(exceptions.businessId, scope.businessId), isNull(exceptions.resolvedAt)));
-    const carded = new Set<string>();
-    let cleared = 0;
-    for (const card of openCards) {
-      if (card.kind !== 'held' || card.reason !== REASON) continue;
-      const held = (card.context as { unsentQuote?: { versionId: string; chosenBy?: string } }).unsentQuote;
-      if (!held) continue;
-      carded.add(held.versionId);
-      if (await readUnsentQuote(scope, held.versionId, now)) continue;
-      const sent = await quoteLinkWasSent(scope, held.versionId);
-      const by: Actor = sent && held.chosenBy ? partyActor(held.chosenBy) : UNSENT_QUOTES;
-      await resolveException(scope, { key: card.key, resolution: sent ? 'sent' : 'cleared', by, at: now });
-      cleared += 1;
+): Promise<{ retired: number; sent: number; raised: number; cleared: number }> {
+  const failures: unknown[] = [];
+  const attempt = async (work: (scope: BusinessScope) => Promise<boolean>) => {
+    try {
+      return await withBusiness(db, context, work);
+    } catch (error) {
+      failures.push(error);
+      return false;
     }
+  };
+  let retired = 0;
+  for (const card of await withBusiness(db, context, openRows))
+    if (await attempt((scope) => retireCard(scope, card, now))) retired += 1;
+  const standing = await withBusiness(db, context, async (scope) => {
     const awaitingDecision = new Set(
-      openCards.filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
+      (await openRows(scope)).filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
     );
-    // The notice that asked a handyman to approve a version is the record that one was asked.
-    const asked = await scope.tx
-      .select({ payload: queueSchema.queueJobs.payload })
-      .from(queueSchema.queueJobs)
-      .where(
-        and(
-          eq(queueSchema.queueJobs.businessId, scope.businessId),
-          eq(queueSchema.queueJobs.type, 'handyman.notify'),
-          like(queueSchema.queueJobs.dedupeKey, 'handyman.quote_to_approve:%'),
-        ),
-      );
-    const askedOfHandymen = asked.map((row) => (row.payload as { subjectId: string }).subjectId);
-    const drafts = await scope.tx
-      .select({
-        versionId: quoteVersions.id,
-        jobId: quotes.jobId,
-        createdAt: quoteVersions.createdAt,
-        pricing: quoteVersions.pricing,
-        status: quoteVersions.status,
-      })
+    const rows = await scope.tx
+      .select({ versionId: quoteVersions.id, jobId: quotes.jobId })
       .from(quoteVersions)
       .innerJoin(
         quotes,
         and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
       )
+      .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
       .where(
         and(
           eq(quoteVersions.businessId, scope.businessId),
-          or(
-            eq(quoteVersions.status, 'revision'),
-            and(
-              eq(quoteVersions.status, 'draft'),
-              or(
-                lte(quoteVersions.createdAt, new Date(now.getTime() - QUOTE_UNSENT_AFTER_HOURS * HOUR)),
-                inArray(quoteVersions.id, askedOfHandymen),
-              ),
-            ),
-          ),
+          eq(quoteVersions.status, 'draft'),
+          lte(quoteVersions.createdAt, new Date(now.getTime() - DRAFT_GRACE_MS)),
+          isNull(jobs.closedAt),
+          notInArray(jobs.stage, [...ENDED_JOB_STAGES]),
         ),
       )
       .orderBy(asc(quoteVersions.createdAt), asc(quoteVersions.id));
-    let raised = 0;
-    for (const draft of drafts) {
-      if (carded.has(draft.versionId) || awaitingDecision.has(draft.jobId)) continue;
-      if (awaitsRelease({ status: draft.status, pricing: draft.pricing })) continue;
-      await raiseException(scope, {
-        key: exceptionKey.quoteNotSent(draft.versionId),
-        kind: 'held',
-        reason: REASON,
-        jobId: draft.jobId,
-        context: {
-          unsentQuote: { versionId: draft.versionId, draftedAt: draft.createdAt.toISOString() },
-        },
-        by: UNSENT_QUOTES,
-        at: now,
-      });
-      raised += 1;
-    }
-    return { raised, cleared };
+    return rows.filter((row) => !awaitingDecision.has(row.jobId));
   });
+  let sent = 0;
+  const failed = new Set<string>();
+  for (const draft of standing) {
+    const before = failures.length;
+    if (await attempt((scope) => sendStandingDraft(scope, draft.versionId, now))) sent += 1;
+    if (failures.length > before) failed.add(draft.versionId);
+  }
+  const cards = await withBusiness(db, context, (scope) => cardUnsentQuotes(scope, failed, now));
+  if (failures.length) throw new AggregateError(failures, 'some unsent quotes could not be moved on');
+  return { retired, sent, ...cards };
+}
+
+/** Whether the watch itself will move a quote in this state, now or as handymen join. */
+const watchOwns = (found: UnsentQuoteStanding) =>
+  found.version.status === 'draft' && (found.state === 'ready' || found.state === 'nobody_fits');
+
+/** Cards each quote nothing will move, and closes the cards of quotes that have moved on. */
+async function cardUnsentQuotes(
+  scope: BusinessScope,
+  failed: ReadonlySet<string>,
+  now: Date,
+): Promise<{ raised: number; cleared: number }> {
+  const openCards = await openRows(scope);
+  const carded = new Set<string>();
+  let cleared = 0;
+  for (const card of openCards) {
+    if (card.kind !== 'held' || card.reason !== REASON) continue;
+    const held = (card.context as { unsentQuote?: { versionId: string; chosenBy?: string } }).unsentQuote;
+    if (!held) continue;
+    carded.add(held.versionId);
+    if (await readUnsentQuote(scope, held.versionId, now)) continue;
+    const sent = await quoteLinkWasSent(scope, held.versionId);
+    const by: Actor = sent && held.chosenBy ? partyActor(held.chosenBy) : UNSENT_QUOTES;
+    await resolveException(scope, {
+      key: card.publicKey,
+      resolution: sent ? 'sent' : 'cleared',
+      by,
+      at: now,
+    });
+    cleared += 1;
+  }
+  const awaitingDecision = new Set(
+    openCards.filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
+  );
+  // The notice that asked a handyman to approve a version is the record that one was asked.
+  const asked = await scope.tx
+    .select({ payload: queueSchema.queueJobs.payload })
+    .from(queueSchema.queueJobs)
+    .where(
+      and(
+        eq(queueSchema.queueJobs.businessId, scope.businessId),
+        eq(queueSchema.queueJobs.type, 'handyman.notify'),
+        like(queueSchema.queueJobs.dedupeKey, 'handyman.quote_to_approve:%'),
+      ),
+    );
+  const askedOfHandymen = asked.map((row) => (row.payload as { subjectId: string }).subjectId);
+  const drafts = await scope.tx
+    .select({
+      versionId: quoteVersions.id,
+      jobId: quotes.jobId,
+      createdAt: quoteVersions.createdAt,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        or(
+          eq(quoteVersions.status, 'revision'),
+          and(
+            eq(quoteVersions.status, 'draft'),
+            or(
+              lte(quoteVersions.createdAt, new Date(now.getTime() - QUOTE_UNSENT_AFTER_HOURS * HOUR)),
+              inArray(quoteVersions.id, askedOfHandymen),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(quoteVersions.createdAt), asc(quoteVersions.id));
+  let raised = 0;
+  for (const draft of drafts) {
+    if (carded.has(draft.versionId) || awaitingDecision.has(draft.jobId)) continue;
+    const found = await readUnsentQuote(scope, draft.versionId, now);
+    // One whose sending failed in this pass stays unsent: its failure is thrown above this, and
+    // its card is how Ben sees the quote.
+    if (!found || (watchOwns(found) && !failed.has(draft.versionId))) continue;
+    await raiseException(scope, {
+      key: exceptionKey.quoteNotSent(draft.versionId),
+      kind: 'held',
+      reason: REASON,
+      jobId: draft.jobId,
+      context: {
+        unsentQuote: { versionId: draft.versionId, draftedAt: draft.createdAt.toISOString() },
+      },
+      by: UNSENT_QUOTES,
+      at: now,
+    });
+    raised += 1;
+  }
+  return { raised, cleared };
 }
 
 export type UnsentQuoteSend =
@@ -431,17 +645,7 @@ async function sendAsHandysPrice(
   await passUnheldPrice(scope, version.id, byPartyId, now);
   if (!(await sendHandyPrice(scope, version.id, now)))
     throw new StaleQuoteVersionError(version.id, version.status, 'sent');
-  const unassigned = await openException(scope, exceptionKey.unassigned(jobId));
-  // Sending the price answers a card of the retired offers that the clock has not closed yet.
-  if (unassigned && (RETIRED_OFFER_CARD_REASONS.unassigned as readonly string[]).includes(unassigned.reason))
-    await resolveException(scope, {
-      key: exceptionKey.unassigned(jobId),
-      resolution: 'cleared',
-      by,
-      at: now,
-    });
-  await resolveException(scope, { key: exceptionKey.visitNeeded(jobId), resolution: 'cleared', by, at: now });
-  await openSentJob(scope, jobId, now);
+  await afterSending(scope, jobId, by, now);
 }
 
 /** Record on the card that this version's link has no keyed try left, whoever presses Send again. */

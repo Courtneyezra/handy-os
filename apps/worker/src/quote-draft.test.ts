@@ -17,7 +17,7 @@ import {
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
 import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen, letPriceGo } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, draftUnsent } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
 
@@ -94,16 +94,6 @@ const intake: IntakeLine[] = [
   },
   { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
 ];
-
-/** A draft that waits: Handy's price goes as its draft lands unless Ben checks the job first. */
-async function heldForBen<T>(jobId: string, drafting: () => Promise<T>) {
-  await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
-  try {
-    return await drafting();
-  } finally {
-    await withBusiness(t.db, seeded.first, (scope) => letPriceGo(scope, jobId));
-  }
-}
 
 describe('the worker drafts a scoped job', () => {
   it.each([false, true])(
@@ -655,24 +645,18 @@ it('keeps a reopened undelivered draft unavailable for approval', async () => {
   const { createCaseFile, hasPendingQuoteInput, loadCaseFile } = await import('@handy-os/desk');
   const { approveOrEditQuote } = await import('@handy-os/quoting');
   const jobId = await newJob(seeded.first);
-  const drafted = await heldForBen(jobId, () =>
-    draftScopedQuote(
-      t.db,
-      seeded.first,
-      {
-        jobId,
-        lines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
-      },
-      {
-        llm: createFakeModel(),
-        runner: createFakeRunner(async (call) => {
-          await call('submit_build', {
-            lines: [{ lineIndex: 0, time: { minutes: 240, confidence: 'high' }, materials: [] }],
-          });
-        }),
-        retryDelayMs: 0,
-      },
-    ),
+  const drafted = await draftUnsent(
+    t.db,
+    seeded.first,
+    { jobId, intakeLines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }] },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [{ lineIndex: 0, time: { minutes: 240, confidence: 'high' }, materials: [] }],
+        });
+      }),
+    },
   );
   expect(
     await withBusiness(t.db, seeded.first, (scope) => hasPendingQuoteInput(scope, jobId, drafted.versionId)),
@@ -780,7 +764,10 @@ it.each([false, true])(
           scope_steps: ['Fit the blinds'],
         },
       ],
-      open_questions: [],
+      // Waiting on an answer is what leaves Handy's draft unsent.
+      open_questions: approved
+        ? []
+        : [{ question: 'How wide is the window?', impact: 'high', field: 'window_width' }],
       no_catalogue_match: [],
       explanation: 'Fit the blinds the customer described.',
     });
@@ -788,11 +775,15 @@ it.each([false, true])(
       draftWithQuoteAgent(
         t.db,
         seeded.first,
-        { jobId, intakeLines: [{ lineKey: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }] },
+        {
+          jobId,
+          intakeLines: [{ lineKey: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
+          holdForAnswers: !approved,
+        },
         { client: new FakeModelClient({ specialist: () => agentDraft('Fit one blind') }) },
       );
     // Approved, Handy's price stands unsent; undelivered, it is still a draft.
-    const initialDraft = approved ? await drafting() : await heldForBen(jobId, drafting);
+    const initialDraft = await drafting();
     const first = initialDraft.drafted!;
     expect(first).toBeTruthy();
     const { file } = openConversation(

@@ -18,6 +18,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import {
+  RETIRED_CARDS_ACTOR,
   ESCALATION_RANK,
   ESCALATION_URGENCY,
   EXCEPTION_CONTEXT,
@@ -77,7 +78,7 @@ import {
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
-const { events, exceptions, ledgerPostings, turns } = schema;
+const { events, exceptions, ledgerPostings, quoteVersions, turns } = schema;
 
 /** The completion check's own card. */
 const COMPLETION_CARD = 'completion_validation_failed';
@@ -1239,7 +1240,7 @@ export const raiseFindingUnpriced = (
     at: input.at,
   });
 
-/** The key's cards a person closed while there has still been no day to offer since (`noteBookableDates`). */
+/** The key's cards a person closed while there has still been no day to offer since (`clearNoBookableDates`). */
 const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
   scope.tx
     .select({ id: exceptions.id, jobId: exceptions.jobId, context: exceptions.context })
@@ -1254,9 +1255,9 @@ const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
     );
 
 /**
- * A customer has a quote to book and the diary offers no day for it, which on a tenant's repair is
- * none of the days the tenant gave: Ben sorts the diary out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so once a
- * person has closed the version's card it is not raised again (null) until days have come back.
+ * A tenant's repair has a quote to book and none of the days the tenant gave can be booked: Ben sorts
+ * the diary out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so
+ * once a person has closed the version's card it is not raised again (null) until days have come back.
  */
 export async function raiseNoBookableDates(
   scope: BusinessScope,
@@ -1276,10 +1277,10 @@ export async function raiseNoBookableDates(
 }
 
 /**
- * The version has a day to offer: its open card is over, and a card a person closed no longer stands
- * for the next time the days run out.
+ * A tenant's repair has a day to offer: its open card is over, and a card a person closed no longer
+ * stands for the next time the days run out.
  */
-export async function noteBookableDates(
+export async function clearNoBookableDates(
   scope: BusinessScope,
   input: { versionId: string; by: Actor; at?: Date },
 ): Promise<void> {
@@ -1300,6 +1301,52 @@ export async function noteBookableDates(
       ...(row.jobId ? { jobId: row.jobId } : {}),
     });
   }
+}
+
+/**
+ * Whether the price page of any other quote has a day to offer. Running out is nobody's card: the page
+ * says so, the founder's week lists the job, and it ends when a day opens. The events record each
+ * change. A card raised for it before then is closed.
+ */
+export async function noteBookableDates(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; hasDates: boolean; by: Actor; at?: Date },
+): Promise<void> {
+  await resolveException(scope, {
+    key: exceptionKey.noBookableDates(input.versionId),
+    resolution: 'cleared',
+    by: RETIRED_CARDS_ACTOR,
+    at: input.at,
+  });
+  // Two readers of one page must not both record the same change.
+  await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)))
+    .for('no key update');
+  const changes = await scope.tx
+    .select({ type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, input.versionId),
+        inArray(events.type, ['quote.no_dates_found', 'quote.dates_found']),
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const hadNone = changes.at(-1)?.type === 'quote.no_dates_found';
+  if (hadNone !== input.hasDates) return;
+  const type = input.hasDates ? 'quote.dates_found' : 'quote.no_dates_found';
+  await appendEvent(scope, {
+    type,
+    actor: input.by,
+    subjectId: input.versionId,
+    jobId: input.jobId,
+    payload: {},
+    idempotencyKey: `${type}:${input.versionId}:${changes.length}`,
+    occurredAt: input.at ?? new Date(),
+  });
 }
 
 /**
@@ -1713,7 +1760,7 @@ export const QUOTE_FROZEN = { reason: 'quote_frozen', urgency: 80 } as const;
 
 /** Whether the job's customer has been sent a price she has not yet booked. */
 async function quoteWaitsToBeBooked(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const { jobs, quotes, quoteVersions } = schema;
+  const { jobs, quotes } = schema;
   const [sent] = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)

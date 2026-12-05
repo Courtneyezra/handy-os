@@ -1,7 +1,7 @@
 /**
  * The customer's quote page against the handyman's diary as it changes (captain, 25 Oct 2026): a
  * booking tells him, a day he took off while she paid still books and goes to Ben, a quote with no
- * day to book goes to Ben, and stale Flex and Relax days are suggested afresh. The quote page's own
+ * day to book raises no card, and stale Flex and Relax days are suggested afresh. The quote page's own
  * routes, the fake payment provider and an embedded Postgres; every person here is invented.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -161,9 +161,17 @@ describe('booking against his diary', () => {
 });
 
 describe('a quote with no day to book', () => {
-  it('goes to Ben while the diary has no day, and leaves him once it has one', async () => {
+  // The approved plan for quotes to send themselves (December 2026): no free day is nobody's card.
+  it('raises no card while the diary has no day, and records when one opens', async () => {
     now = NOW;
     const { token, jobId, handyman, versionId } = await quoted('Test Handyman Three');
+    const recorded = async () =>
+      (
+        await t.admin<{ type: string }>(
+          `select type from events where subject_id = $1 and type in ('quote.no_dates_found', 'quote.dates_found') order by seq`,
+          [versionId],
+        )
+      ).map((event) => event.type);
     // His whole working week switched off: nothing to book.
     await withBusiness(t.db, seeded.first, async (scope) => {
       for (const dayOfWeek of [1, 2, 3, 4, 5])
@@ -174,14 +182,9 @@ describe('a quote with no day to book', () => {
         );
     });
     expect((await page(token)).dates).toEqual([]);
-    expect(await openCards(jobId)).toEqual([{ kind: 'held', reason: 'no_bookable_dates' }]);
     await page(token);
-    expect(await openCards(jobId)).toHaveLength(1);
-    const [card] = await t.admin<{ key: string }>(
-      'select public_key as key from exceptions where job_id = $1 and resolved_at is null',
-      [jobId],
-    );
-    expect(card!.key).toBe(`no_bookable_dates:${versionId}`);
+    expect(await openCards(jobId)).toEqual([]);
+    expect(await recorded()).toEqual(['quote.no_dates_found']);
 
     await withBusiness(t.db, seeded.first, (scope) =>
       setStandingDay(
@@ -192,6 +195,7 @@ describe('a quote with no day to book', () => {
     );
     expect((await page(token)).dates.map((date) => date.day)).toContain(THU);
     expect(await openCards(jobId)).toEqual([]);
+    expect(await recorded()).toEqual(['quote.no_dates_found', 'quote.dates_found']);
   });
 });
 

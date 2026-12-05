@@ -77,15 +77,15 @@ key, including an unmet earlier reopen. Reserved brief keys `detail`, `service_a
 Distinct questions therefore remain independently required;
 `src/gate.test.ts` covers colliding bedroom and bathroom door questions.
 
-## The check on a big or complex price (`src/review-hold.ts`)
+## What makes a price big or complex (`src/review-hold.ts`)
 
-`reviewReasons` says why a person checks Handy's price before the customer gets it (ruling 159), and
-returns nothing for a price that sells at once. It reads only the job, and whether the customer rents
-the place. No price is checked for its size: ruling 159's £500 line was removed on the captain's word,
-so every AI quote that is not complex goes straight to the customer. `over_money_line` is kept in the
-vocabulary only so a price held under it before then still reads.
+`reviewReasons` says why Handy's price is complex (the jobs ruling 159 named), and returns nothing
+for any other. It reads only the job, and whether the customer rents the place. No price waits on it:
+it marks the job for the operator to keep an eye on. No price is read for its size: ruling 159's £500
+line was removed on the captain's word. `over_money_line` stays in the vocabulary only so a price held
+under it before then still reads.
 
-| A price is checked when                                                      | Reason            |
+| A price is big or complex when                                               | Reason            |
 | ---------------------------------------------------------------------------- | ----------------- |
 | It has 5 lines or more                                                       | `many_lines`      |
 | The time on site is longer than one working day                              | `two_days`        |
@@ -98,8 +98,8 @@ A tenant's repair normally becomes their landlord's job before it is priced
 ([the quoting package](../quoting/README.md#a-tenants-repair)), so `tenant_home` holds only one that did
 not. A size written in words, as a video's reading writes what was said ("about two square metres"),
 counts as one in figures does. One named tile or floorboard is a repair, not area work. A measurement in millimetres alone sizes a
-tile, not a floor, so it does not count. What happens to a checked price is
-[the quoting package's](../quoting/README.md#a-price-checked-before-it-goes). Proved by
+tile, not a floor, so it does not count. What happens to such a price is
+[the quoting package's](../quoting/README.md#big-or-complex-prices). Proved by
 `src/review-hold.test.ts`.
 
 ## Gate precision (`src/gate-precision.ts`)

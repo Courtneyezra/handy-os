@@ -48,6 +48,7 @@ import {
   sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
+  sendNoHandymanNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
@@ -425,6 +426,17 @@ export function queueHandlers({
       if (!transport) throw new Error("the quote wait's update transport is not configured");
       const claim = work.claim;
       return sendQuoteWaitUpdate(db, { businessId: work.businessId }, work.payload, {
+        ...comms,
+        providers: transport,
+        now: () => now,
+        ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
+      });
+    },
+    'quote.tell_no_handyman': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the no-handyman notice's transport is not configured");
+      const claim = work.claim;
+      return sendNoHandymanNotice(db, { businessId: work.businessId }, work.payload, {
         ...comms,
         providers: transport,
         now: () => now,

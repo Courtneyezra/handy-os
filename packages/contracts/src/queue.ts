@@ -189,6 +189,8 @@ export const QUEUE_REGISTRY = {
   'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
   'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
+  /** No handyman fits the job of this standing draft: the customer is told so, once for the version. */
+  'quote.tell_no_handyman': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */
@@ -294,8 +296,12 @@ export const QUEUE_REGISTRY = {
       contractorPartyId: id,
       kind: z.enum(HANDYMAN_NOTIFY_KINDS),
       subjectId: id,
-      /** A `complaint` Ben passed on from the completion check: the customer's words are on the job. */
-      about: z.literal('completion').optional(),
+      /**
+       * `completion`: a `complaint` Ben passed on from the completion check, so the customer's words
+       * are on the job. `check_photos`: a `booked` job sold on an unsure scope, whose photos the
+       * handyman checks before going.
+       */
+      about: z.enum(['completion', 'check_photos']).optional(),
     }),
   },
   /**

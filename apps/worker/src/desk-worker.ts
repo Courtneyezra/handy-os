@@ -376,7 +376,6 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
               deps.leadNudges,
               deps.assertCurrent,
               deps.readProductLink,
-              deps.locatePostcode,
               // The quote message is written on the desk's own model client, as every other
               // delivery's is (`quoteMessageComposer`).
               deps.quoteAsReply === false

@@ -67,7 +67,7 @@ import { handymanPayOf, payOf } from './pay';
 import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { draftQuoteFromIntake } from './route';
 import { loadPricingSettings, pricingSettingKey, type PricingSettings } from './settings';
-import { createFakeModel, createFakeRunner, holdPriceForBen, type FakeModel } from './testing';
+import { createFakeModel, createFakeRunner, draftUnsent, holdAsBefore, type FakeModel } from './testing';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -202,15 +202,13 @@ async function draftedJob(
   { heldForBen = true } = {},
 ) {
   const jobId = await newJob(business, job);
-  // Handy's price goes as its draft lands, so a draft that waits for a decision is one over the line
-  // Ben checks first.
-  if (heldForBen) await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, jobId));
-  const drafted = await draftQuoteFromIntake(
-    t.db,
-    business,
-    { jobId, intakeLines: intake },
-    { llm, runner: goodRunner(), retryDelayMs: 0 },
-  );
+  // Handy's price goes as its draft lands, so a draft that waits for a decision is one held from
+  // before for being over the line Ben checked first.
+  const input = { jobId, intakeLines: intake };
+  const deps = { llm, runner: goodRunner(), retryDelayMs: 0 };
+  if (!heldForBen) return { jobId, ...(await draftQuoteFromIntake(t.db, business, input, deps)), llm };
+  const drafted = await draftUnsent(t.db, business, input, deps);
+  await holdAsBefore(t.db, business, drafted.versionId);
   return { jobId, ...drafted, llm };
 }
 
@@ -1126,15 +1124,8 @@ describe('extra work found on site', () => {
       expect(proposal.status).toBe(held ? 'held' : 'offered');
       const before = await version(seeded.first, proposal.versionId);
       await withBusiness(t.db, seeded.first, async (scope) => {
-        if (!held)
-          await raiseQuoteEconomics(
-            scope,
-            new QuoteEconomicsError(jobId, proposal.versionId, null, 'contribution_floor', true),
-          );
-        await raiseQuoteEconomics(
-          scope,
-          new QuoteEconomicsError(jobId, versionId, null, 'contribution_floor', true),
-        );
+        if (!held) await raiseQuoteEconomics(scope, new QuoteEconomicsError(jobId, proposal.versionId, null));
+        await raiseQuoteEconomics(scope, new QuoteEconomicsError(jobId, versionId, null));
         await raiseQuoteEconomics(scope, new QuoteEconomicsError(jobId, null, null));
         expect(await openException(scope, `quote_economics:${proposal.versionId}`)).not.toBeNull();
       });

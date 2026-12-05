@@ -528,7 +528,7 @@ const RE_PRICE_SENDING =
 interface TenantStands {
   priceSent: boolean;
   daysKnown: boolean;
-  /** The price is held while Ben has the job to place, so it is not on its way to anybody. */
+  /** Nobody can be offered the job yet, so the price is not on its way to anybody. */
   nobodyFree: boolean;
   readied: boolean;
   photoWanted: boolean;
@@ -1307,10 +1307,11 @@ async function leadTurn(
 
   /**
    * The quoter's high-impact questions put their fields back on the gate (WP4): the case steps back
-   * to scoping with only those open. `reopened` when it did; `held` when the draft waits for Ben
-   * instead. A draft whose questions reopen nothing closes the reopen it followed, and so does one
+   * to scoping with only those open. `reopened` when it did; `held` when the gate could not be
+   * reopened. A draft whose questions reopen nothing closes the reopen it followed, and so does one
    * after the case has had its reopen (`quoterReopensSpent`): its questions are the quote's
-   * assumptions and it goes to the handyman.
+   * assumptions, and a draft written to wait for them is taken to AI approval by the unsent-quote
+   * sweep.
    */
   const reopen = (drafted: ReadyDraft, c: LeadCase): { reopened: boolean; held: boolean } => {
     const questions = drafted.openQuestions.map((q, i) => ({
@@ -1324,10 +1325,8 @@ async function leadTurn(
     });
     // The one question after the postcode was asked already (ruling 268): the quoter's are assumptions.
     if (!reopened.length || quoterReopensSpent(file) || questionAfterPostcode(c)) {
-      if (drafted.awaitingAnswers)
-        hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
-      return { reopened: false, held: !!drafted.awaitingAnswers };
+      return { reopened: false, held: false };
     }
     // One question after the postcode, and only one (ruling 268): the quoter's first; the rest are assumptions.
     const put = reopenCaseGate(
@@ -1448,9 +1447,9 @@ async function leadTurn(
           return null;
         });
         wait = words ? { ...words, versionId: drafted.versionId } : null;
-        // Nothing is held for it (the founder's instruction of 23 Nov 2026): the job is already on
-        // Ben's desk as its own `unassigned` card, the one signal, and the conversation goes on.
-        // The reply promises no time (the host's `no_handyman` line).
+        // Nothing is held for it (the founder's instruction of 23 Nov 2026): the unsent-quote sweep
+        // sends the quote once a handyman fits, and the conversation goes on. The reply promises no
+        // time (the host's `no_handyman` line).
         if (uncovered) return { held, reopened: false, undrafted: true };
       }
       return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
@@ -1599,8 +1598,19 @@ async function leadTurn(
   // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
   // price goes to Ben on a card that holds nothing (`unansweredNote`).
   const readied = !!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  // An approved quote that could not go when it was readied goes with any later reply of the desk's.
+  // A reply waiting for Ben carries nothing, and nor does one while a change to the work is being
+  // confirmed or re-priced.
+  const later =
+    !readied &&
+    trigger !== 'nudge' &&
+    !!result.reply &&
+    result.replyAutonomy !== 'approve' &&
+    !isClosed(file.stage) &&
+    hooks.repriced !== 'confirm' &&
+    hooks.repriced !== 'repricing';
   const deliver =
-    (readied && !undrafted && !uncovered) || hooks.repriced === 'updated'
+    ((readied || later) && !undrafted && !uncovered) || hooks.repriced === 'updated'
       ? lead.ports(file, leadCase).deliverQuote
       : undefined;
   if (deliver) {
@@ -1620,9 +1630,9 @@ async function leadTurn(
           : null;
       if (unanswered) flags.push(unanswered);
       const quoted = await quoteWentAsReply(file, turn, party, lead, hooks, trigger, result, held, delivery);
-      // Only the composed WhatsApp message carries the answer: the text and the email are fixed words.
-      const fixed = delivery.sent?.channel === 'sms' || delivery.sent?.channel === 'email';
-      return staged && fixed
+      // Only a composed WhatsApp message carries the answer: the text, the email and the fallback are
+      // fixed words.
+      return staged && delivery.sent?.answered === false
         ? answerBesideQuote(file, turn, party, lead, leadCase, hooks, key, staged, result, quoted)
         : quoted;
     }
@@ -1735,13 +1745,14 @@ async function leadTurn(
       withWait = [...rest, wait.line].join('\n\n');
     }
   }
-  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269). A
-  // tenant's own lines have already replaced it, and were fitted to the channel as the last words.
+  // A customer whose job nobody can be offered is told so, and any promise of the price is put off
+  // in the business's voice (ruling 269). A tenant's own lines have already done both, and were
+  // fitted to the channel as the last words.
   const text =
     waited?.promise === 'review' && withWait !== null
       ? withWait
-      : uncovered && !forTenant && RE_QUOTE_PROMISE.test(result.reply.text)
-        ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
+      : uncovered && !forTenant
+        ? withQuoteWait(corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE)
         : waited && withWait !== null
           ? withWait
           : corrected;

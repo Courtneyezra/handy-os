@@ -52,21 +52,6 @@ import { draftScopedQuote } from './quote-draft';
 import { scopeReprice } from './quote-reprice';
 import type { QueueWork } from './queue';
 
-/** A draft that waits: Handy's price goes as its draft lands unless Ben checks the job first. */
-async function heldForBen<T>(
-  db: TestDatabase['db'],
-  business: SeededBusiness,
-  jobId: string,
-  drafting: () => Promise<T>,
-) {
-  await withBusiness(db, business, (scope) => holdPriceForBen(scope, jobId));
-  try {
-    return await drafting();
-  } finally {
-    await withBusiness(db, business, (scope) => letPriceGo(scope, jobId));
-  }
-}
-
 /**
  * A redraft queued while a handyman could still answer a draft: nothing queues one now, and one
  * already waiting is still run.
@@ -308,8 +293,11 @@ describe('the WP5 journeys on the quote agent door', () => {
           explanation: 'Complete the invented fixing work.',
         }),
       });
-      const initial = await heldForBen(proofDb.db, proofBusiness, jobId, () =>
-        draftWithQuoteAgent(proofDb.db, proofBusiness, { jobId }, { client, vroom: null, now: () => NOW }),
+      const initial = await draftWithQuoteAgent(
+        proofDb.db,
+        proofBusiness,
+        { jobId },
+        { client, vroom: null, now: () => NOW },
       );
       const sourceId = initial.drafted!.versionId;
       const load = (id: string) =>
@@ -721,31 +709,29 @@ describe('the WP5 journeys on the quote agent door', () => {
         priced: false,
       });
       await holdJob(jobId);
-      const first = await heldForBen(t.db, business, jobId, () =>
-        draftAgentQuote(
-          t.db,
-          business,
-          {
-            jobId,
-            pricedForPartyId: null,
-            lines: [
-              {
-                lineKey: 'tap',
-                description: 'Repair the tap',
-                category: 'plumbing_minor',
-                minutes: 90,
-                materials: [],
-                confidence: 0.9,
-                assumptions: [],
-              },
-            ],
-            openQuestions: [],
-            explanation: 'Repair the tap',
-            flexDays: {},
-            attemptKey: randomUUID(),
-          },
-          NOW,
-        ),
+      const first = await draftAgentQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          pricedForPartyId: null,
+          lines: [
+            {
+              lineKey: 'tap',
+              description: 'Repair the tap',
+              category: 'plumbing_minor',
+              minutes: 90,
+              materials: [],
+              confidence: 0.9,
+              assumptions: [],
+            },
+          ],
+          openQuestions: [],
+          explanation: 'Repair the tap',
+          flexDays: {},
+          attemptKey: randomUUID(),
+        },
+        NOW,
       );
       await queueRedraft(t.db, business, first.versionId, 'Valve confirmed.');
       const before = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId));
@@ -817,7 +803,11 @@ describe('the WP5 journeys on the quote agent door', () => {
           created: false,
         });
       } else {
-        await expect(handler(work, NOW)).rejects.toMatchObject({ name: 'StaleQuoteScopeError' });
+        // The approved plan for quotes to send themselves (December 2026): an unread message passes,
+        // so it is told apart from work that changed.
+        await expect(handler(work, NOW)).rejects.toMatchObject({
+          name: mode === 'pending' ? 'QuoteInputPendingError' : 'StaleQuoteScopeError',
+        });
         expect(
           await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, first.versionId)),
         ).toEqual(before);
@@ -883,35 +873,33 @@ describe('the WP5 journeys on the quote agent door', () => {
             }
           : output,
     });
-    const first = await heldForBen(t.db, business, jobId, () =>
-      draftScopedQuote(
-        t.db,
-        business,
-        {
-          jobId,
-          lines: [
-            {
-              lineId: 'tap',
-              title: 'Repair the tap',
-              category: 'plumbing_minor',
-              assumptions: ['Isolation valve works'],
-              notIncluded: ['Pipe replacement'],
-            },
-            {
-              lineId: 'shelf',
-              title: 'Fit a shelf',
-              category: 'carpentry',
-              assumptions: ['Customer supplies the shelf'],
-              notIncluded: ['Painting'],
-            },
-          ],
-        },
-        {
-          llm: createFakeModel(),
-          runner: createFakeRunner(async () => {}),
-          quoteAgent: { client, now: () => NOW },
-        },
-      ),
+    const first = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        lines: [
+          {
+            lineId: 'tap',
+            title: 'Repair the tap',
+            category: 'plumbing_minor',
+            assumptions: ['Isolation valve works'],
+            notIncluded: ['Pipe replacement'],
+          },
+          {
+            lineId: 'shelf',
+            title: 'Fit a shelf',
+            category: 'carpentry',
+            assumptions: ['Customer supplies the shelf'],
+            notIncluded: ['Painting'],
+          },
+        ],
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: { client, now: () => NOW },
+      },
     );
     await queueRedraft(t.db, business, first.versionId, 'Both tasks are confirmed.');
     const handlers = queueHandlers({
@@ -1783,31 +1771,29 @@ describe('the WP5 journeys on the quote agent door', () => {
         jobId,
       });
     });
-    const draft = await heldForBen(t.db, business, jobId, () =>
-      draftAgentQuote(
-        t.db,
-        business,
-        {
-          jobId,
-          pricedForPartyId: selected,
-          lines: [
-            {
-              lineKey: 'tap',
-              description: 'Repair the kitchen tap',
-              category: 'plumbing_minor',
-              minutes: 90,
-              materials: [],
-              assumptions: [],
-              confidence: 0.9,
-            },
-          ],
-          openQuestions: [],
-          explanation: 'Repair the tap.',
-          flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s route' }] },
-          attemptKey: `refresh:${jobId}`,
-        },
-        NOW,
-      ),
+    const draft = await draftAgentQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        pricedForPartyId: selected,
+        lines: [
+          {
+            lineKey: 'tap',
+            description: 'Repair the kitchen tap',
+            category: 'plumbing_minor',
+            minutes: 90,
+            materials: [],
+            assumptions: [],
+            confidence: 0.9,
+          },
+        ],
+        openQuestions: [],
+        explanation: 'Repair the tap.',
+        flexDays: { flex: [{ date: '2026-11-05', routeReason: 'The first handyman’s route' }] },
+        attemptKey: `refresh:${jobId}`,
+      },
+      NOW,
     );
     const decision = await approveOrEditQuote(
       t.db,

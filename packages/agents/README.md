@@ -481,11 +481,9 @@ below names the test or journey that proves it.
   in [`tools.test.ts`](src/tools/lead/tools.test.ts).
   A quote promise requires a successful move to `ready` on that turn. Under customer picks Handy's
   own price goes out whoever is free to do the job, and picks raises its own `unassigned` cards
-  when a paid job goes unclaimed. After drafting, the worker's coverage port is false only while
-  the job waits for Ben to place it (an open `nobody_to_offer` card: an unplaced postcode, a job
-  nobody is eligible for, or a draft no vetted handyman fits): the reply then says the desk
-  will come back to the customer and promises no time, and nothing more is held for him, since
-  that card is the one signal (the founder's instruction of 23 Nov 2026). Extraction that returns the case to scoping or a draft that cannot
+  when a paid job goes unclaimed. After drafting, the worker's coverage port is false while no
+  handyman fits the job: the reply then says the desk will come back to the customer and promises no
+  time, and nothing is held for Ben. Extraction that returns the case to scoping or a draft that cannot
   proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
   silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
@@ -927,7 +925,7 @@ back to the frozen link.
   [`tools.test.ts`](src/tools/lead/tools.test.ts) ("the state of the customer's quote link") and the
   golden conversations 217 and 218.
 - **A price a person is checking promises no time** (rulings 159 and 273). On the turn that makes a
-  [held price](../quoting/README.md#a-price-checked-before-it-goes) the reply loses its words about
+  [held price](../quoting/README.md#big-or-complex-prices) the reply loses its words about
   the quote and says the fixed `quote_wait.review_line`, and no wait clock starts. While it waits the
   lead is told so (`LeadQuoteRef.checking`) and any sentence saying when the quote is coming is taken
   out of its reply. Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts) and

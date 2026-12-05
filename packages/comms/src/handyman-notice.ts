@@ -165,7 +165,7 @@ export interface HandymanNotice {
   /** For an offer: the business's offer timeout in working minutes. Thirty when not given. */
   answerWithinMinutes?: number;
   /** A `complaint` passed on from the completion check. */
-  about?: 'completion';
+  about?: 'completion' | 'check_photos';
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -384,6 +384,8 @@ export async function notifyHandyman(
       if (notice.kind === 'booked') {
         const until = await openHandBack(scope, notice, (deps.now ?? (() => new Date()))());
         if (until) lead += ` Cannot do it? Hand it back in the app by ${handBackWords(until)}.`;
+        if (notice.about === 'check_photos')
+          lead += ' Check the photos before you go. If the job is bigger, record the extra work on video.';
       }
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;

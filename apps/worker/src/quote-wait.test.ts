@@ -53,6 +53,7 @@ import {
   quoteWaitFor,
   sendQuoteWaitUpdate,
   raiseQuoteWaitAlert,
+  sendNoHandymanNotice,
   QuoteWaitSettingError,
   readQuoteWaitSettings,
   setQuoteWaitSetting,
@@ -61,7 +62,7 @@ import {
 } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
-import { createFakeModel } from '@handy-os/quoting/testing';
+import { createFakeModel, draftEstimateUnsent, holdAsBefore } from '@handy-os/quoting/testing';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -125,11 +126,23 @@ async function writesIn(from: string, body: string) {
 }
 
 /**
- * A customer whose job is scoped and priced. `assigned` gives the job a lead, and leaves Handy's price
- * approved with its link not gone, so the customer is still waiting for it. `minutes` is the time the
+ * A customer whose job is scoped and priced, Handy's price approved and its link not gone, so the
+ * customer is still waiting for it. `assigned` gives the job a lead. `minutes` is the time the
  * job's one line is estimated at.
  */
-async function scoped(options: { assigned?: boolean; minutes?: number } = {}) {
+/**
+ * `unsent` leaves the draft before AI approval; `heldFromBefore` also holds it for a check, as from
+ * when big prices waited for one. `category` is the trade the job needs.
+ */
+async function scoped(
+  options: {
+    assigned?: boolean;
+    minutes?: number;
+    unsent?: boolean;
+    heldFromBefore?: boolean;
+    category?: 'door_fitting' | 'electrical_minor';
+  } = {},
+) {
   const minutes = options.minutes ?? 60;
   const phone = mobile();
   const arrived = await writesIn(phone, 'The back door sticks, can you ease it? NG7 4DU');
@@ -166,7 +179,7 @@ async function scoped(options: { assigned?: boolean; minutes?: number } = {}) {
     }
     return jobId;
   });
-  const quote = await draftQuote(
+  const quote = await (options.unsent || options.heldFromBefore ? draftEstimateUnsent : draftQuote)(
     t.db,
     business,
     {
@@ -179,7 +192,7 @@ async function scoped(options: { assigned?: boolean; minutes?: number } = {}) {
           {
             lineId: 'line_1',
             title: 'Ease the sticking back door',
-            category: 'door_fitting',
+            category: options.category ?? 'door_fitting',
             minutesLow: minutes,
             minutesHigh: minutes,
             minutesPoint: minutes,
@@ -201,11 +214,13 @@ async function scoped(options: { assigned?: boolean; minutes?: number } = {}) {
     },
     { llm: createFakeModel() },
   );
-  if (options.assigned)
-    await t.admin(
-      "update queue.jobs set status = 'done' where type = 'quote.send_link' and payload->>'jobId' = $1",
-      [jobId],
-    );
+  if (options.heldFromBefore) await holdAsBefore(t.db, business, quote.versionId);
+  // The send queued at approval is taken off: it is dated by the real clock, and a queued send is a
+  // next step that holds Ben's card back.
+  await t.admin(
+    "update queue.jobs set status = 'done' where type = 'quote.send_link' and payload->>'jobId' = $1",
+    [jobId],
+  );
   return { ...quote, jobId, phone, partyId: arrived.partyId, turnId: arrived.turnId };
 }
 
@@ -241,6 +256,35 @@ async function told(job: Scoped, line = QUOTE_WAIT_LINE) {
 }
 
 const waitCard = (jobId: string) => within((scope) => openException(scope, exceptionKey.quoteWait(jobId)));
+
+// The approved plan for quotes to send themselves (December 2026): when no handyman fits, the desk
+// tells the customer, once.
+describe('the notice that no handyman fits yet', () => {
+  /** Tomorrow at 10:00 UTC: after the draft, which the database dates by its own clock. */
+  const tomorrowMorning = () => new Date(Date.now() + 24 * 60 * MINUTE).setUTCHours(10, 0, 0, 0);
+  const noticed = async (saidBefore: string) => {
+    clock = tomorrowMorning();
+    const job = await scoped({ unsent: true, category: 'electrical_minor' });
+    await told(job, saidBefore);
+    const result = await sendNoHandymanNotice(t.db, business, job, { providers, now });
+    return {
+      result,
+      said: sentTo(job.phone).filter((body) => body.includes(QUOTE_WAIT_NO_HANDYMAN_LINE)).length,
+    };
+  };
+
+  it('is not repeated where a desk reply already carried the line', async () => {
+    const { result, said } = await noticed(QUOTE_WAIT_NO_HANDYMAN_LINE);
+    expect(result).toEqual({ outcome: 'skipped', reason: 'already_told' });
+    expect(said).toBe(1);
+  });
+
+  it('is sent where the desk replies so far did not carry it', async () => {
+    const { result, said } = await noticed('We have your photos.');
+    expect(result.outcome).toBe('sent');
+    expect(said).toBe(1);
+  });
+});
 
 describe('the wait line, decided in code', () => {
   it('promises the price within the hour while its link has not gone, in working hours', async () => {
@@ -291,8 +335,8 @@ describe('the wait line, decided in code', () => {
 
   it('says only that we will have a look while Ben checks the price, at any hour (ruling 273)', async () => {
     clock = MORNING.getTime();
-    // More than a day on site, on a job nobody holds: Handy's own price waits for its check.
-    const job = await scoped({ minutes: 600 });
+    // More than a day on site, held from before AI approval sent such prices itself.
+    const job = await scoped({ minutes: 600, heldFromBefore: true });
     for (const at of [MORNING, new Date('2026-11-04T21:00:00Z')])
       for (const covered of [true, false])
         expect(
@@ -550,14 +594,47 @@ describe('the one update, 45 minutes after the wait message', () => {
     expect(await waitCard(job.jobId)).not.toBeNull();
   });
 
+  // The approved plan for quotes to send themselves (December 2026): the wait follows the quote, and
+  // ends when the version is replaced.
+  it.each(['update', 'alert'] as const)(
+    'ends the %s when a later version replaces the waited quote',
+    async (kind) => {
+      clock = MORNING.getTime();
+      const job = await scoped();
+      const turnId = await told(job);
+      pass(91 * MINUTE);
+      const input = { jobId: job.jobId, versionId: job.versionId, turnId };
+      await within((scope) => raiseQuoteWaitAlert(scope, input, now()));
+      expect(await waitCard(job.jobId)).not.toBeNull();
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: job.versionId,
+          byPartyId: business.parties.operator,
+          edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+        },
+        now(),
+      );
+      expect(await waitCard(job.jobId)).toBeNull();
+      expect(
+        kind === 'update'
+          ? await sendQuoteWaitUpdate(t.db, business, input, { providers, now })
+          : await within((scope) => raiseQuoteWaitAlert(scope, input, now())),
+      ).toEqual({ outcome: 'skipped', reason: 'quote_replaced' });
+      expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+      expect(await waitCard(job.jobId)).toBeNull();
+    },
+  );
+
   it.each([
-    ['update', 'delivered', false],
-    ['alert', 'delivered', true],
-    ['update', 'failed', true],
-    ['alert', 'failed', false],
-    ['update', 'unknown', true],
-    ['alert', 'unknown', false],
-  ] as const)('handles %s with pending then %s (later version: %s)', async (kind, status, later) => {
+    ['update', 'delivered'],
+    ['alert', 'delivered'],
+    ['update', 'failed'],
+    ['alert', 'failed'],
+    ['update', 'unknown'],
+    ['alert', 'unknown'],
+  ] as const)('handles %s with pending then %s', async (kind, status) => {
     clock = MORNING.getTime();
     const job = await scoped();
     const turnId = await told(job);
@@ -566,18 +643,6 @@ describe('the one update, 45 minutes after the wait message', () => {
       status: 'approved',
       approvedBy: 'agent:picks',
     });
-    const approved = later
-      ? await approveOrEditQuote(
-          t.db,
-          business,
-          {
-            versionId: job.versionId,
-            byPartyId: business.parties.operator,
-            edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
-          },
-          now(),
-        )
-      : { versionId: job.versionId };
     let lost = false;
     const fault = new Proxy(t.db, {
       get(target, key) {
@@ -600,7 +665,7 @@ describe('the one update, 45 minutes after the wait message', () => {
         now: now(),
         jobId: job.jobId,
         quoteId: job.quoteId,
-        versionId: approved.versionId,
+        versionId: job.versionId,
       }),
     ).toBe(false);
     expect(lost).toBe(true);
@@ -967,6 +1032,52 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     await queuePass();
     const cards = (await within(listOpenExceptions)).filter((row) => row.jobId === job.jobId);
     expect(cards.map((row) => row.reason)).toEqual(['quote_wait']);
+  });
+
+  // The approved plan for quotes to send themselves (December 2026): a wait card goes up only when a
+  // quote cannot go for a reason nobody owns, and names that reason.
+  it('raises no card while a send is queued, and names the reason once nothing will move it', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    const turnId = await told(job);
+    const queued = (status: string) =>
+      t.admin("update queue.jobs set status = $2 where type = 'quote.send_link' and payload->>'jobId' = $1", [
+        job.jobId,
+        status,
+      ]);
+    await queued('pending');
+    pass(91 * MINUTE);
+    const input = { jobId: job.jobId, versionId: job.versionId, turnId };
+    expect(await within((scope) => raiseQuoteWaitAlert(scope, input, now()))).toEqual({
+      outcome: 'skipped',
+      reason: 'next_step_owned',
+    });
+    expect(await waitCard(job.jobId)).toBeNull();
+    await queued('done');
+    await within((scope) => raiseQuoteWaitAlert(scope, input, now()));
+    expect(await waitCard(job.jobId)).toMatchObject({ context: { quoteWait: { why: 'not_gone' } } });
+  });
+
+  // The same plan: the wait ends, and its card closes, when the job closes.
+  it('is cleared when the job closes', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    const turnId = await told(job);
+    pass(91 * MINUTE);
+    await within((scope) =>
+      raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
+    );
+    expect(await waitCard(job.jobId)).not.toBeNull();
+    await within((scope) =>
+      transitionJobStage(scope, {
+        jobId: job.jobId,
+        to: 'cancelled',
+        by,
+        evidence: `job:${job.jobId}`,
+        at: now(),
+      }),
+    );
+    expect(await waitCard(job.jobId)).toBeNull();
   });
 
   it('is cleared when the quote is sent', async () => {

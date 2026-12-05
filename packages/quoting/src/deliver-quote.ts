@@ -1,5 +1,5 @@
 import { assessSkuAutoSend } from './sku-auto-send';
-import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
+import { assertQuoteScopeCurrent, QuoteInputPendingError, StaleQuoteScopeError } from './price-writer';
 import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
@@ -310,6 +310,8 @@ export interface DeliverQuoteInput {
   answer?: string | null;
   /** A person asked for it again, or this retries such a send: earlier refusals are passed over. */
   again?: boolean;
+  /** The customer turns this reply answers, which do not count as unread (`hasPendingQuoteInput`). */
+  answering?: readonly string[];
 }
 
 /** What went, when the link did: the outbound turn, its channel and its words. */
@@ -317,6 +319,8 @@ export interface DeliveredQuote {
   turnId: string;
   channel: string;
   body: string;
+  /** False when the lead's `answer` is not in the words that went: it still has to reach them. */
+  answered: boolean;
 }
 
 /** How long after the first try its retry falls due. The retry does nothing if the first went. */
@@ -462,7 +466,8 @@ export async function requeueRefusedQuoteLink(
 
 /**
  * The queued retry of a version's link (`quote.send_link`). `retry` means it has not gone and
- * should be tried again later; `exhausted` that every keyed try failed. Throws for a database
+ * should be tried again later; `exhausted` that every keyed try failed; `unread` that something the
+ * customer sent has to be read first, for which a later try is queued here. Throws for a database
  * that could not be reached, so the queue tries again.
  */
 export async function retryApprovedQuoteLink(
@@ -510,7 +515,46 @@ async function retryQuoteLink(
   const slots = input.again ? QUOTE_LINK_PRESSED_SLOTS : QUOTE_LINK_SLOTS;
   const outcome = await deliverQuoteLink(db, context, input, slots, delivered);
   if (outcome === 'sent') await queueFollowUpsFromLink(db, context, input);
+  if (outcome === 'unread') await queueAfterReading(db, context, input);
   return outcome;
+}
+
+/** The longest a send that waits on an unread message is left before it is looked at again. */
+export const QUOTE_LINK_UNREAD_MAX_DELAY_MS = 60 * 60_000;
+
+/**
+ * Not a queue attempt: a message can wait on a person for days, and the send must outlast the
+ * queue's attempts. The delay grows with the wait. A job that has closed is not asked again.
+ */
+async function queueAfterReading(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<void> {
+  const now = input.now ?? new Date();
+  await withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({ closedAt: jobs.closedAt })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    const version = await loadQuoteVersion(scope, input.versionId);
+    if (!job || job.closedAt || !version?.approvedAt) return;
+    const waited = now.getTime() - new Date(version.approvedAt).getTime();
+    const runAt = new Date(
+      now.getTime() +
+        Math.min(QUOTE_LINK_UNREAD_MAX_DELAY_MS, Math.max(QUOTE_LINK_RETRY_DELAY_MS, waited / 4)),
+    );
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.send_link',
+        payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId },
+        dedupeKey: `quote.send_link:${input.versionId}:unread:${runAt.toISOString()}`,
+        runAt,
+      },
+      now,
+    );
+  });
 }
 
 /** The follow-ups of a link that has gone, timed from the message that carried it. */
@@ -533,7 +577,7 @@ async function queueFollowUpsFromLink(
   });
 }
 
-export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
+export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
 
 /** What a try leaves behind: the message that went, or the reason the gate last refused one. */
 interface Attempted {
@@ -677,8 +721,9 @@ async function tryQuoteLink(
     )
       return null;
     try {
-      await assertQuoteScopeCurrent(scope, version);
+      await assertQuoteScopeCurrent(scope, version, { answering: input.answering });
     } catch (error) {
+      if (error instanceof QuoteInputPendingError) return 'unread' as const;
       if (error instanceof StaleQuoteScopeError) return null;
       throw error;
     }
@@ -786,6 +831,7 @@ async function tryQuoteLink(
     };
   });
   if (!prepared) return 'not_sendable';
+  if (prepared === 'unread') return 'unread';
   // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
   // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
   const tries = await withBusiness(db, context, (scope) =>
@@ -842,7 +888,7 @@ async function tryQuoteLink(
     assertCurrent: async (scope: BusinessScope) => {
       const version = await loadQuoteVersion(scope, input.versionId);
       if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
-      await assertQuoteScopeCurrent(scope, version);
+      await assertQuoteScopeCurrent(scope, version, { answering: input.answering });
       if (
         version.approvedBy === 'agent:sku-auto-send' &&
         !(await assessSkuAutoSend(scope, version, false)).eligible
@@ -870,6 +916,7 @@ async function tryQuoteLink(
         turnId: result.turnId,
         channel: result.channel,
         body: result.duplicate ? result.body : words,
+        answered: !input.answer || (!result.duplicate && words === body && body !== fallback),
       };
     return result;
   };
@@ -959,6 +1006,7 @@ async function tryQuoteLink(
   try {
     return await sendInSlots(slots, attempt, { pastRefusals: input.again });
   } catch (error) {
+    if (error instanceof QuoteInputPendingError) return 'unread';
     // The version stopped standing while it was being sent: there is nothing left to send.
     if (error instanceof StaleQuoteScopeError) return 'not_sendable';
     throw error;

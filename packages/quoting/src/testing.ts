@@ -9,7 +9,66 @@ import { refuseProductionHost, systemActor, type JobCategory } from '@handy-os/c
 import { FIXTURE_SKUS, type SeededBusiness, type SkuFixture } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
 import type { AgentRunner, AgentRunRequest, AgentTool, ModelClient, StructuredRequest } from './model';
+import { estimateOrFallback, type IntakeLine } from './estimator';
+import { draftQuoteInTestScope, holdForReview } from './price-writer';
+import { loadPricingSettings } from './settings';
+import { loadSkuLookup } from './sku';
+import { loadQuoteVersion } from './quotes';
+import { quoteReviewReasons } from './review';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
+
+/**
+ * A draft held for the operator's check under the £500 line, as a big price was before AI approval
+ * sent them (`over_money_line`, which the vocabulary keeps so such a hold still reads). Draft it
+ * with `awaitingAnswers`, so it has not gone.
+ */
+export async function holdAsBefore(
+  db: Database,
+  business: { businessId: string },
+  versionId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  await withBusiness(db, business, async (scope) => {
+    const version = (await loadQuoteVersion(scope, versionId))!;
+    await holdForReview(scope, version, ['over_money_line'], now);
+  });
+}
+
+/** An estimate's draft, stored and not taken to AI approval, so it stands as a draft. */
+export const draftEstimateUnsent = (
+  db: Database,
+  business: { businessId: string },
+  input: Parameters<typeof draftQuoteInTestScope>[1],
+  deps: Parameters<typeof draftQuoteInTestScope>[2],
+) => withBusiness(db, business, (scope) => draftQuoteInTestScope(scope, input, deps));
+
+/** The engine's draft from intake, stored and not taken to AI approval, so it stands as a draft. */
+export async function draftUnsent(
+  db: Database,
+  business: { businessId: string },
+  input: { jobId: string; intakeLines: IntakeLine[] },
+  deps: { llm: ModelClient; runner: AgentRunner },
+) {
+  const { skuLookup, allowance } = await withBusiness(db, business, async (scope) => {
+    const { settings } = await loadPricingSettings(scope);
+    return {
+      skuLookup: await loadSkuLookup(scope),
+      allowance: { setupMinutes: settings.setupMinutes, cleanupMinutes: settings.cleanupMinutes },
+    };
+  });
+  const estimate = await estimateOrFallback(input.intakeLines, {
+    runner: deps.runner,
+    skuLookup,
+    allowance,
+  });
+  const drafted = await draftEstimateUnsent(
+    db,
+    business,
+    { jobId: input.jobId, estimate },
+    { llm: deps.llm, retryDelayMs: 0 },
+  );
+  return { ...drafted, estimatorFailed: estimate.status === 'failed' ? (estimate.error ?? 'failed') : null };
+}
 
 /** The pricing calls' actual output contracts, for provider-boundary regression checks. */
 export { PriceLinesAnswer, PolishAnswer, ProposalSummaryAnswer } from './pricing-model';
@@ -195,7 +254,6 @@ export async function addSeedHandymanTrades(
 
 /** Price an invented fixture through the engine and the one writer, before making an offer. */
 export async function priceTestJob(scope: BusinessScope, jobId: string, minutes = 60): Promise<void> {
-  const { draftQuoteInTestScope } = await import('./price-writer');
   await draftQuoteInTestScope(
     scope,
     {
@@ -257,7 +315,6 @@ export async function draftTestQuote(
   lines: readonly TestQuoteLine[],
   at?: Date,
 ): Promise<{ quoteId: string; versionId: string; amountsPence: number[] }> {
-  const { draftQuoteInTestScope } = await import('./price-writer');
   const { priceEstimate } = await import('./estimate-pricing');
   const { loadPricingSettings } = await import('./settings');
   const { loadSkuLookup } = await import('./sku');

@@ -1315,7 +1315,7 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
       reconcileOutOfAreaReply(ctx);
-    } else if (typeof postcode === 'string') await ctx.ports.postcodeLanded?.(postcode);
+    }
     return ok({
       ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
       dropped,

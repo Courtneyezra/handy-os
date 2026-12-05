@@ -34,7 +34,7 @@ import { requiredFields } from '@handy-os/domain';
 import type { RealPostgres, SeededBusiness } from '@handy-os/db/testing';
 import { addIdentifier, createParty, recordOptOut } from '@handy-os/identity';
 import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { releaseHeldPrice, sendHandyPrice, setQuotingSetting } from '@handy-os/quoting';
+import { sendHandyPrice, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, draftTestQuote } from '@handy-os/quoting/testing';
 import { assignLead } from '@handy-os/orchestration';
 import { addDays, setTypedDay } from '@handy-os/scheduling';
@@ -531,19 +531,6 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   // `draftTestQuote` queues no send, so the scenario's prices go out here. A draft the quote agent
   // wrote has gone already, and this leaves it alone.
   await withBusiness(kit.db, business, (scope) => sendHandyPrice(scope, version.id, kit.now()));
-  // A big or complex price waits for Ben's check, so the seeding passes it as he would.
-  const [waiting] = await kit.admin<{ held: boolean }>(
-    `select (status = 'draft' and pricing->'review' is not null and pricing->'review'->>'releasedAt' is null) as held
-       from quote_versions where business_id=$1 and id=$2`,
-    [business.businessId, version.id],
-  );
-  if (waiting?.held)
-    await releaseHeldPrice(
-      kit.db,
-      business,
-      { versionId: version.id, byPartyId: business.parties.operator },
-      kit.now(),
-    );
   await kit.settle();
   const [link] = await kit.admin<{ body: string }>(
     `select t.body from turns t join conversations v on v.business_id=t.business_id and v.id=t.conversation_id

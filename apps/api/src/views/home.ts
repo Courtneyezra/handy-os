@@ -35,6 +35,7 @@ import {
   isWatchItem,
   QUOTE_QUIET_WATCH_DAYS,
   RETIRED_CARDS_ACTOR,
+  RETIRED_OFFER_CARD_REASONS,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -563,6 +564,11 @@ async function doneForYou(scope: BusinessScope, now: Date): Promise<Source> {
   };
 }
 
+const isRetiredOffer = ({ kind, reason }: { kind: string; reason: string | null }) =>
+  Object.entries(RETIRED_OFFER_CARD_REASONS).some(
+    ([of, reasons]) => of === kind && (reasons as readonly (string | null)[]).includes(reason),
+  );
+
 /** The cards the system closed because today's rules would not raise them. */
 async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> {
   const { conversations, exceptions } = schema;
@@ -573,6 +579,7 @@ async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> 
       at: events.occurredAt,
       actor: events.actor,
       kind: exceptions.kind,
+      reason: exceptions.reason,
       jobId: exceptions.jobId,
       partyId: conversations.partyId,
     })
@@ -609,9 +616,11 @@ async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> 
           ? 'call_card_closed'
           : row.kind === 'message_unsent'
             ? 'notice_card_closed'
-            : 'offer_card_closed',
+            : isRetiredOffer(row)
+              ? 'offer_card_closed'
+              : 'card_retired',
         jobId: row.jobId,
-        // The other closed cards are about a handyman, so they name no customer.
+        // Only a call card may be on a conversation with no job; the others are found by their job.
         customerPartyId: call ? row.partyId : null,
         handymanPartyId: null,
       };

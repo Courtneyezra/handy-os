@@ -20,23 +20,26 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   (`agent:picks`) and its price link is sent (`notifyDraft` in `@handy-os/quoting`). Proved by
   `apps/api/src/picks-journeys.test.ts` (`unclear-job-no-offers`) and `packages/quoting/src/picks.test.ts`.
 - **Nothing to book is Ben's at once.** A price page that goes out as a guide range only raises
-  his `ben_owns` card, or `nobody_to_offer` while no handyman is eligible (`raiseIfNothingToBook`).
-  `unclear-job-no-offers`, `offer-lapses-after-a-day`.
-- **A complex price waits for Ben first**
-  ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
-  shows no price or picks for the job and no card for its guide is raised; the claim clock runs from
-  his release, however long ago the job was posted. Proved by
-  `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
+  his `ben_owns` card once a handyman is eligible (`raiseIfNothingToBook`); while none is, no card
+  goes up. `unclear-job-no-offers`, `offer-lapses-after-a-day`.
+- **A complex price goes like any other** ([complex prices](../quoting/README.md#big-or-complex-prices)).
+  One still held for a check from when they waited is passed by the system and its card closed.
+  Proved by `packages/quoting/src/review.test.ts` and `apps/api/src/held-price.test.ts`.
 - **Eligible** means vetted (approved by Ben, insured on the day and still working with the business:
   `vettedHandymen` in `@handy-os/scheduling`), every skill and accreditation the job needs, and the
   property inside his radius (`eligibleForJob` in `@handy-os/scheduling`, which `eligibleHandymen`
   reads and the price writer asks too). Proved by the picks journeys and `src/picks-vetting.test.ts`.
 - **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
-  covers its trades, accreditations and area), a drafted price waits on Ben's `nobody_to_offer`
-  card, and the customer is told nothing. The same
-  card is raised as a postcode lands on an open job nobody is eligible for (`nobodyEligible`). Proved
-  by `apps/api/src/picks-journeys.test.ts` (nobody vetted, nobody fits), `src/picks-vetting.test.ts`
-  and the worker's `src/lead-agent.test.ts`.
+  covers its trades, accreditations and area), a drafted price stands unsent and no card goes up.
+  The customer is told once that we will come back to them, by the desk's reply or else by the
+  [quote watch](#a-quote-never-sent) (`quote.tell_no_handyman`, free text only: a shut WhatsApp
+  window sends nothing). The watch asks again each minute and sends the price once somebody fits, and
+  the founder's week lists the job meanwhile. Proved by `apps/api/src/picks-journeys.test.ts`
+  (nobody vetted, nobody fits) and `apps/api/src/unsent-quotes.test.ts`.
+- **An unsure scope is its handyman's to check.** A job sold at once on a scope the quote agent was
+  unsure of raises no card when it is paid: the booked handyman's notice asks them to check the
+  photos before going and to record a bigger job on video, and the job's sheet says the same
+  (`bookedAbout`). Proved by `apps/api/src/picks-journeys.test.ts` ("check first").
 - **A paid job is booked straight to the handyman holding its day** (`instantBookingPaid`): he is
   made its lead through `assignLead`, which passes him the customer's conversation and the job's
   masked number, the day is booked in his diary and its dated confirmation names him. His notice
@@ -251,22 +254,26 @@ What a customer hears between the desk saying it has everything and their quote,
 has to price the job (`quote-wait.ts`). Under customer picks Handy's price goes out within minutes
 with nobody approving it, so that wait is rare.
 
-A [price Ben checks first](../quoting/README.md#a-price-checked-before-it-goes) says
+A price still [held for a check](../quoting/README.md#big-or-complex-prices) from before says
 `quote_wait.review_line` ("Let us have a look at it.") at any hour, promises no time, starts no clock
-and, being held for him, silences an earlier wait's update. Proved by
+and, being held, silences an earlier wait's update. Proved by
 `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code").
 
-| Rule                                                                                                                                                                                                                                                                                                                                         | Where                                                             | Proved by                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The wait line is chosen in code, never by a model: "We'll have your price over within the hour." only in working hours, with somebody to offer the job to, and the promised time (`quote_wait.promise_minutes`, 60) still inside the offer clock                                                                                             | `quoteWaitFor`                                                    | `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code")                                           |
-| Outside working hours, or when the hour would run past close, the line says the price is on its way and promises no time (the founder, 24 Nov 2026: the link still goes at once, so the morning is never promised); when nobody can be offered the job, or the chain is already with Ben, it promises no time                                | `quoteWaitFor`                                                    | the same ("never promises the hour outside working hours", "promises no time when nobody can be offered the job") |
-| The line replaces the desk reply's "shortly" on that path only; the instant SKU path keeps its reply                                                                                                                                                                                                                                         | `packages/agents/src/turn/desk-turn.ts`                           | `packages/agents/src/turn/desk-turn.test.ts`; `apps/worker/src/sku-auto-send.test.ts`                             |
-| `quote_wait.update_minutes` (45) working minutes after the wait message with no quote sent, the customer gets one fixed update: once for a wait message, and never after the quote has gone, the thread is held for Ben (he has taken the conversation, or the case holds an item for him), the customer has opted out or the job has closed | `sendQuoteWaitUpdate`, queue job `quote.wait_update`              | `apps/worker/src/quote-wait.test.ts` ("the one update, 45 minutes after the wait message")                        |
-| `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, Ben has one card for the job saying since when the customer has waited; none when the chain has already handed him the job or the quote is already his to decide; it clears when the quote is sent                                                        | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
-| Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                   | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
+| Rule                                                                                                                                                                                                                                                                                                                                                               | Where                                                             | Proved by                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The wait line is chosen in code, never by a model: "We'll have your price over within the hour." only in working hours, with somebody to offer the job to, and the promised time (`quote_wait.promise_minutes`, 60) still inside the offer clock                                                                                                                   | `quoteWaitFor`                                                    | `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code")                                           |
+| Outside working hours, or when the hour would run past close, the line says the price is on its way and promises no time (the founder, 24 Nov 2026: the link still goes at once, so the morning is never promised); when nobody can be offered the job, or the chain is already with Ben, it promises no time                                                      | `quoteWaitFor`                                                    | the same ("never promises the hour outside working hours", "promises no time when nobody can be offered the job") |
+| The line replaces the desk reply's "shortly" on that path only; the instant SKU path keeps its reply                                                                                                                                                                                                                                                               | `packages/agents/src/turn/desk-turn.ts`                           | `packages/agents/src/turn/desk-turn.test.ts`; `apps/worker/src/sku-auto-send.test.ts`                             |
+| `quote_wait.update_minutes` (45) working minutes after the wait message with no quote sent, the customer gets one fixed update: once for a wait message, and never after the quote has gone, the thread is held for Ben (he has taken the conversation, or the case holds an item for him), the customer has opted out or the job has closed                       | `sendQuoteWaitUpdate`, queue job `quote.wait_update`              | `apps/worker/src/quote-wait.test.ts` ("the one update, 45 minutes after the wait message")                        |
+| `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, Ben has one card for the job saying since when the customer has waited and why the quote cannot go, only where nothing in the system will move it; none when the job or quote is already his to decide; it closes when the link goes, the version is replaced or the job closes | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
+| Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                                         | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
 
 Clocks start only after the desk reply carrying a timed wait line is sent. The no-handyman
-line starts no clocks: the job is already Ben's.
+line starts no clocks: nothing is promised.
+
+A wait follows the version it was told about. While the system has a next step (a queued send, a
+message still to read, the quote watch, a job no handyman fits yet) the alert raises nothing and is
+asked again 30 minutes later.
 
 Both clock consumers take the job lock and check quote-link delivery for the waited version or
 any later version of the same quote before proceeding. A sent or delivered link settles the wait.
@@ -284,23 +291,32 @@ Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTIN
 
 ## A quote never sent
 
-A draft is sent, or put to somebody, only as it is written, so one left behind then is never looked at
-again. `watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) puts every draft
-that has stood `QUOTE_UNSENT_AFTER_HOURS` (48) on Ben's queue as a `quote_not_sent` card, and closes
-a card whose quote has since been sent, closed or replaced. A draft once put to a handyman to
-approve, and every waiting revision, goes there at once: handymen price no quote, so nothing may wait
-on one. It sends nothing. A job whose changed
-quote already waits for Ben gets no second card, and neither does a price
-[held for its check](../quoting/README.md#a-price-checked-before-it-goes): holding it closes this
-card, since that one is only sent or changed.
+A draft is priced only as it is written, so one left behind then would never be looked at again.
+`watchUnsentQuotes` (`src/unsent-quotes.ts`, run each minute by the worker) takes every draft that
+has stood ten minutes (`DRAFT_GRACE_MS`) to AI approval (`priceDraft` in `@handy-os/quoting`), asking
+again who fits the job. A draft nobody judged for instant booking is sold as an unsure scope. One
+nobody fits stays standing and the customer is told once
+([nobody to take it](#customer-picks-and-what-proves-each)). One under the contribution floor is its
+economics card's, and a job whose changed quote already waits for Ben is left to that card.
+
+Ben has a `quote_not_sent` card only for a quote nothing will move: a draft that has stood
+`QUOTE_UNSENT_AFTER_HOURS` (48) in any other state, one whose sending failed, and every waiting
+revision, which goes there at once: handymen price no quote, so nothing may wait on one. The watch
+closes a card whose quote has since been sent, closed or replaced.
+
+It also closes, as the system, the open cards these rules no longer raise: a big or complex price
+held for a check (the hold ends and the draft is priced), a paid job to check, a job nobody fits, a
+price page with no free day, a price honoured below the floor (it becomes a line in the founder's
+week), and a hold the desk put on a draft whose questions reopen nothing. Activity lists each as
+closed by the system.
 
 The card shows the quote as it stands: its lines, its total and any questions the draft left open.
 Ben's two choices, through the exceptions resolve route:
 
 - **Send** (`approveUnsentQuote`). On a job nobody holds the draft goes out as Handy's price; one
-  nobody judged for instant booking is made bookable in his name. His Send is the check for a big or
-  complex draft that was never held (`passUnheldPrice`). On a job a handyman holds, and for a
-  revision, Ben approves it in his own name. The link goes at once and the card closes only when it has gone. A try
+  nobody judged for instant booking is made bookable in his name. His Send records him as the check
+  of a big or complex draft (`passUnheldPrice`). On a job a handyman holds, and for a revision, Ben
+  approves it in his own name. The link goes at once and the card closes only when it has gone. A try
   that fails or that the gate refuses can be pressed again: a later press makes a fresh try past the
   earlier refusals (`sendQuoteLinkAgain` in `@handy-os/quoting`), so the link goes once what refused
   it, such as an opt-out or a person holding the conversation, has gone. Once every keyed try a press
@@ -312,13 +328,12 @@ Ben's two choices, through the exceptions resolve route:
 A quote a handyman once sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
 nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
-`@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
-[nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
-`apps/api/src/unsent-quotes.test.ts`. A [tenant's repair](../quoting/README.md#a-tenants-repair) cannot
-be sent either while its tenant has not said when they are in (the approved price goes once they do) or
-once they no longer rent the home from the landlord who would pay. A price already sent comes back to
-the card when the landlord tries to pay after that: it stays while the home is not theirs, and Close
-puts it away without declining the quote.
+`@handy-os/scheduling`, the check the price writer makes before Handy's price goes out):
+Send returns once one does. Proved by `apps/api/src/unsent-quotes.test.ts`. A
+[tenant's repair](../quoting/README.md#a-tenants-repair) cannot be sent either while its tenant has not
+said when they are in (the approved price goes once they do) or once they no longer rent the home from
+the landlord who would pay. A price already sent comes back to the card when the landlord tries to pay
+after that: it stays while the home is not theirs, and Close puts it away without declining the quote.
 
 ## Cards the system closes
 

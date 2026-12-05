@@ -9,7 +9,8 @@
  * marked unavailable rather than guessed. Reviews and rework are not on record. The refunds are the
  * open ones with the founder: past £250 on the job, or moved there by Ben. Quote sent and the
  * no-media cohort use each job's first successful quote delivery, rather than approval, so failed
- * sends and later versions do not inflate them.
+ * sends and later versions do not inflate them. The jobs waiting for a handyman are read as they
+ * stand now, and the honoured prices over the last seven days: neither is part of a closed week.
  */
 import {
   CHANNELS,
@@ -23,10 +24,12 @@ import {
   type FounderWeek,
   type JobStage,
 } from '@handy-os/contracts';
+import { ENDED_JOB_STAGES } from '@handy-os/comms';
+import { readUnsentQuotes } from '@handy-os/orchestration';
 import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
-import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, notInArray, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
 import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
@@ -563,6 +566,70 @@ function amountPence(context: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+const openJob = and(isNull(jobs.closedAt), notInArray(jobs.stage, [...ENDED_JOB_STAGES]));
+
+/**
+ * Open jobs waiting on the handymen: a standing draft nobody fits, and a sent quote whose page last
+ * found no day to offer. Oldest first.
+ */
+async function waitingForHandyman(scope: BusinessScope, now: Date) {
+  const versionsOnOpenJobs = (status: 'draft' | 'approved') =>
+    scope.tx
+      .select({ versionId: quoteVersions.id, jobId: quotes.jobId, createdAt: quoteVersions.createdAt })
+      .from(quoteVersions)
+      .innerJoin(
+        quotes,
+        and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+      )
+      .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+      .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.status, status), openJob));
+  const drafts = await versionsOnOpenJobs('draft');
+  const standing = await readUnsentQuotes(
+    scope,
+    drafts.map((row) => row.versionId),
+    now,
+  );
+  const nobody = drafts
+    .filter((row) => standing.get(row.versionId)?.state === 'nobody_fits')
+    .map((row) => ({ jobId: row.jobId, since: row.createdAt, why: 'nobody_fits' as const }));
+  const approved = new Map((await versionsOnOpenJobs('approved')).map((row) => [row.versionId, row.jobId]));
+  const days = approved.size
+    ? await scope.tx
+        .select({ type: events.type, versionId: events.subjectId, at: events.occurredAt })
+        .from(events)
+        .where(
+          and(
+            eq(events.businessId, scope.businessId),
+            inArray(events.type, ['quote.no_dates_found', 'quote.dates_found']),
+            inArray(events.subjectId, [...approved.keys()]),
+          ),
+        )
+        .orderBy(events.seq)
+    : [];
+  const latest = new Map(days.map((row) => [row.versionId, row]));
+  const noDays = [...latest.values()]
+    .filter((row) => row.type === 'quote.no_dates_found')
+    .map((row) => ({ jobId: approved.get(row.versionId)!, since: row.at, why: 'no_days' as const }));
+  return [...nobody, ...noDays].sort((a, b) => a.since.getTime() - b.since.getTime());
+}
+
+const HONOURED_LISTED_MS = 7 * 24 * 60 * 60_000;
+
+async function honouredBelowFloor(scope: BusinessScope, now: Date) {
+  const rows = await scope.tx
+    .select({ jobId: events.jobId, since: events.occurredAt })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.below_floor_honoured'),
+        gte(events.occurredAt, new Date(now.getTime() - HONOURED_LISTED_MS)),
+      ),
+    )
+    .orderBy(events.seq);
+  return rows.flatMap((row) => (row.jobId ? [{ jobId: row.jobId, since: row.since }] : []));
+}
+
 /** The last closed week and month, each against the one before, and the open refunds with the founder. */
 export async function founderView(scope: BusinessScope, now: Date): Promise<FounderView> {
   const week = lastClosedWeek(now);
@@ -587,17 +654,27 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
         isNull(exceptions.resolvedAt),
       ),
     );
+  const waiting = await waitingForHandyman(scope, now);
+  const honoured = await honouredBelowFloor(scope, now);
   // A refund card is always raised on a job.
-  const records = await loadJobs(
-    scope,
-    openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
-  );
+  const records = await loadJobs(scope, [
+    ...openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
+    ...waiting.map((row) => row.jobId),
+    ...honoured.map((row) => row.jobId),
+  ]);
+  const listed = <T extends { jobId: string; since: Date }>(rows: readonly T[]) =>
+    rows.flatMap(({ jobId, since, ...rest }) => {
+      const title = records.get(jobId)?.card.title;
+      return title ? [{ ...rest, job: { jobId, title }, since: since.toISOString() }] : [];
+    });
   return {
     refundLimitPence: await readRefundLimit(scope),
     week: weekStatsThis,
     previousWeek: previousWeekStats,
     month: monthThis,
     previousMonth: monthBefore,
+    waitingForHandyman: listed(waiting),
+    honouredBelowFloor: listed(honoured),
     founderRefunds: openRefunds.flatMap((row) => {
       const amount = amountPence(row.context);
       const title = row.jobId ? records.get(row.jobId)?.card.title : undefined;

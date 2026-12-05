@@ -169,7 +169,7 @@ tracker and the web form:
   [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
   it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
-  [price checked before it goes](../../packages/quoting/README.md#a-price-checked-before-it-goes) has
+  [price still held for a check](../../packages/quoting/README.md#big-or-complex-prices) has
   a card on the queue showing why, the figure and each line's time (an either-or option follows as
   an “Or:” line, which the figure leaves out, and where keeping it costs more the card says up to how
   much): Ben sends it as it stands, or
@@ -394,7 +394,10 @@ tracker and the web form:
   Scoped, Quote sent, Opened, Book tapped, Accepted and Booked. A figure this record cannot count says
   it is not available. A refund that takes the job past Ben's configured limit, or one Ben moved
   there, is listed there; paying it stays with the provider. **Flexible bookings** counts the jobs
-  booked with Let us pick and the days handymen picked.
+  booked with Let us pick and the days handymen picked. **Waiting for a handyman** lists the jobs
+  whose price nobody fits yet or whose price page has no free day, and **Honoured below the floor**
+  the prices of the last seven days that were agreed before and fall under it; neither is a card, and
+  each shows only when it has something.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The

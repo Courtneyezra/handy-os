@@ -31,6 +31,7 @@ import {
   paidHoldEnds,
   picksDiary,
   setClaim,
+  bookedAbout,
 } from './picks';
 
 const { bookings, jobClaims, jobs } = schema;
@@ -238,7 +239,13 @@ async function tellHandyman(
     scope,
     {
       type: 'handyman.notify',
-      payload: { jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+      payload: {
+        jobId,
+        contractorPartyId,
+        kind: 'booked',
+        subjectId: bookingId,
+        ...(await bookedAbout(scope, jobId)),
+      },
       dedupeKey: `handyman.booked:${bookingId}`,
     },
     now,

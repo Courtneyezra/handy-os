@@ -63,6 +63,15 @@ describe('the job sheet', () => {
     expect(screen.queryByRole('region', { name: 'What has happened' })).not.toBeInTheDocument();
   });
 
+  // The approved plan for quotes to send themselves (December 2026): a job paid on an unsure scope is
+  // its handyman's to check against the photos.
+  it('asks the booked handyman to check the photos of a job sold before the work was certain', async () => {
+    open('contractor', { ...sheet(), checkFirst: true });
+    const check = await screen.findByRole('region', { name: 'Check the photos first' });
+    expect(check).toHaveTextContent('Look at the photos before you go.');
+    expect(check).toHaveTextContent('record the extra work on video');
+  });
+
   it('shows a photo once it has an address to load from', async () => {
     const [first, second] = sheet().photos;
     open(

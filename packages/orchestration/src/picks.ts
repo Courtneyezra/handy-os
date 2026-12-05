@@ -37,8 +37,8 @@
  *                 `job_offers`; one still standing lapses at its 24 hours and frees his day
  *                 (`picks.offer_lapse`).
  *
- * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `ben_owns`,
- * `nobody_to_offer` and `dropped_claim`. Every change is a row and its event in the caller's
+ * Ben's alerts are his existing `unassigned` cards, with the reasons `unclaimed`, `ben_owns`
+ * and `dropped_claim`. Every change is a row and its event in the caller's
  * `withBusiness` transaction, with the clocks and notices that follow it queued in the same
  * transaction. Each step takes the job's row lock first, so two steps on one job run one after the
  * other.
@@ -70,7 +70,7 @@ import {
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseCheckFirst, raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
+import { raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
 import {
   flexibleSaleAllowed,
   flexOptionsOf,
@@ -305,8 +305,9 @@ export async function jobOfPost(scope: BusinessScope, postId: string): Promise<s
 
 /**
  * The job's price page has gone out. One with nothing to book on it, sold by guide range only (Ben
- * kept it so, or its scope was never judged), is Ben's at once to price or place: as
- * `nobody_to_offer` while no handyman is eligible, else `ben_owns`. Run twice, it raises one card.
+ * kept it so, or its scope was never judged), is Ben's at once to price or place (`ben_owns`) once a
+ * handyman is eligible. While none is, there is nothing he could do and no card goes up: the
+ * founder's week lists the job. Run twice, it raises one card.
  */
 export async function raiseIfNothingToBook(
   scope: BusinessScope,
@@ -319,13 +320,8 @@ export async function raiseIfNothingToBook(
   if (await jobAwaitsReview(scope, jobId)) return 'skipped';
   if ((await leadOf(scope, jobId)) || (await liveClaimOf(scope, jobId))) return 'skipped';
   if ((await instantPriceOf(scope, jobId)).instant) return 'skipped';
-  const eligible = await eligibleForJob(scope, jobId, now);
-  await raiseUnassigned(scope, {
-    jobId,
-    reason: eligible.length ? 'ben_owns' : 'nobody_to_offer',
-    by: PICKS,
-    at: now,
-  });
+  if (!(await eligibleForJob(scope, jobId, now)).length) return 'skipped';
+  await raiseUnassigned(scope, { jobId, reason: 'ben_owns', by: PICKS, at: now });
   return 'ben';
 }
 
@@ -1162,10 +1158,15 @@ export async function instantBookingPaid(
     if (!lead) await releaseClaimDay(scope, input.jobId, 'slot_taken', PICKS, now);
     await raisePaidWithoutDate(scope, { jobId: input.jobId, by: PICKS, at: now });
   }
-  // Sold on a scope the quote agent was unsure of: Ben checks her photos before a handyman goes.
-  if ((await instantPriceOf(scope, input.jobId)).checkFirst)
-    await raiseCheckFirst(scope, { jobId: input.jobId, by: PICKS, at: now });
   return { claimId: claim.id, dated };
+}
+
+/**
+ * What a booked handyman's notice is about beyond the day: a job sold on a scope the quote agent was
+ * unsure of is theirs to check against the customer's photos. Nobody else checks it first.
+ */
+export async function bookedAbout(scope: BusinessScope, jobId: string) {
+  return (await instantPriceOf(scope, jobId)).checkFirst ? { about: 'check_photos' as const } : {};
 }
 
 /** A paid claim goes up for grabs, and she is told she is booked, with no name yet. */
@@ -1217,7 +1218,13 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
     scope,
     {
       type: 'handyman.notify',
-      payload: { jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+      payload: {
+        jobId,
+        contractorPartyId,
+        kind: 'booked',
+        subjectId: bookingId,
+        ...(await bookedAbout(scope, jobId)),
+      },
       dedupeKey: `handyman.booked:${bookingId}`,
     },
     now,

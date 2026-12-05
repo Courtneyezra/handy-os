@@ -425,7 +425,8 @@ describe('Handy’s price goes out with nobody approving it', () => {
     }
   });
 
-  it('holds it on Ben’s card while no vetted handyman does all the job’s trades', async () => {
+  // The approved plan for quotes to send themselves (December 2026): a job nobody fits raises no card.
+  it('holds the draft, with no card, while no vetted handyman does all the job’s trades', async () => {
     const business = seeded.second;
     const jobId = await newJob(business);
     const input = draftInput(jobId);
@@ -440,11 +441,7 @@ describe('Handy’s price goes out with nobody approving it', () => {
     expect((await queued(business, drafted.versionId)).map((job) => job.type)).not.toContain(
       'quote.send_link',
     );
-    expect(
-      (await at(business)(listOpenExceptions))
-        .filter((card) => card.jobId === jobId)
-        .map((card) => [card.kind, card.reason]),
-    ).toEqual([['unassigned', 'nobody_to_offer']]);
+    expect((await at(business)(listOpenExceptions)).filter((card) => card.jobId === jobId)).toEqual([]);
   });
 
   it('is refused by the database without its recorded authorization', async () => {
