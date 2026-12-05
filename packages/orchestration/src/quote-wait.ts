@@ -60,6 +60,7 @@ import {
   systemActor,
   type Actor,
   type QuoteAvailabilityNotice,
+  type SendRefusal,
   type QuoteWaitSettingKey,
   type QuoteWaitSettings,
   type UnsentQuoteState,
@@ -74,7 +75,6 @@ import {
   sendInSlots,
   slotKey,
   type GateDeps,
-  type SendRefusal,
   type SendResult,
 } from '@handy-os/comms';
 import {
