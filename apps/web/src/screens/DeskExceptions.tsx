@@ -1310,13 +1310,14 @@ const carries = (next: Action, resolution: string) =>
 /** The one line a press is answered with. The card itself leaves the queue. */
 function saidOf(item: ExceptionItem, next: Action): string {
   const first = firstName(item.customerName);
+  const payer = firstName(item.payerName ?? item.customerName);
   if ('reply' in next.body || (next.sendsReply && carries(next, 'approved')))
     return `Reply sent to ${first}.`;
   if (carries(next, 'sent'))
-    return item.kind === 'held' ? `The quote is on its way to ${first}.` : 'Saved. It is off your list.';
-  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${first}.`;
+    return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
+  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
-    return `${poundsLabel(item.amountPence)} is on its way back to ${firstName(item.payerName ?? item.customerName)}.`;
+    return `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';

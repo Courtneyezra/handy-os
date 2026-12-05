@@ -312,6 +312,53 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByText('Change the price')).toBeVisible();
   });
 
+  // Change 2 of the approved landlord plan (tenant repairs): the price goes to the landlord, who
+  // alone is spoken to about the money.
+  it('a price sent on a tenant’s repair is answered with the landlord it goes to', async () => {
+    const item = held('quote_review', {
+      customerName: 'Maya Example',
+      payerName: 'Priya Example',
+      review: {
+        versionId: uuid(88),
+        reasons: ['over_money_line'],
+        totalPence: 42000,
+        lines: [{ lineKey: 'panel', description: 'Replace two fence panels', minutes: 180, pence: 42000 }],
+      },
+    });
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send at £420.00' }));
+    expect(await screen.findByText('The quote is on its way to Priya.')).toBeVisible();
+  });
+
+  it('a new total below what was paid on a tenant’s repair: the landlord, and no way to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `below_paid:${uuid(5)}`,
+        kind: 'below_paid',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        proposedTotalPence: 3000,
+        paidPence: 4900,
+      },
+    ]);
+    const card = await settled(['New total: £30.00', 'Paid: £49.00', 'Accepted: No']);
+    expect(decision(card)).toBe('Settle the new total with Priya');
+    expect(buttons(card)).toEqual(['Close, it is settled']);
+  });
+
+  it('a price still awaited on a tenant’s repair offers no words about it in the tenant’s chat', async () => {
+    open([
+      held('quote_wait', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        quoteWait: { waitingSince: minutesAgo(95) },
+      }),
+    ]);
+    const card = await needs();
+    await expect.poll(() => buttons(card)).toEqual(['Make the quote', 'Close, nothing sent']);
+  });
+
   it('a paid job nobody took: what is paid, the day, how long, who is free, give or offer again', async () => {
     const full: HomeHandyman = {
       ...ravi,

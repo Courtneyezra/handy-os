@@ -476,8 +476,8 @@ behind a header above the card. The top bar switches between three views, **Card
   card, across her jobs and conversations (a card that names no customer folds by its job, then its
   conversation), in the place of its most urgent card, newest first, the older ones folded.
 - **A tenant's repair**: a card is in the tenant's name, whose chat and calls it opens. Its lines
-  about paying, refunds and confirming the work name the landlord, and no button asks for those in
-  the tenant's chat.
+  about the quote, paying, refunds and confirming the work name the landlord, and no button takes
+  the money or the price to the tenant.
 - **One layout** for every card and opened job, at both widths: a label and the waiting time; the
   job, customer and area; one line saying what Ben decides; up to three facts; panels holding the
   thing itself; and its buttons, each press answered with one line. An opened job adds a stage track.

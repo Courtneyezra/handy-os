@@ -312,6 +312,8 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     />
   );
   const callThem: Way = { kind: 'call', label: `Call ${first}` };
+  // On a tenant's repair the card's chat and calls reach the tenant: nothing about the money goes there.
+  const aboutMoney = (way: Way): Way | undefined => (item.payerName ? undefined : way);
   const callHandyman: Way | undefined = lead
     ? { kind: 'handyman', label: `Call ${handyman}`, partyId: lead.partyId }
     : undefined;
@@ -465,10 +467,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         decision: `${payer} needs a day`,
         facts: [paid, waiting, holder],
         panels: job,
-        // On a tenant's repair the card's chat is the tenant's, which is never sent the link.
-        way: item.payerName
-          ? undefined
-          : { kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' },
+        way: aboutMoney({ kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' }),
         also: callThem,
       };
     case 'receipt_to_check':
@@ -532,7 +531,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           { label: 'Accepted', value: 'No' },
         ],
         panels: <Said title={`${payer} was told`} words="Handy will be in touch." />,
-        way: callThem,
+        way: aboutMoney(callThem),
         rename: done('Close, it is settled'),
       };
     case 'payout_failed':
@@ -577,9 +576,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             }
           />
         ),
-        way: item.payerName
-          ? undefined
-          : { kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' },
+        way: aboutMoney({ kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' }),
       };
     case 'anomaly':
       return {
@@ -870,7 +867,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: job,
         way: page('Make the quote', fullJob),
-        also: { kind: 'write', label: `Write to ${first}`, purpose: 'price_late' },
+        also: aboutMoney({ kind: 'write', label: `Write to ${first}`, purpose: 'price_late' }),
       };
     case 'quote_economics':
       return {
