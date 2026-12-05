@@ -287,6 +287,28 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       .insert(s.homeVisitChecks)
       .values({ id: checkId, businessId, visitId, position: 0, kind: 'room', name: 'Kitchen' });
     await record('home_visit_check.added', checkId, { visitId, kind: 'room' });
+    const certificateId = randomUUID();
+    await tx.insert(s.documents).values({
+      id: certificateId,
+      businessId,
+      kind: 'certificate',
+      storageKey: `seed/${certificateId}.pdf`,
+      durability: 'local_only',
+      retentionClass: 'job_record',
+    });
+    await record('document.recorded', certificateId, { kind: 'certificate' });
+    const paperId = randomUUID();
+    await tx.insert(s.homePapers).values({
+      id: paperId,
+      businessId,
+      landlordId,
+      propertyId,
+      kind: 'gas_safety',
+      dueOn: '2027-03-03',
+      documentId: certificateId,
+      addedBy: SEED,
+    });
+    await record('home_paper.added', paperId, { propertyId, kind: 'gas_safety' });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({

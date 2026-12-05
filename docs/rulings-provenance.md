@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 288 answers, the highest being 288, as at 30 Nov 2026                       |
-| sha256 of `docs/rulings.md` | `987b776d2a226e6dba733dc982f520aefa0f8d416f6d6a99fdb40ee83cb7aecd`          |
+| sha256 of `docs/rulings.md` | `4f38d7093a6d987783bcf8d5234ab785164da7e627dcaebcf4fa3fc71fc9a72a`          |
 
 ## Is the copy current?
 
@@ -55,13 +55,13 @@ renumbered.
 | Line | What was there                                                  | Class               | Now reads                                       |
 | ---- | --------------------------------------------------------------- | ------------------- | ----------------------------------------------- |
 | 15   | a production thread id and a customer's first name              | customer identifier | `[thread id removed] ([customer name removed])` |
-| 352  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
-| 371  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
-| 755  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
-| 947  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 996  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
-| 1038 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
-| 1039 | a customer's postcode                                           | address             | `[postcode removed]`                            |
+| 357  | a mobile phone number                                           | phone number        | `[phone number removed]`                        |
+| 376  | a customer's first name, twice (a case study and its task name) | customer identifier | `[customer name removed]`, `[removed]`          |
+| 760  | a customer's first name                                         | customer identifier | `[customer name removed]`                       |
+| 952  | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1001 | a customer's first name                                         | customer identifier | `[Customer name removed]`                       |
+| 1043 | a quote reference                                               | customer identifier | `[quote reference removed]`                     |
+| 1044 | a customer's postcode                                           | address             | `[postcode removed]`                            |
 
 Left in, on purpose: the first names of the people who run the business and the names of products and
 suppliers. They are not customers, and the answers do not read without them.
@@ -134,6 +134,7 @@ notes forward, and the live record must be given the same revisions.
 | 150    | 4 Dec 2026  | the two-party repair is built; a landlord's or property manager's own enquiry is still a customer's                      |
 | 261    | 4 Dec 2026  | Ben may type a price on a job of his own hand-made quote where it still makes a profit; a handyman types none            |
 | 261    | 4 Dec 2026  | Ben may type a price on his own hand-made quote where it still makes a profit, kept on jobs a later change leaves alone  |
+| 26     | 5 Dec 2026  | the landlord's signed-in page: repairs, homes, visits, costs and certificates, with the tenant's repair messages         |
 
 No answer in the record says a low-confidence call goes to Ben: the build raised that card itself
 (the `low_confidence` escalation in `packages/contracts`). Its revision is noted under answer 255, the

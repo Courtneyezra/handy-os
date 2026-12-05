@@ -10,6 +10,7 @@ import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { trackPage } from './analytics/analytics';
 import { createApiClient } from './api/client';
@@ -243,6 +244,11 @@ function ScreenRoutes({
             Your login works, but it has not been given anything to do.
           </Empty>
         )}
+      </Route>
+      <Route path={/^\/my-homes(\/homes|\/visits|\/repairs\/[^/]+)?$/}>
+        <Gate me={me} route="myLandlord">
+          <MyHomesApp onSignOut={onSignOut} />
+        </Gate>
       </Route>
       <Route path="/feed">
         <Gate me={me} route="feedClaim">

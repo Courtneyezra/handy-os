@@ -10,6 +10,7 @@ import {
 } from './agent-tools';
 import {
   HOME_CHECK_KINDS,
+  HOME_PAPER_KINDS,
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   LANDLORD_KINDS,
@@ -197,6 +198,7 @@ export const DOMAIN_TABLES = [
   'landlords',
   'landlord_notes',
   'tenancies',
+  'home_papers',
   'home_visits',
   'home_visit_checks',
 ] as const;
@@ -388,6 +390,12 @@ export const EVENT_REGISTRY = {
   },
   /** The welcome message for the tenancy was taken by the provider. */
   'tenancy.welcomed': { subject: 'tenancies', version: 1, payload: none },
+  /** A paper was added to a let home. */
+  'home_paper.added': {
+    subject: 'home_papers',
+    version: 1,
+    payload: z.strictObject({ propertyId: id, kind: z.enum(HOME_PAPER_KINDS) }),
+  },
   /** A home's next visit now waits for a day. */
   'home_visit.planned': {
     subject: 'home_visits',

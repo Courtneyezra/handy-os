@@ -19,3 +19,5 @@ export { createFakePushProvider, type FakePushProvider } from './providers/pusho
 export { signSvix, signTwilio } from './webhook-signatures';
 export { setTestSetting } from './test-settings';
 export { officeRangUnanswered } from './test-calls';
+// A call's turn as the bridge writes it, for a test that reads who may see its words.
+export { recordInboundTurn } from './inbound';

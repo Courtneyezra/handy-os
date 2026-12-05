@@ -68,7 +68,8 @@ describe('the navigation', () => {
       operator: ['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard'],
       contractor: ['Feed', 'Work', 'Today', 'Messages', 'Me'],
       customer: [],
-      landlord: [],
+      // Change 3 of the approved landlord plan: a signed-in landlord has their own page.
+      landlord: ['Your homes'],
       tenant: [],
     });
     expect(navFor([])).toEqual([]);

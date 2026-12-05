@@ -162,6 +162,11 @@ in. The tenant never sees a price and the handyman deals with them about the vis
 unless it is big or complex. A landlord who has not answered is reminded after two hours and the next morning, then
 listed for Ben to ring. In an emergency the tenant gets the safety steps and the landlord is told at once. A landlord's
 spending limit and saved card are still parked.
+Revised 5 Dec 2026 (captain): the landlord's own page is built. Ben invites a landlord to sign in, and they see their
+repairs with those needing a yes first, their homes and visits, approve a price, read the tenant's repair messages once
+the tenant has been welcomed, and download costs and certificates. Ben adds certificates, which Handy keeps and dates;
+Handy does no gas work. A message that may be about the landlord is kept from them, and a former tenant's number is
+not shown.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 

@@ -154,6 +154,13 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
+  /** A landlord's sign-in invitation to their own page, sent when Ben invites them. */
+  'system.landlord_invitation': {
+    what: "a landlord's link to sign in to their homes page, sent when Ben invites them",
+    actor: { is: 'system', name: 'landlord_invitation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   /** A new tenant's welcome (`TENANT_WELCOME_TEMPLATE`): who Handy is, and that their landlord sees. */
   'system.tenant_welcome': {
     what: "a new tenant's welcome message, saying that their landlord sees their repair messages",

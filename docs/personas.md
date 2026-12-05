@@ -173,8 +173,18 @@ and again the next morning, then leads Ben's list to ring. In an emergency the t
 steps and the landlord is told at once. One reported only through the web form stays the tenant's own
 job, which Ben checks before a price goes.
 
+**Built: the landlord's page.** Ben invites a landlord to sign in, and they get **Your homes**, with
+**Repairs**, **Homes** and **Visits**. Repairs that need their yes come first, and approving one opens
+its quote page, where paying books it. A repair shows the tenant's messages and photos, from their
+welcome until they move out; a call shows without its words, and a message that
+may be about the landlord is kept from them. Homes show each tenant, the open repairs, the year's repair
+cost and the certificates Ben has added, with the next one marked when it is due within 60 days. Handy
+does no gas work: it keeps the certificates, and sends no reminder about them yet. A moved-out
+tenant's number is not shown. The landlord can add a home, pick a first visit and download costs,
+certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
+
 **Not built.** A landlord's spending limit and saved card, so nothing is booked without the landlord
-paying; a signed-in landlord's page; and the monthly fee. A tenant cannot move a booked repair to another
+paying; certificate reminders; and the monthly fee. A tenant cannot move a booked repair to another
 day themselves. Until the fee is built every landlord's home is offered visits, and the visit has no price
 and no pay rule of its own. A landlord's or letting agent's own enquiries are treated as any
 customer's.

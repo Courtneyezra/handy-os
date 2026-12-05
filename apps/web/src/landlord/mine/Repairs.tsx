@@ -1,0 +1,295 @@
+/** A landlord's repairs: one card each, and a repair's own view with the tenant's messages. */
+import {
+  LANDLORD_REPAIR_STEPS,
+  type MyLandlordView,
+  type MyRepair,
+  type MyRepairDetail,
+} from '@handy-os/contracts';
+import { Card, Chip } from '@handy-os/ui';
+import { Link } from 'wouter';
+import { useRoute } from '../../api/hooks';
+import { phoneWords } from '../../screens/DeskHandymen';
+import { whatsappLink } from '../../quote/format';
+import { Empty, Failed, Loading } from '../../ui/states';
+import { Address } from './Address';
+import { money } from './money';
+import {
+  bookedWords,
+  firstName,
+  instantDate,
+  paidWords,
+  STATE_CHIP,
+  STEP_WORDS,
+  tenantDaysWords,
+} from './words';
+
+export const REPAIRS_PATH = '/my-homes';
+export const repairPath = (jobId: string) => `${REPAIRS_PATH}/repairs/${jobId}`;
+
+function Home({ repair }: { repair: MyRepair }) {
+  const { tenant } = repair;
+  return (
+    <div className="hs-mine-sub">
+      <p>
+        <Address address={repair.address} />
+      </p>
+      {tenant && (
+        <p>
+          {tenant.name}
+          {tenant.movedOut && ', moved out'}
+          {tenant.mobile && (
+            <>
+              {', '}
+              <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
+                {phoneWords(tenant.mobile)}
+              </a>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Bar({ step }: { step: MyRepair['step'] }) {
+  const reached = LANDLORD_REPAIR_STEPS.indexOf(step);
+  return (
+    <ol aria-label="Progress" className="hs-mine-bar">
+      {LANDLORD_REPAIR_STEPS.map((each, index) => (
+        <li
+          key={each}
+          className={index <= reached ? 'hs-mine-reached' : undefined}
+          aria-current={index === reached ? 'step' : undefined}
+        >
+          {STEP_WORDS[each]}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AskHandy({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | null }) {
+  if (!whatsapp) return null;
+  return (
+    <a
+      className="hs-btn hs-btn-line hs-mine-action"
+      href={whatsappLink(whatsapp, `About "${repair.title}" at ${repair.address}: `)}
+      target="_blank"
+      rel="noreferrer"
+    >
+      Ask Handy
+    </a>
+  );
+}
+
+function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | null }) {
+  const { tenant, price } = repair;
+  const approve = (words: string) =>
+    repair.quotePath && (
+      <a className="hs-btn hs-btn-hy hs-mine-action" href={repair.quotePath}>
+        {words}
+      </a>
+    );
+  if (price)
+    return (
+      <>
+        <p className="hs-mine-big">{money(price.totalPence)}</p>
+        {!!price.days.length && (
+          <p>
+            {tenant ? firstName(tenant.name) : 'Someone'} can be in {tenantDaysWords(price.days)}.
+          </p>
+        )}
+        {tenant && <p className="hs-mine-sub">Arranging access and a photo report are included.</p>}
+        {price.lapsed && <p>That price has run out. Open it to get today&apos;s price.</p>}
+        {approve(price.lapsed ? "Get today's price" : `Approve ${money(price.totalPence)}`)}
+        <AskHandy repair={repair} whatsapp={whatsapp} />
+      </>
+    );
+  if (repair.toConfirm)
+    return (
+      <>
+        <p>
+          {repair.booking?.handyman ?? 'Your handyman'} has finished the work. Check it and confirm it, or
+          tell us what is wrong.
+        </p>
+        {approve('Confirm the work')}
+        <AskHandy repair={repair} whatsapp={whatsapp} />
+      </>
+    );
+  if (repair.state === 'with_handy')
+    return (
+      <>
+        <p>
+          {tenant ? `${firstName(tenant.name)} reported this` : 'This was reported'} on{' '}
+          {instantDate(repair.reportedAt)}. A price is coming.
+        </p>
+        <AskHandy repair={repair} whatsapp={whatsapp} />
+      </>
+    );
+  if (repair.state === 'booked') {
+    const { head, line } = bookedWords(repair);
+    const paid = paidWords(repair);
+    return (
+      <>
+        <p className="hs-mine-day">{head}</p>
+        <p>{line}</p>
+        {paid && <p className="hs-mine-sub">Approved, and {paid}</p>}
+        <AskHandy repair={repair} whatsapp={whatsapp} />
+      </>
+    );
+  }
+  return (
+    <>
+      <p>
+        {repair.finishedAt
+          ? `${repair.confirmed ? 'You confirmed it' : 'Finished'} on ${instantDate(repair.finishedAt)}.`
+          : 'This repair is finished.'}
+      </p>
+      {repair.invoicePence !== null && (
+        <p className="hs-mine-sub">
+          The photos and {money(repair.invoicePence)} invoice are kept with {repair.address.split(',')[0]}.
+        </p>
+      )}
+    </>
+  );
+}
+
+function RepairCard({
+  repair,
+  whatsapp,
+  open,
+}: {
+  repair: MyRepair;
+  whatsapp: string | null;
+  /** The repair's own view: its title is the heading, not a link to itself. */
+  open?: boolean;
+}) {
+  const chip = STATE_CHIP[repair.state];
+  return (
+    <Card className={open ? 'hs-stack hs-mine-card' : 'hs-stack hs-mine-card hs-mine-pressable'}>
+      <p>
+        <Chip tone={chip.tone}>{chip.words}</Chip>
+      </p>
+      {open ? (
+        <h1>{repair.title}</h1>
+      ) : (
+        <h2>
+          <Link className="hs-mine-open" href={repairPath(repair.jobId)}>
+            {repair.title}
+          </Link>
+        </h2>
+      )}
+      <Home repair={repair} />
+      <Bar step={repair.step} />
+      <Content repair={repair} whatsapp={whatsapp} />
+    </Card>
+  );
+}
+
+export function Repairs({ view }: { view: MyLandlordView }) {
+  if (!view.repairs.length)
+    return <Empty title="No repairs yet">When a tenant reports something, you will see it here.</Empty>;
+  return (
+    <ul aria-label="Repairs" className="hs-stack">
+      {view.repairs.map((repair) => (
+        <li key={repair.jobId}>
+          <RepairCard repair={repair} whatsapp={view.whatsapp} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Messages({ detail }: { detail: MyRepairDetail }) {
+  const { tenant } = detail.repair;
+  if (!tenant) return null;
+  const who = firstName(tenant.name);
+  return (
+    <section aria-label={`${who}'s messages`} className="hs-stack">
+      <h2>{who}&apos;s messages with Handy</h2>
+      {detail.messagesHeld ? (
+        <p className="hs-mine-sub">
+          {who}&apos;s messages show here once Handy has welcomed them and told them you can read them.
+        </p>
+      ) : !detail.messages.length ? (
+        <p className="hs-mine-sub">No messages about this repair.</p>
+      ) : (
+        <ol className="hs-stack">
+          {detail.messages.map((message, index) => (
+            <li key={index} className={`hs-mine-message hs-mine-${message.from}`}>
+              <p className="hs-mine-sub">
+                {message.from === 'tenant' ? who : 'Handy'} · {instantDate(message.at)}
+              </p>
+              {message.kind === 'message' ? (
+                <p>{message.body}</p>
+              ) : (
+                <p>
+                  <i>{message.kind === 'call' ? 'A phone call' : 'A message Handy keeps to itself'}</i>
+                </p>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+export function Repair({ jobId }: { jobId: string }) {
+  const read = useRoute('myRepair', { jobId });
+  const back = (
+    <Link className="hs-mine-back" href={REPAIRS_PATH}>
+      All repairs
+    </Link>
+  );
+  if (read.isPending) return <Loading label="Opening the repair" />;
+  if (read.isError)
+    return (
+      <>
+        {back}
+        <Failed what="this repair" onRetry={() => void read.refetch()} />
+      </>
+    );
+  const detail = read.data;
+  return (
+    <>
+      {back}
+      <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} open />
+      <Messages detail={detail} />
+      {detail.photos.length > 0 && (
+        <section aria-label="Photos" className="hs-stack">
+          <h2>Photos</h2>
+          <div className="hs-report-photos">
+            {detail.photos.map((photo, index) =>
+              photo.media === 'video' ? (
+                <video key={index} src={photo.url} controls aria-label={`Video ${index + 1} of the repair`} />
+              ) : (
+                <img key={index} src={photo.url} alt={`Photo ${index + 1} of the repair`} />
+              ),
+            )}
+          </div>
+        </section>
+      )}
+      {detail.invoice && (
+        <section aria-label="Invoice" className="hs-stack">
+          <h2>Invoice</h2>
+          <Card className="hs-stack">
+            <p>
+              Invoice {detail.invoice.number}, {money(detail.invoice.totalPence)}
+            </p>
+            {detail.invoice.url && (
+              <a
+                className="hs-btn hs-btn-line hs-mine-action"
+                href={detail.invoice.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download the invoice
+              </a>
+            )}
+          </Card>
+        </section>
+      )}
+    </>
+  );
+}

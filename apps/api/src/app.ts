@@ -154,6 +154,7 @@ import {
   setHandymanActive,
 } from './handymen';
 import { mountHomeVisits, mountVisitReport } from './home-visits';
+import { mountLandlordPage } from './landlord-page';
 import { mountLandlordForm } from './landlord-form';
 import {
   deskWriter,
@@ -600,6 +601,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   mountHomeVisits(app, auth.db, photos, landlordDeps);
+  mountLandlordPage(app, auth.db, photos, landlordDeps);
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now }) =>
     isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
