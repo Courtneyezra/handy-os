@@ -254,6 +254,7 @@ describe('extra work on the day', () => {
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(day).toHaveTextContent('Do not disturb the asbestos');
     expect(day).toHaveTextContent('Handy does not price asbestos work. Ben has been told.');
+    expect(day).not.toHaveTextContent('until she says yes');
     expect(day).not.toHaveTextContent('Gas Safe');
     expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
   });

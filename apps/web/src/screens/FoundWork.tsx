@@ -310,7 +310,11 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
         {extra.asbestos && <b>Do not disturb the asbestos</b>}
         <p>Handy does not price {neverPriced.join(' or ')} work. Ben has been told.</p>
         <Given extra={extra} />
-        <p>Leave the {neverPriced.join(' and ')} work alone. Nothing changes until she says yes.</p>
+        <p>
+          Leave the {neverPriced.join(' and ')} work alone.
+          {/* Her yes never makes asbestos safe to disturb. */}
+          {extra.asbestos ? '' : ' Nothing changes until she says yes.'}
+        </p>
       </div>
     );
 
