@@ -806,6 +806,11 @@ const exception = {
   job: JobCard.nullable(),
   conversationId: id.nullable().optional(),
   customerName: z.string(),
+  /**
+   * On a tenant's repair, the landlord, who pays for the job and confirms the work. `customerName` is
+   * then the tenant, whom the visit is arranged with. Absent on every other job.
+   */
+  payerName: z.string().optional(),
   /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
   customerPartyId: id.optional(),
   /** When that customer last wrote or rang in: a card Ben put aside comes back when this moves on. */
@@ -1107,6 +1112,8 @@ export const HeldException = z.object({
     .optional(),
   /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
+  /** The card is about a repair a tenant reported, whose days are the tenant's (`no_bookable_dates`). */
+  tenantsRepair: z.boolean().optional(),
   /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
   quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
   /**
@@ -1123,6 +1130,8 @@ export const HeldException = z.object({
       totalPence: pence,
       /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
       dearestTotalPence: pence.optional(),
+      /** A tenant's repair whose tenant has not said when they are in: a passed price waits for it. */
+      awaitingTenantDays: z.boolean().optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
@@ -2128,6 +2137,8 @@ export const QuotePageView = z.object({
     .nullable()
     .optional(),
   jobTitle: z.string(),
+  /** On a tenant's repair, the home it is at, for the landlord who may let several. */
+  repairHome: z.string().optional(),
   /** Null only when the page is `unavailable`. */
   quote: z
     .object({
@@ -2141,6 +2152,8 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /** Services that come with this quote at no charge: a landlord's, for a repair their tenant reported. */
+      included: z.array(z.enum(SERVICE_OPTIONS)).min(1).optional(),
       /**
        * The first offered line of each either-or pair the customer has answered with the other one.
        * It is gone from `lines`, and a later choice still names it among its `declined`. A second

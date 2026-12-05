@@ -52,7 +52,7 @@ import {
   type JobStage,
   type ProgressStep,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import {
   loadCurrentQuoteVersions,
@@ -174,7 +174,7 @@ export async function liveJobs(scope: BusinessScope, today: string): Promise<Liv
       stage: jobs.stage,
       progress: jobs.progressStep,
       createdAt: jobs.createdAt,
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
     })
     .from(jobs)
     .innerJoin(
@@ -756,10 +756,10 @@ interface Talk {
 }
 
 /**
- * What each job and its own customer last said to each other: a handyman's thread on the job says
- * nothing about her, and a call out or an unsent message answers nothing she wrote. Folded here from
- * two single-table reads, because as one join a planner short of statistics read every turn again for
- * each job.
+ * What each job and its own contact (on a tenant's repair, the tenant) last said to each other: a
+ * handyman's thread on the job says nothing about them, and a call out or an unsent message answers
+ * nothing they wrote. Folded here from two single-table reads, because as one join a planner short of
+ * statistics read every turn again for each job.
  */
 async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<Map<string, Talk>> {
   const theirs = await scope.tx

@@ -1128,8 +1128,8 @@ const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
     );
 
 /**
- * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
- * out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so once a
+ * A customer has a quote to book and the diary offers no day for it, which on a tenant's repair is
+ * none of the days the tenant gave: Ben sorts the diary out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so once a
  * person has closed the version's card it is not raised again (null) until days have come back.
  */
 export async function raiseNoBookableDates(

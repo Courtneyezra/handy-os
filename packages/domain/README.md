@@ -93,7 +93,9 @@ customer rents the place.
 | Flooring or tiling has no area in the lines or in anything the customer said | `unmeasured_area` |
 | The customer is a tenant and the job is at the home they rent                | `tenant_home`     |
 
-A size written in words, as a video's reading writes what was said ("about two square metres"),
+A tenant's repair normally becomes their landlord's job before it is priced
+([the quoting package](../quoting/README.md#a-tenants-repair)), so `tenant_home` holds only one that did
+not. A size written in words, as a video's reading writes what was said ("about two square metres"),
 counts as one in figures does. One named tile or floorboard is a repair, not area work. A measurement in millimetres alone sizes a
 tile, not a floor, so it does not count. What happens to a checked price is
 [the quoting package's](../quoting/README.md#a-price-checked-before-it-goes). Proved by

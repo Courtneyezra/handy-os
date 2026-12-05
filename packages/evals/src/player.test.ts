@@ -343,7 +343,7 @@ describe('play a journey', () => {
 describe('the V1 journeys', () => {
   const loaded = loadV1Journeys();
 
-  it('every file is valid, and every V1 journey not waiting on customer picks is ready to play', () => {
+  it('every file is valid, and only journeys waiting for a door are not ready to play', () => {
     expect(loaded.problems).toEqual([]);
     expect(loaded.journeys.map((item) => item.id).sort()).toEqual(
       [
@@ -395,6 +395,7 @@ describe('the V1 journeys', () => {
         'ben-takes-thread-agent-muted',
         'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
+        'tenant-repair-landlord-approves',
         'old-stop-new-enquiry',
         'pre-quote-correction-gets-a-reply',
         'scoping-follow-ups-get-replies',
@@ -406,14 +407,21 @@ describe('the V1 journeys', () => {
       ].sort(),
     );
     // Customer picks (21 Nov 2026): the journeys rewritten from the offer chain wait for their doors.
-    for (const item of loaded.journeys.filter((row) => row.pending))
-      expect(item.pending, item.id).toMatch(/^Customer picks: /);
+    // The tenant repair (ruling 26, 4 Dec 2026) waits for one that seeds a landlord, home and tenant.
+    expect(
+      loaded.journeys
+        .filter((row) => row.pending && !row.pending.startsWith('Customer picks: '))
+        .map((row) => row.id),
+    ).toEqual(['tenant-repair-landlord-approves']);
     expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
       'capability',
     );
-    for (const item of loaded.journeys.filter(
-      (row) => !['ben-manual-quote-to-deposit', 'customer-asks-about-a-sent-quote'].includes(row.id),
-    ))
+    const targets = [
+      'ben-manual-quote-to-deposit',
+      'customer-asks-about-a-sent-quote',
+      'tenant-repair-landlord-approves',
+    ];
+    for (const item of loaded.journeys.filter((row) => !targets.includes(row.id)))
       expect(item.kind).toBe('regression');
   });
 });

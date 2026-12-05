@@ -1,0 +1,839 @@
+/**
+ * A tenant reports a repair and their landlord is asked to pay for it. The intent is change 2 of the
+ * approved landlord plan (tenant repairs): the price reaches only that home's landlord and waits for
+ * the days the tenant is in; the tenant never sees it; a landlord who has not answered is reminded
+ * after two hours and the next morning and then goes on Ben's list to ring; a landlord hears of their
+ * tenant's emergency at once; Handy answers a landlord's reply about that price from the repair's
+ * quote (the captain's choice at review). Wired as the production worker wires the desk and the queue, over the
+ * embedded database with scripted models and fake providers; everyone here is invented, on Ofcom's
+ * drama numbers.
+ */
+import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+import {
+  COMMUNICATION_SYSTEM,
+  QUOTING_INTAKE_SYSTEM,
+  TENANT_DAYS_ASK_LINE,
+  TENANT_PHOTO_ASK_LINE,
+  TENANT_PRICE_SENDING_LINE,
+} from '@handy-os/agents';
+import { ProviderSendError, receiveMessage } from '@handy-os/comms';
+import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  APPROVED_TEMPLATE_SETTING,
+  QUOTE_READY_TEMPLATE,
+  QUOTE_WAIT_NO_HANDYMAN_LINE,
+  systemActor,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { openCaseFileOf, raiseUnassigned } from '@handy-os/desk';
+import {
+  addHome,
+  addLandlord,
+  endTenancy,
+  handRepairToLandlord,
+  liveTenanciesOf,
+  partyForTypedPhone,
+} from '@handy-os/identity';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { readUnsentQuote, vetHandyman } from '@handy-os/orchestration';
+import { addTestHandyman } from '@handy-os/orchestration/testing';
+import { setQuotingSetting, unansweredLandlordSince } from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { leadScopedTurn } from './lead-agent';
+import { deadQueueHandlers, queueHandlers } from './handlers';
+import { createWorker } from './queue';
+import { draftScopedQuote, quotingLane } from './quote-draft';
+
+type DeskQuoting = NonNullable<NonNullable<DeskWorkerDeps['desk']>['quoting']>;
+
+const by = systemActor('tenant-repair-test');
+const writing = { by, createdFrom: 'staff' as const };
+const ORIGIN = 'https://quotes.example.invalid';
+const HOUR = 60 * 60_000;
+const QUIET_MS = 8_000;
+
+/** Monday 7 December 2026, 10:00 in the UK. */
+const START = Date.parse('2026-12-07T10:00:00Z');
+const now = () => new Date();
+const goTo = (ms: number) => vi.setSystemTime(ms);
+const pass = (ms: number) => goTo(Date.now() + ms);
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  goTo(START);
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+  // A price goes by itself once there is somebody who could be booked for the work.
+  const joiner = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: now() });
+  await withBusiness(t.db, business, (scope) =>
+    vetHandyman(scope, { partyId: joiner, approved: true, insuredUntil: '2028-01-01', by }, now()),
+  );
+});
+afterAll(async () => {
+  await t.close();
+  vi.useRealTimers();
+});
+
+/** A lead agent that notes the days it is given, if any, and says one line. */
+const lead = (days?: string) =>
+  new FakeModelClient({
+    router: (call) =>
+      call.system === COMMUNICATION_SYSTEM
+        ? { communication: { kind: 'none', confidence: 1 } }
+        : routerReading(),
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Noted.', outcome: 'replied', declined: false } }
+        : {
+            tools: [
+              ...(days
+                ? [
+                    {
+                      name: 'update_brief',
+                      input: {
+                        category: null,
+                        fields: [],
+                        typed_notes: [
+                          { fact: 'tenant_days', value: days, confidence: 0.95, evidence_message: 1 },
+                        ],
+                      },
+                    },
+                  ]
+                : []),
+              { name: 'send_message', input: { text: 'Thanks. Does it still lock?', template: null } },
+            ],
+          },
+  });
+
+/** A lead agent that only says `text`. */
+const saying = (text: string) =>
+  new FakeModelClient({
+    router: (call) =>
+      call.system === COMMUNICATION_SYSTEM
+        ? { communication: { kind: 'none', confidence: 1 } }
+        : routerReading(),
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Noted.', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text, template: null } }] },
+  });
+
+const desk = (client: FakeModelClient, quoting?: DeskQuoting): DeskWorkerDeps => ({
+  providers,
+  now,
+  desk: { client, ...(quoting ? { quoting } : {}) },
+  leadAgent: true,
+});
+
+async function writesIn(phone: string, body: string, client = lead(), quoting?: DeskQuoting) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${phone}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  pass(QUIET_MS);
+  await workDeskQueue(t.db, business, desk(client, quoting));
+  return arrived;
+}
+
+async function queuePass() {
+  await createWorker({
+    db: t.db,
+    clock: now,
+    handlers: queueHandlers({
+      db: t.db,
+      providers,
+      comms: { providers, now },
+      payments: createFakePaymentProvider(),
+      webBaseUrl: ORIGIN,
+    }),
+    deadHandlers: deadQueueHandlers({ db: t.db }),
+  }).runDue();
+}
+
+/** The clock walks to each queued job's own time, as a running worker's would, and stops at `until`. */
+async function runUntil(until: Date) {
+  for (;;) {
+    const [due] = await t.admin<{ run_at: Date | string | null }>(
+      "select min(run_at) as run_at from queue.jobs where business_id=$1 and status='pending' and run_at>$2 and run_at<=$3",
+      [business.businessId, now(), until],
+    );
+    if (!due?.run_at) break;
+    goTo(new Date(due.run_at).getTime());
+    await queuePass();
+  }
+  goTo(Math.max(Date.now(), until.getTime()));
+  await queuePass();
+}
+
+const jobOf = async (jobId: string) => {
+  const [job] = await withBusiness(t.db, business, (scope) =>
+    scope.tx
+      .select()
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId))),
+  );
+  return job!;
+};
+
+const sentTo = (phone: string) =>
+  providers.messaging.sent.filter((message) => message.to.endsWith(phone)).map((message) => message.body);
+
+let serial = 800;
+/** A landlord's home with one tenant, who has written in about the back door. */
+async function aReportedRepair() {
+  const n = serial++;
+  const landlordPhone = `+447700900${n}`;
+  const tenantPhone = `+447700900${n + 100}`;
+  const address = `${n} Test Road, Beeston, NG9 2AB`;
+  const home = await withBusiness(t.db, business, async (scope) => {
+    const landlord = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: landlordPhone,
+      kind: 'landlord',
+    });
+    const { propertyId } = await addHome(scope, {
+      ...writing,
+      landlordId: landlord.landlordId,
+      address,
+      tenants: [{ name: 'Maya Example', phone: tenantPhone }],
+    });
+    return { propertyId, landlordPartyId: landlord.partyId };
+  });
+  const { partyId: tenantPartyId } = await withBusiness(t.db, business, (scope) =>
+    partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone: tenantPhone }),
+  );
+  await writesIn(tenantPhone, "The back door won't close. It catches at the top.");
+  const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tenantPartyId));
+  return { ...home, address, landlordPhone, tenantPhone, tenantPartyId, jobId: stored!.jobId! };
+}
+
+const price = (jobId: string, { pence = 9_000, minutes = 60 } = {}) =>
+  draftScopedQuote(
+    t.db,
+    business,
+    { jobId, lines: [{ lineId: 'line_1', title: 'Rehang the back door', category: 'door_fitting' }] },
+    fakePricing(pence, minutes),
+  );
+
+const fakePricing = (pence: number, minutes: number) => ({
+  llm: createFakeModel({ priceFor: () => pence }),
+  runner: createFakeRunner(async (call) => {
+    await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes, confidence: 'high' } }] });
+  }),
+  retryDelayMs: 0,
+});
+
+/** The worker's own quoting lane, so a turn that readies the job drafts it, with stand-in pricing. */
+function draftingOnTheTurn(client: FakeModelClient): DeskQuoting {
+  const lane = quotingLane(t.db, business, client);
+  return {
+    ...lane,
+    draft: {
+      ...lane.draft,
+      draft: ({ jobId, lines, caseFile, gate }) =>
+        draftScopedQuote(t.db, business, { jobId, lines, caseFile, gate }, fakePricing(9_000, 60)),
+    },
+  };
+}
+
+const FIGURE_OR_LINK = /£|https?:\/\//;
+
+/** The job's one quote and its one version. */
+const quoteOf = async (jobId: string) => {
+  const [quote] = await withBusiness(t.db, business, (scope) =>
+    scope.tx
+      .select({ quoteId: schema.quotes.id, versionId: schema.quoteVersions.id })
+      .from(schema.quotes)
+      .innerJoin(
+        schema.quoteVersions,
+        and(
+          eq(schema.quoteVersions.businessId, schema.quotes.businessId),
+          eq(schema.quoteVersions.quoteId, schema.quotes.id),
+        ),
+      )
+      .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId))),
+  );
+  return quote!;
+};
+
+/** Move a job to another home, as the desk does when the enquiry turns out to be about that one. */
+const moveJob = (jobId: string, propertyId: string) =>
+  withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: by,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `tenant-repair-test:moved:${jobId}`,
+      jobId,
+    });
+  });
+
+describe("a tenant's repair price", () => {
+  it('waits for the days the tenant is in, then reaches only the landlord, who is reminded twice and then listed to ring', async () => {
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+    await runUntil(new Date(Date.now() + 60_000));
+    expect(sentTo(repair.landlordPhone)).toEqual([]);
+    const { versionId } = await quoteOf(repair.jobId);
+    expect(
+      await withBusiness(t.db, business, (scope) => readUnsentQuote(scope, versionId, now())),
+    ).toMatchObject({ state: 'awaiting_days' });
+
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2026-12-10 am'));
+    expect((await jobOf(repair.jobId)).tenantDays).toEqual([{ day: '2026-12-10', slot: 'am' }]);
+    await runUntil(new Date(Date.now() + 60_000));
+    const sentAt = Date.now();
+
+    const [priced, ...more] = sentTo(repair.landlordPhone);
+    expect(more).toEqual([]);
+    expect(priced).toMatch(/https:\/\/quotes\.example\.invalid\/q\//);
+    expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
+
+    const listed = () =>
+      withBusiness(t.db, business, (scope) => unansweredLandlordSince(scope, repair.landlordPartyId, now()));
+    await runUntil(new Date(sentAt + 3 * HOUR));
+    expect(sentTo(repair.landlordPhone)).toHaveLength(2);
+    expect(sentTo(repair.landlordPhone)[1]).toContain('waiting for your approval');
+    expect(await listed()).toBeNull();
+    await runUntil(new Date(sentAt + 26 * HOUR));
+    expect(sentTo(repair.landlordPhone)).toHaveLength(3);
+    expect(await listed()).not.toBeNull();
+    expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
+  }, 120_000);
+
+  it('names the home and the days to a landlord who has been in touch, and is not chased once they write back', async () => {
+    goTo(Date.parse('2026-12-14T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await writesIn(repair.landlordPhone, 'Hello, I have just added my flat');
+    const before = sentTo(repair.landlordPhone).length;
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2026-12-17 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+    const [priced, ...more] = sentTo(repair.landlordPhone).slice(before);
+    expect(more).toEqual([]);
+    expect(priced).toContain(`Your tenant at ${repair.address.split(',')[0]}`);
+    expect(priced).toContain('Thursday 17 December 2026, morning');
+    expect(priced).toContain('Arranging access and a photo report are included.');
+
+    pass(10 * 60_000);
+    await writesIn(repair.landlordPhone, 'Thanks, I will look tonight');
+    const answered = sentTo(repair.landlordPhone).length;
+    await runUntil(new Date(Date.now() + 30 * HOUR));
+
+    expect(sentTo(repair.landlordPhone).slice(answered)).toEqual([]);
+  }, 120_000);
+
+  it('goes to nobody while it is big enough for Ben to check first', async () => {
+    goTo(Date.parse('2027-01-11T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-14 am'));
+    // A £100 line, under the price of this work.
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.review_line_pence', 10_000, by),
+    );
+    await price(repair.jobId, { pence: 40_000, minutes: 960 });
+    await runUntil(new Date(Date.now() + 60_000));
+
+    expect(sentTo(repair.landlordPhone)).toEqual([]);
+    expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
+  }, 120_000);
+});
+
+const callsFor = (conversationId: string) =>
+  t.admin(
+    `select 1 from exceptions where business_id = $1 and reason = 'call_task' and conversation_id = $2`,
+    [business.businessId, conversationId],
+  );
+
+/**
+ * Intent (the approved plan): a tenant is never sent a price; their days are asked and recorded,
+ * and the price goes to the landlord. The replies are what the real model and the desk said when the
+ * plan's example conversation was played against it.
+ */
+describe('what a tenant is told once their repair is ready to price', () => {
+  const meantime =
+    'In the meantime, rubbing a bit of candle wax or a soft pencil along the top edge where it catches can help it glide.';
+
+  /**
+   * A lead agent that takes this message as the answer to "Does it still lock?", asked on the first,
+   * scopes the door well enough to price it, then says `text`.
+   */
+  const scoping = (
+    text: string,
+    days?: string,
+    cases: string[] = [],
+    readies = false,
+    pricingDown: () => boolean = () => false,
+  ) =>
+    new FakeModelClient({
+      specialist: (call) =>
+        call.system === QUOTING_INTAKE_SYSTEM && pricingDown()
+          ? { error: 'the gateway answered 503: Service Unavailable', status: 503 }
+          : {
+              lines: [
+                {
+                  title: 'Rehang the back door',
+                  category: 'door_fitting',
+                  qty: 1,
+                  detail: null,
+                  assumptions: [],
+                  notIncluded: [],
+                },
+              ],
+              missing: [],
+            },
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading(),
+      lead: ({ messages }) => (
+        cases.push(JSON.stringify(messages?.[0])),
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Noted.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'door_repair',
+                    fields: [
+                      { key: 'job_type', value: 'repair a door that will not close' },
+                      { key: 'fault', value: 'sticking' },
+                      { key: 'door_type', value: 'external back door' },
+                    ].map((field) => ({ ...field, confidence: 0.9, evidence_message: 1 })),
+                    settled_questions: ['q2.1'],
+                    typed_notes: days
+                      ? [{ fact: 'tenant_days', value: days, confidence: 0.95, evidence_message: 1 }]
+                      : [],
+                  },
+                },
+                ...(readies ? [{ name: 'transition', input: { to_stage: 'ready' } }] : []),
+                { name: 'send_message', input: { text, template: null } },
+              ],
+            }
+      ),
+    });
+
+  async function heard(phone: string, body: string, client: FakeModelClient) {
+    const before = sentTo(phone).length;
+    await writesIn(phone, body, client, draftingOnTheTurn(client));
+    return sentTo(phone).slice(before).join('\n');
+  }
+
+  it('asks for their days instead of promising them a price, and dates the days from today', async () => {
+    goTo(Date.parse('2027-03-01T10:00:00Z'));
+    const repair = await aReportedRepair();
+    const read: string[] = [];
+    const client = scoping(meantime, undefined, read);
+
+    const told = await heard(repair.tenantPhone, 'It still locks if I shove it.', client);
+
+    expect(await jobOf(repair.jobId)).toMatchObject({ tenantPartyId: repair.tenantPartyId });
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).not.toMatch(/your price/i);
+    expect(read[0]).toContain('today: Monday 1 March 2027 (2027-03-01)');
+  }, 120_000);
+
+  // Plan, change 2: the tenant is asked for photos and days. A real model's days question is refused on
+  // the turn it readies the job, and its reply then carries no words about a price to replace.
+  it('asks for their days and a photo on the turn the lead readies the job itself', async () => {
+    goTo(Date.parse('2027-03-04T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it. Is there anything safe I can try in the meantime?',
+      scoping(meantime, undefined, [], true),
+    );
+
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toMatch(FIGURE_OR_LINK);
+  }, 120_000);
+
+  // Plan, change 2: the tenant is asked for their days. The line added to a reply that already fills
+  // the channel must not get the whole reply held, which would leave the tenant with nothing.
+  it('fits the days question into a reply that already fills three messages', async () => {
+    goTo(Date.parse('2027-03-22T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it. Is there anything safe I can try in the meantime?',
+      scoping(
+        `Good to know it still locks.\n\n${meantime}\n\nPlease do not force it shut.`,
+        undefined,
+        [],
+        true,
+      ),
+    );
+
+    expect(told).toContain('Good to know it still locks.');
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+
+  // Plan, change 2, on the path where the price draft does not start on the first try.
+  it('asks for their days when the price draft only starts on its retry', async () => {
+    goTo(Date.parse('2027-03-29T10:00:00Z'));
+    const repair = await aReportedRepair();
+    let down = true;
+    const client = scoping(meantime, undefined, [], true, () => down);
+    const quoting = draftingOnTheTurn(client);
+    const before = sentTo(repair.tenantPhone).length;
+    await writesIn(repair.tenantPhone, 'It still locks if I shove it.', client, quoting);
+    expect(sentTo(repair.tenantPhone).slice(before).join('\n')).not.toContain(TENANT_DAYS_ASK_LINE);
+
+    down = false;
+    // The retry runs the draft alone, through the lead agent's own desk, as `startWorker` wires it.
+    pass(2 * 60_000);
+    await createWorker({
+      db: t.db,
+      clock: now,
+      handlers: queueHandlers({
+        db: t.db,
+        providers,
+        comms: { providers, now },
+        payments: createFakePaymentProvider(),
+        webBaseUrl: ORIGIN,
+        scopedCase: () => async (context, caseFileId, releasedItemId) =>
+          leadScopedTurn(
+            t.db,
+            context,
+            (assertCurrent) => deskFor(t.db, context, { ...desk(client, quoting), assertCurrent }),
+            now,
+          )(caseFileId, releasedItemId),
+      }),
+      deadHandlers: deadQueueHandlers({ db: t.db }),
+    }).runDue();
+
+    const told = sentTo(repair.tenantPhone).slice(before).join('\n');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toMatch(FIGURE_OR_LINK);
+  }, 120_000);
+
+  // Plan, change 2: the days are what the landlord's price waits on, whoever ends up doing the work.
+  it('asks for their days when nobody can be offered the repair yet', async () => {
+    goTo(Date.parse('2027-04-05T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it.',
+      scoping(meantime, undefined, [], true),
+    );
+
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+
+  // Plan, change 2: the tenant is still asked for their days when the reply also promised a price.
+  it('asks for their days when a reply promises a price for a repair nobody can be offered', async () => {
+    goTo(Date.parse('2027-04-12T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it.',
+      scoping("Thanks for that. We'll get your price over shortly.", undefined, [], true),
+    );
+
+    expect(told).toContain('Thanks for that.');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toContain(QUOTE_WAIT_NO_HANDYMAN_LINE);
+  }, 120_000);
+
+  // Plan, change 2: a tenant hears that the price went to their landlord only when it can.
+  it('never says the price is going while nobody can be offered the repair', async () => {
+    goTo(Date.parse('2027-04-19T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const onTheDraft = await heard(
+      repair.tenantPhone,
+      'It still locks. I am in on Thursday morning.',
+      scoping("Thanks for that. We'll get your price over shortly.", '2027-04-22 am', [], true),
+    );
+    const later = await heard(
+      repair.tenantPhone,
+      'Any news?',
+      scoping("We're sending the price to your landlord."),
+    );
+
+    expect(onTheDraft).toContain('Thanks for that.');
+    for (const told of [onTheDraft, later]) {
+      expect(told).toContain(QUOTE_WAIT_NO_HANDYMAN_LINE);
+      expect(told).not.toMatch(/price/i);
+    }
+  }, 120_000);
+
+  it('says the price is going to the landlord once the days are in', async () => {
+    goTo(Date.parse('2027-03-08T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks. I am in on Thursday morning.',
+      scoping(meantime, '2027-03-11 am'),
+    );
+
+    expect(told).toContain(TENANT_PRICE_SENDING_LINE);
+    expect(told).not.toMatch(/your price/i);
+  }, 120_000);
+
+  it('never says the price is going while no day is recorded', async () => {
+    goTo(Date.parse('2027-03-15T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+
+    const told = await heard(
+      repair.tenantPhone,
+      "I'll send a photo this evening. I'm in on Tuesday morning next week.",
+      saying("We're sending the price to your landlord and will tell you when it's booked."),
+    );
+
+    expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
+    expect(told).toBe(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+});
+
+describe("a landlord's reply about a repair price", () => {
+  const calling = (on: boolean) => setTestSetting(t.db, business, 'call.task_on_new_lead', on);
+  beforeAll(() => calling(true));
+  afterAll(() => calling(false));
+
+  it('is answered by Handy from that repair’s quote, with no call raised for Ben', async () => {
+    goTo(Date.parse('2027-01-18T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-21 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+    const { quoteId } = await quoteOf(repair.jobId);
+    const before = sentTo(repair.landlordPhone).length;
+
+    const seen: string[] = [];
+    const answers = new FakeModelClient({
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading(),
+      lead: ({ system, messages }) => {
+        seen.push(JSON.stringify({ system, messages }));
+        const results = messages?.filter((message) => message.role === 'tool_results').length ?? 0;
+        if (results === 0) return { tools: [{ name: 'read_quote', input: { quote_ref: quoteId } }] };
+        if (results === 1)
+          return {
+            tools: [
+              { name: 'send_message', input: { text: 'It covers rehanging the back door.', template: null } },
+            ],
+          };
+        return { final: { rationale: 'Answered from the quote.', outcome: 'replied', declined: false } };
+      },
+    });
+    pass(10 * 60_000);
+    const reply = await writesIn(repair.landlordPhone, 'What does that price cover?', answers);
+
+    expect(seen[0]).toContain(`quote_ref ${quoteId}`);
+    expect(seen[1]).toContain('Rehang the back door');
+    expect(sentTo(repair.landlordPhone).slice(before).join('\n')).toContain('rehanging the back door');
+    expect(await callsFor(reply.conversationId)).toEqual([]);
+  }, 120_000);
+
+  // Review finding: a price long past its reminders must not keep their next enquiry from being rung.
+  it('leaves a new enquiry to be rung once an old price is no longer chased', async () => {
+    goTo(Date.parse('2027-01-19T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-28 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+
+    goTo(Date.parse('2027-01-23T10:00:00Z'));
+    const enquiry = await writesIn(
+      repair.landlordPhone,
+      'Could someone paint the hallway at my own house too?',
+      new FakeModelClient({
+        router: (call) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading(),
+        lead: () => ({ final: { rationale: 'Left for the call.', outcome: 'silent', declined: false } }),
+      }),
+    );
+
+    expect(await callsFor(enquiry.conversationId)).toHaveLength(1);
+  }, 120_000);
+});
+
+/** The tenant moves from the home they reported at to another landlord's. */
+const tenantMoves = (repair: { tenantPartyId: string; tenantPhone: string }, serialNumber: number) =>
+  withBusiness(t.db, business, async (scope) => {
+    const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
+    const landlord = await addLandlord(scope, {
+      ...writing,
+      name: 'Alex Example',
+      phone: `+447700900${serialNumber}`,
+      kind: 'landlord',
+    });
+    const { propertyId } = await addHome(scope, {
+      ...writing,
+      landlordId: landlord.landlordId,
+      address: `${serialNumber} Other Road, Beeston, NG9 2AB`,
+      tenants: [{ name: 'Maya Example', phone: repair.tenantPhone }],
+    });
+    await endTenancy(scope, { tenancyId: tenancy!.tenancyId, by });
+    return { propertyId, landlordPartyId: landlord.partyId };
+  });
+
+describe('a tenant who rents from somebody else by now', () => {
+  it('is not a reason to go on chasing the old landlord for a price already sent', async () => {
+    goTo(Date.parse('2027-01-25T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-28 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+    expect(sentTo(repair.landlordPhone)).toHaveLength(1);
+
+    await tenantMoves(repair, 691);
+    await runUntil(new Date(Date.now() + 30 * HOUR));
+
+    expect(sentTo(repair.landlordPhone)).toHaveLength(1);
+  }, 120_000);
+
+  it('moves a repair not yet priced to the new landlord once the job is at the new home', async () => {
+    goTo(Date.parse('2027-02-01T10:00:00Z'));
+    const repair = await aReportedRepair();
+    const handOver = () =>
+      withBusiness(t.db, business, (scope) => handRepairToLandlord(scope, { jobId: repair.jobId, by }));
+    await handOver();
+    expect((await jobOf(repair.jobId)).customerPartyId).toBe(repair.landlordPartyId);
+
+    const next = await tenantMoves(repair, 692);
+    await moveJob(repair.jobId, next.propertyId);
+
+    expect(await handOver()).toBe(true);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: next.landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+  }, 120_000);
+});
+
+describe("a tenant's emergency", () => {
+  it('gets the tenant the safety steps and tells that landlord at once, once a day', async () => {
+    goTo(Date.parse('2027-02-08T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    await writesIn(repair.tenantPhone, 'Water is pouring through my kitchen ceiling');
+    await runUntil(new Date(Date.now() + 60_000));
+
+    expect(sentTo(repair.tenantPhone).join('\n')).toMatch(/stopcock/i);
+    const told = sentTo(repair.landlordPhone);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('emergency');
+    expect(told[0]).toContain('Test Road');
+
+    pass(10 * 60_000);
+    await writesIn(repair.tenantPhone, 'There is water pouring through the ceiling still');
+    await runUntil(new Date(Date.now() + 60_000));
+    expect(sentTo(repair.landlordPhone)).toHaveLength(1);
+  }, 120_000);
+
+  it('tries the landlord again when the first notice to them does not go', async () => {
+    goTo(Date.parse('2027-02-15T10:00:00Z'));
+    const repair = await aReportedRepair();
+    let refused = 0;
+    const refuseFirst =
+      <M extends { to: string }>(send: (message: M) => Promise<{ id: string }>) =>
+      async (message: M) => {
+        if (message.to.endsWith(repair.landlordPhone) && refused++ === 0)
+          throw new ProviderSendError('the wire refused this once', null, 400);
+        return send(message);
+      };
+    const sms = providers.messaging.sendSms.bind(providers.messaging);
+    const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
+    const spies = [
+      vi.spyOn(providers.messaging, 'sendSms').mockImplementation(refuseFirst(sms)),
+      vi.spyOn(providers.messaging, 'sendWhatsApp').mockImplementation(refuseFirst(whatsapp)),
+    ];
+
+    await writesIn(repair.tenantPhone, 'Water is pouring through my kitchen ceiling');
+    await runUntil(new Date(Date.now() + 60_000));
+    expect(sentTo(repair.landlordPhone)).toEqual([]);
+    await runUntil(new Date(Date.now() + HOUR));
+    for (const spy of spies) spy.mockRestore();
+
+    expect(refused).toBeGreaterThan(1);
+    expect(sentTo(repair.landlordPhone)).toHaveLength(1);
+    expect(sentTo(repair.landlordPhone)[0]).toContain('emergency');
+  }, 120_000);
+});
+
+describe("a landlord's message about which home it is", () => {
+  it('names the home in the fixed words, once those words are approved', async () => {
+    goTo(Date.parse('2027-03-08T10:00:00Z'));
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { [QUOTE_READY_TEMPLATE]: { approved: true, id: `HX${'5'.repeat(32)}` } },
+        by,
+      }),
+    );
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-03-11 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+
+    expect(sentTo(repair.landlordPhone)).toEqual([
+      expect.stringContaining(`the repair at ${repair.address.split(',')[0]}`),
+    ]);
+  }, 120_000);
+});

@@ -8,6 +8,7 @@ import {
   withoutBoldMarks,
   withoutDashPunctuation,
   DEFAULT_FIXED_LINES,
+  RE_FIGURE,
 } from '@handy-os/desk';
 /**
  * THE ONE GATE. A message leaves the system only through `sendMessage` (and the SMS that
@@ -75,8 +76,13 @@ import {
   type TurnStatus,
   type WhatsAppFailure,
   quoteLinkSendKeys,
+  PROPOSED_TEMPLATES,
+  quoteLinkPath,
+  quotePagePath,
 } from '@handy-os/contracts';
 import {
+  jobInvolves,
+  jobContactPartyId,
   appendEvent,
   enqueueJob,
   schema,
@@ -94,6 +100,7 @@ import {
   hasMarketingConsent,
   marketingNeedsConsent,
   type PartyIdentifier,
+  repairLandlordStands,
 } from '@handy-os/identity';
 import {
   clearCallCardsOnPersonReply,
@@ -152,6 +159,37 @@ const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_o
 /** An agent run's id as a send names it: a letter or digit, then up to 127 of those or `._:-`. */
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
+
+/** An approved template's quote link is in its button, filled from a bare token. */
+const templateLinksToAQuote = (template: TemplateRef | undefined): boolean =>
+  !!template &&
+  !!PROPOSED_TEMPLATES[template.id]?.buttons?.some(
+    (button) => 'url' in button && button.url.includes(quoteLinkPath('')),
+  );
+
+const carriesPriceOrQuoteLink = (message: OutboundMessage): boolean => {
+  const templates = [message.template, message.closedWindowTemplate];
+  const words = [message.body, ...templates.flatMap((t) => Object.values(t?.variables ?? {}))].join('\n');
+  return (
+    RE_FIGURE.test(words) ||
+    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
+    templates.some(templateLinksToAQuote)
+  );
+};
+
+async function isTenantOf(scope: BusinessScope, jobId: string, partyId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.businessId, scope.businessId),
+        eq(schema.jobs.id, jobId),
+        eq(schema.jobs.tenantPartyId, partyId),
+      ),
+    );
+  return Boolean(job);
+}
 
 /**
  * WhatsApp copy is written as short bursts split on a lone `---` line. On SMS each burst would be
@@ -685,6 +723,22 @@ async function decide(
     );
   if (conversation?.control === 'human' && entry.actor.is === 'party' && entry.actor.assignedToCustomer)
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
+  // Tenants never pay: whatever composed it, nothing automated tells one the price of their landlord's
+  // repair or links them to the page that does.
+  if (entry.kind !== 'person' && addressedJobId && carriesPriceOrQuoteLink(message)) {
+    if (await isTenantOf(scope, addressedJobId, message.toPartyId))
+      return refuse(
+        'not_permitted',
+        "a tenant is never sent the price or the link of their landlord's repair",
+        {
+          purpose,
+        },
+      );
+    if (!(await repairLandlordStands(scope, addressedJobId)))
+      return refuse('not_permitted', 'the tenant no longer rents this home from the landlord who would pay', {
+        purpose,
+      });
+  }
   // A handyman holds the contact on his own jobs only: a follow-up about another case still goes
   // (WP2). Human takeover above is the whole conversation, whatever the job.
   if (
@@ -702,7 +756,7 @@ async function decide(
             and(
               eq(jobs.businessId, scope.businessId),
               eq(jobs.id, message.jobId),
-              eq(jobs.customerPartyId, message.toPartyId),
+              jobInvolves(message.toPartyId),
             ),
           )
       : [];
@@ -1206,7 +1260,7 @@ async function approverMaySend(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.contractorPartyId, name),
         isNull(assignments.releasedAt),
-        eq(jobs.customerPartyId, toPartyId),
+        eq(jobContactPartyId, toPartyId),
         eq(assignments.role, 'lead'),
         ...(jobId ? [eq(jobs.id, jobId)] : []),
       ),
@@ -1486,7 +1540,7 @@ async function contactMayDeliver(
   }
   const [work] = plan.jobId
     ? await scope.tx
-        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
+        .select({ id: jobs.id, customerPartyId: jobContactPartyId })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
         .for('no key update')
@@ -1593,11 +1647,7 @@ async function contactMayDeliver(
             .select({ stage: jobs.stage })
             .from(jobs)
             .where(
-              and(
-                eq(jobs.businessId, scope.businessId),
-                eq(jobs.id, plan.jobId),
-                eq(jobs.customerPartyId, plan.partyId),
-              ),
+              and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId), jobInvolves(plan.partyId)),
             )
         : [];
       if (
@@ -2521,7 +2571,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   if (recorded.seq === undefined || !recorded.sender || !recorded.idempotencyKey) return false;
   const [job] = plan.jobId
     ? await scope.tx
-        .select({ scopeVersion: jobs.scopeVersion, customerPartyId: jobs.customerPartyId })
+        .select({
+          scopeVersion: jobs.scopeVersion,
+          customerPartyId: jobs.customerPartyId,
+          tenantPartyId: jobs.tenantPartyId,
+        })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
     : [];
@@ -2578,7 +2632,10 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
     if (!lead) return false;
   }
   if (isSwitchable(plan.entry) && !(await switchedOn(scope, plan.sender as SenderKey))) return false;
-  const people = [...new Set([plan.partyId, ...(job ? [job.customerPartyId] : [])])];
+  // A tenant's visit message does not wait on their landlord: the landlord is no party to it.
+  const people = [
+    ...new Set([plan.partyId, ...(job && job.tenantPartyId !== plan.partyId ? [job.customerPartyId] : [])]),
+  ];
   const conversations: string[] = [];
   for (const person of people) {
     const contact = await conversationOf(scope, person);

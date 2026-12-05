@@ -21,7 +21,7 @@ import {
   type PipelineStanding,
   type ProgressStep,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal } from '@handy-os/identity';
 import { and, eq, gte, inArray, isNull, max, min, or, sql } from 'drizzle-orm';
 
@@ -71,7 +71,7 @@ interface Thread {
   personHolds: boolean;
 }
 
-/** Each job's messages and calls with its own customer, summed up in one read. */
+/** Each job's messages and calls with its own contact (`jobContactPartyId`), summed up in one read. */
 async function threadsOf(scope: BusinessScope, jobIds: string[]): Promise<Map<string, Thread>> {
   if (!jobIds.length) return new Map();
   const went = sql`${turns.status} not in ('pending', 'failed')`;
@@ -96,7 +96,7 @@ async function threadsOf(scope: BusinessScope, jobIds: string[]): Promise<Map<st
       and(
         eq(conversations.businessId, turns.businessId),
         eq(conversations.id, turns.conversationId),
-        eq(conversations.partyId, jobs.customerPartyId),
+        eq(conversations.partyId, jobContactPartyId),
       ),
     )
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.jobId, jobIds)))

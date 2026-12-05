@@ -4,10 +4,11 @@
  * A quote priced before any of them arrived was priced from her description alone. The handyman's
  * quote, her quote page and the founder's week each read that from here, and decide nothing else.
  */
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
+import { repairLandlordStands } from '@handy-os/identity';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
-const { documents, extraWork } = schema;
+const { documents, extraWork, jobs } = schema;
 
 /** The documents that are the customer's own pictures of the job. */
 export const CUSTOMER_MEDIA_KINDS = ['customer_photo', 'customer_video'] as const;
@@ -59,15 +60,16 @@ export interface CustomerMediaFile {
 }
 
 /**
- * The photos and videos the customer herself sent of this job, oldest first: only her own (the job's
- * customer), only this job's, never an erased one, and only once the bytes are in the store. With a
+ * The photos and videos the customer herself sent of this job, oldest first: only her own (on a
+ * tenant's repair the tenant's, shown to the landlord who still lets them the home), only this job's, never an erased one, and only once the bytes are in the store. With a
  * `documentId`, that one file, or nothing when it is not one of them.
  */
 export async function customerMediaOfJob(
   scope: BusinessScope,
-  job: { jobId: string; customerPartyId: string },
+  job: { jobId: string },
   documentId?: string,
 ): Promise<CustomerMediaFile[]> {
+  if (!(await repairLandlordStands(scope, job.jobId))) return [];
   const rows = await scope.tx
     .select({
       documentId: documents.id,
@@ -76,11 +78,12 @@ export async function customerMediaOfJob(
       durability: documents.durability,
     })
     .from(documents)
+    .innerJoin(jobs, and(eq(jobs.businessId, documents.businessId), eq(jobs.id, documents.jobId)))
     .where(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, job.jobId),
-        eq(documents.partyId, job.customerPartyId),
+        eq(documents.partyId, jobContactPartyId),
         inArray(documents.kind, [...CUSTOMER_MEDIA_KINDS]),
         eq(documents.durability, 'stored'),
         isNull(documents.erasedAt),

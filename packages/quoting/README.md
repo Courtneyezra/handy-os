@@ -259,11 +259,48 @@ share is taken of the labour net of VAT: the VAT is Handy's as the seller. A rec
 For the share preserved at approval and used for payment, see
 [the money guide](../money/README.md#the-balance-invoice).
 
+## A tenant's repair
+
+Before a repair at a rented home is priced, `handRepairToLandlord` (`@handy-os/identity`) makes the
+landlord the job's customer and keeps the tenant in `jobs.tenant_party_id`. It does so only for a tenant
+who has written or rung from their own number, and only before a price has been approved; a repair
+handed over and then moved to another home they rent goes to that home's landlord on the same terms.
+While nothing is paid, the tenant must still rent the home from that landlord (`repairLandlordStands`):
+otherwise no link is sent (Ben has it), the gate carries none, the page names no home and shows no
+photos, and no deposit is taken: a payment tried after the price went is answered with "we will be in
+touch" and gives Ben the card. Money and the
+quote link go to the customer; the visit, its calls and its messages go to the tenant
+(`jobContactPartyId` in `@handy-os/db`). The gate refuses any system message with a price or a quote link
+to the tenant.
+
+- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`),
+  and a price left unsent for that says so on Ben's card. The page offers only those days and parts of
+  days, with no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of
+  them. When none can be booked, Ben has a card.
+- The page names the home and shows the tenant's photos of the job.
+- A landlord who writes back while a price waits is answered by Handy from that repair's quote
+  (`repairsAwaitingLandlord`); a change to the work, another day and anything about the tenant are
+  flagged to Ben. While a price is still chased and they give no other place's postcode
+  (`answersRepairPrice`), their message raises no call task and code drives no scoping of it. Once its
+  reminders are over or its price lock has lapsed, it is rung and scoped like any enquiry.
+- The photo report and tenant liaison come with it, so the page does not sell them.
+- WhatsApp inside the landlord's window and email carry fixed words naming the home and the days. A
+  text, or a WhatsApp outside the window once the proposed quote-ready template is approved, names the
+  home. Until then a landlord outside the window gets the ordinary approved quote-ready wording, which
+  does not.
+- Only the landlord can confirm the finished work, so when the handyman finishes they are sent the
+  link once (`packages/orchestration/src/landlord-notice.ts`).
+- A landlord who has not answered is reminded two hours after the price went and the next morning
+  (`apps/worker/src/landlord-reminder.ts`), then leads Ben's list to ring.
+
+Proved by `apps/worker/src/tenant-repair.test.ts` and `apps/api/src/tenant-repair-booking.test.ts`.
+
 ## A price checked before it goes
 
 The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
-job waits for Ben, who checks it before the link goes. So does any price for a tenant's own home,
-however small: tenants never pay, and sending the price to the landlord is not built. `reviewReasons` in
+job waits for Ben, who checks it before the link goes. So does a price still held by a tenant for their
+own home, however small: tenants never pay, and [their repair](#a-tenants-repair) normally becomes the
+landlord's before it is priced. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
 rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
 `quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay

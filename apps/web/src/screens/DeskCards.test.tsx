@@ -312,6 +312,53 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByText('Change the price')).toBeVisible();
   });
 
+  // Change 2 of the approved landlord plan (tenant repairs): the price goes to the landlord, who
+  // alone is spoken to about the money.
+  it('a price sent on a tenant’s repair is answered with the landlord it goes to', async () => {
+    const item = held('quote_review', {
+      customerName: 'Maya Example',
+      payerName: 'Priya Example',
+      review: {
+        versionId: uuid(88),
+        reasons: ['over_money_line'],
+        totalPence: 42000,
+        lines: [{ lineKey: 'panel', description: 'Replace two fence panels', minutes: 180, pence: 42000 }],
+      },
+    });
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send at £420.00' }));
+    expect(await screen.findByText('The quote is on its way to Priya.')).toBeVisible();
+  });
+
+  it('a new total below what was paid on a tenant’s repair: the landlord, and no way to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `below_paid:${uuid(5)}`,
+        kind: 'below_paid',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        proposedTotalPence: 3000,
+        paidPence: 4900,
+      },
+    ]);
+    const card = await settled(['New total: £30.00', 'Paid: £49.00', 'Accepted: No']);
+    expect(decision(card)).toBe('Settle the new total with Priya');
+    expect(buttons(card)).toEqual(['Close, it is settled']);
+  });
+
+  it('a price still awaited on a tenant’s repair offers no words about it in the tenant’s chat', async () => {
+    open([
+      held('quote_wait', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        quoteWait: { waitingSince: minutesAgo(95) },
+      }),
+    ]);
+    const card = await needs();
+    await expect.poll(() => buttons(card)).toEqual(['Make the quote', 'Close, nothing sent']);
+  });
+
   it('a paid job nobody took: what is paid, the day, how long, who is free, give or offer again', async () => {
     const full: HomeHandyman = {
       ...ravi,
@@ -374,6 +421,51 @@ describe('the cards that need Ben, one layout each', () => {
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
       { action: 'ask_handyman' },
     ]);
+  });
+
+  // Change 2 of the approved landlord plan (tenant repairs): the landlord pays and confirms the work,
+  // and what is written in the card's chat goes to the tenant.
+  it('an unhappy finish on a tenant’s repair: the landlord’s words and confirming, by their name', async () => {
+    open([
+      held('completion_validation_failed', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        completionFailures: ['customer_not_happy'],
+        completionReason: 'The new panel is loose.',
+        completion: {
+          invoiceDuePence: 37_100,
+          refundablePence: 4900,
+          doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+          handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+        },
+      }),
+    ]);
+    const card = await settled([
+      'Invoice: £371.00, on hold',
+      'Done by: Ravi, yesterday',
+      'To put right: Free for Priya',
+    ]);
+    expect(decision(card)).toBe('Put this right with Priya');
+    expect(card).toHaveTextContent('Priya wrote');
+    expect(card).toHaveTextContent('Priya confirms');
+    expect(buttons(card)).toEqual(['Ask Ravi to fix it']);
+  });
+
+  it('a failed payment on a tenant’s repair: whose payment, and no ask written to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `payment_failed:${uuid(4)}`,
+        kind: 'payment_failed',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        stage: 'deposit',
+        amountPence: 4900,
+      },
+    ]);
+    const card = await needs();
+    await expect.poll(() => decision(card)).toBe('Priya’s payment failed');
+    expect(buttons(card).join()).not.toContain('pay again');
   });
 
   // A handyman is rung from a phone only in this layout, so at a computer the check is the one button.

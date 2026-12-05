@@ -22,6 +22,7 @@ import {
   caseFileOfJob,
   type Fact,
 } from '@handy-os/desk';
+import { handRepairToLandlord } from '@handy-os/identity';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { configuredVroom } from '@handy-os/orchestration';
@@ -98,6 +99,11 @@ export async function draftScopedQuote(
         ...(input.reprice ? { amend: true } : {}),
       });
     });
+  // Before anything is priced, so the price, its factors and its link are the landlord's.
+  await withBusiness(db, context, async (scope) => {
+    await deps.assertCurrent?.(scope);
+    await handRepairToLandlord(scope, { jobId: input.jobId, by: systemActor('desk-intake') });
+  });
   const customerTimeframeFact = input.customerTimeframeFact;
   if (customerTimeframeFact)
     await withBusiness(db, context, async (scope) => {

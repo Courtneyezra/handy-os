@@ -26,6 +26,7 @@ export {
   type DeadLetter,
   type NewQueueJob,
 } from './queue';
+export { contactOfJob, jobContactPartyId, jobInvolves, isTenantsRepair } from './job-contact';
 export { databaseReady } from './ready';
 export {
   readSettingHistory,

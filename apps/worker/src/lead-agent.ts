@@ -38,7 +38,14 @@ import {
   refusedMobile,
   type Providers,
 } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+  isTenantsRepair,
+} from '@handy-os/db';
 import {
   approvedKnowledge,
   districtOf,
@@ -92,6 +99,8 @@ import {
   waitingRevision,
   quoteLink,
   quoteLinkStandingOf,
+  repairsAwaitingLandlord,
+  tenantDayWords,
   type QuoteVersionView,
   deliverQuoteNow,
   jobAwaitsReview,
@@ -149,13 +158,16 @@ async function readQuote(
   context: BusinessContext,
   quoteId: string,
   now: Date,
+  /** The reader is the landlord who pays for this repair. */
+  asItsLandlord = false,
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
       .select({ jobId: schema.quotes.jobId })
       .from(schema.quotes)
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
-    if (!quote) return null;
+    // A tenant's repair is the landlord's to read: nothing of it, figure or link, reaches another chat.
+    if (!quote || (!asItsLandlord && (await isTenantsRepair(scope, quote.jobId)))) return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
     const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!sent) return null;
@@ -569,6 +581,25 @@ export function leadAgentFor(
           repliesToday: replies?.total ?? 0,
           houseRules: await readHouseRules(scope),
         };
+        const waiting = await repairsAwaitingLandlord(scope, owner.partyId, now());
+        if (waiting.length)
+          leadCase = {
+            ...leadCase,
+            landlordRepairs: await Promise.all(
+              waiting.map(async (repair) => {
+                const standing = await quoteLinkStandingOf(scope, repair.jobId, now(), []);
+                return {
+                  quoteRef: repair.quoteId,
+                  title: repair.title,
+                  home: repair.home,
+                  tenantIn: tenantDayWords(repair.days),
+                  days: repair.days,
+                  chased: repair.chased,
+                  ...(standing.standing !== 'none' ? { link: standing.standing } : {}),
+                };
+              }),
+            ),
+          };
         if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
         const jobId = leadCase.jobId;
         const [job] = await scope.tx
@@ -617,16 +648,20 @@ export function leadAgentFor(
             ])
           : null;
         const checking = !!quote && !sent && (await jobAwaitsReview(scope, jobId));
+        const tenantsRepair = await isTenantsRepair(scope, jobId);
         return {
           ...leadCase,
           state,
+          ...(tenantsRepair ? { tenantRepair: { priceSentToLandlord: sent } } : {}),
           handyman: { accepted: firstNameOf(accepted) },
           ...(job ? { jobStage: job.stage } : {}),
           quote: quote
             ? {
                 ref: quote.quoteId,
                 status: state === 'booked' || state === 'post_job' ? 'accepted' : sent ? 'sent' : 'draft',
-                ...(link && link.standing !== 'none' && sent ? { link: link.standing } : {}),
+                ...(link && link.standing !== 'none' && sent && !tenantsRepair
+                  ? { link: link.standing }
+                  : {}),
                 ...(revising && sent ? { revising: true } : {}),
                 ...(checking ? { checking: true as const } : {}),
               }
@@ -700,12 +735,17 @@ export function leadAgentFor(
           )?.reason !== 'nobody_to_offer',
         // The wait line for a draft a handyman has to price: decided in code from the draft, the
         // working clock and whether anybody can take the job. Null for a quote that sends itself.
+        // The wait lines promise the reader a price, which a tenant is never sent.
         quoteWait: async ({ versionId, covered }) =>
           c.jobId
-            ? withBusiness(db, context, (scope) =>
-                quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
+            ? withBusiness(db, context, async (scope) =>
+                (await isTenantsRepair(scope, c.jobId!))
+                  ? null
+                  : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
+        tenantsRepair: async () =>
+          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery
@@ -715,7 +755,8 @@ export function leadAgentFor(
                 if (!jobId) return null;
                 const standing = await withBusiness(db, context, async (scope) => {
                   await assertCurrent?.(scope);
-                  return unsentApprovedVersion(scope, jobId);
+                  // The landlord's price is never this chat's reply: its queued send carries it.
+                  return (await isTenantsRepair(scope, jobId)) ? null : unsentApprovedVersion(scope, jobId);
                 });
                 if (!standing) return null;
                 return deliverQuoteNow(db, context, {
@@ -758,7 +799,8 @@ export function leadAgentFor(
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
-        readQuote: (ref) => readQuote(db, context, ref, now()),
+        readQuote: (ref) =>
+          readQuote(db, context, ref, now(), !!c.landlordRepairs?.some((r) => r.quoteRef === ref)),
         handymen: () =>
           withBusiness(db, context, async (scope) => {
             const [customer] = await scope.tx

@@ -24,6 +24,8 @@ import {
   type HouseRules,
   type LadderAction,
   type LeadTool,
+  parseTenantDaysNote,
+  TENANT_DAYS_NOTE,
 } from '@handy-os/contracts';
 import {
   BUBBLE_CEILING,
@@ -865,7 +867,25 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     'eleven',
     'twelve',
   ];
-  const normalized = text
+  const repairs = ctx.leadCase.landlordRepairs ?? [];
+  // A landlord is asked which home and told the days its tenant gave: a house number is no time, and
+  // those days are not ones we are offering.
+  const unaddressed = repairs
+    .flatMap((repair) => repair.home.split(','))
+    .map((part) => part.trim())
+    .filter((part) => /\d/.test(part) && /\p{L}/u.test(part))
+    .reduce(
+      (rest, part) =>
+        rest.replace(
+          new RegExp(
+            `(?<![\\p{L}\\d])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\d])`,
+            'giu',
+          ),
+          'there',
+        ),
+      text,
+    );
+  const normalized = unaddressed
     .replace(/^\s*(?:[Gg]ood\s+)?(?:[Mm]orning|[Aa]fternoon|[Ee]vening)(?=\s+\p{Lu}[\p{L}’'-]*\s*[,!.])/u, '')
     .toLowerCase()
     // An opening salutation is not a visit time (bench 714). Remove only the greeting:
@@ -899,7 +919,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       remaining,
     );
   if (repeated) return repeated[0];
-  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  const tenantDays = repairs.flatMap((repair) => repair.days);
+  const dates = [...ctx.state.slots.map((s) => s.date), ...tenantDays.map((d) => d.day)];
+  const allowed = new Set(dates);
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/London',
     year: 'numeric',
@@ -916,8 +938,8 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
         day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + (value === 'next week' ? 7 : 0));
         const end = new Date(day);
         end.setUTCDate(end.getUTCDate() + 7);
-        return ctx.state.slots.some(
-          (s) => s.date >= day.toISOString().slice(0, 10) && s.date < end.toISOString().slice(0, 10),
+        return dates.some(
+          (date) => date >= day.toISOString().slice(0, 10) && date < end.toISOString().slice(0, 10),
         )
           ? ''
           : expression;
@@ -930,7 +952,7 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     remaining,
   );
   if (qualified) return qualified[0];
-  for (const { date } of ctx.state.slots) {
+  for (const date of dates) {
     const day = new Date(`${date}T12:00:00Z`);
     const number = day.getUTCDate();
     const year = day.getUTCFullYear();
@@ -955,7 +977,13 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       '',
     );
   }
-  const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  for (const [half, word] of [
+    ['am', 'mornings?'],
+    ['pm', 'afternoons?'],
+  ] as const)
+    if (tenantDays.some((d) => d.slot === null || d.slot === half))
+      remaining = remaining.replace(new RegExp(`\\b${word}\\b`, 'g'), '');
+  const weekdays = new Set(dates.map(weekdayOf));
   remaining = remaining.replace(
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
@@ -1179,8 +1207,13 @@ const updateBrief: LeadToolDef<{
         if (kind === 'fields' && f.key === 'postcode' && !RE_BRIEF_POSTCODE.test(String(f.value)))
           return refuse('postcode: a full UK postcode is required; record a town or area as a location note');
         if (!String(f.value).trim()) return refuse(`${f.key}: a field needs a value`);
+        if (f.key === TENANT_DAYS_NOTE && !parseTenantDaysNote(String(f.value)))
+          return refuse(
+            `${f.key}: ISO dates separated by semicolons, each with am or pm only where they said it`,
+          );
         if (RE_FIGURE.test(String(f.value))) return refuse(`${f.key}: a brief never holds a price`);
-        if (RE_CONTACT_DETAIL.test(String(f.value)))
+        // A run of dates reads as a phone number: the note's own format has been checked.
+        if (f.key !== TENANT_DAYS_NOTE && RE_CONTACT_DETAIL.test(String(f.value)))
           return refuse(`${f.key}: a brief never holds a phone number or an email address`);
         const source =
           f.evidence_message === -1 && kind === 'notes' && f.key === 'detail'
@@ -1464,12 +1497,18 @@ const RE_SOON =
  * link again shortly" while nothing would change until a person acted); and while a person is
  * checking, no promise of when.
  */
-export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
+export function hiddenQuoteRefusal(
+  quote: LeadQuoteRef | null | undefined,
+  text: string,
+  tenantsRepair = false,
+): string | null {
   if (linkIsUsable(quote)) return null;
   const frozen = quote?.link === 'frozen';
-  const say = frozen
-    ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
-    : 'say we are re-pricing it for the change and the new price will be sent to them here';
+  const say = tenantsRepair
+    ? 'say we are redoing the price for the change and the new one will go to their landlord'
+    : frozen
+      ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
+      : 'say we are re-pricing it for the change and the new price will be sent to them here';
   if (RE_SEND_TO_LINK.test(text))
     return `their quote link will not let them book right now (${frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
   if (frozen && RE_SOON.test(text))
@@ -1543,7 +1582,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
-    const hidden = hiddenQuoteRefusal(c.quote, args.text);
+    const hidden = hiddenQuoteRefusal(c.quote, args.text, !!c.tenantRepair);
     if (hidden) return refuse(hidden);
     // The page's own sentences from read_quote go verbatim and say nothing is coming ("then confirm
     // your price and who's coming" is what happens once she books): the rest of the reply is checked.
@@ -2193,7 +2232,13 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quoteLines = [];
     ctx.state.quotePageSentences = [];
     ctx.state.pricedBySentence = null;
-    const quote = ctx.leadCase.quote;
+    const repairs = ctx.leadCase.landlordRepairs ?? [];
+    const repair =
+      repairs.find((r) => r.quoteRef === args.quote_ref) ??
+      (repairs.length === 1 && !args.quote_ref && !ctx.leadCase.quote ? repairs[0] : undefined);
+    const quote: LeadQuoteRef | null | undefined = repair
+      ? { ref: repair.quoteRef, status: 'sent', ...(repair.link ? { link: repair.link } : {}) }
+      : ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
       return refuse('only the case’s own quote is read back; another quote is never discussed');
@@ -2203,15 +2248,18 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (!linkIsUsable(quote)) {
       ctx.state.quotePence = [];
       ctx.state.quoteLink = null;
+      // In the landlord's chat the change was their tenant's: "they" would be the landlord.
+      const asked = repair ? 'a change their tenant asked for' : 'a change they asked for';
       return ok({
         ref: quote.ref,
         status: quote.status,
         link: null,
         linkState: quote.link,
-        note:
-          quote.link === 'repricing'
-            ? 'the quote is being re-priced for a change they asked for: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here'
-            : 'one of us is checking a change they asked for before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time',
+        note: ctx.leadCase.tenantRepair
+          ? 'the work is being re-priced for a change they asked for: the new price goes to their landlord, never to them. Give no figure or link, and promise no time'
+          : quote.link === 'repricing'
+            ? `the quote is being re-priced for ${asked}: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here`
+            : `one of us is checking ${asked} before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time`,
       });
     }
     const summary = await ctx.ports.readQuote(quote.ref);
@@ -2496,7 +2544,7 @@ const escalate: LeadToolDef<{
   async run(args, ctx) {
     if (args.target === 'handyman' && args.reason !== 'quote_clarification')
       return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
-    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null && !ctx.leadCase.landlordRepairs)
       return refuse('there is no quote to clarify');
     // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
     if (ctx.leadCase.complaintWithHandyman && args.reason === 'complaint')

@@ -174,17 +174,19 @@ export async function jobPostWords(scope: BusinessScope, post: JobPostRead): Pro
   if (post.kind !== 'job' || !post.jobId || post.redactedAt || !post.parts.length) return null;
   const jobId = post.jobId;
   const [job] = await scope.tx
-    .select({ scope: jobs.scope })
+    .select({ scope: jobs.scope, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return null;
-  const [customer] = post.customerPartyId
+  // Both names on a tenant's repair: neither the landlord's nor the tenant's belongs on the post.
+  const named = [post.customerPartyId, job.tenantPartyId].filter((id): id is string => !!id);
+  const people = named.length
     ? await scope.tx
         .select({ name: parties.displayName })
         .from(parties)
-        .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, post.customerPartyId)))
+        .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, named)))
     : [];
-  const names = customer?.name ? [customer.name] : [];
+  const names = people.flatMap((person) => person.name ?? []);
 
   const [version] = await scope.tx
     .select({ id: quoteVersions.id, openQuestions: quoteVersions.openQuestions })

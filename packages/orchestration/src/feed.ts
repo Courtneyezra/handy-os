@@ -44,7 +44,7 @@ import {
   type FeedReaction,
   type FeedView,
 } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import { partsAsTimed } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
@@ -331,6 +331,7 @@ export async function postJobToFeed(
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
+      contactPartyId: jobContactPartyId,
       progressStep: jobs.progressStep,
       title: objectives.title,
       postcode: properties.postcode,
@@ -374,7 +375,8 @@ export async function postJobToFeed(
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        eq(documents.partyId, job.customerPartyId),
+        // The photos are of the home, from whoever lives with the fault: a tenant on a tenant's repair.
+        eq(documents.partyId, job.contactPartyId),
         inArray(documents.kind, [...CUSTOMER_MEDIA]),
         isNull(documents.erasedAt),
       ),

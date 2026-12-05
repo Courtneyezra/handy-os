@@ -210,6 +210,11 @@ export function QuotePage({
           {view.state === 'accepted' && view.quote && view.extraWork && (
             <ExtraWork view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
+          {view.repairHome && (
+            <Panel>
+              <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+            </Panel>
+          )}
           {view.quote?.explanation && view.state !== 'unavailable' && (
             <Panel>
               <Explanation text={view.quote.explanation} light />

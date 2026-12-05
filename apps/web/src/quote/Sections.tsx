@@ -263,6 +263,11 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
           "{headline}"
         </p>
+        {view.repairHome && (
+          <p className="mb-3 text-base font-semibold text-white drop-shadow-sm">
+            Your tenant’s repair at {view.repairHome}
+          </p>
+        )}
         {view.reviews ? (
           // The business's own Google rating, as it copied it, in place of the quote's message line:
           // plain, no bubble.

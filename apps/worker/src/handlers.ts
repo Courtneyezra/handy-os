@@ -55,6 +55,7 @@ import {
   lapseOffer,
   sendGapAsk,
   raiseIfNothingToBook,
+  sendLandlordFinishedNotice,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -68,6 +69,7 @@ import {
 } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
+import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
 import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
@@ -287,6 +289,28 @@ export function queueHandlers({
       if (!gate) throw new Error("the quote's follow-up transport is not configured");
       return sendQuoteFollowUp(db, work, now, {
         gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.price_reminder': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord reminder's transport is not configured");
+      return sendLandlordReminder(db, work, now, {
+        gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.emergency_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's emergency notice has no transport configured");
+      return sendLandlordEmergencyNotice(db, work, now, { gate });
+    },
+    'landlord.finished_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's finished-work notice has no transport configured");
+      return sendLandlordFinishedNotice(db, { businessId: work.businessId }, work.payload.jobId, {
+        ...gate,
+        now: () => now,
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },
