@@ -5,6 +5,7 @@ import { refusalOf, usePost } from '../../api/hooks';
 import { monthWords, reportStateWords, STATE_TONE } from '../../visits/words';
 import { Empty } from '../../ui/states';
 import { HomeVisitBooking } from '../HomeVisitBooking';
+import { Address } from './Address';
 import { instantDate } from './words';
 
 function Visit({ visit, book }: { visit: MyVisit; book: ReturnType<typeof usePost<'myBookVisit'>> }) {
@@ -17,7 +18,9 @@ function Visit({ visit, book }: { visit: MyVisit; book: ReturnType<typeof usePos
           <Chip tone="s">Visited {instantDate(last.finishedAt)}</Chip>
         </p>
       )}
-      <h2>{visit.address}</h2>
+      <h2>
+        <Address address={visit.address} />
+      </h2>
       {last && open && <p className="hs-mine-sub">Next visit: {monthWords(open.day ?? open.dueOn)}</p>}
       {last && last.checks.length > 0 && (
         <ul aria-label={`Checks at ${visit.address}`} className="hs-mine-checks">
@@ -38,6 +41,7 @@ function Visit({ visit, book }: { visit: MyVisit; book: ReturnType<typeof usePos
         <HomeVisitBooking
           visit={open}
           address={visit.address}
+          dueSaid={!!last}
           pending={book.isPending && mine}
           said={
             book.isError && mine

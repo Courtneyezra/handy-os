@@ -8,6 +8,13 @@
   min-height: var(--touch-target);
 }
 
+.hs-mine a.hs-notice-link {
+  align-self: flex-start;
+  min-height: var(--touch-target);
+  line-height: var(--touch-target);
+  padding: 0;
+}
+
 .hs-mine h1,
 .hs-mine h2 {
   margin: 0;
@@ -118,7 +125,15 @@
   min-width: 0;
 }
 
-.hs-mine-open-count {
+.hs-mine-postcode {
+  white-space: nowrap;
+}
+
+.hs-mine-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
   margin-left: auto;
   font-size: 13px;
   font-weight: 600;

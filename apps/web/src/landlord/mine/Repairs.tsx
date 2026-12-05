@@ -11,6 +11,7 @@ import { useRoute } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { whatsappLink } from '../../quote/format';
 import { Empty, Failed, Loading } from '../../ui/states';
+import { Address } from './Address';
 import { money } from './money';
 import {
   bookedWords,
@@ -28,19 +29,25 @@ export const repairPath = (jobId: string) => `${REPAIRS_PATH}/repairs/${jobId}`;
 function Home({ repair }: { repair: MyRepair }) {
   const { tenant } = repair;
   return (
-    <p className="hs-mine-sub">
-      {repair.address}
-      {tenant && ` · ${tenant.name}`}
-      {tenant?.movedOut && ', moved out'}
-      {tenant?.mobile && (
-        <>
-          {', '}
-          <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
-            {phoneWords(tenant.mobile)}
-          </a>
-        </>
+    <div className="hs-mine-sub">
+      <p>
+        <Address address={repair.address} />
+      </p>
+      {tenant && (
+        <p>
+          {tenant.name}
+          {tenant.movedOut && ', moved out'}
+          {tenant.mobile && (
+            <>
+              {', '}
+              <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
+                {phoneWords(tenant.mobile)}
+              </a>
+            </>
+          )}
+        </p>
       )}
-    </p>
+    </div>
   );
 }
 

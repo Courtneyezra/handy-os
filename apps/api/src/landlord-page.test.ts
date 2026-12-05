@@ -20,6 +20,7 @@ import {
   BUSINESS_HEADER,
   INVITATION_CLAIM_PATH,
   systemActor,
+  quotePagePath,
   type ApiResponse,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -41,6 +42,8 @@ import {
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import { addTestJob } from '@handy-os/orchestration/testing';
+import { approveOrEditQuote, createQuoteLink, deliverApprovedQuote } from '@handy-os/quoting';
+import { draftTestQuote } from '@handy-os/quoting/testing';
 import { planHomeVisits } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -461,5 +464,53 @@ describe("a tenant's messages about a repair", () => {
     expect(page.homes.find((home) => home.propertyId === priya.elm)!.tenants).toEqual([]);
     expect(JSON.stringify([page, await myRepair()])).not.toContain(MAYA);
     expect(await words()).toHaveLength(3);
+  });
+});
+
+describe("a repair's price on the landlord's page", () => {
+  it('opens the web app’s quote page to approve it', async () => {
+    await says(PRIYA, 'The back gate needs rehanging.');
+    const priced = await addTestJob(t.db, business, {
+      customerPartyId: priya.partyId,
+      postcode: 'NG9 2AD',
+      skills: ['door_fitting'],
+    });
+    await scoped(async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: priya.ash })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, priced)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: priced,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `landlord-page:priced:${priced}`,
+        jobId: priced,
+      });
+    });
+    const drafted = await scoped((scope) =>
+      draftTestQuote(scope, priced, [
+        { title: 'Rehang the back gate', category: 'door_fitting', pricePence: 9000 },
+      ]),
+    );
+    await approveOrEditQuote(t.db, business, {
+      versionId: drafted.versionId,
+      byPartyId: business.parties.operator,
+    });
+    const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: WEB,
+        now: new Date(),
+        quoteId: drafted.quoteId,
+        versionId: drafted.versionId,
+        jobId: priced,
+      }),
+    ).toBe(true);
+
+    const repair = (await myPage()).repairs.find((each) => each.jobId === priced);
+    expect(repair).toMatchObject({ state: 'needs_yes', quotePath: quotePagePath(token) });
   });
 });

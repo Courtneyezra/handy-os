@@ -6,6 +6,7 @@ import { refusalOf, usePost } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
 import { AddHomeForm, refusalWords } from '../HomeForms';
+import { Address } from './Address';
 import { money } from './money';
 import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
 
@@ -16,9 +17,13 @@ function HomeCard({ home, added }: { home: MyHome; added: boolean }) {
   return (
     <Card className="hs-stack hs-mine-card">
       <div className="hs-mine-head">
-        <h2>{home.address}</h2>
-        {added && <Chip tone="a">New</Chip>}
-        <span className="hs-mine-open-count">{openWords(home)}</span>
+        <h2>
+          <Address address={home.address} />
+        </h2>
+        <div className="hs-mine-state">
+          {added && <Chip tone="a">New</Chip>}
+          <span>{openWords(home)}</span>
+        </div>
       </div>
       {home.tenants.map((tenant, index) => (
         <p key={index} className="hs-mine-sub">

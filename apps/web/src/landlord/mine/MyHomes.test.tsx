@@ -18,7 +18,7 @@ const TAP = id(962);
 const HOME = id(963);
 const EMPTY_HOME = id(964);
 const NEW_HOME = id(965);
-const QUOTE = '/q/test-quote-link';
+const QUOTE = '/quote/test-quote-link';
 const ADDRESS = '14 Test Road, Beeston, NG9 2AB';
 const tenant = { name: 'Maya Example', mobile: '+447700900962', movedOut: false };
 
