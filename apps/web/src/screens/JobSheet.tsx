@@ -281,11 +281,14 @@ export function JobSheet({
       )}
 
       {checkFirst && (
-        <Section title="Check the photos first">
+        <Section title={photos.length ? 'Check the photos first' : 'Check the work first'}>
           <Card>
             <p>
-              This job was sold before the work was certain. Look at the photos before you go. If the job is
-              bigger, record the extra work on video.
+              This job was sold before the work was certain.{' '}
+              {photos.length
+                ? 'Look at the photos before you go.'
+                : 'There are no photos, so check the work before you start.'}{' '}
+              If the job is bigger, record the extra work on video.
             </p>
           </Card>
         </Section>

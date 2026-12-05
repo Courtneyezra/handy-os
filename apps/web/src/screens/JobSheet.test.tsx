@@ -72,6 +72,13 @@ describe('the job sheet', () => {
     expect(check).toHaveTextContent('record the extra work on video');
   });
 
+  it('does not send the handyman to photos a job sold before the work was certain does not have', async () => {
+    open('contractor', sheet({ checkFirst: true, photos: [] }));
+    const check = await screen.findByRole('region', { name: 'Check the work first' });
+    expect(check).toHaveTextContent('There are no photos, so check the work before you start.');
+    expect(check).not.toHaveTextContent('Look at the photos');
+  });
+
   it('shows a photo once it has an address to load from', async () => {
     const [first, second] = sheet().photos;
     open(
