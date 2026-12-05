@@ -138,7 +138,8 @@ export function AppShell({
   const wide =
     location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
-  const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide;
+  const homes = location.startsWith('/my-homes') && routeOpenTo('myLandlord', me.capabilities);
+  const handyman = routeOpenTo('handymanWork', me.capabilities) && !wide && !homes;
   const his = routeOpenTo('handymanWork', me.capabilities);
   // index.html reads this on the next cold start at the home address: his app opens on its splash.
   useEffect(() => {
@@ -149,6 +150,7 @@ export function AppShell({
       // Storage is refused in some private modes: the splash is then only on his own addresses.
     }
   }, [his]);
+  if (homes) return <>{children}</>;
   if (handyman) {
     // The brand, and nothing else: his diary, his working days and Sign out are on Me.
     return (

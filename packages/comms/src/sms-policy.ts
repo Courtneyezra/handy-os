@@ -10,6 +10,7 @@ import {
   HOME_VISIT_REPORT_WORDS,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_FINISHED_WORDS,
+  LANDLORD_INVITATION_WORDS,
   LANDLORD_LINK_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
@@ -193,6 +194,10 @@ export const APPROVED_SMS_TEMPLATES = {
   handyman_invitation: {
     sender: 'system.handyman_invitation',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_INVITATION_TEMPLATE]!.body, body),
+  },
+  landlord_invitation: {
+    sender: 'system.landlord_invitation',
+    matches: (body: string) => renderedFrom(LANDLORD_INVITATION_WORDS, body),
   },
   /** A tenant's welcome, in the words its WhatsApp template carries, when WhatsApp refuses the number. */
   tenant_welcome: {

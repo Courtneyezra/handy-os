@@ -17,10 +17,12 @@ import {
   addressLine,
   homesOf,
   landlordById,
+  loginStates,
   phonesOfParties,
   repairsAtHomes,
   type HomeRepair,
 } from '@handy-os/identity';
+import { papersOfLandlord } from '@handy-os/orchestration';
 import { unansweredLandlordSince } from '@handy-os/quoting';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { deskHomeVisits, landlordOpenVisit } from './home-visits';
@@ -168,6 +170,8 @@ export async function deskLandlord(
       ),
     )
     .orderBy(desc(landlordNotes.notedAt), desc(landlordNotes.id));
+  const login = (await loginStates(scope, [landlord.partyId], now)).get(landlord.partyId);
+  const papers = await papersOfLandlord(scope, landlord.id);
   const visits = new Map<string, DeskHomeVisits>();
   for (const home of homes)
     visits.set(home.propertyId, await deskHomeVisits(scope, landlord.id, home.propertyId, now));
@@ -178,12 +182,16 @@ export async function deskLandlord(
     linkExpiresAt:
       landlord.linkExpiresAt && landlord.linkExpiresAt > now ? landlord.linkExpiresAt.toISOString() : null,
     welcomeReady: await tenantWelcomeReady(scope),
+    signIn: { state: login?.state ?? 'none', expiresAt: login?.expiresAt?.toISOString() ?? null },
     homes: homes.map((home) => {
       const here = lived.filter((tenancy) => tenancy.propertyId === home.propertyId);
       return {
         propertyId: home.propertyId,
         address: addresses.get(home.propertyId)!,
         visits: visits.get(home.propertyId)!,
+        papers: papers
+          .filter((paper) => paper.propertyId === home.propertyId)
+          .map(({ paperId, kind, dueOn }) => ({ paperId, kind, dueOn })),
         ownerName: (home.ownerPartyId && owners.get(home.ownerPartyId)) || null,
         tenants: here
           .filter((tenancy) => !tenancy.endedAt)

@@ -113,6 +113,35 @@ export async function refundedOnJob(scope: BusinessScope, jobId: string, before?
   return Number(row?.total ?? 0);
 }
 
+/** Each refund on these jobs, as the ledger holds it. */
+export async function refundsOfJobs(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<{ jobId: string; amountPence: number; at: Date }[]> {
+  if (!jobIds.length) return [];
+  const rows = await scope.tx
+    .select({ jobId: ledgerPostings.jobId, amountPence: ledgerPostings.amountPence, at: events.occurredAt })
+    .from(ledgerPostings)
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, ledgerPostings.businessId),
+        eq(events.subjectId, ledgerPostings.entryId),
+        eq(events.type, 'ledger.entry_posted'),
+        sql`starts_with(${events.idempotencyKey}, ${`ledger.entry_posted:${customerRefundEntryKey('')}`})`,
+      ),
+    )
+    .where(
+      and(
+        eq(ledgerPostings.businessId, scope.businessId),
+        inArray(ledgerPostings.jobId, [...jobIds]),
+        eq(ledgerPostings.account, 'provider_clearing'),
+        eq(ledgerPostings.direction, 'credit'),
+      ),
+    );
+  return rows.map((row) => ({ jobId: row.jobId!, amountPence: Number(row.amountPence), at: row.at }));
+}
+
 interface OpenExceptionOf<K extends ExceptionKind> {
   id: string;
   /** Null before there is a job: then `conversationId` says what it is about. */

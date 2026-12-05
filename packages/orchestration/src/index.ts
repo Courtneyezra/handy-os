@@ -324,3 +324,4 @@ export {
   startHomeVisit,
   visitReport,
 } from './home-visits';
+export { addPaper, papersOfLandlord, preparePaper } from './home-papers';

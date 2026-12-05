@@ -90,6 +90,7 @@ import {
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
   HOME_CHECK_KINDS,
+  HOME_PAPER_KINDS,
   HOME_CHECK_STATES,
   HOME_VISIT_SLOTS,
   HOME_VISIT_STATUSES,
@@ -633,6 +634,36 @@ export const homeVisitChecks = pgTable(
       'home_visit_checks_minutes_check',
       sql`${t.fixMinutes} >= 0 and (${t.fixMinutes} = 0 or ${t.state} = 'fixed')`,
     ),
+  ],
+);
+
+/**
+ * A safety or energy paper Handy keeps for a let home. Adding a newer one of a kind supersedes the
+ * one before it, which stays: papers are kept records.
+ */
+export const homePapers = pgTable(
+  'home_papers',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    kind: text('kind', { enum: HOME_PAPER_KINDS }).notNull(),
+    /** When it runs out. */
+    dueOn: date('due_on').notNull(),
+    documentId: uuid('document_id').notNull(),
+    addedBy: text('added_by').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_papers_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_papers_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within('home_papers_document_fk', [t.businessId, t.documentId], [documents.businessId, documents.id]),
+    unique('home_papers_filed_key').on(t.businessId, t.propertyId, t.kind, t.documentId, t.dueOn),
+    index('home_papers_home_idx').on(t.businessId, t.propertyId),
+    oneOf('home_papers_kind_check', t.kind, HOME_PAPER_KINDS),
+    isActor('home_papers_added_by_check', t.addedBy),
   ],
 );
 

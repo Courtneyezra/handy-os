@@ -1,0 +1,152 @@
+/* The signed-in landlord's page, on the customer surface. Everything pressable is 44px high. */
+.hs-mine .hs-tab {
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.hs-mine .hs-top .hs-btn {
+  min-height: var(--touch-target);
+}
+
+.hs-mine h1,
+.hs-mine h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.hs-mine-card {
+  border-radius: 18px;
+}
+
+/* The whole card opens the repair; what else can be pressed in it stands above that. */
+.hs-mine-pressable {
+  position: relative;
+}
+
+.hs-mine-open {
+  display: block;
+  text-decoration: none;
+}
+
+.hs-mine-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+}
+
+.hs-mine-open:focus-visible {
+  outline: none;
+}
+
+.hs-mine-open:focus-visible::after {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.hs-mine-tel,
+.hs-mine-action {
+  position: relative;
+  z-index: 1;
+}
+
+.hs-mine-tel,
+.hs-mine-file,
+.hs-mine-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
+
+/* A line height, not a flex box: a summary keeps its disclosure marker. */
+.hs-mine summary {
+  line-height: var(--touch-target);
+}
+
+.hs-mine-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hs-mine-sub {
+  font-size: 13px;
+  color: var(--slate-600);
+}
+
+.hs-mine-big {
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.hs-mine-day {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.hs-mine-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.hs-mine-bar li {
+  border-top: 4px solid var(--slate-200);
+  padding-top: 4px;
+  font-size: 11px;
+  color: var(--slate-500);
+}
+
+.hs-mine-bar li.hs-mine-reached {
+  border-color: var(--amber);
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.hs-mine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hs-mine-head > :first-child {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+
+.hs-mine-open-count {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hs-mine-due {
+  color: var(--amber-800);
+  font-weight: 600;
+}
+
+.hs-mine-checks li {
+  border-top: 1px solid var(--slate-200);
+  padding: 8px 0;
+}
+
+.hs-mine-message {
+  max-width: 85%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  overflow-wrap: anywhere;
+}
+
+.hs-mine-tenant {
+  align-self: flex-start;
+}
+
+.hs-mine-handy {
+  align-self: flex-end;
+}

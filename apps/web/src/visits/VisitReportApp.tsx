@@ -7,7 +7,7 @@ import { Body, Button, Card, Chip, Screen, TopBar } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
-import { dateWords, monthWords, STATE_TONE } from './words';
+import { dateWords, monthWords, reportStateWords, STATE_TONE } from './words';
 
 export interface VisitReportAppProps {
   token: string;
@@ -18,14 +18,6 @@ class Gone extends Error {}
 
 type Line = VisitReportView['checks'][number];
 
-function stateWords({ kind, state }: Line): string {
-  if (state === 'fixed') return 'Fixed on the visit';
-  if (state === 'needs_work') return 'Needs work';
-  if (state === 'not_here') return 'None here';
-  if (kind === 'smoke_alarm' || kind === 'co_alarm') return 'Working';
-  return kind === 'damp' ? 'No signs' : 'Good';
-}
-
 const PHOTO_WORDS = { photo: 'Photo', before: 'Before', after: 'After' } as const;
 
 function Row({ line }: { line: Line }) {
@@ -34,7 +26,7 @@ function Row({ line }: { line: Line }) {
       <Card className="hs-stack">
         <div className="hs-report-head">
           <h2>{line.name}</h2>
-          <Chip tone={STATE_TONE[line.state]}>{stateWords(line)}</Chip>
+          <Chip tone={STATE_TONE[line.state]}>{reportStateWords(line)}</Chip>
         </div>
         {line.note && <p>{line.note}</p>}
         {line.photos.length > 0 && (

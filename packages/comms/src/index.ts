@@ -233,6 +233,7 @@ export {
   type HandymanInvitation,
   type InvitationSendResult,
 } from './handyman-invitation';
+export { sendLandlordInvitation } from './landlord-invitation';
 export { alarmLowCredit } from './credit-alarm';
 export {
   landlordFormUrl,
