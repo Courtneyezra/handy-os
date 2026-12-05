@@ -1218,6 +1218,26 @@ describe('the rate card, the tiers and the agent’s reads', () => {
     expect(JSON.stringify(past)).not.toMatch(/Pence/);
     expect(other).toEqual([]);
   });
+
+  // A bug: the database refused this read, which failed the whole draft.
+  it.each([null, 'curtain_poles'])(
+    'reads the whole price list in code order when the job’s category is %s',
+    async (category) => {
+      const catalogue = await withBusiness(t.db, seeded.first, (scope) =>
+        materialsCatalogue(scope, category),
+      );
+      expect(catalogue.map((item) => item.ref)).toEqual([
+        'sku:MAT-EMULSION-25',
+        'sku:MAT-HINGE-75',
+        'sku:MAT-PLUGS-BROWN',
+        'sku:MAT-PTFE',
+        'sku:MAT-SHELF-BRKT',
+        'sku:MAT-SILICONE-WHT',
+        'sku:MAT-TAP-CART-35',
+        'sku:MAT-TV-BRACKET-55',
+      ]);
+    },
+  );
 });
 
 describe('the final economic issue gate', () => {
