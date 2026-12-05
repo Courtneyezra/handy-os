@@ -725,6 +725,9 @@ length, a short summary and **Read the full call**, which opens the transcript w
 name in its own column. Opening a call that has no summary asks for one. The handyman's job messages
 draw the same transcript lines (`ui/CallLines.tsx`). `ThreadEntry.test.tsx` covers the element.
 
+A message Handy sent says so while it is still going, and when it was not delivered, went only in part
+or could not be confirmed. One that went has no mark.
+
 ## Conversation explanations
 
 Ben's conversation panel includes an expandable **Why the desk chose this** view for synthetic

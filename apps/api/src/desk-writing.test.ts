@@ -7,11 +7,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { receiveMessage, sendMessage } from '@handy-os/comms';
+import { customerInputSequence, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createCaseFile, loadCaseFile } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
+  agentActor,
   API_ROUTES,
   BUSINESS_HEADER,
   partyActor,
@@ -254,6 +255,70 @@ describe('Ben’s own words', () => {
     const thread = ConversationThreadView.parse(await read.json());
     expect(thread.messages.filter((m) => m.body === words)).toEqual([
       expect.objectContaining({ direction: 'outbound', writer: expect.objectContaining({ kind: 'human' }) }),
+    ]);
+  });
+
+  // The chat showed a message that never went as one that did.
+  it('and the desk’s are marked in the chat until they have gone, and when they did not', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const marks = async () => {
+      const read = await desk(API_ROUTES.deskThread.path.replace(':conversationId', conversationId));
+      return ConversationThreadView.parse(await read.json())
+        .messages.filter((m) => m.direction === 'outbound')
+        .map((m) => [m.body, m.undelivered ?? 'went']);
+    };
+    const press = (words: string) =>
+      send(conversationId, { words, requestId: randomUUID(), jobId: job.jobId });
+    const deskReplies = async (body: string) =>
+      sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'agent.desk',
+          approver: agentActor('desk'),
+          runId: randomUUID(),
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, job.customer),
+          ),
+          toPartyId: job.customer,
+          channel: 'whatsapp',
+          body,
+          idempotencyKey: randomUUID(),
+          jobId: job.jobId,
+        },
+        { providers, now: () => clock },
+      );
+
+    await press('I have your key.');
+    clock = minutesOn(1);
+    const wire = providers.messaging.sendWhatsApp;
+    let onTheWay: string[][] = [];
+    providers.messaging.sendWhatsApp = async (message) => {
+      providers.messaging.sendWhatsApp = wire;
+      await wire(message);
+      onTheWay = await marks();
+      throw new Error('socket hang up');
+    };
+    await press('See you at nine.');
+    clock = minutesOn(2);
+    providers.messaging.pace = async () => providers.messaging.failNext('whatsapp', HER_PHONE, 30008);
+    await deskReplies('Lovely, thanks.\n---\nWhat is the postcode?');
+    clock = minutesOn(3);
+    await deskReplies('Morning.\n---\nAny photos?');
+    clock = minutesOn(4);
+    await press('The tap is fitted.');
+
+    expect(onTheWay).toEqual([
+      ['I have your key.', 'went'],
+      ['See you at nine.', 'sending'],
+    ]);
+    expect(await marks()).toEqual([
+      ['I have your key.', 'went'],
+      ['See you at nine.', 'unconfirmed'],
+      ['Lovely, thanks.\n\nWhat is the postcode?', 'part'],
+      ['Morning.\n\nAny photos?', 'failed'],
+      ['The tap is fitted.', 'failed'],
     ]);
   });
 

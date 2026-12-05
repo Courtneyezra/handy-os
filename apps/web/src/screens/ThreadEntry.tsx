@@ -1,5 +1,5 @@
 /** One entry of a conversation as the desk reads it: a message under its writer's name, or a call. */
-import type { ThreadCall, ConversationMessage, ThreadWriter } from '@handy-os/contracts';
+import type { ThreadCall, ConversationMessage, ThreadUndelivered, ThreadWriter } from '@handy-os/contracts';
 import { Message, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,13 @@ const KIND_WORDS: Record<ThreadWriter['kind'], string> = {
   human: 'Human',
 };
 
+const UNDELIVERED_WORDS: Record<ThreadUndelivered, string> = {
+  sending: 'Sending',
+  unconfirmed: 'Not confirmed: it may not have arrived',
+  part: 'Only part of this was delivered',
+  failed: 'Not delivered',
+};
+
 export function ThreadEntry({
   conversationId,
   message,
@@ -26,8 +33,13 @@ export function ThreadEntry({
   if (message.call)
     return <CallEntry conversationId={conversationId} message={message} call={message.call} meta={meta} />;
   const { kind, name } = message.writer;
+  const { undelivered } = message;
   return (
-    <Message from={kind === 'customer' ? 'them' : 'ai'} className={`th-${kind}`} meta={meta}>
+    <Message
+      from={kind === 'customer' ? 'them' : 'ai'}
+      className={`th-${kind}${undelivered && undelivered !== 'sending' ? ' th-lost' : ''}`}
+      meta={meta}
+    >
       <span className="th-who">
         <b>{name ?? KIND_WORDS[kind]}</b>
         {name && (
@@ -39,6 +51,7 @@ export function ThreadEntry({
       </span>
       {message.body}
       {message.button && <small>{`Button: ${message.button}`}</small>}
+      {undelivered && <span className="th-delivery">{UNDELIVERED_WORDS[undelivered]}</span>}
     </Message>
   );
 }
