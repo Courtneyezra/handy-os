@@ -2383,7 +2383,7 @@ describe('the address on the booked page', () => {
   it('puts the form first when her link is reopened, and does not say nothing is left to do', async () => {
     show(NEEDS_ADDRESS);
     const form = await screen.findByRole('form', { name: ASKS });
-    const confirmation = screen.getByRole('region', { name: 'You\'re booked' });
+    const confirmation = screen.getByRole('region', { name: "You're booked" });
     expect(form.compareDocumentPosition(confirmation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(confirmation).toHaveTextContent('All confirmed, Priya.');
     expect(confirmation).not.toHaveTextContent('Nothing more to do');
