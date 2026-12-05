@@ -1272,6 +1272,18 @@
   font-size: 12.5px;
   font-weight: 700;
 }
+.hs-bens-desk .dk-part {
+  display: grid;
+  gap: 8px;
+}
+.hs-bens-desk .dk-part > h3 {
+  margin: 0;
+  color: var(--desk-fg-3);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
 .hs-bens-desk :is(.dk-quiet, .dk-done) {
   margin: 0;
   color: var(--desk-fg-2);

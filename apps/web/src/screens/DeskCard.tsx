@@ -117,6 +117,15 @@ function Shell({
   );
 }
 
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="dk-part" aria-label={title}>
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
 /** The last few messages, so Ben reads where the customer is without the whole thread. */
 function LastMessages({ jobId }: { jobId: string }) {
   const byJob = useRoute('deskJobThread', { jobId });

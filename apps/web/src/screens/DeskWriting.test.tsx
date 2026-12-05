@@ -225,6 +225,36 @@ describe('Ben writes to a customer from a card', () => {
       .toEqual([{ words: 'Sorry we missed you.', requestId: expect.any(String) }]);
   });
 
+  it('writes from a customer’s history opened from a job’s card, with the job’s chat above the box', async () => {
+    const { calls } = open([noDay], {
+      ...answer(
+        'deskJobCustomer',
+        {
+          partyId: uuid(500),
+          name: 'Priya Example',
+          contact: [],
+          jobs: [
+            { jobId: JOB, title: 'Repair the garden fence', stage: 'accepted', createdAt: minutesAgo(900) },
+          ],
+          timeline: [],
+        },
+        { jobId: JOB },
+      ),
+    });
+    const card = await needs();
+    await userEvent.click(within(card).getByRole('button', { name: 'More' }));
+    await userEvent.click(await within(card).findByRole('button', { name: 'The customer’s history' }));
+    const history = await screen.findByRole('region', { name: 'Customer' });
+    await userEvent.click(await within(history).findByRole('button', { name: 'Write to Priya' }));
+    const said = within(history).getByRole('region', { name: 'Conversation' });
+    expect(await within(said).findByText('Any news on my Friday?')).toBeVisible();
+    await userEvent.type(await box(history), 'Your day is nearly set.');
+    await userEvent.click(within(history).getByRole('button', { name: 'Send' }));
+    await expect
+      .poll(() => sends(calls))
+      .toEqual([{ words: 'Your day is nearly set.', jobId: JOB, requestId: expect.any(String) }]);
+  });
+
   it('asks a customer to confirm from the unhappy finish card, with the words and their page ready', async () => {
     const { calls } = open([unhappy], {
       ...answer('deskReadyWords', { words: CONFIRM, why: null }, { jobId: JOB }),
