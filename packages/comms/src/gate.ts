@@ -1,6 +1,13 @@
 import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
-import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
+import {
+  approvedSms,
+  emergencySms,
+  emergencyFollowupSms,
+  notOnWhatsApp,
+  quoteLinkSms,
+  systemSms,
+} from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import {
   takeThread,
@@ -925,7 +932,8 @@ async function decide(
       !!from.sms &&
       (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))));
   const smsApproved =
-    needsSmsApproval && (await approvedSms(scope, body, message.sender, conversation?.conversationId));
+    needsSmsApproval &&
+    (await approvedSms(scope, body, message.sender, conversation?.conversationId, message.quoteVersionId));
   // A customer who writes to us by SMS is answered by SMS, in the desk's own words (the founder's decision of 18 Nov 2026).
   const answersSms =
     channel === 'sms' &&
@@ -939,16 +947,17 @@ async function decide(
     channel === 'sms' &&
     !!conversation?.conversationId &&
     (await emergencyFollowupSms(scope, body, message.sender, conversation.conversationId));
+  const quoteLink = quoteLinkSms(body, message.sender, message.quoteVersionId);
   if (
     channel === 'sms' &&
     !masked &&
     !answersSms &&
     (!smsApproved ||
       // The quote link is WhatsApp's first: its text needs a refused number or one that texts us.
-      ((!systemSms(message.sender) || message.sender === 'system.quote') &&
+      ((!systemSms(message.sender) || quoteLink) &&
         !emergency &&
         !emergencyFollowup &&
-        !(message.sender === 'system.quote' && (await hasInboundSms(scope, target.identifierId))) &&
+        !(quoteLink && (await hasInboundSms(scope, target.identifierId))) &&
         !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
@@ -1101,7 +1110,7 @@ async function insteadOfWhatsApp(
     } else if (
       !isUkNonMobile(to.phone) &&
       (await senderIdentityFor(scope, 'sms')) &&
-      (await approvedSms(scope, to.body, message.sender, to.conversationId))
+      (await approvedSms(scope, to.body, message.sender, to.conversationId, message.quoteVersionId))
     )
       return 'sms';
   }
@@ -2653,7 +2662,11 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
       !version ||
       version.jobId !== plan.jobId ||
       version.scopeVersion !== job.scopeVersion ||
-      version.status !== (recorded.sender === 'system.quote' ? 'approved' : 'draft')
+      version.status !==
+        (recorded.sender === 'system.quote' ||
+        quoteLinkSms(plan.body, recorded.sender, recorded.quoteVersionId)
+          ? 'approved'
+          : 'draft')
     )
       return false;
   }
@@ -2740,7 +2753,13 @@ async function fallbackPlan(
     (sender !== 'contractor.message' || !!masked) &&
     (!!sms || !!masked) &&
     (!!masked ||
-      (await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) &&
+      (await approvedSms(
+        scope,
+        turn.body,
+        sender as SenderKey,
+        turn.conversationId ?? undefined,
+        recorded.quoteVersionId,
+      ))) &&
     (!!masked || systemSms(sender as SenderKey) || (await hasInboundSms(scope, turn.partyIdentifierId))) &&
     (!!entry.smsWhenWhatsAppFails || (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
   const letter =

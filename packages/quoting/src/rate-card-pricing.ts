@@ -36,6 +36,8 @@ export interface RateCardLine {
   minutes: number;
   /** Of `minutes`, the extras charged on top of the category minimum (`FactorLineInput`). */
   extraMinutes?: number;
+  /** The price a person typed for the line, parts included (`FactorLineInput`). */
+  typedPricePence?: number;
   materials: PricedMaterial[];
 }
 
@@ -57,7 +59,14 @@ export interface RateCardTotals extends PricedTotals {
   factorBasis: PriceFactorBasis;
 }
 
-const CARD_ENTRIES = new Set(['rate_card_labour', 'area_rate', 'materials_markup', 'minimum_charge']);
+/** The rules with no setting of their own, whose entry names the card. A typed price is nobody's setting. */
+const CARD_ENTRIES = new Set([
+  'rate_card_labour',
+  'area_rate',
+  'materials_markup',
+  'minimum_charge',
+  'typed_price',
+]);
 
 /** A short, stable fingerprint of the settings a rule ran at: the same settings, the same version. */
 export function settingsVersionOf(value: unknown): string {
@@ -100,6 +109,7 @@ export function priceLinesAtPriceCard(
     category: line.category,
     minutes: line.minutes,
     ...(line.extraMinutes ? { extraMinutes: line.extraMinutes } : {}),
+    ...(line.typedPricePence != null ? { typedPricePence: line.typedPricePence } : {}),
     materials: line.materials.map((m) => ({
       ref: m.skuCode ?? m.name,
       quantity: m.quantity,

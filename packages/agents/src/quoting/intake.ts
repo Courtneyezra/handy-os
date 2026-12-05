@@ -6,9 +6,9 @@ import { rethrowObsoleteWork } from '../currentness';
  * for the assigned handyman. Nothing here writes a price or a sentence for the customer.
  *
  * The intake is one structured call, then at most one more. The second names any job the
- * conversation's own job list still has that no line covers (job-coverage.ts). A job still uncovered
- * after that becomes a line in the customer's words, flagged for the handyman. A line the second
- * look dropped is kept.
+ * conversation's own job list, or on a re-price the quote she has, still has that no line covers
+ * (job-coverage.ts). A job still uncovered after that becomes a line in the words it was named in,
+ * flagged for the handyman. A line the second look dropped is kept.
  *
  * Before that draft, when the intake named more than one job or the customer is still sending, the
  * desk asks once whether that is everything (answer 187). The draft follows the reply, or two quiet
@@ -184,7 +184,11 @@ export interface DraftInput {
    * when the redraft charges the same (`DraftedLines.unchanged`), and replaces it otherwise. Its
    * questions are assumptions: nothing waits for an answer.
    */
-  reprice?: { sourceVersionId: string };
+  reprice?: {
+    sourceVersionId: string;
+    /** Titles of the jobs on that quote she withdrew, as the reading named them. */
+    withdrawn?: string[];
+  };
 }
 
 export interface DraftedLines {
@@ -236,7 +240,14 @@ export interface QuotingDeps {
    * Re-price a quote the customer already has, for the work as her latest message leaves it
    * (`DraftInput.reprice`). The sent quote does not stop the draft, and nothing is asked first.
    */
-  reprice?: { sourceVersionId: string };
+  reprice?: {
+    sourceVersionId: string;
+    /**
+     * The titles of the jobs on that quote. A job a person added may be nowhere on the thread, and
+     * the drafter cannot tell a line missing from the reading from one the customer took off.
+     */
+    standing: readonly string[];
+  };
   /** Told of the draft once it is stored. */
   onDrafted?(drafted: DraftedLines): void;
   lane: QuotingLane;
@@ -407,7 +418,8 @@ async function quoteThrough(
       error: match,
     });
 
-  const reprice = deps.reprice;
+  const standing = deps.reprice?.standing ?? [];
+  const reprice = deps.reprice ? { sourceVersionId: deps.reprice.sourceVersionId } : undefined;
   if (SENT_STAGES.has(file.stage) && !reprice) {
     return base({
       proposal: emptyProposal(),
@@ -488,11 +500,16 @@ async function quoteThrough(
     ...(reprice
       ? [
           'The customer already has a quote for this work and the newest turn may change it. Write the lines for the work as it now stands: what she changed is as she now says it, what she left alone is as it was, and work she withdrew is named in missing as withdrawn.',
+          `Jobs on the quote she has: ${JSON.stringify(standing)}. Each is still wanted unless she withdrew it, even where the thread never mentions it: give each a line, with its title copied exactly where she left it alone. One she withdrew gets no line and is named in missing as "withdrawn: <its title, copied exactly>".`,
         ]
       : []),
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
+  // A re-price writes every job on the standing quote again, and an answer cut off at the cap is
+  // unreadable. The cap holds the model's thinking too: over the gateway, medium effort gives
+  // Claude half of it to think in.
+  const maxTokens = reprice ? 4000 : 1500;
   const res = await client.structured({
     role: 'specialist',
     model: SPECIALIST_MODEL,
@@ -500,7 +517,7 @@ async function quoteThrough(
     system: INTAKE_SYSTEM,
     user,
     schema: intakeOutputSchema,
-    maxTokens: 1500,
+    maxTokens,
   });
   calls.push(res.record);
   if (!res.output) {
@@ -534,11 +551,12 @@ async function quoteThrough(
     });
   }
 
-  let uncovered = uncoveredWork(named, out);
+  const owed = [...standing, ...named];
+  let uncovered = uncoveredWork(owed, out);
   if (uncovered.length) {
     const again = [
       user,
-      `Work the customer named on this thread that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
+      `${reprice ? 'Work on her quote or named on this thread' : 'Work the customer named on this thread'} that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
     ].join('\n');
     const retry = await client.structured({
       role: 'specialist',
@@ -547,7 +565,7 @@ async function quoteThrough(
       system: INTAKE_SYSTEM,
       user: again,
       schema: intakeOutputSchema,
-      maxTokens: 1500,
+      maxTokens,
     });
     calls.push(retry.record);
     if (retry.output) {
@@ -562,15 +580,24 @@ async function quoteThrough(
           ),
         ],
       });
-      const still = uncoveredWork(named, merged);
+      const still = uncoveredWork(owed, merged);
       out = withoutRegulatedWork({
         ...(still.length <= uncovered.length ? merged : out),
         missing: merged.missing,
       });
-      uncovered = uncoveredWork(named, out);
+      uncovered = uncoveredWork(owed, out);
     }
   }
-  const added = uncovered.map(lineTitleFor);
+  // The thread's name for a job already owed from the quote is that job, not a second line.
+  const added = uncovered
+    .filter(
+      (job) =>
+        standing.includes(job) ||
+        !uncovered.some(
+          (other) => standing.includes(other) && lineCovers({ title: other, detail: null }, job),
+        ),
+    )
+    .map(lineTitleFor);
   const assessedLines = recordedScope(file)?.assessment.lines ?? [];
   const uncertain = out.missing.filter((missing) => {
     if (!RE_EXCLUDED_WORK.test(missing)) return false;
@@ -644,7 +671,14 @@ async function quoteThrough(
       lines,
       ...(added.length ? { added } : {}),
       ...(gate ? { gate } : {}),
-      ...(reprice ? { reprice } : {}),
+      ...(reprice
+        ? {
+            reprice: {
+              ...reprice,
+              withdrawn: out.missing.flatMap((m) => /^\s*withdrawn\s*:\s*(.+)$/i.exec(m)?.[1] ?? []),
+            },
+          }
+        : {}),
     });
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return landed(drafted, `drafted ${drafted.quoteId} for the assigned handyman${fellBack}`);

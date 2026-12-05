@@ -34,6 +34,8 @@ import {
   decideHeldQuote,
   loadQuoteVersion,
   loadPriceFactors,
+  previewManualQuote,
+  startManualQuote,
   setHandymanRateCard,
   setQuotingSetting,
   setCostAssumptions,
@@ -47,6 +49,7 @@ import { queueHandlers } from './handlers';
 import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
+import { scopeReprice } from './quote-reprice';
 import type { QueueWork } from './queue';
 
 /** A draft that waits: Handy's price goes as its draft lands unless it is over the line Ben checks first. */
@@ -935,6 +938,443 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(call.user).toContain('Pipe replacement');
     }
   });
+  // The founder, 4 Dec 2026: when the customer changes one job, Ben's price stays on the jobs the
+  // change did not touch and Handy prices the rest.
+  it('keeps the price Ben typed on a job a change left alone, through each re-price', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['kept-price'],
+      base: milesNorth(2),
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+        NOW,
+      ),
+    );
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['kept-price'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    const bens = (typedPricePence?: number) => ({
+      jobId,
+      byPartyId: business.parties.operator,
+      request: {
+        jobs: [
+          {
+            lineKey: 'shelves',
+            title: 'Put up two shelves',
+            category: 'carpentry' as const,
+            minutes: 120,
+            materials: [],
+            steps: ['Fix both shelves level'],
+            assumptions: [],
+            notIncluded: [],
+            ...(typedPricePence ? { typedPricePence } : {}),
+          },
+          {
+            lineKey: 'tap',
+            title: 'Replace the kitchen mixer tap cartridge',
+            category: 'plumbing_minor' as const,
+            minutes: 60,
+            materials: [],
+            steps: [],
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+      },
+    });
+    const handys = await previewManualQuote(t.db, business, bens());
+    const typedPricePence = handys.jobs[0]!.amountPence + 1700;
+    const checked = await previewManualQuote(t.db, business, bens(typedPricePence));
+    const sent = await startManualQuote(t.db, business, {
+      ...bens(typedPricePence),
+      previewKey: checked.previewKey,
+    });
+    // The change is to the tap. Handy's reading of the shelves differs from Ben's time all the same.
+    const redraft = (tapHours: number, shelvesUnchanged: boolean): QuoteAgentOutput => ({
+      lines: [
+        {
+          ...FIRST.lines[0]!,
+          line_key: 'shelves',
+          description: 'Put up two shelves',
+          category: 'carpentry',
+          hours: 3,
+          materials: [],
+          assumptions: [],
+          unchanged: shelvesUnchanged,
+        },
+        { ...FIRST.lines[0]!, line_key: 'tap', hours: tapHours, assumptions: [], unchanged: false },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'Two shelves put up and the tap repaired.',
+    });
+    const reprice = (sourceVersionId: string, output: QuoteAgentOutput) =>
+      draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          lines: [
+            {
+              lineId: 'line_1',
+              title: 'Replace the tap too',
+              category: 'plumbing_minor',
+              assumptions: [],
+              notIncluded: [],
+            },
+          ],
+          reprice: { sourceVersionId },
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client: new FakeModelClient({ specialist: () => output }), now: () => NOW },
+        },
+      );
+    const load = (id: string) => withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, id));
+
+    const changed = await reprice(sent.versionId, redraft(2, true));
+    expect(changed.versionId).not.toBe(sent.versionId);
+    expect((await load(changed.versionId))!.lines).toMatchObject([
+      {
+        lineKey: 'shelves',
+        minutes: 120,
+        linePence: typedPricePence,
+        scopeSteps: ['Fix both shelves level'],
+      },
+      { lineKey: 'tap', minutes: 120 },
+    ]);
+    // Nothing more changes: the quote stands as it is, Ben's price with it.
+    const same = await reprice(changed.versionId, redraft(2, true));
+    expect(same).toMatchObject({ versionId: changed.versionId, unchanged: true });
+    // The shelves themselves change: Handy prices them.
+    const shelves = await reprice(changed.versionId, redraft(2.25, false));
+    const priced = (await load(shelves.versionId))!.lines[0]!;
+    expect(priced.minutes).toBe(180);
+    expect(priced.linePence).not.toBe(typedPricePence);
+  });
+  // The founder, 4 Dec 2026, on the jobs Handy's redraft would file or fold differently: a job Ben
+  // added in his own words is General fixing, and he may quote a TV and its cables apart.
+  it('keeps Ben’s price on untouched TV and floorboard jobs the redraft files differently', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['kept-added'],
+      base: milesNorth(2),
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+        NOW,
+      ),
+    );
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['kept-added'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    // Each job as Ben adds it, and the kind of work Handy's redraft files it under.
+    const added = [
+      ['tap', 'Replace the kitchen mixer tap cartridge', 'plumbing_minor', 60],
+      ['floor', 'Fix a loose floorboard', 'carpentry', 30],
+      ['tv', 'Mount a TV', 'tv_mounting', 60],
+      ['cables', 'Hide the TV cables', 'general_fixing', 30],
+    ] as const;
+    const bens = (typed: ReadonlyArray<number | null> = []) => ({
+      jobId,
+      byPartyId: business.parties.operator,
+      request: {
+        jobs: added.map(([lineKey, title, category, minutes], i) => ({
+          lineKey,
+          title,
+          category: lineKey === 'tap' ? category : ('general_fixing' as const),
+          minutes,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+          ...(typed[i] ? { typedPricePence: typed[i]! } : {}),
+        })),
+      },
+    });
+    const handys = await previewManualQuote(t.db, business, bens());
+    const typed = handys.jobs.map((job, i) => (i ? job.amountPence + 900 : null));
+    const checked = await previewManualQuote(t.db, business, bens(typed));
+    const sent = await startManualQuote(t.db, business, { ...bens(typed), previewKey: checked.previewKey });
+    const { file, turn } = openConversation(
+      { personId: business.parties.customer, text: 'The tap needs more doing to it', at: NOW.toISOString() },
+      { newId: () => randomUUID() },
+    );
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: business.conversationId,
+        partyId: business.parties.customer,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx.insert(schema.turns).values({
+        id: turn.id,
+        businessId: scope.businessId,
+        conversationId: business.conversationId,
+        direction: 'inbound',
+        channel: 'whatsapp',
+        partyIdentifierId: business.customerPhoneIdentifierId,
+        status: 'received',
+        body: turn.body,
+        retentionClass: 'conversation',
+        jobId,
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: systemActor('test'),
+        subjectId: turn.id,
+        payload: {
+          conversationId: business.conversationId,
+          direction: 'inbound',
+          channel: 'whatsapp',
+          jobId,
+        },
+        idempotencyKey: turn.id,
+        jobId,
+      });
+    });
+    // A re-price is told every job on the quote: the thread here names only the tap.
+    expect(
+      await scopeReprice(t.db, business, { now: () => NOW, amendable: async () => true }).begin(file, turn),
+    ).toEqual({
+      sourceVersionId: sent.versionId,
+      standing: added.map(([, title]) => title),
+    });
+    const redraft: QuoteAgentOutput = {
+      lines: added.map(([key, description, category, minutes]) => ({
+        ...FIRST.lines[0]!,
+        line_key: key,
+        description,
+        category,
+        // Only the tap changes.
+        hours: key === 'tap' ? 2 : minutes / 60,
+        materials: [],
+        assumptions: [],
+        unchanged: key !== 'tap',
+      })),
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'The tap, a floorboard and the TV.',
+    };
+    let asked: FakeModelClient['calls'] = [];
+    const reprice = async (sourceVersionId: string, titles: string[], ...answers: QuoteAgentOutput[]) => {
+      let asks = 0;
+      const client = new FakeModelClient({
+        specialist: () => answers[Math.min(asks++, answers.length - 1)]!,
+      });
+      asked = client.calls;
+      const drafted = await draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          lines: titles.map((title, i) => ({
+            lineId: `line_${i + 1}`,
+            title,
+            category: 'plumbing_minor' as const,
+            assumptions: [],
+            notIncluded: [],
+          })),
+          reprice: { sourceVersionId },
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client, now: () => NOW },
+        },
+      );
+      return withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    };
+    // As a real drafter answered on 5 Dec 2026: the untouched cable work folded into the mount.
+    const folded: QuoteAgentOutput = {
+      ...redraft,
+      lines: redraft.lines
+        .filter((line) => line.line_key !== 'cables')
+        .map((line) => ({ ...line, ...(line.line_key === 'tv' ? { hours: 1.5, unchanged: false } : {}) })),
+    };
+    const read = ['Replace the tap too', ...added.slice(1).map(([, title]) => title)];
+    // Answering so twice stores nothing: the quote she has stands.
+    await expect(reprice(sent.versionId, read, folded)).rejects.toThrow('without its own line');
+    // The first ask already says the cables are quoted on their own: a real drafter that read them
+    // in the mount's detail too folded them in, and folded them in again when asked once more.
+    expect(asked[0]!.user).toMatch(/Quoted on their own: [^\n]*cables "Hide the TV cables"/);
+    // Asked once more by name, it answers the cables apart.
+    const version = await reprice(sent.versionId, read, folded, redraft);
+    expect(version!.lines).toMatchObject([
+      { lineKey: 'tap', minutes: 120 },
+      ...added.slice(1).map(([lineKey, , , minutes], i) => ({
+        lineKey,
+        category: 'general_fixing',
+        minutes,
+        linePence: typed[i + 1],
+      })),
+    ]);
+    // A second TV: the mount's count moves, its cable work is still as Ben quoted it.
+    const twoTvs = await reprice(version!.id, ['Mount two TVs'], {
+      ...redraft,
+      lines: redraft.lines.map((line) => ({
+        ...line,
+        ...(line.line_key === 'tv' ? { description: 'Mount two TVs', hours: 2, unchanged: false } : {}),
+        ...(line.line_key === 'tap' ? { unchanged: true } : {}),
+      })),
+    });
+    expect(twoTvs!.lines).toMatchObject([
+      { lineKey: 'tap' },
+      { lineKey: 'floor', linePence: typed[1] },
+      { lineKey: 'tv', minutes: 120 },
+      { lineKey: 'cables', minutes: 30, linePence: typed[3] },
+    ]);
+    expect(twoTvs!.lines[2]!.linePence).not.toBe(typed[2]);
+  });
+
+  // The founder, 4 Dec 2026, with what a real drafter answered on 5 Dec 2026: it kept the names the
+  // reading gave the jobs (line_1, line_2), not the keys they hold on the quote, and in a later run
+  // copied back the job she had taken off from the earlier quote it was shown.
+  it('keeps Ben’s price under the reading’s names for the jobs, and drops the one she took off', async () => {
+    const handyman = await addTestHandyman(t.db, business, {
+      skills: ['kept-named'],
+      base: milesNorth(2),
+      now: NOW,
+    });
+    await withBusiness(t.db, business, (scope) =>
+      vetHandyman(
+        scope,
+        { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: systemActor('test') },
+        NOW,
+      ),
+    );
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['kept-named'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    const added = [
+      ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e01', 'Replace the kitchen mixer tap cartridge', 60],
+      ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e02', 'Fix a loose floorboard in the hall', 30],
+      ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e03', 'Repair the side gate latch', 30],
+    ] as const;
+    const bens = (typed?: number) => ({
+      jobId,
+      byPartyId: business.parties.operator,
+      request: {
+        jobs: added.map(([lineKey, title, minutes], i) => ({
+          lineKey,
+          title,
+          category: 'general_fixing' as const,
+          minutes,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+          ...(i === 1 && typed ? { typedPricePence: typed } : {}),
+        })),
+      },
+    });
+    const handys = await previewManualQuote(t.db, business, bens());
+    const typed = handys.jobs[1]!.amountPence + 900;
+    const checked = await previewManualQuote(t.db, business, bens(typed));
+    const sent = await startManualQuote(t.db, business, { ...bens(typed), previewKey: checked.previewKey });
+    const answer: QuoteAgentOutput = {
+      lines: [
+        {
+          ...FIRST.lines[0]!,
+          line_key: 'line_1',
+          description: 'Replace kitchen mixer tap',
+          hours: 1.5,
+          assumptions: [],
+          unchanged: false,
+        },
+        {
+          ...FIRST.lines[0]!,
+          line_key: 'line_2',
+          description: 'Refix one loose hall floorboard',
+          category: 'carpentry',
+          hours: 0.5,
+          materials: [],
+          assumptions: [],
+          unchanged: true,
+        },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'The tap replaced and the floorboard refixed.',
+    };
+    let keys: string[] = [];
+    const drafted = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        lines: [
+          {
+            lineId: 'line_1',
+            title: 'Replace the kitchen mixer tap',
+            category: 'plumbing_minor',
+            assumptions: [],
+            notIncluded: [],
+          },
+          {
+            lineId: 'line_2',
+            title: 'Fix a loose floorboard in the hall',
+            category: 'carpentry',
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+        reprice: { sourceVersionId: sent.versionId, withdrawn: ['Repair the side gate latch'] },
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: {
+          // A drafter that names each job by the key it is given for it, and copies back the gate
+          // latch wherever the earlier quote shows it one.
+          client: new FakeModelClient({
+            specialist: ({ user }) => {
+              keys = [...user.matchAll(/"lineKey":"([^"]+)","title"/g)].map((match) => match[1]!);
+              const gate = user
+                .split('\n')
+                .filter((text) => text.startsWith('{"lineKey"'))
+                .map((text) => JSON.parse(text) as { lineKey: string; description?: string })
+                .find((line) => line.description === added[2][1]);
+              const lines = answer.lines.map((line, i) => ({ ...line, line_key: keys[i]! }));
+              return {
+                ...answer,
+                lines: gate
+                  ? [...lines, { ...lines[1]!, line_key: gate.lineKey, description: added[2][1] }]
+                  : lines,
+              };
+            },
+          }),
+          now: () => NOW,
+        },
+      },
+    );
+    const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
+    expect(version!.lines.map((line) => line.lineKey)).toEqual(['line_1', added[1][0]]);
+    expect(version!.lines[1]).toMatchObject({ description: added[1][1], minutes: 30, linePence: typed });
+    expect(keys).toEqual(['line_1', added[1][0]]);
+  });
+
   const refreshFixture = async (days: number[], inherited: FlexOptions['tiers'][number]['days']) => {
     const handyman = await addTestHandyman(t.db, business, { skills: ['retain-flex'], days, now: NOW });
     const jobId = await addTestJob(t.db, business, {

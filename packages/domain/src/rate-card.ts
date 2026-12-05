@@ -33,7 +33,10 @@ export function lineMaterialsCost(materials: readonly RateCardMaterial[]): numbe
 }
 
 /** What the customer pays for a line's materials: each at the markup, a receipt at cost, their own at nothing. */
-export function lineMaterialsAtMarkup(materials: readonly RateCardMaterial[], markupBps: number): number {
+export function lineMaterialsAtMarkup(
+  materials: readonly Omit<RateCardMaterial, 'ref'>[],
+  markupBps: number,
+): number {
   return materials.reduce(
     (sum, m) =>
       sum +

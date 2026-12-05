@@ -60,7 +60,8 @@ export function landlordQuoteWords(input: {
     `Hi ${input.firstName ?? 'there'} 👋`,
     `Your tenant at ${input.home} has reported a repair${input.job ? `: ${input.job}` : ''}.`,
     `👉 See the price, approve it and pay the deposit here: ${input.link}`,
-    `Your tenant is in on ${tenantDayWords(input.days)}. Arranging access and a photo report are included.`,
+    // Empty only in a preview: the price is not sent before the tenant has given days.
+    `Your tenant is in on ${input.days.length ? tenantDayWords(input.days) : 'the days they give'}. Arranging access and a photo report are included.`,
     'Handy Services',
   ].join('\n\n');
 }

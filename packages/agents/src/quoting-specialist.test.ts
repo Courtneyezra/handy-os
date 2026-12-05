@@ -403,6 +403,40 @@ describe('every job the thread named is a line of the quote', () => {
     expect(drafts[0]!.added).toBeUndefined();
   });
 
+  // The founder, 4 Dec 2026: Ben's price stays on the jobs a customer's change leaves alone.
+  it('keeps a job Ben added that the thread never mentions, and drops the one she took off', async () => {
+    // The thread's own job list names the floorboard too, in other words: still one line.
+    const file = fixture(
+      'kitchen tap leaking, the side gate latch snapped and a floorboard is loose, NG9 2AB',
+      'replace leaking kitchen mixer tap; fix side gate latch; loose floorboard',
+    );
+    const turn = later(file, 'Leave the gate latch please');
+    const { lane: quoting, drafts } = lane();
+    // The reading lists what the thread says: the floorboard is only on her quote.
+    const client = new FakeModelClient({
+      specialist: () => ({ ...tapOnly, missing: ['withdrawn: Repair side gate latch'] }),
+    });
+    await quote(file, turn, file.parties[0]!, routeOf(), client, {
+      lane: quoting,
+      jobId: 'job-1',
+      gatePassed: true,
+      reprice: {
+        sourceVersionId: 'version-0',
+        standing: ['Replace kitchen mixer tap', 'Repair side gate latch', 'Fix a loose floorboard'],
+      },
+    });
+    expect(drafts[0]!.lines.map((l) => l.title)).toEqual([
+      'Replace kitchen mixer tap',
+      'Fix a loose floorboard',
+    ]);
+    expect(intakes(client)[0]!.user).toContain('Fix a loose floorboard');
+    expect(intakes(client)[1]!.user).toContain('none of your lines covers: "Fix a loose floorboard"');
+    expect(drafts[0]!.reprice).toEqual({
+      sourceVersionId: 'version-0',
+      withdrawn: ['Repair side gate latch'],
+    });
+  });
+
   it.each(['fallback', 'first_line', 'retry_line', 'retained_line'])(
     'flags a possibly excluded socket for the handyman: %s',
     async (scenario) => {

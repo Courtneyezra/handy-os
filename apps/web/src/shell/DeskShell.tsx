@@ -3,11 +3,12 @@
  * one top bar holding its three views, Cards, Pipeline and Team, and every other desk page. The other
  * desk pages keep `DeskTabs`.
  */
-import type { MeView } from '@handy-os/contracts';
+import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, OutlineIcon, Screen } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import handyMark from '../assets/handy-mark.png';
+import { NEW_QUOTE_PATH } from '../lib/deskQuote';
 import { deskPages } from '../screens/DeskTabs';
 import '../screens/desk-today.css';
 
@@ -136,6 +137,11 @@ export function DeskShell({
             <b>Handy</b>
           </span>
           <DeskViews />
+          {routeOpenTo('deskManualQuote', me.capabilities) && (
+            <Link className="hb-new-quote" href={NEW_QUOTE_PATH}>
+              New quote
+            </Link>
+          )}
           <MorePages me={me} theme={theme} onTheme={swap} />
           <span className="hb-who">{me.displayName}</span>
           <button type="button" className="hb-out" onClick={onSignOut}>
