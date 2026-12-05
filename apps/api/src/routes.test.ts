@@ -1548,35 +1548,6 @@ describe('GET /v1/desk/jobs', () => {
   });
 });
 
-describe('GET /v1/desk/handymen/:partyId/stats', () => {
-  const path = (partyId: string) => `/v1/desk/handymen/${partyId}/stats`;
-
-  it('counts the offers sent to one handyman, and lists them and his quotes, for the desk only', async () => {
-    const response = await ask(path(seeded.first.parties.contractor), { as: 'operator' });
-    expect(response.status).toBe(200);
-    const view = API_ROUTES.deskHandymanStats.response.parse(await response.json());
-    expect(view.days).toBe(30);
-    expect(view.offerList).toHaveLength(view.offers.sent);
-    expect(view.offers.accepted + view.offers.declined + view.offers.missed).toBeLessThanOrEqual(
-      view.offers.sent,
-    );
-    expect(view.quoteList).toHaveLength(view.quotes.sent);
-    expect(view.offerList.every((offer) => offer.title.length > 0)).toBe(true);
-
-    expect((await ask(path(seeded.first.parties.contractor), { as: 'handyman' })).status).toBe(403);
-    expect((await ask(path('not-a-uuid'), { as: 'operator' })).status).toBe(404);
-  });
-
-  it('never counts another business’s offers', async () => {
-    const response = await ask(path(seeded.first.parties.contractor), { as: 'operator', in: seeded.second });
-    expect(response.status).toBe(200);
-    const view = API_ROUTES.deskHandymanStats.response.parse(await response.json());
-    expect(view.offers.sent).toBe(0);
-    expect(view.offerList).toEqual([]);
-    expect(view.quoteList).toEqual([]);
-  });
-});
-
 describe('GET /v1/desk/customers/:partyId and /v1/desk/jobs/:jobId/customer', () => {
   it('gives a customer’s contact, jobs and timeline, the same by party or by one of their jobs', async () => {
     const byParty = await ask(`/v1/desk/customers/${seeded.first.parties.customer}`, { as: 'operator' });

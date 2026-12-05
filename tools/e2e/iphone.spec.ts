@@ -790,6 +790,44 @@ test('Ben reads the pipeline as a board and a flow on his phone and opens a job 
   await shot(page, info, 'ben-pipeline-opened');
 });
 
+// The approved plan for the Team tab: a phone shows the list, then a handyman's record with five
+// numbers and six tabs, with All handymen to go back, and all of it fits.
+test('Ben reads a handyman’s history on his phone from the Team tab', async ({ page }, info) => {
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const views = page.getByRole('navigation', { name: 'Desk views' });
+  await views.getByRole('link', { name: 'Team' }).tap();
+  await expect(page).toHaveURL('/desk/team');
+  const fits = async () => {
+    expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    await expect(views.getByRole('link', { name: 'Team' })).toBeInViewport({ ratio: 1 });
+  };
+  const handymen = page.getByRole('region', { name: 'Handymen' });
+  await expect(page.getByRole('region', { name: 'Nobody has picked up' })).toBeVisible();
+  await fits();
+  await shot(page, info, 'ben-team-list');
+  await handymen.getByRole('button', { name: /Sam Sample/ }).tap();
+  const record = page.getByRole('region', { name: 'Sam Sample' });
+  await expect(record.locator('dl > div')).toHaveCount(5);
+  await expect(handymen).toHaveCount(0);
+  for (const name of ['Now', 'Jobs', 'Pick-ups', 'Feedback', 'Pay', 'Details']) {
+    const tab = record.getByRole('tab', { name, exact: true });
+    await tab.tap();
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    const panel = record.getByRole('tabpanel', { name });
+    await expect(panel.getByRole('heading').or(panel.locator('.hb-empty')).first()).toBeVisible();
+    await expect(panel.getByRole('status')).toHaveCount(0);
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await fits();
+    await shot(page, info, `ben-team-${name.toLowerCase()}`);
+  }
+  await page.getByRole('button', { name: 'All handymen' }).tap();
+  await expect(page).toHaveURL('/desk/team');
+  await expect(handymen).toBeVisible();
+});
+
 test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
   page,
   request,

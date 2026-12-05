@@ -101,7 +101,7 @@ export const QUOTE_FROZEN_LABEL = 'Quote frozen: customer waiting to book';
  * says which (the founder, 24 Nov 2026: a refund is told apart from a complaint); every other card
  * is its kind.
  */
-export function exceptionLabel(item: ExceptionItem): string {
+export function exceptionLabel(item: { kind: ExceptionKind; reason?: string | null }): string {
   if (item.kind === 'escalation' && (item.reason === 'complaint' || item.reason === 'refund'))
     return EXCEPTION_KIND_WORDS[item.reason].label;
   return EXCEPTION_KIND_WORDS[item.kind].label;

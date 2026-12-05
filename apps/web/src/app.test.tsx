@@ -117,13 +117,13 @@ describe('Ben', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    // The top bar holds Today's two views and its menu: no second row of the menu's links under it.
+    // The top bar holds Today's three views and its menu: no second row of the menu's links under it.
     expect(screen.getAllByRole('navigation')).toEqual([viewsNav(), deskNav()]);
     expect(
       within(viewsNav())
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Cards', 'Pipeline']);
+    ).toEqual(['Cards', 'Pipeline', 'Team']);
     expect(within(deskNav()).getByLabelText('More pages')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
   });

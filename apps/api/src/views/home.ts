@@ -113,13 +113,13 @@ const DONE_TYPES = [
 const isoDay = (date: { year: number; month: number; day: number }) =>
   `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
 
-const districtOf = (postcode: string | null): string | null => {
+export const districtOf = (postcode: string | null): string | null => {
   const district = postcode ? postcodeDistrict(postcode) : null;
   return district && DISTRICT.test(district) ? district : null;
 };
 
 /** The UK day, its midnight, and Monday to Friday of its week. */
-function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
+export function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
   const today = londonDate(now);
   const noon = new Date(`${isoDay(today)}T12:00:00Z`);
   const fromMonday = (noon.getUTCDay() + 6) % 7;
@@ -133,7 +133,7 @@ function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
   };
 }
 
-interface LiveJob {
+export interface LiveJob {
   jobId: string;
   title: string;
   district: string | null;
@@ -165,7 +165,7 @@ function bookedOn(
 }
 
 /** Every live job: its title, district, standing, who holds it, and the days it is booked on. */
-async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]> {
+export async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]> {
   const rows = await scope.tx
     .select({
       jobId: jobs.id,
@@ -244,7 +244,7 @@ async function liveJobs(scope: BusinessScope, today: string): Promise<LiveJob[]>
 }
 
 /** Titles and districts for jobs off the live list (a done-for-you item, a card on a closed job). */
-async function jobFacts(
+export async function jobFacts(
   scope: BusinessScope,
   jobIds: readonly string[],
 ): Promise<Map<string, { title: string; district: string | null }>> {
@@ -274,7 +274,7 @@ interface Week {
  * work (read through the resolver), and the customer price of the jobs whose first day is this week.
  * A day already past counts as worked: the resolver closes it as past, not as off.
  */
-async function weeks(
+export async function weeks(
   scope: BusinessScope,
   handymen: readonly string[],
   week: readonly string[],
@@ -360,7 +360,7 @@ const percentOf = (part: number, whole: number): number | null =>
  * test (her message, or a call the office took for him, is the last thing on the thread since he
  * was given the job), read for each job he holds.
  */
-async function waitingOnHandymen(
+export async function waitingOnHandymen(
   scope: BusinessScope,
   live: readonly LiveJob[],
   now: Date,

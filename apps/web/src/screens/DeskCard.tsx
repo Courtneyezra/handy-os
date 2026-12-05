@@ -1,29 +1,20 @@
 /**
  * The cards of Ben's Today screen, shown one at a time on its stage: a thing that needs him, or a
- * note he opened (a job, a handyman, a customer, the opening invoices). A thing that needs him is
+ * note he opened (a job, a customer, the opening invoices). A thing that needs him is
  * the job's card with what he has to decide, and its buttons, first; its conversation opens beside.
  *
- * It decides nothing itself: the job is the job sheet, the buttons are the exception card's, the
- * conversation is the thread, and the days are the diary, each as the API serves them.
+ * It decides nothing itself: the job is the job sheet, the buttons are the exception card's and the
+ * conversation is the thread, each as the API serves them.
  */
-import type {
-  DeskHomeView,
-  ExceptionItem,
-  HandymanProfileGap,
-  HeldException,
-  HomeHandyman,
-  JobStage,
-} from '@handy-os/contracts';
-import { formatPence } from '@handy-os/domain';
+import type { ExceptionItem, HeldException, JobStage } from '@handy-os/contracts';
 import { OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
-import { OFFER_RESPONSE_LABELS, plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
+import { plural, spanLabel, STAGE_LABELS, timeLabel, wordsOf } from '../lib/format';
 import { useRing } from './CallButton';
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
-import { DiaryRow } from './DeskAvailability';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
 import { faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
@@ -37,17 +28,9 @@ import { MoveJob } from './MoveJob';
 import { ThreadControl } from './ThreadControl';
 import { ThreadEntry } from './ThreadEntry';
 
-const DAY = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'UTC',
-});
-
-/** What Ben opened over the pile: a job, a handyman, a customer, the opening invoices, or a note. */
+/** What Ben opened over the pile: a job, a customer, the opening invoices, or a note. */
 export type DeskCardTarget =
   | { kind: 'job'; jobId: string }
-  | { kind: 'handyman'; partyId: string }
   | { kind: 'customer'; jobId?: string; partyId?: string }
   | { kind: 'invoices' }
   | { kind: 'note'; key: string; title: string };
@@ -125,15 +108,6 @@ function Shell({
         </header>
       )}
       <div className="hb-card-body">{children}</div>
-    </section>
-  );
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="dk-part" aria-label={title}>
-      <h3>{title}</h3>
-      {children}
     </section>
   );
 }
@@ -640,224 +614,6 @@ function Rows({
   );
 }
 
-const GAP_WORDS: Record<HandymanProfileGap, string> = {
-  photo: 'No photo',
-  intro: 'No introduction',
-  working_week: 'No confirmed working week',
-  sign_in: 'Has not signed in',
-  masked_number: 'No customer-facing number',
-  tax_profile: 'No tax details',
-  cis: 'Not verified with HMRC',
-  payout_recipient: 'No bank details for pay',
-};
-
-/** A length of time a person reads at a glance: minutes, then hours, then days. */
-function waitLabel(minutes: number): string {
-  if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
-  if (minutes < 60 * 24) return `${Math.round(minutes / 6) / 10} hr`;
-  return `${Math.round(minutes / 144) / 10} days`;
-}
-
-function HandymanCard({
-  handyman,
-  today,
-  now,
-  canEdit,
-  focus,
-  onOpen,
-  onClose,
-}: {
-  handyman: HomeHandyman;
-  today: string;
-  now: Date;
-  canEdit: boolean;
-  focus: FocusAsked;
-  onOpen: (target: DeskCardTarget) => void;
-  onClose: () => void;
-}) {
-  const people = useRoute('deskHandymen');
-  const stats = useRoute('deskHandymanStats', { partyId: handyman.partyId });
-  const person = people.data?.people.find((one) => one.partyId === handyman.partyId);
-  const figures = stats.data;
-  const noDays = handyman.week.filter((day) => day.day >= today).every((day) => day.off);
-  // What stops him being offered work or paid: shown only when something does.
-  const flags = [
-    person && !person.active ? 'Work stopped' : null,
-    noDays ? 'No working days left this week' : null,
-    ...(person?.profileGaps ?? []).map((gap) => GAP_WORDS[gap]),
-  ].filter((flag): flag is string => !!flag);
-  const [tab, setTab] = useState<'jobs' | 'offers' | 'sent' | 'accepted' | 'diary'>('jobs');
-  const tabs = [
-    { key: 'jobs', label: 'Jobs', count: handyman.customers.length },
-    { key: 'offers', label: 'Offers', count: figures?.offerList.length },
-    { key: 'sent', label: 'Quotes sent', count: figures?.quoteList.length },
-    {
-      key: 'accepted',
-      label: 'Quotes accepted',
-      count: figures?.quoteList.filter((quote) => quote.accepted).length,
-    },
-    { key: 'diary', label: 'Diary', count: undefined },
-  ] as const;
-  const answered = figures ? figures.offers.accepted + figures.offers.declined + figures.offers.missed : 0;
-  const initials = handyman.name
-    .split(' ')
-    .map((part) => part[0])
-    .slice(0, 2)
-    .join('');
-  return (
-    <Shell
-      label="Handyman"
-      title={handyman.name}
-      about={[
-        person?.skills.join(', '),
-        person?.basePostcode ? `Home ${person.basePostcode}` : 'No home postcode',
-        person?.radiusMiles ? `travels ${person.radiusMiles} miles` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      lead={
-        person?.photoUrl ? (
-          <img src={person.photoUrl} alt="" className="dk-face" />
-        ) : (
-          <span className="dk-face" aria-hidden="true">
-            {initials}
-          </span>
-        )
-      }
-      action={
-        person?.mobile ? (
-          <a href={`tel:${person.mobile}`} className="dk-call">{`Call ${handyman.name.split(' ')[0]}`}</a>
-        ) : undefined
-      }
-      focus={focus}
-      onClose={onClose}
-    >
-      {person && (
-        <ul className="dk-flags" aria-label="What needs sorting">
-          {flags.length ? (
-            flags.map((flag) => <li key={flag}>{flag}</li>)
-          ) : (
-            <li className="dk-ok">Set up and ready for work</li>
-          )}
-        </ul>
-      )}
-      <Part title={`Last ${figures?.days ?? 30} days`}>
-        <dl className="dk-figures dk-four">
-          <div>
-            <dt>Offers</dt>
-            <dd>{figures ? figures.offers.sent : '–'}</dd>
-            <small>
-              {figures && answered
-                ? `${Math.round((figures.offers.accepted / answered) * 100)}% accepted · ${figures.offers.missed} missed`
-                : 'None answered yet'}
-            </small>
-          </div>
-          <div>
-            <dt>Answers in</dt>
-            <dd>{figures?.answerMinutes != null ? waitLabel(figures.answerMinutes) : '–'}</dd>
-            <small>Typical time to answer an offer</small>
-          </div>
-          <div>
-            <dt>Quotes sent</dt>
-            <dd>{figures ? figures.quotes.sent : '–'}</dd>
-            <small>
-              {figures?.quotes.medianMinutes != null
-                ? `Typically ${waitLabel(figures.quotes.medianMinutes)} to approve`
-                : 'None approved yet'}
-            </small>
-          </div>
-          <div>
-            <dt>Rating</dt>
-            <dd>{figures?.rating != null ? `${figures.rating.toFixed(1)} / 5` : '–'}</dd>
-            <small>{figures?.rating != null ? 'Set by the business' : 'Not rated yet'}</small>
-          </div>
-        </dl>
-      </Part>
-      <div className="dk-tabs" role="tablist" aria-label="His work">
-        {tabs.map((one) => (
-          <button
-            key={one.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === one.key}
-            onClick={() => setTab(one.key)}
-          >
-            {one.label}
-            {one.count !== undefined && <span>{one.count}</span>}
-          </button>
-        ))}
-      </div>
-      <div className="dk-tabpanel" role="tabpanel">
-        {tab === 'jobs' && (
-          <>
-            <p className="dk-week-line">
-              <b>{`${handyman.bookedPercent ?? 0}% booked this week`}</b>
-              <span>{formatPence(handyman.bookedPence)}</span>
-            </p>
-            <Rows
-              empty="Nothing live with him."
-              rows={handyman.customers.map((job) => ({
-                key: job.jobId,
-                jobId: job.jobId,
-                title: job.title,
-                about: [
-                  job.district,
-                  STAGE_LABELS[job.stage],
-                  job.bookedDay ? `Booked ${DAY.format(new Date(`${job.bookedDay}T12:00:00Z`))}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
-              }))}
-              onOpen={onOpen}
-            />
-          </>
-        )}
-        {tab === 'offers' && (
-          <Rows
-            empty="No offers sent to him in this time."
-            rows={(figures?.offerList ?? []).map((offer) => ({
-              key: offer.offerId,
-              jobId: offer.jobId,
-              title: offer.title,
-              about: `Offered ${timeLabel(offer.offeredAt, now)}`,
-              tag: offer.response ? OFFER_RESPONSE_LABELS[offer.response] : 'waiting',
-              tone: offer.response === 'accepted' ? 'good' : offer.response ? 'bad' : 'wait',
-            }))}
-            onOpen={onOpen}
-          />
-        )}
-        {(tab === 'sent' || tab === 'accepted') && (
-          <Rows
-            empty={
-              tab === 'sent' ? 'He has sent no quotes in this time.' : 'No customer has accepted one yet.'
-            }
-            rows={(figures?.quoteList ?? [])
-              .filter((quote) => tab === 'sent' || quote.accepted)
-              .map((quote) => ({
-                key: quote.jobId,
-                jobId: quote.jobId,
-                title: quote.title,
-                about: `${formatPence(quote.totalPence)} · sent ${timeLabel(quote.approvedAt, now)}`,
-                tag: quote.accepted ? 'accepted' : 'with customer',
-                tone: quote.accepted ? 'good' : 'wait',
-              }))}
-            onOpen={onOpen}
-          />
-        )}
-        {tab === 'diary' &&
-          (canEdit ? (
-            <DiaryRow
-              partyId={handyman.partyId}
-              booked={Object.fromEntries(handyman.week.map(({ day, am, pm }) => [day, { am, pm }]))}
-            />
-          ) : (
-            <p className="dk-quiet">You cannot change his days.</p>
-          ))}
-      </div>
-    </Shell>
-  );
-}
-
 /** What happened, in the words Ben would use. Only these show as key moments. */
 const MOMENTS: Record<string, string> = {
   'conversation.opened': 'Got in touch',
@@ -1059,20 +815,16 @@ function CustomerCard({
 
 export function DeskCard({
   target,
-  home,
   now,
   canDecide,
-  canEdit,
   focus,
   onOpen,
   onClose,
 }: {
   /** A note's card is the stack's own, drawn by the screen. */
   target: Exclude<DeskCardTarget, { kind: 'note' }>;
-  home: DeskHomeView | undefined;
   now: Date;
   canDecide: boolean;
-  canEdit: boolean;
   focus: FocusAsked;
   onOpen: (target: DeskCardTarget) => void;
   onClose: () => void;
@@ -1082,22 +834,9 @@ export function DeskCard({
     return <JobCard key={target.jobId} jobId={target.jobId} canDecide={canDecide} now={now} {...shared} />;
   if (target.kind === 'customer')
     return <CustomerCard key={target.jobId ?? target.partyId} target={target} now={now} {...shared} />;
-  if (target.kind === 'invoices')
-    return (
-      <Shell label="Money" focus={focus} onClose={onClose}>
-        <OpeningInvoices />
-      </Shell>
-    );
-  const handyman = home?.team.find((one) => one.partyId === target.partyId);
-  if (!handyman) return null;
   return (
-    <HandymanCard
-      key={handyman.partyId}
-      handyman={handyman}
-      today={home?.day ?? ''}
-      now={now}
-      canEdit={canEdit}
-      {...shared}
-    />
+    <Shell label="Money" focus={focus} onClose={onClose}>
+      <OpeningInvoices />
+    </Shell>
   );
 }
