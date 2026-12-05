@@ -1,7 +1,8 @@
 /**
  * How a quote version is set out for its customer: the directives kept for it when it was drafted,
  * or for the version an edit or a reissue made it from (its words are that version's), never chosen
- * again here. `quotePagePresentation` gives the page's part of them and nothing of the picture.
+ * again here. `quotePagePresentation` gives the page's part of them and nothing of the picture, and
+ * the landlord's Handy Guarantee on a tenant's repair.
  * The customer's quote page and the handyman's quote check read the same receipt through this.
  */
 import type { QuotePagePresentation } from '@handy-os/contracts';

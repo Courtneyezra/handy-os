@@ -27,10 +27,11 @@ import {
 } from '@handy-os/contracts';
 import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { isWiderUrgency } from '@handy-os/domain';
+import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
-import { pictureOf } from './customer-picture';
+import { GUARANTEE_FOR, pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
@@ -234,8 +235,9 @@ export async function saveQuotePresentation(
  * when it was drafted (`saveQuotePresentation`), as they were then. The picture is not read, so
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
- * Standard where none were kept. Only `quotePagePresentationOf`'s fields leave: no evidence id, no
- * picture fact, none of the customer's words.
+ * Standard where none were kept. On a tenant's repair that is the landlord's to pay for, the Handy
+ * Guarantee is the landlord's whatever was kept. Only `quotePagePresentationOf`'s fields leave: no
+ * evidence id, no picture fact, none of the customer's words.
  */
 export async function quotePagePresentation(
   scope: BusinessScope,
@@ -257,7 +259,19 @@ export async function quotePagePresentation(
       if (read.success) kept.set(quoteVersionId, read.data);
     }
   const versionId = input.versionIds.find((id) => kept.has(id));
-  return versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  const shown = versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  if (!(await isLandlordsRepair(scope, input.jobId))) return shown;
+  // The receipt was set out from the tenant's case, where "my flat" reads as the reader's own home.
+  const { fears, guaranteeOrder } = GUARANTEE_FOR.landlord;
+  return { ...shown, fears, guaranteeOrder: [...guaranteeOrder] };
+}
+
+async function isLandlordsRepair(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ tenantPartyId: jobs.tenantPartyId })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return !!job?.tenantPartyId && (await repairLandlordStands(scope, jobId));
 }
 
 /**

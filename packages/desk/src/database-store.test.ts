@@ -12,7 +12,9 @@ import {
   systemActor,
   type JobStage,
 } from '@handy-os/contracts';
+import { ensureConversation, receiveMessage } from '@handy-os/comms';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
+import { addHome, addLandlord, handRepairToLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -22,7 +24,12 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { holdItem, setStage, recordFact } from './case-file';
-import { recordPresentation, setStaffPicture } from './customer-picture';
+import {
+  GUARANTEE_FOR,
+  recordCustomerPicture,
+  recordPresentation,
+  setStaffPicture,
+} from './customer-picture';
 import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
@@ -734,5 +741,78 @@ describe("a quote version's presentation for the customer's page", () => {
       await saveQuotePresentation(scope, held, held.file, receipt, TEST);
     });
     expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), detail: 'detailed' });
+  });
+
+  // Intent: a finding of the Handy Guarantee change's review: the landlord reads the price of a
+  // tenant's repair, so a tenant's "my flat" must not tell the landlord "In your home".
+  it('sets the guarantee out for letting once a tenant’s repair is the landlord’s to pay for', async () => {
+    const writing = { by: TEST, createdFrom: 'staff' as const };
+    const phone = '+447700900964';
+    const { propertyId } = await inBusiness(async (scope) => {
+      const { landlordId } = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: '+447700900965',
+        kind: 'landlord',
+      });
+      return addHome(scope, {
+        ...writing,
+        landlordId,
+        address: '14 Test Road, Beeston, NG9 2AB',
+        tenants: [{ name: 'Maya Example', phone }],
+      });
+    });
+    const tenant = (
+      await inBusiness((scope) => partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone }))
+    ).partyId;
+    const words = 'The kitchen tap in my flat is leaking';
+    await receiveMessage(t.db, seeded.first, {
+      channel: 'whatsapp',
+      from: phone,
+      to: seeded.first.businessPhone,
+      body: words,
+      providerMessageId: `SM${randomUUID()}`,
+    });
+    const { file, turn } = openConversation(
+      { personId: tenant, text: words },
+      { newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+    );
+    expect(
+      recordCustomerPicture(file, [
+        {
+          turnId: turn.id,
+          dimension: 'property',
+          value: 'own_home',
+          quote: 'my flat',
+          basis: 'said',
+          polarity: 'asserted',
+          speaker: 'customer',
+          message: 1,
+        },
+      ]),
+    ).toEqual([]);
+    const jobId = await enquiryOf(tenant);
+    await inBusiness(async (scope) => {
+      const { conversationId } = await ensureConversation(scope, tenant, TEST);
+      await createCaseFile(scope, { file, conversationId, partyId: tenant, jobId, by: TEST });
+      await scope.tx.execute(sql`update jobs set property_id = ${propertyId} where id = ${jobId}`);
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:${jobId}:home`,
+        jobId,
+      });
+    });
+    const versionId = randomUUID();
+    await keep(jobId, versionId);
+    expect((await shown(jobId, [versionId])).fears).toBe('home');
+
+    expect(await inBusiness((scope) => handRepairToLandlord(scope, { jobId, by: TEST }))).toBe(true);
+    const letting = { fears: 'letting', guaranteeOrder: [...GUARANTEE_FOR.landlord.guaranteeOrder] };
+    expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), ...letting });
+    // A version with nothing kept for it is the landlord's all the same.
+    expect(await shown(jobId, [])).toEqual({ ...standardQuotePresentation(), ...letting });
   });
 });

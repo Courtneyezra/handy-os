@@ -482,7 +482,7 @@ export function setStaffPicture(
  * The Handy Guarantee for each kind of property: which fear leads, and the order that answers it.
  * Only a business premises is offered out-of-hours work.
  */
-const GUARANTEE_FOR: Record<
+export const GUARANTEE_FOR: Record<
   (typeof PICTURE_VALUES.property)[number],
   Pick<PresentationDirectives, 'guaranteeOrder' | 'fears'>
 > = {
