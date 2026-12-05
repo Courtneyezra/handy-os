@@ -144,6 +144,7 @@ export {
   sendStatuses,
   sendStatusesByKey,
   sendTurnsByKey,
+  undeliveredOf,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
