@@ -137,7 +137,8 @@ export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
  *
  *   ready          it can be sent as it is
  *   not_gone       it is approved, and its link has not reached the customer
- *   undeliverable  its link was refused or every try failed, and the same version is not tried again
+ *   undeliverable  every keyed try Ben's presses can make was refused or failed, and the same version
+ *                  is not tried again
  *   no_address     there is no phone number or email address to send it to
  *   nobody_fits    no handyman holds the job and no vetted one covers its trades, accreditations and
  *                  area (`eligibleForJob`, as the price writer asks), so nobody could be booked

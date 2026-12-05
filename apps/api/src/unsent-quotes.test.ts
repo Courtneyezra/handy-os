@@ -9,7 +9,7 @@ import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing
 import {
   exceptionKey,
   partyActor,
-  QUOTE_LINK_SLOTS,
+  QUOTE_LINK_PRESSED_SLOTS,
   QUOTE_UNSENT_AFTER_HOURS,
   systemActor,
   type JobCategory,
@@ -22,7 +22,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { openException, raiseException } from '@handy-os/desk';
-import { addIdentifier } from '@handy-os/identity';
+import { addIdentifier, liftOptOut, recordOptOut } from '@handy-os/identity';
 import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import {
@@ -451,6 +451,30 @@ describe('a quote left in draft', () => {
     expect(await cardsFor(job.jobId)).toEqual([]);
   });
 
+  // Intent: a later Send makes a fresh try once whatever refused the first one is gone.
+  it('goes on a later press once what refused it has gone', async () => {
+    const phone = '+447700900825';
+    const job = await stuckDraft('Ada Example', null);
+    const identifierId = await givePhone(job.customer, phone);
+    const stop = await at((scope) =>
+      recordOptOut(scope, { identifierId, partyId: job.customer, scope: 'all', by: BY }),
+    );
+    await watch();
+    const [card] = await cardsFor(job.jobId);
+    // Refused while the customer's stop stands, and still Ben's to send.
+    for (let press = 0; press < 2; press++) {
+      await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+      expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('not_gone');
+    }
+    expect(sentTo(phone)).toEqual([]);
+
+    await at((scope) => liftOptOut(scope, { consentId: stop.consentId, by: BY }));
+    expect(await decide(card!.id, 'sent')).toEqual({ id: card!.id, outcome: 'resolved' });
+    expect(sentTo(phone)).toHaveLength(1);
+    expect(sentTo(phone)[0]!.body).toContain('https://quotes.example.invalid/q/');
+    expect(await cardsFor(job.jobId)).toEqual([]);
+  });
+
   it('can only be closed once every try to send it has failed', async () => {
     const phone = '+447700900820';
     const job = await stuckDraft('Max Sample', phone);
@@ -458,7 +482,7 @@ describe('a quote left in draft', () => {
     const [card] = await cardsFor(job.jobId);
     const down = providerDownFor(phone);
     // One press for each keyed try, then the press that finds none left.
-    for (let press = 0; press <= QUOTE_LINK_SLOTS; press++)
+    for (let press = 0; press <= QUOTE_LINK_PRESSED_SLOTS; press++)
       await expect(decide(card!.id, 'sent', down)).rejects.toMatchObject({ status: 502 });
     expect((await cardsFor(job.jobId))[0]?.unsentQuote?.state).toBe('undeliverable');
     await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 400 });

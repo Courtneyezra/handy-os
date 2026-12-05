@@ -284,8 +284,10 @@ Ben's two choices, through the exceptions resolve route:
   nobody judged for instant booking is made bookable in his name. His Send is the check for a big or
   complex draft that was never held (`passUnheldPrice`). On a job a handyman holds, and for a
   revision, Ben approves it in his own name. The link goes at once and the card closes only when it has gone. A try
-  that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
-  failed, the card offers only Close.
+  that fails or that the gate refuses can be pressed again: a later press makes a fresh try past the
+  earlier refusals (`sendQuoteLinkAgain` in `@handy-os/quoting`), so the link goes once what refused
+  it, such as an opt-out or a person holding the conversation, has gone. Once every keyed try a press
+  can make (`QUOTE_LINK_PRESSED_SLOTS`) has been refused or has failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
   Where no approved price is left, the cards waiting for that price close. A tenant's repair price
   that has already gone is the exception: only its card closes.
