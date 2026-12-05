@@ -1825,7 +1825,7 @@
     height: auto;
   }
   .hs-bens-desk .hb-thread:has(.hb-writer blockquote) .hb-thread-body {
-    min-height: 140px;
+    min-height: 110px;
   }
   .hs-bens-desk .hb-foot {
     height: 40px;
