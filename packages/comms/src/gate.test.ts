@@ -36,7 +36,15 @@ import { eq } from 'drizzle-orm';
 import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import { conversationOf, setConversationControl } from './conversations';
-import { deliveryReported, sendMessage, smsBody, type OutboundMessage, type SendResult } from './gate';
+import {
+  deliveryReported,
+  nextTryKey,
+  sendMessage,
+  sendResultOf,
+  smsBody,
+  type OutboundMessage,
+  type SendResult,
+} from './gate';
 import { receiveMessage } from './inbound';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { retireSenderIdentity } from './sender-identities';
@@ -824,6 +832,61 @@ describe('a send that goes', () => {
       /idempotency key/,
     );
     expect(wires(customer.phone)).toEqual([]);
+  });
+});
+
+// HAO-373: a person may try a refused send again, and a message that may have gone is never sent
+// twice ("do not change key handling in a way that could send twice").
+describe('the key of a person’s next try', () => {
+  it('passes over a refused try whose recorded message no provider took', async () => {
+    const customer = await whatsappCustomer();
+    // Only an automated send is superseded once recorded: it is the one way a refusal follows a
+    // recorded message that no provider took.
+    const message = await reply(customer.partyId, {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      runId: 'run-next-try',
+    });
+    const db = afterPlan(async () => {
+      await receiveWhatsApp(customer.phone);
+    });
+    expect(await sendMessage(db, seeded.first, message, { providers, now: () => NOW })).toMatchObject({
+      outcome: 'refused',
+      reason: 'superseded',
+    });
+    expect(wires(customer.phone)).toEqual([]);
+    expect(
+      await t.admin(
+        `select t.status, t.delivery_id from events e join turns t
+           on t.business_id = e.business_id and t.id = e.subject_id
+         where e.idempotency_key = $1`,
+        [`turn.recorded:send:${message.idempotencyKey}`],
+      ),
+    ).toEqual([{ status: 'failed', delivery_id: null }]);
+    expect(await withBusiness(t.db, seeded.first, (scope) => nextTryKey(scope, message.idempotencyKey))).toBe(
+      `${message.idempotencyKey}:try:2`,
+    );
+  });
+
+  it('keeps the key of a message that went, even with a refusal recorded after it', async () => {
+    const customer = await whatsappCustomer();
+    const message = await reply(customer.partyId);
+    expect((await send(message)).outcome).toBe('sent');
+    // Two sends racing under one key can leave this record: the one that went, then the other's refusal.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'send.refused',
+        actor: operator,
+        subjectId: customer.partyId,
+        payload: { sender: 'desk.human_reply', reason: 'window_shut' },
+        idempotencyKey: `send.refused:${message.idempotencyKey}`,
+        partyId: customer.partyId,
+      }),
+    );
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      expect(await sendResultOf(scope, message.idempotencyKey)).toMatchObject({ outcome: 'refused' });
+      expect(await nextTryKey(scope, message.idempotencyKey)).toBe(message.idempotencyKey);
+    });
   });
 });
 

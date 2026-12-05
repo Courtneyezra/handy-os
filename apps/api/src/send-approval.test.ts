@@ -305,9 +305,49 @@ describe('approving a send the autonomy ladder held', () => {
       code: 'send_failed',
       reason: 'text_not_allowed',
     });
-    await expect(approve()).rejects.toMatchObject({ reason: 'already_refused' });
+    // Approving again, with the cause still standing, still says why (HAO-172).
+    await expect(approve()).rejects.toMatchObject({ reason: 'text_not_allowed' });
     expect(sentBodies().length).toBe(before);
     expect(await stillOpen(key)).toBe(true);
+  });
+
+  // HAO-373: a held reply refused on approval goes when approved again once what refused it is gone.
+  it('sends a refused reply when approved again after its cause is gone', async () => {
+    const phone = '+447700900878';
+    const minutes = (n: number) => new Date(AT.getTime() + n * 60_000);
+    const writes = (body: string, at: Date) =>
+      receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${business.businessPhone}`,
+          body,
+          providerMessageId: randomUUID(),
+        },
+        { now: () => at },
+      );
+    const arrived = await writes('My kitchen tap drips. NG9 2AB', minutes(-25 * 60));
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const words = 'Thanks. Is it a mixer tap with one lever?';
+    const { key } = await heldSend(words, 'whatsapp', undefined, undefined, arrived);
+    const toThem = () => providers.messaging.sent.filter((m) => m.to.endsWith(phone)).map((m) => m.body);
+    const approve = (at: Date) =>
+      resolveDeskException(t.db, principal(), key, 'approved', at, 'Send it', null, {
+        providers,
+        now: () => at,
+      });
+
+    // A day after their message the WhatsApp window has shut.
+    await expect(approve(AT)).rejects.toMatchObject({ status: 502, reason: 'window_shut' });
+    expect(toThem()).toEqual([]);
+    expect(await stillOpen(key)).toBe(true);
+
+    await writes('Are you still there?', minutes(1));
+    expect(await approve(minutes(2))).toMatchObject({ outcome: 'resolved' });
+    expect(toThem()).toEqual([words]);
+    expect(await stillOpen(key)).toBe(false);
   });
 
   // HAO-172: approving a held reply to a customer who wrote by text sends it by text, or the card

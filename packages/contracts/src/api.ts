@@ -156,7 +156,6 @@ export const HELD_REPLY_REFUSALS = [
   'no_address',
   'personal_contact',
   'superseded',
-  'already_refused',
   'unconfirmed',
   'not_delivered',
 ] as const;

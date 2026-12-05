@@ -14,8 +14,16 @@ of the claim and recovery transactions, using `approved_send:<itemId>` for retry
 Only a successful recovery resolution reports success. Refused or failed sends release the claim;
 pending or unknown sends retain it for retry. An unsent proposal stays open.
 
+Approving again after a refusal is a fresh try: the gate replays every outcome under a key, so
+`nextTryKey` (`src/gate.ts`) moves a refused try to the next numbered key
+(`approved_send:<itemId>:try:2`, and so on), and the reply goes once whatever refused it is gone. A
+try that went, may have gone, failed at the provider or is still going keeps its key and is answered
+from the record, so approving again never sends twice. Proved by
+[`proposed-send.test.ts`](src/proposed-send.test.ts) and
+[`send-approval.test.ts`](../../apps/api/src/send-approval.test.ts).
+
 The approver may change the words (`editedBody`): his wording goes instead of the agent's, under the
-same key, and is what the conversation records. A held template is approved copy, so an edit of one
+approval's key, and is what the conversation records. A held template is approved copy, so an edit of one
 is refused and its claim released. Approving needs no note; the API records "Approved as written" or
 "Approved with changes". Proved by
 [`send-approval.test.ts`](../../apps/api/src/send-approval.test.ts) and the journey
