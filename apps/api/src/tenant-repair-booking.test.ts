@@ -51,9 +51,16 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { memoryObjectStore, vetHandyman } from '@handy-os/orchestration';
+import { closeUnsentQuote, memoryObjectStore, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
-import { createQuoteLink, draftAgentQuote, judgeInstantPrice, recordTenantDays } from '@handy-os/quoting';
+import {
+  createQuoteLink,
+  deliverApprovedQuote,
+  draftAgentQuote,
+  judgeInstantPrice,
+  loadQuoteVersion,
+  recordTenantDays,
+} from '@handy-os/quoting';
 import {
   dateChangePicker,
   holdDateChange,
@@ -460,6 +467,41 @@ describe("a tenant's repair on the landlord's quote page", () => {
   });
 });
 
+const currentVersionOf = (jobId: string) =>
+  scoped(async (scope) => {
+    const [row] = await scope.tx
+      .select({ id: schema.quoteVersions.id })
+      .from(schema.quoteVersions)
+      .innerJoin(
+        schema.quotes,
+        and(
+          eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+          eq(schema.quotes.id, schema.quoteVersions.quoteId),
+        ),
+      )
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quotes.jobId, jobId),
+          eq(schema.quoteVersions.status, 'approved'),
+        ),
+      );
+    return row!.id;
+  });
+
+async function sendThePrice(repair: { jobId: string }) {
+  const versionId = await currentVersionOf(repair.jobId);
+  const quote = await scoped((scope) => loadQuoteVersion(scope, versionId));
+  return deliverApprovedQuote(t.db, business, {
+    providers,
+    publicSiteOrigin: WEB,
+    now: new Date(),
+    quoteId: quote!.quoteId,
+    versionId,
+    jobId: repair.jobId,
+  });
+}
+
 describe("a tenant's repair that cannot go as it stands", () => {
   const another = (n: number, day: string) =>
     aPricedRepair(
@@ -487,6 +529,7 @@ describe("a tenant's repair that cannot go as it stands", () => {
   it('takes no money, shows no home or photos and carries no link once the tenant has moved out', async () => {
     const repair = await another(73, '2026-12-14');
     await aPhotoFrom(repair.tenantPartyId, repair.jobId);
+    expect(await sendThePrice(repair)).toBe(true);
     await post('open', {}, repair.token);
     await scoped(async (scope) => {
       const [tenancy] = await liveTenanciesOf(scope, repair.tenantPartyId);
@@ -501,7 +544,25 @@ describe("a tenant's repair that cannot go as it stands", () => {
       { day: '2026-12-14', slot: 'am', paymentOption: 'deposit_then_balance' },
       repair.token,
     );
-    expect(started.status).not.toBe(200);
+    // Nothing about the quote changed, so the page must not say it did: our team will be in touch.
+    expect([started.status, await started.json()]).toEqual([409, { error: 'needs_confirmation' }]);
+    // And somebody will be: Ben has the card, and the watch that clears sent quotes leaves it.
+    const cards = () =>
+      scoped(async (scope) =>
+        (await exceptionsQueue(scope, new Date())).items.filter(
+          (item) =>
+            item.job?.jobId === repair.jobId && item.kind === 'held' && item.reason === 'quote_not_sent',
+        ),
+      );
+    await watchUnsentQuotes(t.db, business, { now: new Date() });
+    const [card] = await cards();
+    expect(card).toMatchObject({ unsentQuote: { state: 'sent_not_their_home' } });
+    const versionId = await currentVersionOf(repair.jobId);
+    expect(await closeUnsentQuote(t.db, business, { versionId, byPartyId: business.parties.operator })).toBe(
+      'closed',
+    );
+    await watchUnsentQuotes(t.db, business, { now: new Date() });
+    expect(await cards()).toEqual([]);
     expect(
       await notify(repair.landlordPartyId, repair.jobId, { body: `Your quote: ${WEB}/q/${repair.token}` }),
     ).toMatchObject({

@@ -94,6 +94,7 @@ import type {
 } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+import { repairPriceReply } from './next-step';
 import { confirmSameAddress } from '../scoping-tools';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
@@ -1078,11 +1079,15 @@ async function leadTurn(
       note: 'released question: reopening template sent',
     };
   }
-  // A landlord with a repair price waiting reads it back in any state, and is sent no scoping nudge.
+  // A landlord with a repair price waiting reads it back in any state.
   const configFor = async (c: LeadCase) => {
     const entry = await lead.config(c.state);
     return entry && c.landlordRepairs && !c.quote
-      ? { ...entry, tools: [...new Set([...entry.tools, 'read_quote' as const])], nudges: [] }
+      ? {
+          ...entry,
+          tools: [...new Set([...entry.tools, 'read_quote' as const])],
+          nudges: repairPriceReply(c) ? [] : entry.nudges,
+        }
       : entry;
   };
   const config = hooks.redraft ? null : await configFor(leadCase);

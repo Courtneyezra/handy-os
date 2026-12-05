@@ -4440,6 +4440,55 @@ describe('a change to the work on a tenant’s repair', () => {
   });
 });
 
+// The captain's choice at review of tenant repairs: Handy answers a landlord's reply about a repair price.
+describe('a landlord’s reply about a repair price', () => {
+  const REPAIR = {
+    quoteRef: 'q9',
+    title: 'Rehang the back door',
+    home: '14 Elm Road, Beeston, NG9 2AB',
+    tenantIn: 'Tuesday 8 December, morning',
+    days: [{ day: '2026-12-08', slot: 'am' as const }],
+    chased: true,
+  };
+  const context = (link?: 'repricing' | 'frozen') =>
+    toolContext(
+      leadCase({
+        thread: thread(['customer', 'Which repair is that, and when are they in?']),
+        landlordRepairs: [{ ...REPAIR, ...(link ? { link } : {}) }],
+      }),
+      { ports: { knowledge: () => [], readQuote: async () => null } },
+    );
+  const tools = [...configFor('chat_scoping').tools, 'read_quote' as const];
+  const send = (text: string) => runLeadTool('send_message', { text, template: null }, tools, context());
+
+  it.each([
+    'Is it the repair at 14 Elm Road you mean?',
+    'It is the back door at 14 Elm Road, Beeston, NG9 2AB.',
+    'Your tenant is in on Tuesday 8 December, morning.',
+  ])('names the home by its numbered address and the days the tenant gave: %s', async (text) => {
+    expect((await send(text)).refused).toBeUndefined();
+  });
+
+  it.each([
+    'Your tenant is in on Wednesday 9 December.',
+    'Your tenant is in on Tuesday afternoon.',
+    'We will be there at 14:00 on Tuesday.',
+    'The visit to 14 Elm Road is at 14.',
+  ])('still refuses any other day or time: %s', async (text) => {
+    expect((await send(text)).refused).toMatch(/date or time the diary did not give/);
+  });
+
+  it.each(['repricing', 'frozen'] as const)(
+    'calls the change on a %s quote their tenant’s, never theirs',
+    async (link) => {
+      const read = await runLeadTool('read_quote', { quote_ref: 'q9' }, tools, context(link));
+      expect(read.refused).toBeUndefined();
+      const { note } = read.result as { note: string };
+      expect(note).toContain('a change their tenant asked for');
+    },
+  );
+});
+
 describe('check_area: the service area’s one coverage check (the founder, 26 Nov 2026)', () => {
   const ports = {
     knowledge: () => [],

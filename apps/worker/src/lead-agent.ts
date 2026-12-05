@@ -581,7 +581,7 @@ export function leadAgentFor(
           repliesToday: replies?.total ?? 0,
           houseRules: await readHouseRules(scope),
         };
-        const waiting = await repairsAwaitingLandlord(scope, owner.partyId);
+        const waiting = await repairsAwaitingLandlord(scope, owner.partyId, now());
         if (waiting.length)
           leadCase = {
             ...leadCase,
@@ -593,6 +593,8 @@ export function leadAgentFor(
                   title: repair.title,
                   home: repair.home,
                   tenantIn: tenantDayWords(repair.days),
+                  days: repair.days,
+                  chased: repair.chased,
                   ...(standing.standing !== 'none' ? { link: standing.standing } : {}),
                 };
               }),

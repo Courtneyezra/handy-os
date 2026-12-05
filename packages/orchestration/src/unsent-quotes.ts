@@ -11,12 +11,14 @@
  * complex draft that was never held is its check.
  *
  *   watchUnsentQuotes    raises one `quote_not_sent` card for each such quote, and closes a card whose
- *                        quote has since been sent, closed or replaced
+ *                        quote has since been sent, closed or replaced. A sent tenant's repair price
+ *                        keeps its card while the home is no longer the payer's
  *   readUnsentQuote      where a card's quote stands now (`UNSENT_QUOTE_STATES`)
  *   readUnsentQuotes     the same for a screen's cards at once, locking nothing
  *   approveUnsentQuote   Ben's Send, up to the approved version; the caller delivers its link
  *   noteUndeliverable    the card then offers only Close: the gate answers a refused key from record
- *   closeUnsentQuote     Ben's Close: the quote is declined and nothing is sent
+ *   closeUnsentQuote     Ben's Close: the quote is declined and nothing is sent. A price already sent
+ *                        stands; only its card closes
  */
 import {
   exceptionKey,
@@ -137,12 +139,24 @@ async function stateOf(
   return version.status === 'approved' ? 'not_gone' : 'ready';
 }
 
+/**
+ * A sent price is no longer the card's business, except a tenant's repair whose home has stopped
+ * being the payer's: their page takes no money and tells them our team will be in touch.
+ */
+async function sentToAGoneHome(
+  scope: BusinessScope,
+  job: { id: string; stage: string; closedAt: Date | null; tenantPartyId: string | null },
+): Promise<boolean> {
+  if (!job.tenantPartyId || job.closedAt || ENDED.includes(job.stage)) return false;
+  return !(await repairLandlordStands(scope, job.id));
+}
+
 const undeliverable = (card: OpenException | null | undefined) =>
   card?.kind === 'held' && !!card.context.unsentQuote?.undeliverable;
 
 /**
- * Where a version stands. Null once it has been sent, closed or replaced, while it is held for its
- * check, or when there is none. It locks the job and its customer (`hasPendingQuoteInput`), for the
+ * Where a version stands. Null once it has been sent (bar `sent_not_their_home`), closed or replaced,
+ * while it is held for its check, or when there is none. It locks the job and its customer (`hasPendingQuoteInput`), for the
  * callers that write on the answer; a screen reads `readUnsentQuotes`.
  */
 export async function readUnsentQuote(
@@ -152,12 +166,13 @@ export async function readUnsentQuote(
 ): Promise<UnsentQuoteStanding | null> {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version || !maySend(version)) return null;
-  if (version.status === 'approved' && (await quoteLinkWasSent(scope, version.id))) return null;
+  const sent = version.status === 'approved' && (await quoteLinkWasSent(scope, version.id));
   const [job] = await scope.tx
     .select(jobFacts)
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   if (!job) return null;
+  if (sent) return (await sentToAGoneHome(scope, job)) ? { version, state: 'sent_not_their_home' } : null;
   const ask: Questions = {
     workPending: () => hasPendingQuoteInput(scope, version.jobId, version.id),
     undeliverable: async () =>
@@ -184,16 +199,15 @@ export async function readUnsentQuotes(
     scope,
     loaded.filter((version) => version.status === 'approved').map((version) => version.id),
   );
-  const versions = loaded.filter((version) => !sent.has(version.id));
-  if (!versions.length) return out;
-  const jobIds = versions.map((version) => version.jobId);
+  if (!loaded.length) return out;
+  const jobIds = loaded.map((version) => version.jobId);
   const jobRows = await scope.tx
     .select(jobFacts)
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)));
   const pending = await pendingQuoteInputs(
     scope,
-    versions.map((version) => ({ jobId: version.jobId, versionId: version.id })),
+    loaded.map((version) => ({ jobId: version.jobId, versionId: version.id })),
   );
   const cards = new Map((await listOpenExceptions(scope)).map((card) => [card.key, card]));
   const addresses = await addressesOfParties(
@@ -201,9 +215,13 @@ export async function readUnsentQuotes(
     jobRows.map((job) => job.customerPartyId),
   );
   const led = await liveLeads(scope, jobIds);
-  for (const version of versions) {
+  for (const version of loaded) {
     const job = jobRows.find((row) => row.id === version.jobId);
     if (!job) continue;
+    if (sent.has(version.id)) {
+      if (await sentToAGoneHome(scope, job)) out.set(version.id, { version, state: 'sent_not_their_home' });
+      continue;
+    }
     const ask: Questions = {
       workPending: async () => pending.has(version.id),
       undeliverable: async () => undeliverable(cards.get(exceptionKey.quoteNotSent(version.id))),
@@ -437,6 +455,16 @@ export async function closeUnsentQuote(
   now: Date = new Date(),
 ): Promise<'closed' | 'gone'> {
   return withBusiness(db, context, async (scope) => {
+    // A price the payer already has cannot be declined as unsent: Close only puts its card away.
+    if ((await readUnsentQuote(scope, input.versionId, now))?.state === 'sent_not_their_home') {
+      const principal = await loadPrincipal(scope, input.byPartyId);
+      if (!principal || !can(principal, 'approvals.decide'))
+        throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
+      const key = exceptionKey.quoteNotSent(input.versionId);
+      if (!(await openException(scope, key))) return 'gone';
+      await resolveException(scope, { key, resolution: 'cleared', by: partyActor(input.byPartyId), at: now });
+      return 'closed';
+    }
     if (!(await declineUnsentQuote(scope, { ...input, at: now }))) return 'gone';
     const version = (await loadQuoteVersion(scope, input.versionId))!;
     const by = partyActor(input.byPartyId);

@@ -267,7 +267,8 @@ who has written or rung from their own number, and only before a price has been 
 handed over and then moved to another home they rent goes to that home's landlord on the same terms.
 While nothing is paid, the tenant must still rent the home from that landlord (`repairLandlordStands`):
 otherwise no link is sent (Ben has it), the gate carries none, the page names no home and shows no
-photos, and no deposit is taken. Money and the
+photos, and no deposit is taken: a payment tried after the price went is answered with "we will be in
+touch" and gives Ben the card. Money and the
 quote link go to the customer; the visit, its calls and its messages go to the tenant
 (`jobContactPartyId` in `@handy-os/db`). The gate refuses any system message with a price or a quote link
 to the tenant.
@@ -278,8 +279,10 @@ to the tenant.
   them. When none can be booked, Ben has a card.
 - The page names the home and shows the tenant's photos of the job.
 - A landlord who writes back while a price waits is answered by Handy from that repair's quote
-  (`repairsAwaitingLandlord`); no call is raised for them, and what the quote does not answer is flagged
-  to Ben.
+  (`repairsAwaitingLandlord`); a change to the work, another day and anything about the tenant are
+  flagged to Ben. While a price is still chased and they give no other place's postcode
+  (`answersRepairPrice`), their message raises no call task and code drives no scoping of it. Once its
+  reminders are over or its price lock has lapsed, it is rung and scoped like any enquiry.
 - The photo report and tenant liaison come with it, so the page does not sell them.
 - WhatsApp inside the landlord's window and email carry fixed words naming the home and the days. A
   text, or a WhatsApp outside the window once the proposed quote-ready template is approved, names the

@@ -25,6 +25,7 @@
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';
+import { answersRepairPrice } from '@handy-os/quoting';
 import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tools/lead/hidden-details';
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
@@ -110,10 +111,14 @@ const callHelps = (c: LeadCase) =>
   rulesOf(c).callOffer !== 'on_request' &&
   (callWantedFirst(c) || c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text)));
 
+/** A landlord replying about a repair price still being chased: code neither scopes nor nudges it. */
+export const repairPriceReply = (c: LeadCase): boolean =>
+  !!c.landlordRepairs &&
+  answersRepairPrice(c.landlordRepairs, [c.location, String(c.brief.fields.postcode?.value ?? '')]);
+
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
-  // A landlord's reply is mostly about a price already sent, so code drives no scoping of it.
-  if (c.state !== 'chat_scoping' || c.landlordRepairs?.length) return null;
+  if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
   if (trigger === 'scoped') return { kind: 'ready' };
   if (trigger !== 'inbound') return null;
   if (!c.brief.category || !c.brief.fields.job_type) return null;

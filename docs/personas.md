@@ -161,9 +161,11 @@ landlord is the job's customer: the price, its link, the deposit and the receipt
 the tenant is never sent a price. Paying on the quote page books one of the tenant's days. The tenant
 hears when it is approved, booked and done, and the handyman's calls and messages go to them. The
 landlord hears when it is booked, and may move the visit only to another of the tenant's days. A
-landlord who writes back about the price is answered by Handy from that repair's quote, and anything the
-quote does not answer goes to Ben. If none of the tenant's days can be booked, it is on Ben's list too. A
-tenant who no longer rents the home from that landlord stops the price and the payment. Arranging access
+landlord who writes back about the price is answered by Handy from that repair's quote; a change to
+the work, another day or anything about the tenant goes to Ben. If none of the tenant's days can be
+booked, it is on Ben's list too. A tenant who no longer rents the home from that landlord stops the
+price and the payment: a landlord who still tries to pay is told our team will be in touch, and Ben
+has a card. Arranging access
 and the photo report are included. Handy's price goes
 with no check unless it is big or complex. A landlord who has not answered is reminded after two hours
 and again the next morning, then leads Ben's list to ring. In an emergency the tenant gets the safety

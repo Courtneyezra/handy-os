@@ -52,6 +52,8 @@ const { checkouts, invoices, jobs, quoteVersions } = schema;
 export type CheckoutRow = typeof checkouts.$inferSelect;
 
 export class CheckoutCustomerUnavailableError extends MoneyRuleError {}
+/** A tenant's repair whose tenant no longer rents the home from the payer: our team's to sort out. */
+export class RepairHomeGoneError extends CheckoutCustomerUnavailableError {}
 
 export async function assertCheckoutCustomer(scope: BusinessScope, jobId: string) {
   const [job] = await scope.tx
@@ -93,7 +95,7 @@ export async function assertCheckoutCustomer(scope: BusinessScope, jobId: string
       throw new CheckoutCustomerUnavailableError('customer unavailable for checkout');
   }
   if (!(await repairLandlordStands(scope, jobId)))
-    throw new CheckoutCustomerUnavailableError('the tenant no longer rents this home from the payer');
+    throw new RepairHomeGoneError('the tenant no longer rents this home from the payer');
   return job;
 }
 

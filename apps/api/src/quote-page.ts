@@ -188,6 +188,7 @@ import {
   openCheckout,
   assertCheckoutCustomer,
   CheckoutCustomerUnavailableError,
+  RepairHomeGoneError,
   paymentPlan,
   readMoneySetting,
   ServiceAddressRequiredError,
@@ -246,6 +247,7 @@ import {
   keptLinesPriced,
   loadPriceBandPercent,
   landlordQuoteOf,
+  raiseRepairHomeGone,
 } from '@handy-os/quoting';
 import { repairLandlordStands } from '@handy-os/identity';
 import {
@@ -2095,6 +2097,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     try {
       started = await inBusinessOf(token, start);
     } catch (error) {
+      if (error instanceof RepairHomeGoneError) {
+        // In a transaction of its own: the refused one has rolled back, and the page's words promise
+        // that somebody will be in touch.
+        await inBusinessOf(token, async (scope) => {
+          const standing = await standingOf(scope, token);
+          if (standing?.version) await raiseRepairHomeGone(scope, standing.version, clock());
+        });
+        return json(409, { error: 'needs_confirmation' }, cors);
+      }
       if (error instanceof CheckoutCustomerUnavailableError)
         return json(409, { error: 'quote_changed' }, cors);
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);

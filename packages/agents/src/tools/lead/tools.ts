@@ -867,7 +867,25 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     'eleven',
     'twelve',
   ];
-  const normalized = text
+  const repairs = ctx.leadCase.landlordRepairs ?? [];
+  // A landlord is asked which home and told the days its tenant gave: a house number is no time, and
+  // those days are not ones we are offering.
+  const unaddressed = repairs
+    .flatMap((repair) => repair.home.split(','))
+    .map((part) => part.trim())
+    .filter((part) => /\d/.test(part) && /\p{L}/u.test(part))
+    .reduce(
+      (rest, part) =>
+        rest.replace(
+          new RegExp(
+            `(?<![\\p{L}\\d])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\d])`,
+            'giu',
+          ),
+          'there',
+        ),
+      text,
+    );
+  const normalized = unaddressed
     .replace(/^\s*(?:[Gg]ood\s+)?(?:[Mm]orning|[Aa]fternoon|[Ee]vening)(?=\s+\p{Lu}[\p{L}’'-]*\s*[,!.])/u, '')
     .toLowerCase()
     // An opening salutation is not a visit time (bench 714). Remove only the greeting:
@@ -901,7 +919,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       remaining,
     );
   if (repeated) return repeated[0];
-  const allowed = new Set(ctx.state.slots.map((s) => s.date));
+  const tenantDays = repairs.flatMap((repair) => repair.days);
+  const dates = [...ctx.state.slots.map((s) => s.date), ...tenantDays.map((d) => d.day)];
+  const allowed = new Set(dates);
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/London',
     year: 'numeric',
@@ -918,8 +938,8 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
         day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) + (value === 'next week' ? 7 : 0));
         const end = new Date(day);
         end.setUTCDate(end.getUTCDate() + 7);
-        return ctx.state.slots.some(
-          (s) => s.date >= day.toISOString().slice(0, 10) && s.date < end.toISOString().slice(0, 10),
+        return dates.some(
+          (date) => date >= day.toISOString().slice(0, 10) && date < end.toISOString().slice(0, 10),
         )
           ? ''
           : expression;
@@ -932,7 +952,7 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     remaining,
   );
   if (qualified) return qualified[0];
-  for (const { date } of ctx.state.slots) {
+  for (const date of dates) {
     const day = new Date(`${date}T12:00:00Z`);
     const number = day.getUTCDate();
     const year = day.getUTCFullYear();
@@ -957,7 +977,13 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       '',
     );
   }
-  const weekdays = new Set(ctx.state.slots.map((s) => weekdayOf(s.date)));
+  for (const [half, word] of [
+    ['am', 'mornings?'],
+    ['pm', 'afternoons?'],
+  ] as const)
+    if (tenantDays.some((d) => d.slot === null || d.slot === half))
+      remaining = remaining.replace(new RegExp(`\\b${word}\\b`, 'g'), '');
+  const weekdays = new Set(dates.map(weekdayOf));
   remaining = remaining.replace(
     /\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
     (day) => (weekdays.has(day.toLowerCase()) ? '' : day),
@@ -2222,6 +2248,8 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (!linkIsUsable(quote)) {
       ctx.state.quotePence = [];
       ctx.state.quoteLink = null;
+      // In the landlord's chat the change was their tenant's: "they" would be the landlord.
+      const asked = repair ? 'a change their tenant asked for' : 'a change they asked for';
       return ok({
         ref: quote.ref,
         status: quote.status,
@@ -2230,8 +2258,8 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         note: ctx.leadCase.tenantRepair
           ? 'the work is being re-priced for a change they asked for: the new price goes to their landlord, never to them. Give no figure or link, and promise no time'
           : quote.link === 'repricing'
-            ? 'the quote is being re-priced for a change they asked for: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here'
-            : 'one of us is checking a change they asked for before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time',
+            ? `the quote is being re-priced for ${asked}: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here`
+            : `one of us is checking ${asked} before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time`,
       });
     }
     const summary = await ctx.ports.readQuote(quote.ref);

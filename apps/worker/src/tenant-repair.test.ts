@@ -11,7 +11,7 @@
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { ProviderSendError, receiveMessage } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -331,7 +331,17 @@ describe("a tenant's repair price", () => {
   }, 120_000);
 });
 
+const callsFor = (conversationId: string) =>
+  t.admin(
+    `select 1 from exceptions where business_id = $1 and reason = 'call_task' and conversation_id = $2`,
+    [business.businessId, conversationId],
+  );
+
 describe("a landlord's reply about a repair price", () => {
+  const calling = (on: boolean) => setTestSetting(t.db, business, 'call.task_on_new_lead', on);
+  beforeAll(() => calling(true));
+  afterAll(() => calling(false));
+
   it('is answered by Handy from that repair’s quote, with no call raised for Ben', async () => {
     goTo(Date.parse('2027-01-18T10:00:00Z'));
     const repair = await aReportedRepair();
@@ -366,11 +376,31 @@ describe("a landlord's reply about a repair price", () => {
     expect(seen[0]).toContain(`quote_ref ${quoteId}`);
     expect(seen[1]).toContain('Rehang the back door');
     expect(sentTo(repair.landlordPhone).slice(before).join('\n')).toContain('rehanging the back door');
-    const calls = await t.admin(
-      `select 1 from exceptions where business_id = $1 and reason = 'call_lead' and conversation_id = $2`,
-      [business.businessId, reply.conversationId],
+    expect(await callsFor(reply.conversationId)).toEqual([]);
+  }, 120_000);
+
+  // Review finding: a price long past its reminders must not keep their next enquiry from being rung.
+  it('leaves a new enquiry to be rung once an old price is no longer chased', async () => {
+    goTo(Date.parse('2027-01-19T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-28 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+
+    goTo(Date.parse('2027-01-23T10:00:00Z'));
+    const enquiry = await writesIn(
+      repair.landlordPhone,
+      'Could someone paint the hallway at my own house too?',
+      new FakeModelClient({
+        router: (call) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading(),
+        lead: () => ({ final: { rationale: 'Left for the call.', outcome: 'silent', declined: false } }),
+      }),
     );
-    expect(calls).toEqual([]);
+
+    expect(await callsFor(enquiry.conversationId)).toHaveLength(1);
   }, 120_000);
 });
 

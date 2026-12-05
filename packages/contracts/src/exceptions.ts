@@ -123,6 +123,7 @@ export type UnassignedReason = (typeof UNASSIGNED_REASONS)[number];
  *   job_ended      the job is finished or closed
  *   not_their_home a tenant's repair whose tenant no longer rents the home from who would pay
  *   awaiting_days  a tenant's repair whose tenant has not said when they are in: the price waits
+ *   sent_not_their_home  the price was sent, and the home has since stopped being the payer's
  *
  * Only `ready` and `not_gone` can be sent; every one can be closed without sending.
  */
@@ -137,6 +138,7 @@ export const UNSENT_QUOTE_STATES = [
   'job_ended',
   'awaiting_days',
   'not_their_home',
+  'sent_not_their_home',
 ] as const;
 export type UnsentQuoteState = (typeof UNSENT_QUOTE_STATES)[number];
 export const SENDABLE_UNSENT_QUOTE_STATES: readonly UnsentQuoteState[] = ['ready', 'not_gone'];

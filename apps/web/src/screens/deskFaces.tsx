@@ -147,6 +147,7 @@ const QUOTE_UNSENT_WHY = {
   job_ended: 'The job has ended',
   awaiting_days: 'Waiting for the tenant’s days',
   not_their_home: 'Not a home they rent now',
+  sent_not_their_home: 'Not a home they rent now',
 } as const;
 
 const FOLLOW_UP_WHY: Record<string, string> = {
@@ -819,7 +820,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       const unsent = item.unsentQuote;
       return {
         ...base,
-        decision: unsent ? 'This quote never went' : 'This quote is dealt with',
+        decision: !unsent
+          ? 'This quote is dealt with'
+          : unsent.state === 'sent_not_their_home'
+            ? 'This price cannot be paid'
+            : 'This quote never went',
         facts: unsent
           ? [
               { label: 'Total', value: poundsLabel(unsent.totalPence) },

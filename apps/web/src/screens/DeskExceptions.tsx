@@ -856,6 +856,7 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     month: 'long',
   });
   const sendable = SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state);
+  const sent = quote.state === 'sent_not_their_home';
   const stopped = {
     ready: quote.handymanName
       ? `${quote.handymanName} holds this job. The customer has not been sent this price. Sending approves it in your name.`
@@ -872,11 +873,15 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
       'This is a tenant’s repair, and the tenant no longer rents this home from the landlord who would pay. It cannot be sent.',
     awaiting_days:
       'This is a tenant’s repair, and the price waits until the tenant says when they are in. It cannot be sent yet.',
+    sent_not_their_home:
+      'This is a tenant’s repair. The tenant no longer rents this home from the landlord who was sent the price, so their page takes no payment. If they try to pay, it says our team will be in touch.',
   }[quote.state];
   return {
     happened: (
       <div className="hs-stack">
-        <p>This quote was drafted on {drafted} and has not been sent.</p>
+        <p>
+          This quote was drafted on {drafted} and {sent ? 'has been sent' : 'has not been sent'}.
+        </p>
         <ul>
           {quote.lines.map((line, index) => (
             <li key={index}>
@@ -902,7 +907,9 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     stopped,
     options: [
       ...(sendable ? ['Send the quote to the customer'] : []),
-      'Close it without sending: the job stays open and the customer hears nothing',
+      sent
+        ? 'Close this card once you have been in touch: nothing is sent from here'
+        : 'Close it without sending: the job stays open and the customer hears nothing',
     ],
   };
 }
@@ -1252,7 +1259,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
 function unsentQuoteChoices(quote: UnsentQuote | undefined): Action[] {
   if (!quote) return [];
   const close: Action = {
-    label: 'Close without sending',
+    label: quote.state === 'sent_not_their_home' ? 'Close, I have been in touch' : 'Close without sending',
     key: 'resolveException',
     body: { resolution: 'declined' },
   };

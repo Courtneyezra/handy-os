@@ -11,11 +11,12 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { sendResultOf } from '@handy-os/comms';
+import { fullPostcodesIn } from '@handy-os/desk';
 import { addressLine, repairLandlordStands } from '@handy-os/identity';
 import { ukDateWords } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
-import { BEFORE_BOOKING } from './quote-links';
+import { FOLLOW_UP_LATE_LIMIT_MS, firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
+import { BEFORE_BOOKING, loadPriceLock } from './quote-links';
 import { lastSentQuote } from './deliver-quote';
 
 const { jobs, objectives, properties, quotes, quoteVersions } = schema;
@@ -151,6 +152,9 @@ export async function queueLandlordReminders(
     );
 }
 
+/** How long after a price went its reminders are over: the latest the second one was meant to go. */
+export const LANDLORD_REMINDERS_OVER_MS = 2 * 24 * 60 * 60_000 + FOLLOW_UP_LATE_LIMIT_MS;
+
 /** A tenant's repair whose price has gone to the landlord and is not yet booked. */
 export interface RepairAwaitingLandlord {
   jobId: string;
@@ -159,12 +163,43 @@ export interface RepairAwaitingLandlord {
   /** The home's address on one line. */
   home: string;
   days: TenantDay[];
+  /** Its reminders are not over and its price lock has not lapsed. */
+  chased: boolean;
+}
+
+/**
+ * Whether what a landlord says is taken as about a repair price they were sent: one is still being
+ * chased, and no postcode they give is another place's. Otherwise their message is scoped and rung
+ * like any enquiry, and the price can still be read back.
+ */
+export function answersRepairPrice(
+  repairs: ReadonlyArray<{ home: string; chased: boolean }>,
+  said: ReadonlyArray<string | null | undefined>,
+): boolean {
+  if (!repairs.some((repair) => repair.chased)) return false;
+  const homes = new Set(repairs.flatMap((repair) => fullPostcodesIn(repair.home)));
+  return said.every((text) => fullPostcodesIn(text).every((postcode) => homes.has(postcode)));
+}
+
+/** When a version's price reached its landlord, read from the send itself, or null. */
+async function priceSentAt(scope: BusinessScope, versionId: string): Promise<Date | null> {
+  for (const key of quoteLinkSendKeys(versionId)) {
+    const sent = await sendResultOf(scope, key);
+    if (sent?.outcome !== 'sent') continue;
+    const [turn] = await scope.tx
+      .select({ at: schema.turns.occurredAt })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, sent.turnId)));
+    if (turn) return turn.at;
+  }
+  return null;
 }
 
 /** The repairs a landlord has been sent a price for and not booked, the newest first. */
 export async function repairsAwaitingLandlord(
   scope: BusinessScope,
   landlordPartyId: string,
+  now: Date,
 ): Promise<RepairAwaitingLandlord[]> {
   const rows = await scope.tx
     .select({
@@ -194,9 +229,15 @@ export async function repairsAwaitingLandlord(
     .orderBy(desc(jobs.createdAt), desc(jobs.id));
   const out: RepairAwaitingLandlord[] = [];
   for (const { address, postcode, days, ...row } of rows) {
-    if (!(await lastSentQuote(scope, row.quoteId))) continue;
+    const version = await lastSentQuote(scope, row.quoteId);
+    if (!version) continue;
     if (!(await repairLandlordStands(scope, row.jobId))) continue;
-    out.push({ ...row, home: addressLine(address, postcode), days: days ?? [] });
+    const sentAt = await priceSentAt(scope, version.id);
+    const chased =
+      !!sentAt &&
+      now.getTime() - sentAt.getTime() <= LANDLORD_REMINDERS_OVER_MS &&
+      (await loadPriceLock(scope, version.id, now)).state !== 'lapsed';
+    out.push({ ...row, home: addressLine(address, postcode), days: days ?? [], chased });
   }
   return out;
 }
@@ -230,18 +271,11 @@ export async function unansweredLandlordSince(
       ),
     );
   const due: number[] = [];
-  for (const { versionId } of waiting)
-    for (const key of quoteLinkSendKeys(versionId)) {
-      const sent = await sendResultOf(scope, key);
-      if (sent?.outcome !== 'sent') continue;
-      const [turn] = await scope.tx
-        .select({ at: schema.turns.occurredAt })
-        .from(schema.turns)
-        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, sent.turnId)));
-      if (!turn) continue;
-      const at = secondFollowUpDue(turn.at, firstFollowUpDue(turn.at, null), null)!.getTime();
-      if (at <= now.getTime()) due.push(at);
-      break;
-    }
+  for (const { versionId } of waiting) {
+    const sentAt = await priceSentAt(scope, versionId);
+    if (!sentAt) continue;
+    const at = secondFollowUpDue(sentAt, firstFollowUpDue(sentAt, null), null)!.getTime();
+    if (at <= now.getTime()) due.push(at);
+  }
   return due.length ? new Date(Math.min(...due)) : null;
 }

@@ -142,6 +142,7 @@ import {
   scopeReviewLineTitles,
   lastSentQuote,
   recordTenantDays,
+  answersRepairPrice,
   repairsAwaitingLandlord,
 } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
@@ -1246,7 +1247,8 @@ async function prepare(
     first.channel === 'form' &&
     formReachOf((await addressesOfParty(scope, from.partyId)).map((a) => a.value)) !== 'ben';
   // A landlord answering a repair's price is Handy's to answer from that quote, not a lead to ring.
-  const repairReply = !!leadAgent && (await repairsAwaitingLandlord(scope, from.partyId)).length > 0;
+  const repairReply =
+    !!leadAgent && answersRepairPrice(await repairsAwaitingLandlord(scope, from.partyId, now), [words]);
   if (
     (!classification?.escalations.length || gasOnly) &&
     !deskReaches &&

@@ -286,7 +286,8 @@ Ben's two choices, through the exceptions resolve route:
   that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
   failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
-  Where no approved price is left, the cards waiting for that price close.
+  Where no approved price is left, the cards waiting for that price close. A tenant's repair price
+  that has already gone is the exception: only its card closes.
 
 A quote a handyman once sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
@@ -295,7 +296,9 @@ nobody holds while no vetted handyman covers its trades, accreditations and area
 [nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
 `apps/api/src/unsent-quotes.test.ts`. A [tenant's repair](../quoting/README.md#a-tenants-repair) cannot
 be sent either while its tenant has not said when they are in (the approved price goes once they do) or
-once they no longer rent the home from the landlord who would pay.
+once they no longer rent the home from the landlord who would pay. A price already sent comes back to
+the card when the landlord tries to pay after that: it stays while the home is not theirs, and Close
+puts it away without declining the quote.
 
 ## Suggested days (WP5)
 

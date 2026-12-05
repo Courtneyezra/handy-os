@@ -332,7 +332,7 @@ function tenantFacts(c: LeadCase): string[] {
 function landlordFacts(c: LeadCase): string[] {
   if (!c.landlordRepairs?.length) return [];
   return [
-    'landlord: they have been sent the price of a repair their tenant reported, and have not booked it. A message that could be about it is not a new enquiry: ask nothing about a postcode, photos or the job. Call read_quote with its quote_ref, answer only from what it returns, and send its link when they want to see, approve or pay it: they do that on the link, which books the visit on a day the tenant is in. A change to the work, a lower price, another day, something about their tenant, or anything the quote does not answer is for Ben: flag_human and say we will come back to them. Only a message clearly about different work is a new enquiry',
+    'landlord: they have been sent the price of a repair their tenant reported, and have not booked it. A message that could be about it is not a new enquiry: ask nothing about a postcode, photos or the job. Call read_quote with its quote_ref, answer only from what it returns, and send its link when they want to see, approve or pay it: they do that on the link, which books the visit on a day the tenant is in. A change to the work, another day or something about their tenant is for Ben: flag_human and say we will come back to them. A lower price, and a question the quote does not answer, are ours: the rules for haggling and business questions hold here too. Only a message clearly about different work is a new enquiry',
     ...c.landlordRepairs.map(
       (r) =>
         `repair price waiting: quote_ref ${r.quoteRef}, ${JSON.stringify(r.title)} at ${r.home}; the tenant is in on ${r.tenantIn}`,

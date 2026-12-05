@@ -129,6 +129,7 @@ export {
   quoteLink,
   publicSiteOriginOf,
   requeueQuoteFollowUps,
+  raiseRepairHomeGone,
   type DeliverQuoteInput,
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
@@ -138,6 +139,8 @@ export {
   queueLandlordReminders,
   recordTenantDays,
   repairsAwaitingLandlord,
+  answersRepairPrice,
+  LANDLORD_REMINDERS_OVER_MS,
   tenantDayWords,
   unansweredLandlordSince,
   type LandlordQuote,

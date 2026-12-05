@@ -19,6 +19,7 @@ import type {
   LeadTool,
   StateConfigEntry,
   HouseRules,
+  TenantDay,
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
@@ -143,6 +144,9 @@ export interface LeadCase {
     title: string;
     home: string;
     tenantIn: string;
+    days: TenantDay[];
+    /** Its reminders are not over and its price lock has not lapsed. */
+    chased: boolean;
     /** Where the repair's quote link stands; absent where nothing holds it back. */
     link?: LeadQuoteRef['link'];
   }>;

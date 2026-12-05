@@ -630,9 +630,15 @@ below names the test or journey that proves it.
 
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
-  quote: `read_quote` is on its menu, no scoping question is nudged, and `flag_human` takes what the quote
-  does not answer. A tenant's own case never reads the figure or the link. Proved by
-  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
+  quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
+  `flag_human` takes a change to the work, another day and anything about the tenant. The reply may
+  name the home by its address and the days the tenant gave, and no other date or time. While a price
+  is chased (its reminders not over, its price lock not lapsed) and the landlord gives no other
+  place's postcode, code names no scoping step and sends no nudge (`answersRepairPrice`). A tenant's
+  own case never reads the figure or the link. Proved by
+  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts),
+  [`tools.test.ts`](src/tools/lead/tools.test.ts) and
+  [`next-step.test.ts`](src/turn/next-step.test.ts).
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;

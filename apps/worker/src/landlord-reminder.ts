@@ -34,7 +34,7 @@ import { addressesOfParty, addressLine, liveTenanciesOf } from '@handy-os/identi
 import {
   customerWroteAfter,
   findQuoteLinkForJob,
-  FOLLOW_UP_LATE_LIMIT_MS,
+  LANDLORD_REMINDERS_OVER_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
   nextSociable,
   publicSiteOriginOf,
@@ -121,7 +121,7 @@ async function reminderDue(
   if (!['open', 'expired'].includes(standing.standing) || standing.versionId !== versionId) return null;
   if ((await quotePageStepsOf(scope, versionId)).names.has('paid')) return null;
   // The latest the reminder was meant to go; the queue may reach it after an outage.
-  if (now.getTime() - Date.parse(sentAt) > 2 * 24 * 60 * 60_000 + FOLLOW_UP_LATE_LIMIT_MS) return null;
+  if (now.getTime() - Date.parse(sentAt) > LANDLORD_REMINDERS_OVER_MS) return null;
   if (nextSociable(now).getTime() !== now.getTime()) return null;
 
   let anchor: { seq: number; at: Date } | null = null;

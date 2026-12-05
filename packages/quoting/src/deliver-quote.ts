@@ -489,6 +489,23 @@ async function deliverQuoteLink(
   return outcome;
 }
 
+/** Ben's card for a tenant's repair price whose home is no longer the payer's, sent or not. */
+export async function raiseRepairHomeGone(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'id' | 'jobId' | 'createdAt'>,
+  at?: Date,
+): Promise<void> {
+  await raiseException(scope, {
+    key: exceptionKey.quoteNotSent(version.id),
+    kind: 'held',
+    reason: 'quote_not_sent',
+    jobId: version.jobId,
+    context: { unsentQuote: { versionId: version.id, draftedAt: version.createdAt.toISOString() } },
+    by: systemActor('quote'),
+    ...(at ? { at } : {}),
+  });
+}
+
 async function tryQuoteLink(
   db: Database,
   context: BusinessContext,
@@ -525,17 +542,7 @@ async function tryQuoteLink(
       return null;
     // The home on a tenant's repair may no longer be the payer's: Ben's, with nothing sent.
     if (!(await repairLandlordStands(scope, input.jobId))) {
-      await raiseException(scope, {
-        key: exceptionKey.quoteNotSent(input.versionId),
-        kind: 'held',
-        reason: 'quote_not_sent',
-        jobId: input.jobId,
-        context: {
-          unsentQuote: { versionId: input.versionId, draftedAt: version.createdAt.toISOString() },
-        },
-        by: systemActor('quote'),
-        ...(input.now ? { at: input.now } : {}),
-      });
+      await raiseRepairHomeGone(scope, version, input.now);
       return null;
     }
     // A tenant's repair waits for the days they are in: the landlord is told them with the price,
