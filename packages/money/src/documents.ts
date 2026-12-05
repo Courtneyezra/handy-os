@@ -196,6 +196,22 @@ export interface MonthlyCisStatement {
 }
 
 /**
+ * One paid payout as the monthly statement lists it. A held statement is compared with these field
+ * for field to decide whether to issue it again, so both are built here. A job's payment has no
+ * `homeVisitId` key: one issued without it would otherwise be issued again with nothing changed.
+ */
+export const cisStatementPayment = (p: PayoutRecord): CisStatementPayment => ({
+  payoutId: p.payoutId,
+  jobId: p.jobId,
+  ...(p.homeVisitId ? { homeVisitId: p.homeVisitId } : {}),
+  statementNumber: p.statementNumber,
+  paidOn: p.paidOn!,
+  grossPence: p.labourPence + p.materialsPence,
+  materialsPence: p.materialsPence,
+  deductedPence: p.cisDeductionPence,
+});
+
+/**
  * Who a statement over several payouts names: both sides as they stood at the last payment on it, or,
  * for a statement that covers no payment, as they stand now.
  */
@@ -238,18 +254,7 @@ export function monthlyCisStatement(
     payablePence: grossPence - deductedPence,
     deductionRatesBps: [...new Set(paid.map((p) => p.cisDeductionBps))].sort((a, b) => a - b),
     verificationReference,
-    payments: paid.map((p) => ({
-      payoutId: p.payoutId,
-      jobId: p.jobId,
-      // Left off a job's payment: a held statement is compared field for field, and one issued
-      // without the key would otherwise be issued again with nothing changed.
-      ...(p.homeVisitId ? { homeVisitId: p.homeVisitId } : {}),
-      statementNumber: p.statementNumber,
-      paidOn: p.paidOn!,
-      grossPence: p.labourPence + p.materialsPence,
-      materialsPence: p.materialsPence,
-      deductedPence: p.cisDeductionPence,
-    })),
+    payments: paid.map(cisStatementPayment),
   };
 }
 

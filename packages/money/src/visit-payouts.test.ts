@@ -237,14 +237,16 @@ describe('a visit’s pay in the weekly run and his statements', () => {
       expect(statement.homeVisitId).toBe(visitId);
       expect(statement.jobId).toBeNull();
       expect(renderDocument(statement)).toContain(`Home visit: ${visitId}`);
-      await issueCisStatements(scope, {
-        asOf: '2026-11-10',
-        at: new Date('2026-11-10T07:00:00Z'),
-        by: TEST,
-      });
-      const [monthly] = (await cisStatementsFor(scope, handyman())).filter(
+      const issue = (asOf: string) =>
+        issueCisStatements(scope, { asOf, at: new Date(`${asOf}T07:00:00Z`), by: TEST });
+      await issue('2026-11-10');
+      // The next weekly run finds this month's payments unchanged, and the seed's earlier month.
+      expect(await issue('2026-11-17')).toEqual({ issued: [], alreadyIssued: 2 });
+      const versions = (await cisStatementsFor(scope, handyman())).filter(
         (s) => s.taxMonthStartsOn === '2026-10-06',
       );
+      expect(versions.map((s) => s.version)).toEqual([1]);
+      const [monthly] = versions;
       expect(monthly!.document.payments).toContainEqual(
         expect.objectContaining({ payoutId, homeVisitId: visitId, jobId: null, deductedPence: 1200 }),
       );
