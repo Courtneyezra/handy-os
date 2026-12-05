@@ -7,7 +7,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { URL, fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { isStructured, isoTime, parseDeployments, parseRead } from './logs.mjs';
+import { isStructured, isoTime, joinLines, namingText, parseDeployments, parseRead } from './logs.mjs';
 import { mask, normalForm } from './mask.mjs';
 
 export const SERVICES = ['api', 'worker', 'web', 'vroom'];
@@ -261,8 +261,7 @@ function described(service, kind, record) {
     jobType: record.fields.about === 'job dead' ? field(record.fields.type) : null,
     code: field(record.fields.code),
     message,
-    // A plain line's stack differs by how it was reached; the line that began it names the error.
-    normal: normalForm(structured ? message : message.split('\n')[0]),
+    normal: normalForm(structured ? message : namingText(message)),
   };
 }
 
@@ -320,6 +319,8 @@ export function groupReads(dir, paid) {
   const tallies = new Map();
   // Two halves of a split read share their boundary, so a line there is saved twice.
   const seen = new Map();
+  // A deployment's lines from all its reads, in time order, so a message cut by a split is whole again.
+  const logs = new Map();
   for (const read of plan.reads) {
     const result = readSaved(dir, read);
     const name = `${read.service} ${read.kind}`;
@@ -328,11 +329,19 @@ export function groupReads(dir, paid) {
     tally.reads += 1;
     tally.lines += result.count;
     tally.statuses.push(!result.ok ? 'could not read' : result.count >= read.lines ? 'cut short' : 'read');
-    const deployment = plan.deployments.find((row) => row.id === read.deploymentId);
+    const logKey = `${read.deploymentId} ${read.kind}`;
+    const log = logs.get(logKey) ?? { read, entries: [] };
+    logs.set(logKey, log);
     for (const record of result.entries) {
       const key = JSON.stringify([read.deploymentId, read.kind, record.at, record.message]);
       if (record.at && seen.has(key) && seen.get(key) !== read.file) continue;
       seen.set(key, read.file);
+      log.entries.push(record);
+    }
+  }
+  for (const { read, entries } of logs.values()) {
+    const deployment = plan.deployments.find((row) => row.id === read.deploymentId);
+    for (const record of read.kind === 'errors' ? joinLines(entries) : entries) {
       if (record.at && (record.at < plan.window.since || record.at > plan.window.until)) continue;
       const found = described(read.service, read.kind, record);
       if (found) add(groups, found, record.at, deployment);

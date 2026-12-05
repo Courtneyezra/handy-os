@@ -79,14 +79,24 @@ words are never grouped. Only `read` with no groups means no errors.
 A group's tag is `err-` and the first 8 hex characters of the sha256 of the service, the `about` or
 route, the job type of a dead job, the database code and the normal form of the message. The normal
 form replaces ids, hex, numbers, dates, times, quoted values, email addresses, phone numbers and
-tokens, so the same error keeps one tag however often it happens.
+tokens, and writes a comma list of one such item once, so the same error keeps one tag however often
+it happens and however many things it names.
+
+A plain line, one without the app's fields, is joined to the one above when it is indented or only
+closes a bracket, and the first line then names the error. A Node warning, which starts `(node:`,
+also takes the plain lines that follow within 50 ms of each other, up to its closing `(Use … to show
+where the warning was created)` line, the next warning or a line starting with an error's name. Its
+whole message names it, so a stray line joined to a warning shows as a new error. An empty line with
+no field but its level is not an error and gets no tag.
 
 Before anything is written, phone numbers, email addresses, postcodes, the tokens in quote, invoice,
 handyman invitation, landlord and file links (as `:token`), other keys and tokens, database addresses,
 IP addresses, the values a failed query carried and quoted values that are not names in code are
-masked. In a failed request's path, every segment that is not a lowercase route word reads `:id`. A
-person's name written bare in a sentence cannot be told from any other word, so treat samples as
-personal data that may remain: keep them out of pull request stories and commit messages.
+masked. A package at a version, such as `pg@9.0`, is not read as an email address: a lowercase name
+with no dot, `@`, and two or three numbers. In a failed request's path, every segment that is not a
+lowercase route word reads `:id`. A person's name written bare in a sentence cannot be told from any
+other word, so treat samples as personal data that may remain: keep them out of pull request stories
+and commit messages.
 
 Groups are ordered: errors on a paid job's path first, then lost work (a dead job, a crash, a server
 error, a failed deployment), then the most frequent.
@@ -182,5 +192,6 @@ filed by hand.
 ## Nothing is hidden
 
 A source that cannot be read is said by name. A read that hits its limit is halved, and said to be
-cut short if it still does. A line that is not the app's structured shape gets a group of its own.
+cut short if it still does. A line that is not the app's structured shape gets a group of its own,
+unless it is empty or part of the stack or warning above it.
 A fix never makes an error quieter.

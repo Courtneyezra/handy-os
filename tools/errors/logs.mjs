@@ -10,6 +10,16 @@ const DEPLOYMENT_LINE = new RegExp(
   String.raw`^([A-Za-z0-9-]+) \| (?:Other\(")?([A-Za-z_]+)(?:"\))? \| (${TIME}) \| (\S+)$`,
 );
 
+// Node writes a warning at once, however many lines its message has, and the host files each line
+// as a record of its own. Only the first warning of a process ends with the line saying how to
+// trace it, so time has to bound the others.
+const WARNING = /^\(node:\d+\) /;
+const WARNING_END = /^\(Use `[^`\n]*` to show where the warning was created\)$/;
+// The longest pause between two lines of one such write.
+const ONE_WRITE_MS = 50;
+// An error printed on the heels of a warning is not part of it.
+const ERROR_START = /^(?:Uncaught |Unhandled )?\[?[a-z]*(?:error|exception)\b/i;
+
 /** A time as either reader prints it, in ISO form; null when it is neither. */
 export function isoTime(value) {
   const at = new Date(
@@ -56,20 +66,59 @@ function entry(at, message, fields) {
   return { at, message, fields };
 }
 
-/** Joins a plain process's stack lines to the line that began them, so one crash is one record. */
-function joined(entries) {
+export const isStructured = (record) =>
+  typeof record.fields.about === 'string' || typeof record.fields.route === 'string';
+
+/** An empty line with nothing but its level. One that carries any other field may be reporting something. */
+const isBlank = (record) =>
+  !record.message.trim() && Object.keys(record.fields).every((key) => key === 'level');
+
+const partOfWarning = (record, lastAt) =>
+  !isStructured(record) &&
+  Math.abs(Date.parse(record.at) - Date.parse(lastAt)) <= ONE_WRITE_MS &&
+  !WARNING.test(record.message) &&
+  !ERROR_START.test(record.message);
+
+/**
+ * One deployment's lines in the order they were written, with a plain process's stack and the rest
+ * of a warning joined to the line that began them, so one crash or warning is one record.
+ */
+export function joinLines(entries) {
   const out = [];
+  // When the last line of a warning still being written arrived.
+  let warningAt = null;
+  const append = (next) => {
+    const last = out.at(-1);
+    out[out.length - 1] = { ...last, message: `${last.message}\n${next.message}` };
+  };
   for (const next of entries) {
     const last = out.at(-1);
-    if (last && !isStructured(last) && !isStructured(next) && continues(next.message))
-      out[out.length - 1] = { ...last, message: `${last.message}\n${next.message}` };
-    else out.push(next);
+    if (warningAt && partOfWarning(next, warningAt)) {
+      append(next);
+      warningAt = WARNING_END.test(next.message) ? null : next.at;
+    } else if (isStructured(next)) {
+      out.push(next);
+      warningAt = null;
+    } else if (isBlank(next)) continue;
+    else if (last && !isStructured(last) && continues(next.message)) append(next);
+    else {
+      out.push(next);
+      warningAt = WARNING.test(next.message) ? next.at : null;
+    }
   }
   return out;
 }
 
-export const isStructured = (record) =>
-  typeof record.fields.about === 'string' || typeof record.fields.route === 'string';
+/**
+ * The part of a plain record's text that names it. A stack differs by how it was reached, so the
+ * line that began it is enough. A warning is named by its whole message, so a stray line joined to
+ * one shows as a new error; its trace hint and frames are left out, as only some sightings have them.
+ */
+export function namingText(message) {
+  const lines = message.split('\n');
+  if (!WARNING.test(message)) return lines[0];
+  return lines.filter((line) => !WARNING_END.test(line) && !/^\s+at /.test(line)).join('\n');
+}
 
 function programLogs(raw) {
   const entries = [];
@@ -85,7 +134,7 @@ function programLogs(raw) {
     entries.push(entry(isoTime(timestamp), String(message || fields.msg || fields.error || ''), fields));
   }
   // The program prints nothing when nothing matched, so only lines it cannot have meant are a failure.
-  return { ok: !stray, count: entries.length, entries: joined(entries) };
+  return { ok: !stray, count: entries.length, entries };
 }
 
 function httpLogs(raw) {

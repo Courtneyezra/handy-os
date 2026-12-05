@@ -14,6 +14,13 @@ const CREDENTIAL_PATH =
 // Printable ASCII, so an address or a number hidden by a request path's encoding is still seen.
 const PERCENT = /%([2-7][0-9A-F])/gi;
 
+const EMAIL = /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+
+// A package at a version, as a library's warning writes it: pg@9.0. No mail domain ends in digits.
+// A dotted or capitalised name before the @ reads as a person's, and four numbers as a machine's
+// address, so those stay masked.
+const PACKAGE_VERSION = /^[a-z][a-z0-9-]*@\d{1,3}(?:\.\d{1,3}){1,2}$/;
+
 /** A quoted value is kept only when it reads as a name in code: a column, a table, a job type. */
 const CODE_NAME = /^[a-z_$][A-Za-z0-9_.:/$-]*$/;
 
@@ -50,7 +57,7 @@ export function mask(value) {
     .replace(/\/\/[^/\s:@"']+:[^/\s@"']+@/g, '//[credentials]@')
     .replace(CREDENTIAL_PATH, '$1:token')
     .replace(/(\/[^\s?"'`]*)\?[^\s"'`]+/g, '$1?[query]')
-    .replace(/[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, '[email]')
+    .replace(EMAIL, (found) => (PACKAGE_VERSION.test(found) ? found : '[email]'))
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, '$1 [secret]')
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[secret]')
     .replace(/\b(?:sk|pk|rk|whsec)_[A-Za-z0-9_]{8,}/g, '[secret]')
@@ -76,7 +83,7 @@ export function mask(value) {
 
 /**
  * A masked message with everything that differs between two sightings of one error taken out: ids,
- * long hex, numbers, dates, times and quoted values.
+ * long hex, numbers, dates, times, quoted values and how many such items a comma list names.
  */
 export function normalForm(masked) {
   return (
@@ -97,6 +104,12 @@ export function normalForm(masked) {
       .replace(/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{16,}\b/g, '<id>')
       .replace(/\d+(?:\.\d+)?/g, '<n>')
       .replace(/\s+/g, ' ')
+      // A list names as many things as there happened to be. Only items that held something taken
+      // out above are one item over again; a list of words stays as written.
+      .replace(
+        /(?<![^\s([{])([^\s,()[\]{}]*(?:<(?:id|n|time|quoted)>|\[[a-z-]+\])[^\s,()[\]{}]*)(?:, ?\1)+(?![^\s,()[\]{};.:]|[.:]\S)/g,
+        '$1',
+      )
       .trim()
   );
 }
