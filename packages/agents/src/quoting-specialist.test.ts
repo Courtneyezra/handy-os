@@ -431,7 +431,10 @@ describe('every job the thread named is a line of the quote', () => {
     ]);
     expect(intakes(client)[0]!.user).toContain('Fix a loose floorboard');
     expect(intakes(client)[1]!.user).toContain('none of your lines covers: "Fix a loose floorboard"');
-    expect(drafts[0]!.reprice).toEqual({ sourceVersionId: 'version-0' });
+    expect(drafts[0]!.reprice).toEqual({
+      sourceVersionId: 'version-0',
+      withdrawn: ['Repair side gate latch'],
+    });
   });
 
   it.each(['fallback', 'first_line', 'retry_line', 'retained_line'])(

@@ -90,6 +90,8 @@ export interface QuoteAgentLaneInput {
   sourceVersionId?: string;
   /** A re-price of Handy's standing price: kept as it stands when the redraft charges the same (`draftAgentQuote`). */
   keepIfUnchanged?: boolean;
+  /** On a re-price: the titles of the standing quote's jobs the customer withdrew. */
+  withdrawn?: readonly string[];
   /**
    * Asked for once the case passed the gate: a draft whose questions reopen the gate waits for the
    * customer's answers and is not offered to a handyman (the desk's turn asks them).
@@ -138,6 +140,29 @@ interface JobRead {
 
 type PriorLines = NonNullable<Awaited<ReturnType<typeof priorAttempt>>>['lines'];
 
+const jobName = (title: string) => title.trim().replace(/\s+/g, ' ').replace(/\.$/, '').toLowerCase();
+
+/**
+ * The standing quote's lines for the jobs the customer withdrew, an either-or option going with its
+ * job. A title the reading still lists as well is left alone: which of the two went is not known.
+ */
+function withdrawnKeys(
+  intake: ReadonlyArray<{ title: string }>,
+  prior: PriorLines,
+  withdrawn: readonly string[],
+): string[] {
+  const listed = new Set(intake.map((line) => jobName(line.title)));
+  const gone = new Set(withdrawn.map(jobName).filter((title) => !listed.has(title)));
+  const keys = new Set(
+    prior
+      .filter((line) => !line.insteadOf && gone.has(jobName(line.description)))
+      .map((line) => line.lineKey),
+  );
+  return prior
+    .filter((line) => keys.has(line.lineKey) || (line.insteadOf && keys.has(line.insteadOf)))
+    .map((line) => line.lineKey);
+}
+
 /**
  * A re-price's reading names the jobs afresh (line_1, line_2), and a drafter answers under those
  * names. The reading copies a job's title where the customer left it alone, so such a job goes to the
@@ -147,18 +172,18 @@ type PriorLines = NonNullable<Awaited<ReturnType<typeof priorAttempt>>>['lines']
 function underStandingKeys<T extends { lineKey?: string; title: string }>(
   intake: readonly T[],
   prior: PriorLines,
+  withdrawn: readonly string[],
 ): T[] {
-  const name = (title: string) => title.trim().replace(/\s+/g, ' ').toLowerCase();
-  const standing = prior.filter((line) => !line.insteadOf);
+  const standing = prior.filter((line) => !line.insteadOf && !withdrawn.includes(line.lineKey));
   const keys = intake.map((line, index) => {
-    const title = name(line.title);
-    const read = intake.filter((other) => name(other.title) === title);
-    const held = standing.filter((other) => name(other.description) === title);
+    const title = jobName(line.title);
+    const read = intake.filter((other) => jobName(other.title) === title);
+    const held = standing.filter((other) => jobName(other.description) === title);
     return read.length === held.length
-      ? held[intake.slice(0, index).filter((other) => name(other.title) === title).length]?.lineKey
+      ? held[intake.slice(0, index).filter((other) => jobName(other.title) === title).length]?.lineKey
       : undefined;
   });
-  const claimed = new Set(keys.filter((key) => key !== undefined));
+  const claimed = new Set([...keys.filter((key) => key !== undefined), ...withdrawn]);
   const taken = new Set([...intake, ...prior].map((line) => line.lineKey));
   let next = 1;
   return intake.map((line, index) => {
@@ -390,7 +415,8 @@ export async function draftWithQuoteAgent(
       )
     : [];
   const read = input.intakeLines ?? scopeLines;
-  const intakeLines = input.keepIfUnchanged ? underStandingKeys(read, job.sourceLines) : read;
+  const withdrawn = withdrawnKeys(read, job.sourceLines, input.withdrawn ?? []);
+  const intakeLines = input.keepIfUnchanged ? underStandingKeys(read, job.sourceLines, withdrawn) : read;
   const run = await runQuoteAgent(
     {
       brief: {
@@ -408,6 +434,7 @@ export async function draftWithQuoteAgent(
         notIncluded: line.notIncluded,
         quantity: line.quantity,
       })),
+      ...(withdrawn.length ? { withdrawnKeys: withdrawn } : {}),
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,

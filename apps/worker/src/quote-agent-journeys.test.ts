@@ -1225,9 +1225,10 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(twoTvs!.lines[2]!.linePence).not.toBe(typed[2]);
   });
 
-  // The founder, 4 Dec 2026, with the answer a real drafter gave on 5 Dec 2026: it kept the names the
-  // reading gave the jobs (line_1, line_2), not the keys they hold on the quote.
-  it('keeps Ben’s price when the redraft answers under the reading’s names for the jobs', async () => {
+  // The founder, 4 Dec 2026, with what a real drafter answered on 5 Dec 2026: it kept the names the
+  // reading gave the jobs (line_1, line_2), not the keys they hold on the quote, and in a later run
+  // copied back the job she had taken off from the earlier quote it was shown.
+  it('keeps Ben’s price under the reading’s names for the jobs, and drops the one she took off', async () => {
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['kept-named'],
       location: milesNorth(2),
@@ -1250,6 +1251,7 @@ describe('the WP5 journeys on the quote agent door', () => {
     const added = [
       ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e01', 'Replace the kitchen mixer tap cartridge', 60],
       ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e02', 'Fix a loose floorboard in the hall', 30],
+      ['4d6c0a52-6f1e-4f55-9a57-0c9d9a1b7e03', 'Repair the side gate latch', 30],
     ] as const;
     const bens = (typed?: number) => ({
       jobId,
@@ -1264,7 +1266,7 @@ describe('the WP5 journeys on the quote agent door', () => {
           steps: [],
           assumptions: [],
           notIncluded: [],
-          ...(i && typed ? { typedPricePence: typed } : {}),
+          ...(i === 1 && typed ? { typedPricePence: typed } : {}),
         })),
       },
     });
@@ -1324,19 +1326,28 @@ describe('the WP5 journeys on the quote agent door', () => {
             notIncluded: [],
           },
         ],
-        reprice: { sourceVersionId: sent.versionId },
+        reprice: { sourceVersionId: sent.versionId, withdrawn: ['Repair the side gate latch'] },
       },
       {
         llm: createFakeModel(),
         runner: createFakeRunner(async () => {}),
         quoteAgent: {
-          // A drafter that names each job by the key it is given for it.
+          // A drafter that names each job by the key it is given for it, and copies back the gate
+          // latch wherever the earlier quote shows it one.
           client: new FakeModelClient({
             specialist: ({ user }) => {
               keys = [...user.matchAll(/"lineKey":"([^"]+)","title"/g)].map((match) => match[1]!);
+              const gate = user
+                .split('\n')
+                .filter((text) => text.startsWith('{"lineKey"'))
+                .map((text) => JSON.parse(text) as { lineKey: string; description?: string })
+                .find((line) => line.description === added[2][1]);
+              const lines = answer.lines.map((line, i) => ({ ...line, line_key: keys[i]! }));
               return {
                 ...answer,
-                lines: answer.lines.map((line, i) => ({ ...line, line_key: keys[i]! })),
+                lines: gate
+                  ? [...lines, { ...lines[1]!, line_key: gate.lineKey, description: added[2][1] }]
+                  : lines,
               };
             },
           }),
@@ -1345,12 +1356,8 @@ describe('the WP5 journeys on the quote agent door', () => {
       },
     );
     const version = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
-    expect(version!.lines[1]).toMatchObject({
-      lineKey: added[1][0],
-      description: added[1][1],
-      minutes: 30,
-      linePence: typed,
-    });
+    expect(version!.lines.map((line) => line.lineKey)).toEqual(['line_1', added[1][0]]);
+    expect(version!.lines[1]).toMatchObject({ description: added[1][1], minutes: 30, linePence: typed });
     expect(keys).toEqual(['line_1', added[1][0]]);
   });
 

@@ -184,7 +184,11 @@ export interface DraftInput {
    * when the redraft charges the same (`DraftedLines.unchanged`), and replaces it otherwise. Its
    * questions are assumptions: nothing waits for an answer.
    */
-  reprice?: { sourceVersionId: string };
+  reprice?: {
+    sourceVersionId: string;
+    /** Titles of the jobs on that quote she withdrew, as the reading named them. */
+    withdrawn?: string[];
+  };
 }
 
 export interface DraftedLines {
@@ -667,7 +671,14 @@ async function quoteThrough(
       lines,
       ...(added.length ? { added } : {}),
       ...(gate ? { gate } : {}),
-      ...(reprice ? { reprice } : {}),
+      ...(reprice
+        ? {
+            reprice: {
+              ...reprice,
+              withdrawn: out.missing.flatMap((m) => /^\s*withdrawn\s*:\s*(.+)$/i.exec(m)?.[1] ?? []),
+            },
+          }
+        : {}),
     });
     const fellBack = drafted.estimatorFailed ? `; the estimator fell back (${drafted.estimatorFailed})` : '';
     return landed(drafted, `drafted ${drafted.quoteId} for the assigned handyman${fellBack}`);

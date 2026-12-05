@@ -192,6 +192,11 @@ export interface QuoteAgentInput {
     /** How many identical items the customer asked for, where more than one. */
     quantity?: number | null;
   }>;
+  /**
+   * Lines of the prior attempt whose work the customer withdrew. The model is not shown them, since
+   * it copies back a line it is shown; their keys stay taken.
+   */
+  withdrawnKeys?: readonly string[];
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
   /**
@@ -499,8 +504,9 @@ function userPrompt(
     }`,
   ];
   if (prior) {
+    const standing = prior.lines.filter((l) => !input.withdrawnKeys?.includes(l.lineKey));
     parts.push(
-      `Prior attempt (version ${prior.versionNo}):\n${prior.lines.map((l) => JSON.stringify(l)).join('\n')}`,
+      `Prior attempt (version ${prior.versionNo}):\n${standing.map((l) => JSON.stringify(l)).join('\n')}`,
     );
     if (prior.openQuestions.length)
       parts.push(`Its open questions:\n${prior.openQuestions.map((q) => `- ${q.question}`).join('\n')}`);

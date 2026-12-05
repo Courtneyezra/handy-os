@@ -135,6 +135,7 @@ export async function draftScopedQuote(
             ...(input.reprice
               ? {
                   sourceVersionId: input.reprice.sourceVersionId,
+                  withdrawn: input.reprice.withdrawn,
                   keepIfUnchanged: true,
                   assumeOpenQuestions: true,
                 }
