@@ -1097,6 +1097,12 @@ describe('fast-track', () => {
 });
 
 /**
+ * Paid before the address (the founder's decision of 23 Nov 2026): she books Handy AI's price with the
+ * postcode from scoping, and nobody can claim the job off the Feed until she has given the full
+ * address on her paid link. He sees why; nobody is alerted to it until then.
+ */
+
+/**
  * With nobody to take the job, her page would have no day to book: no handyman approved and insured,
  * or none of those who are doing all its trades and working where it is (the seed's own handyman
  * does plumbing only). The job raises Ben's `nobody_to_offer` card, the price waits on it, and
@@ -1686,6 +1692,129 @@ describe('a paid instant job keeps its day', () => {
     const claimed = await job.claim('Dev');
     expect([claimed.status, await claimed.json()]).toEqual([409, { error: 'barred' }]);
   }, 300_000);
+
+  /** Her job as scoping left it: the postcode only, no door. The address she gives afterwards. */
+  const postcodeOnly = async (jobId: string) => {
+    const [held] = await t.admin<{ postcode: string; latitude: number | null; longitude: number | null }>(
+      `select p.postcode, p.latitude, p.longitude from jobs j join properties p on p.business_id = j.business_id and p.id = j.property_id
+        where j.business_id = $1 and j.id = $2`,
+      [business.businessId, jobId],
+    );
+    await scoped(async (scope) => {
+      const propertyId = randomUUID();
+      await scope.tx.insert(schema.properties).values({
+        id: propertyId,
+        businessId: scope.businessId,
+        dedupeKey: `enquiry:${jobId}:postcode-only`,
+        postcode: held!.postcode,
+        // Scoping placed the postcode on the map; only the door is missing.
+        latitude: held!.latitude,
+        longitude: held!.longitude,
+        locationSource: 'postcode',
+      });
+      await appendEvent(scope, {
+        type: 'property.created',
+        actor: BY,
+        subjectId: propertyId,
+        payload: {},
+        idempotencyKey: `picks-journey:property:${propertyId}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `picks-journey:postcode-only:${jobId}`,
+        jobId,
+      });
+    });
+    return { line1: '7 Fiction Row', town: 'Nottingham', postcode: held!.postcode };
+  };
+  const herJobWithoutAddress = async (options: { only?: string; drafted?: boolean } = {}) => {
+    let address: Awaited<ReturnType<typeof postcodeOnly>> | undefined;
+    const job = await herJob({
+      ...options,
+      beforeSheOpens: async (probe) => {
+        address = await postcodeOnly(probe.jobId);
+      },
+    });
+    const giveAddress = () => job.publicPost(job.quotePath('serviceAddress'), address);
+    return { ...job, giveAddress };
+  };
+
+  // The founder's decision of 23 Nov 2026: she pays with the postcode from scoping and gives the
+  // address straight after. Nobody goes before it is in.
+  describe('paid before her address', () => {
+    const bookedNotices = (jobId: string) =>
+      t.admin(
+        `select 1 from queue.jobs where business_id = $1 and type = 'handyman.notify'
+            and payload->>'kind' = 'booked' and payload->>'jobId' = $2`,
+        [business.businessId, jobId],
+      );
+
+    it('books her day to him at once, tells him only once she gives it, and starts his hour then', async () => {
+      const job = await herJobWithoutAddress();
+      await job.pay(await job.book());
+      await job.runQueue();
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Joel', status: 'confirmed', day: DAY_BOOKED }),
+      ]);
+      expect(await bookedNotices(job.jobId)).toEqual([]);
+      expect(job.toHandyman('Joel').join('\n')).not.toContain('Hand it back');
+
+      wait(90);
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await bookedNotices(job.jobId)).toHaveLength(1);
+      // His hour runs from the notice at 18:30, not from her payment at 17:00.
+      expect((await handBackOf(job.jobId))[0]!.until).toEqual(new Date(Date.now() + 60 * 60_000));
+      expect(job.toHandyman('Joel').join('\n')).toContain(
+        'Hand it back in the app by 19:30 on Monday 23 November.',
+      );
+
+      // A change of address later tells him nothing again and moves nothing.
+      wait(10);
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await bookedNotices(job.jobId)).toHaveLength(1);
+      expect((await handBackOf(job.jobId))[0]!.until).toEqual(new Date(Date.now() + 50 * 60_000));
+    }, 300_000);
+
+    it('refuses a claim with "awaiting_address" until she gives it, then alerts and lets one take it', async () => {
+      const job = await herJobWithoutAddress({ only: 'Dev' });
+      await barFor(job, 'Dev');
+      await job.pay(await job.book({ ...HER_CHOICE, day: AFTER_THE_BAR }));
+      for (const first of ELIGIBLE.filter((name) => name !== 'Dev')) await job.vet(first);
+      await job.runQueue();
+      expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
+      // Nobody is alerted to a job they cannot claim yet, and Ben's 30 minutes have not started.
+      expect(await alertsFor(job.jobId)).toEqual([]);
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).not.toContain('unassigned');
+
+      expect((await job.feedPost('Tariq')).post?.picks).toMatchObject({
+        state: 'unavailable',
+        why: 'awaiting_address',
+        action: 'none',
+      });
+      const refused = await job.claim('Tariq');
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'awaiting_address' }]);
+
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await alertsFor(job.jobId)).not.toEqual([]);
+      expect((await job.feedPost('Tariq')).post?.picks).toMatchObject({
+        state: 'claimable',
+        action: 'claim',
+      });
+      expect((await job.claim('Tariq')).status).toBe(200);
+    }, 300_000);
+  });
 
   it('sells the last place once: the second customer is refused while the first pays and once she has', async () => {
     const first = await herJob({ only: 'Dev' });
@@ -2325,6 +2454,32 @@ describe('a paid instant job keeps its day', () => {
       expect((await picksPage(job)).booked).toMatchObject({ day: null, slot: null, doneBy: DONE_BY });
     }, 300_000);
 
+    const flexDueOf = (jobId: string) =>
+      t.admin(
+        `select 1 from queue.jobs q join job_claims c on c.business_id = q.business_id and c.id::text = q.payload->>'claimId'
+          where q.business_id = $1 and q.type = 'picks.flex_due' and c.job_id = $2`,
+        [business.businessId, jobId],
+      );
+    // Paid before the address (23 Nov 2026): no handyman picks her day, and nothing books it to the
+    // holder, until she has given it.
+    it('offers no day to pick and books nothing until she gives her address', async () => {
+      const job = await herJobWithoutAddress({ drafted: true });
+      await job.pay(await job.book(FLEXIBLE));
+      await job.runQueue();
+      expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'open' })]);
+      expect(await alertsFor(job.jobId)).toEqual([]);
+      expect(await flexDueOf(job.jobId)).toEqual([]);
+      expect(await offeredTo(job, 'Tariq')).toMatchObject({ why: 'awaiting_address', action: 'none' });
+      const [place] = await placesOf(job.jobId);
+      expect(await take(job, 'Tariq', place!.day)).toBe(409);
+
+      expect((await job.giveAddress()).status).toBe(200);
+      await job.runQueue();
+      expect(await alertsFor(job.jobId)).not.toEqual([]);
+      expect(await flexDueOf(job.jobId)).toHaveLength(1);
+      expect(await offeredTo(job, 'Tariq')).toMatchObject({ action: 'pick' });
+    }, 300_000);
+
     it('is neither offered nor sold while no handyman has a place to hold', async () => {
       const job = await herJob({ drafted: true, only: 'Dev' });
       await takesOff(job, 'Dev', everyDay('2026-11-27', DONE_BY));
@@ -2616,6 +2771,19 @@ describe('a paid instant job keeps its day', () => {
         await job.runQueue();
         return { time, sent: job.toHer().slice(told), earlier: (await picksPage(job)).earlier! };
       };
+
+      // Paid before the address (23 Nov 2026): no handyman offers her a time before she has given it.
+      it('offers no earlier time, and refuses one, until she gives her address', async () => {
+        const job = await herJobWithoutAddress({ drafted: true });
+        await job.pay(await job.book(FLEXIBLE));
+        await job.runQueue();
+        expect(await gapFor(job, 'Dev')).toBeNull();
+        expect(await offer(job, 'Dev', { day: SOON[0]!, slot: 'am' })).toEqual([409, 'awaiting_address']);
+
+        expect((await job.giveAddress()).status).toBe(200);
+        await job.runQueue();
+        expect((await gapFor(job, 'Dev'))!.times.length).toBeGreaterThan(0);
+      }, 300_000);
 
       it('asks her about it and, on her yes, books the job there and frees the held day', async () => {
         const job = await paidFlexibly();

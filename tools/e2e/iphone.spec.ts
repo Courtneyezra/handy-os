@@ -139,32 +139,48 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
-test('customer gives the service address on Review and pay, then pays, without messaging us', async ({
+test('customer pays with no address step, then says where we are coming on the booked screen and keeps it in her portal', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.addressQuote.token}`);
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  // Review and pay, for everyone; the address is asked on it, before any way to pay.
+  // Review and pay asks for no address: the ways to pay are there at once (23 Nov 2026).
   const review = page.getByRole('dialog', { name: 'Review and pay' });
   await expect(review).toBeVisible();
-  const form = review.getByRole('form', { name: 'Where’s the job?' });
-  await expect(review.getByRole('button', { name: /by card$/ })).toHaveCount(0);
-  // The postcode we hold is filled in; the door is hers to give.
+  await expect(review.getByRole('form')).toHaveCount(0);
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toBeVisible();
+  // The first thing the booked screen asks: where are we coming.
+  const form = booked.getByRole('form', { name: 'Where are we coming?' });
   await expect(form.getByLabel('Postcode')).toHaveValue('NG1 1AA');
   await expect(form.getByLabel('Address line 1')).toHaveValue('');
-  await review.getByRole('button', { name: 'Save address' }).tap();
+  await shot(page, info, 'booked: where are we coming');
+  await form.getByRole('button', { name: 'Save address' }).tap();
   await expect(form.getByText('Enter the first line of the address.')).toBeVisible();
   await form.getByLabel('Address line 1').fill('7 Fiction Row');
   await form.getByLabel('Town or city').fill('Nottingham');
-  await shot(page, info, 'service address');
-  await review.getByRole('button', { name: 'Save address' }).tap();
+  await form.getByLabel(/Parking, access or pets/).fill('Park on the drive. Friendly dog.');
+  await form.getByRole('button', { name: 'Save address' }).tap();
   await expect(form).toHaveCount(0);
-  await expect(page.getByText(/message us with the full service address/i)).toHaveCount(0);
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toBeVisible();
+  await expect(booked.getByText('Address saved')).toBeVisible();
+  await shot(page, info, 'booked: address saved');
+  // Her portal on the same link: the address and notes back, to change until he sets off.
+  await booked.getByRole('button', { name: 'See my booking' }).tap();
+  const where = page.getByRole('region', { name: 'Where we’re coming' });
+  await expect(where).toContainText('7 Fiction Row, Nottingham, NG1 1AA');
+  await expect(where).toContainText('Friendly dog');
+  await where.scrollIntoViewIfNeeded();
+  await shot(page, info, 'portal');
+  await page.getByRole('button', { name: 'Cancel booking' }).tap();
+  await expect(page.getByRole('region', { name: 'Cancel this booking?' })).toContainText(
+    /deposit is kept|back to your card/,
+  );
+  await shot(page, info, 'portal: cancellation terms');
+  await page.getByRole('button', { name: 'Keep my booking' }).tap();
 });
 
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({

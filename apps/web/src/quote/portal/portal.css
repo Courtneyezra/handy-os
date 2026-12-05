@@ -1,0 +1,161 @@
+/* Her paid link as her portal: the quote page's dark cards, stacked. */
+.ex-portal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+  color: var(--white);
+}
+/* On the light paid hub the portal brings its own night sky. */
+.hs-portal-wrap .ex-portal {
+  padding: 18px 16px 20px;
+  border-radius: 22px;
+  background: var(--ex-ink);
+}
+.pt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--ex-card);
+  border: 1px solid var(--ex-line);
+}
+.pt-card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+.pt-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pt-rows {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.pt-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.pt-rows dt {
+  color: var(--slate-400);
+}
+.pt-rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+.pt-link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ex-green-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pt-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--ex-line);
+  background: none;
+  color: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+}
+.pt-fold svg[data-open='true'] {
+  transform: rotate(180deg);
+}
+.pt-included {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--slate-300);
+}
+.pt-included li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.pt-included svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--ex-green);
+}
+.pt-address {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 700;
+}
+.pt-address svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--ex-green);
+}
+.pt-notes {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ex-wash);
+  color: var(--slate-300);
+  white-space: pre-wrap;
+}
+.pt-mut {
+  color: var(--slate-400);
+  font-size: 13px;
+}
+.pt-center {
+  margin: 0;
+  text-align: center;
+}
+.pt-add {
+  position: relative;
+  gap: 8px;
+  cursor: pointer;
+}
+.pt-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.pt-cancel {
+  border-color: color-mix(in srgb, var(--amber-400) 40%, transparent);
+}
+.ex-portal .ex-outline {
+  gap: 8px;
+}
+.ex-field textarea {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
+  background: var(--ex-card);
+  color: var(--white);
+  font: inherit;
+  /* 16px stops iOS zooming into the field. */
+  font-size: 16px;
+  resize: vertical;
+}
+.ex-field textarea:focus-visible {
+  outline: 2px solid var(--ex-green);
+  outline-offset: 1px;
+}
+.ex-booked .ex-address {
+  text-align: left;
+}

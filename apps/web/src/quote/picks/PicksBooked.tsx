@@ -4,11 +4,18 @@
  * confirming it within two hours, and what happens next. Booked with Let us pick, it shows the last
  * day it will be done by and no day, and, while one is asked, the earlier time to say yes or no to
  * (`EarlierTime.tsx`). It names no handyman until one has taken the job or offered a time.
+ *
+ * Paid before the address (the founder's decision of 23 Nov 2026): it asks where we are coming
+ * first thing, and no handyman can take the job until she has said. Beneath, her portal.
  */
 import { FLEXIBLE_DAY_NOTICE_HOURS, type QuotePageView } from '@handy-os/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check, MessageCircle } from 'lucide-react';
 import type { QuoteClient } from '../api';
 import { longDay } from '../express/choice';
+import type { Track } from '../express/track';
+import { QUOTE_QUERY_KEY } from '../express/useQuoteView';
+import { Portal, Where } from '../portal/Portal';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
@@ -16,13 +23,19 @@ import { EarlierTime } from './EarlierTime';
 import type { PicksModel } from './model';
 
 export function PicksBooked({
-  client,
   view,
+  client,
+  onChanged,
+  track,
   booked,
   checkFirst = false,
 }: {
-  client: QuoteClient;
   view: QuotePageView;
+  client: QuoteClient;
+  /** The page has changed here: read it again. */
+  onChanged: () => void;
+  /** The page's own record of what she did, from Book through to her address. */
+  track?: Track | undefined;
   booked: NonNullable<PicksModel['booked']>;
   /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
   checkFirst?: boolean;
@@ -37,6 +50,8 @@ export function PicksBooked({
   const when = booked.priority
     ? 'Done within 48 hours'
     : (day ?? (booked.doneBy ? `Done by ${longDay(booked.doneBy)}` : 'Your visit'));
+  const queries = useQueryClient();
+  const needsAddress = Boolean(view.visitAddress && !view.visitAddress.address);
   return (
     <div className="cq-tw">
       <section className="ex ex-booked" aria-labelledby="pk-booked-title">
@@ -52,6 +67,17 @@ export function PicksBooked({
               ? `Paid ${pounds(paid)} deposit · ${pounds(left)} after the job`
               : `Paid ${pounds(paid)} in full`}
           </p>
+          {needsAddress && (
+            <Where
+              view={view}
+              client={client}
+              track={track}
+              onSaved={(next) => {
+                queries.setQueryData(QUOTE_QUERY_KEY, next);
+                onChanged();
+              }}
+            />
+          )}
           <div className="ex-booked-who">
             <span className="ex-avatar" aria-hidden="true">
               {handyman ? handyman.charAt(0).toUpperCase() : <CalendarDays size={22} strokeWidth={2.2} />}
@@ -74,6 +100,15 @@ export function PicksBooked({
                 </span>
               </span>
             </li>
+            {needsAddress && (
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>Tell us where we’re coming</b>
+                  <span>Your handyman can take the job once we have it.</span>
+                </span>
+              </li>
+            )}
             {undated && (
               <li>
                 <span className="ex-step-mark" aria-hidden="true" />
@@ -128,6 +163,14 @@ export function PicksBooked({
               </a>
             </div>
           )}
+          <Portal
+            view={view}
+            client={client}
+            onChanged={onChanged}
+            who={handyman}
+            where={!needsAddress}
+            whoAndWhen={false}
+          />
         </div>
       </section>
     </div>

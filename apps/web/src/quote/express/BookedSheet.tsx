@@ -6,9 +6,17 @@
  * page, is a payment the provider still has to tell the API about: while the quote remains open
  * the screen says it is confirming, and it says so plainly if that takes longer than it should.
  * Nothing on it names a channel the customer may not have: the steps are what this link shows.
+ *
+ * Paid before the address (the founder's decision of 23 Nov 2026): once booked, the first thing it
+ * asks is where we are coming, while the job has no full address on record.
  */
 import type { QuotePageView } from '@handy-os/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { Check, MessageCircle } from 'lucide-react';
+import type { QuoteClient } from '../api';
+import type { Track } from './track';
+import { Where } from '../portal/Portal';
+import { QUOTE_QUERY_KEY } from './useQuoteView';
 import { bookingLabel, pounds, whatsappLink } from '../format';
 import { calendarLink, skinOf } from '../Sections';
 import '../tailwind.css';
@@ -21,18 +29,28 @@ export interface PaidFor {
 
 export function BookedSheet({
   view,
+  client,
+  onChanged,
+  track,
   paidFor,
   waitedTooLong,
   onClose,
 }: {
   view: QuotePageView;
+  client: QuoteClient;
+  /** The page has changed here: read it again. */
+  onChanged: () => void;
+  /** The page's own record of what she did, from Book through to her address. */
+  track?: Track | undefined;
   paidFor: PaidFor | null;
   /** The payment has not been confirmed within the time the page keeps asking. */
   waitedTooLong: boolean;
   onClose: () => void;
 }) {
+  const queries = useQueryClient();
   const booking = view.state === 'accepted' ? view.booking : null;
   if (view.state === 'accepted' && !(booking?.slot && booking.days.length > 0)) return null;
+  const needsAddress = Boolean(booking && view.visitAddress && !view.visitAddress.address);
   const confirmingPayment = view.state === 'open' && !waitedTooLong && Boolean(paidFor || view.checkout);
   const first = view.customerFirstName;
   const skin = skinOf(view);
@@ -71,6 +89,17 @@ export function BookedSheet({
                   ? 'We are confirming your payment. Your booking will appear once confirmed.'
                   : 'No payment has reached us for this quote yet. If you paid, please check back shortly.')}
           </p>
+          {needsAddress && (
+            <Where
+              view={view}
+              client={client}
+              track={track}
+              onSaved={(next) => {
+                queries.setQueryData(QUOTE_QUERY_KEY, next);
+                onChanged();
+              }}
+            />
+          )}
           {(booking || confirmingPayment) && (
             <div className="ex-booked-who">
               <span className="ex-avatar" aria-hidden="true">
@@ -97,6 +126,23 @@ export function BookedSheet({
                 <span>
                   <b>Booking confirmed</b>
                   <span>Your date is held and your payment is in.</span>
+                </span>
+              </li>
+              <li>
+                <span
+                  className="ex-step-mark"
+                  data-done={needsAddress ? undefined : 'true'}
+                  aria-hidden="true"
+                >
+                  {!needsAddress && <Check size={15} strokeWidth={3.2} />}
+                </span>
+                <span>
+                  <b>{needsAddress ? 'Tell us where we’re coming' : 'Address saved'}</b>
+                  <span>
+                    {needsAddress
+                      ? `${view.handymanName ?? 'Your handyman'} is confirmed once we have it.`
+                      : 'Change it on this link until the day.'}
+                  </span>
                 </span>
               </li>
               <li>

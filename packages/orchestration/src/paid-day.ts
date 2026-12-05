@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, type Actor, type DiarySlot } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { openException, resolveException, transitionJobStage } from '@handy-os/desk';
+import { openException, resolveException, serviceAddressOf, transitionJobStage } from '@handy-os/desk';
 import {
   confirmBooking,
   holdSlot,
@@ -234,6 +234,8 @@ async function tellHandyman(
   bookingId: string,
   now: Date,
 ) {
+  // Paid before the address (23 Nov 2026): he is told once she gives it (`addressGiven`).
+  if (!(await serviceAddressOf(scope, jobId))) return;
   await enqueueJob(
     scope,
     {

@@ -2,15 +2,14 @@
  * Review and pay (the handoff's section 3.6, widened by the founder: a repair is not an impulse
  * buy, so every customer sees it). Book on the bar opens it; its ×, Escape, Change or a tap on the
  * page showing above it closes it. The visit, the jobs with their ticks, the price read back row by
- * row, deposit or all of it; the service address when the job still needs one; then the ways to
- * pay: the device's wallet first where it has one, the card beneath.
+ * row, deposit or all of it; then the ways to pay: the device's wallet first where it has one, the
+ * card beneath. The full address is asked after payment, on the booked screen.
  *
  * Priority on the instant price takes the request to start inside the cancellation period here, and
  * neither way to pay goes ahead without it.
  *
- * While the address is needed, the foot's one button saves it, and no way to pay is offered: the
- * wallet never opens before the address is on record. Nothing on it is worked out here: the rows,
- * the total and what is due today are the API's for the choice, and the wallet charges just that.
+ * Nothing on it is worked out here: the rows, the total and what is due today are the API's for the
+ * choice, and the wallet charges just that.
  */
 import { EARLY_START_REQUEST, type QuotePageView } from '@handy-os/contracts';
 import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
@@ -18,7 +17,6 @@ import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { visitLines } from '../eitherOr';
 import { pounds } from '../format';
-import { ADDRESS_FORM } from './AddressForm';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
 import { PayRows } from './ExpressBar';
 import type { ExpressChoice } from './useExpressChoice';
@@ -63,8 +61,6 @@ export function ReviewSheet({
   onPayOption,
   onChange,
   onClose,
-  address,
-  addressBusy,
   wallet,
   walletUsable,
   leaving,
@@ -83,9 +79,6 @@ export function ReviewSheet({
   /** Back to the days and options. */
   onChange: () => void;
   onClose: () => void;
-  /** The service address form, while the job still needs one; null once it is on record. */
-  address: ReactNode;
-  addressBusy: boolean;
   /** The device wallet's own button, when the page offers one. Kept mounted; shown once usable. */
   wallet: ReactNode;
   walletUsable: boolean;
@@ -109,7 +102,7 @@ export function ReviewSheet({
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
   const askEarlyStart = state.choice.kind === 'priority_48h';
-  const walletReady = walletUsable && !address && !(askEarlyStart && !state.earlyStart);
+  const walletReady = walletUsable && !(askEarlyStart && !state.earlyStart);
   return (
     <div
       className="ex-sheet"
@@ -233,14 +226,13 @@ export function ReviewSheet({
               Secure payment
             </div>
           </div>
-          {address}
           {problem && (
             <p className="ex-bar-alert" role="alert">
               {problem}
             </p>
           )}
           <p className="ex-note">
-            {walletUsable && !address
+            {walletUsable
               ? 'You pay in your wallet or on our secure card page.'
               : `You pay on ${view.business.name}’s secure card page.`}{' '}
             We hold your date while you pay, and payment confirms it. <PrivacyLink />
@@ -255,26 +247,19 @@ export function ReviewSheet({
             </span>
           </div>
           <div className="ex-foot-pay">
-            {address ? (
-              <button type="submit" form={ADDRESS_FORM} className="ex-book" disabled={addressBusy}>
-                {addressBusy ? 'Saving…' : 'Save address'}
+            <>
+              {/* The wallet stays mounted, out of sight, until the provider says it can pay. */}
+              {wallet && <div style={walletReady ? undefined : PARKED}>{wallet}</div>}
+              <button
+                type="button"
+                className={walletReady ? 'ex-card-btn' : 'ex-book'}
+                disabled={!state.ready || busy}
+                onClick={onPay}
+              >
+                {due ? `Pay ${pounds(due.todayPence)} by card` : 'Pay by card'}
                 <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
               </button>
-            ) : (
-              <>
-                {/* The wallet stays mounted, out of sight, until the provider says it can pay. */}
-                {wallet && <div style={walletReady ? undefined : PARKED}>{wallet}</div>}
-                <button
-                  type="button"
-                  className={walletReady ? 'ex-card-btn' : 'ex-book'}
-                  disabled={!state.ready || busy}
-                  onClick={onPay}
-                >
-                  {due ? `Pay ${pounds(due.todayPence)} by card` : 'Pay by card'}
-                  <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
-                </button>
-              </>
-            )}
+            </>
           </div>
         </footer>
       </div>

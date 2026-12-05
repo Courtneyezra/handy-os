@@ -1711,103 +1711,36 @@ describe('how Review and pay comes and goes', () => {
   });
 });
 
-describe('the service address on Review and pay', () => {
-  const NEEDS_ADDRESS = expressView({
-    welcomeGift: undefined,
-    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
-  });
+describe('paying before the address (the founder\u2019s decision of 23 Nov 2026)', () => {
   const reviewSheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
-  const addressForm = () => within(reviewSheet()).getByRole('form', { name: 'Where’s the job?' });
 
-  it('asks for the address on the sheet, then offers the card, without messaging us', async () => {
-    const { user, api, paid } = show(NEEDS_ADDRESS);
+  it('offers the card on Review and pay with no address step', async () => {
+    const { user, api, paid } = show(NO_GIFT);
     await ready('£54');
     await user.click(bookButton());
-    const form = addressForm();
-    // No way to pay until the address is on record: the foot's one button saves it.
-    expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
-    const line1 = within(form).getByLabelText('Address line 1');
-    const line2 = within(form).getByLabelText(/Address line 2/);
-    const town = within(form).getByLabelText('Town or city');
-    const postcode = within(form).getByLabelText('Postcode');
-    expect(line1).toHaveAttribute('autocomplete', 'address-line1');
-    expect(line2).toHaveAttribute('autocomplete', 'address-line2');
-    expect(town).toHaveAttribute('autocomplete', 'address-level2');
-    expect(postcode).toHaveAttribute('autocomplete', 'postal-code');
-    // The postcode we hold is filled in; the street never is.
-    expect(postcode).toHaveValue('NG1 1AA');
-    expect(line1).toHaveValue('');
-
-    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
-    expect(line1).toHaveAttribute('aria-invalid', 'true');
-    expect(form).toHaveTextContent('Enter the first line of the address.');
-    expect(form).toHaveTextContent('Enter the town or city.');
-    expect(line1).toHaveFocus();
-    expect(api.addresses).toEqual([]);
-
-    await user.type(line1, '7 Fiction Row');
-    await user.type(town, 'Nottingham');
-    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
-    await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
-    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    expect(within(reviewSheet()).queryByRole('form')).toBeNull();
+    expect(within(reviewSheet()).queryByLabelText('Address line 1')).toBeNull();
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' }));
     await waitFor(() => expect(paid).toEqual([PAY_URL]));
-  });
-
-  it('says what is wrong with the postcode, here and when the quote was priced elsewhere', async () => {
-    const { user, api } = show(NEEDS_ADDRESS);
-    await ready();
-    await user.click(bookButton());
-    const form = addressForm();
-    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
-    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
-    const postcode = within(form).getByLabelText('Postcode');
-    await user.clear(postcode);
-    await user.type(postcode, 'NG1');
-    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
-    expect(form).toHaveTextContent('Enter the full postcode, like NG1 1AA.');
     expect(api.addresses).toEqual([]);
-
-    await user.clear(postcode);
-    await user.type(postcode, 'NG7 2RD');
-    api.refuseAddress = 'address_outside_quote';
-    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
-    expect(await within(form).findByText(/outside the area your quote was priced for/)).toHaveAttribute(
-      'id',
-      postcode.getAttribute('aria-describedby'),
-    );
-    expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
   });
 
-  it('shows the wallet on the sheet only once the address is on record, and never asks it for one', async () => {
+  it('opens the wallet straight away, never asking it for an address', async () => {
     const wallet = fakeWallet('apple');
-    const { user, api } = show(NEEDS_ADDRESS, { wallet });
+    const { user } = show(NO_GIFT, { wallet });
     await ready();
-    expect(wallet.starts).toEqual([]);
     await user.click(bookButton());
-    const form = addressForm();
-    expect(wallet.starts).toEqual([]);
-    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
-    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
-    await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    // The wallet is offered for the sheet's own amount, with no visit days and so no address of its own.
     expect(wallet.starts[0]).toMatchObject({ visitDays: false });
-    expect(api.interactions).toContainEqual(
-      expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
-    );
-    // The wallet's button first, then the card as the quieter way.
-    expect(within(reviewSheet()).getByRole('button', { name: 'Pay £54 by card' })).toHaveClass('ex-card-btn');
   });
 
-  it('asks for the address on the sheet when the checkout says it is still needed', async () => {
+  it('says plainly when the job has no postcode to book against', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
-    api.refuse = 'service_address_required';
+    api.refuse = 'postcode_required';
     await user.click(bookButton());
     await user.click(screen.getByRole('button', { name: /by card/ }));
-    expect(await within(reviewSheet()).findByRole('form', { name: 'Where’s the job?' })).toBeInTheDocument();
-    expect(screen.queryByText(/message us with the full service address/i)).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/postcode/i);
   });
 });
 
@@ -1933,44 +1866,14 @@ describe('the record from Book to payment', () => {
     ]);
   });
 
-  it('has the address asked for, the field sent back, and the save, but never what was typed', async () => {
-    const { user, api } = show(
-      expressView({ welcomeGift: undefined, serviceAddress: { needed: true, postcode: 'NG1 1AA' } }),
-    );
+  it('has no address step between Book and paying: it is asked once she has paid', async () => {
+    const { user, api, paid } = show(NO_GIFT);
     await ready();
     await user.click(bookButton());
-    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
-    await user.type(within(sheet()).getByLabelText('Address line 1'), '7 Fiction Row');
-    await user.type(within(sheet()).getByLabelText('Town or city'), 'Nottingham');
-    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
-    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
-    expect(steps(api)).toEqual([
-      { name: 'book_tapped' },
-      { name: 'review_shown' },
-      { name: 'address_asked' },
-      { name: 'address_invalid', field: 'line1' },
-      { name: 'address_saved' },
-    ]);
-    expect(JSON.stringify(api.interactions)).not.toMatch(/Fiction Row|Nottingham|NG1/);
-  });
-
-  it('has an address save that got no answer', async () => {
-    const view = expressView({
-      welcomeGift: undefined,
-      serviceAddress: { needed: true, postcode: 'NG1 1AA' },
-    });
-    const fake = fakeApi(view);
-    fake.client.serviceAddress = unreachable;
-    const { user, api } = show(view, { api: fake });
-    await ready();
-    await user.click(bookButton());
-    await user.type(within(sheet()).getByLabelText('Address line 1'), '7 Fiction Row');
-    await user.type(within(sheet()).getByLabelText('Town or city'), 'Nottingham');
-    await user.click(within(sheet()).getByRole('button', { name: 'Save address' }));
-    await waitFor(() =>
-      expect(steps(api)).toContainEqual({ name: 'page_error', at: 'address', reason: 'unreachable' }),
-    );
-    expect(steps(api).map((step) => step.name)).not.toContain('address_saved');
+    await user.click(within(sheet()).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(steps(api).map((step) => step.name)).not.toContain('address_asked');
+    expect(api.addresses).toEqual([]);
   });
 
   it.each([

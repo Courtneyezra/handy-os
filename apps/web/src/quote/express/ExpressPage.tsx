@@ -78,7 +78,6 @@ import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
 import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
-import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { useSheetPhase, useStepBack } from './sheetMotion';
 import { YourPhotos } from './YourPhotos';
@@ -157,11 +156,6 @@ export function ExpressPage({
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(false);
-  /** The service address on Review and pay: being saved, and saved before the page has read it back. */
-  const [addressBusy, setAddressBusy] = useState(false);
-  const [addressSaved, setAddressSaved] = useState(false);
-  /** The checkout said the address is still needed, whatever the page last read. */
-  const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
@@ -331,20 +325,10 @@ export function ExpressPage({
   };
 
   // ---- paying
-  /** A booking was refused for want of the job's full address: the sheet asks for it again. */
-  const askAddress = () => {
-    setAddressSaved(false);
-    setAddressAsked(true);
-  };
   const refused = (error: unknown, fallback: string) => {
     const code = error instanceof QuoteFailure ? error.code : '';
     if (code === 'gift_unavailable') onGiftChange(null);
     if (code === 'option_unavailable') setPicked([]);
-    if (code === 'service_address_required' && client.serviceAddress) {
-      // The address is the one thing missing: the sheet asks for it again, not to message us.
-      askAddress();
-      setReview(true);
-    }
     setProblem(
       REFUSALS[code] ??
         (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
@@ -367,26 +351,6 @@ export function ExpressPage({
     setProblem(null);
     pay.mutate();
   };
-  // A job with no full service address on record takes it on Review and pay, before any way to pay:
-  // Handy's own sheet and a named handyman's alike.
-  const addressNeeded =
-    Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
-  const addressForm = (on: QuotePageView, next?: string) => (
-    <AddressForm
-      view={on}
-      client={client}
-      track={track}
-      onBusy={setAddressBusy}
-      onSaved={() => {
-        setAddressSaved(true);
-        setAddressAsked(false);
-        setProblem(null);
-        // The page reads the quote again: the address is on record.
-        onChanged();
-      }}
-      {...(next ? { next } : {})}
-    />
-  );
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => (noDays ? 'no_days' : (state.blocker ?? 'pricing'));
   // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
@@ -443,8 +407,6 @@ export function ExpressPage({
           ...(walletStart?.visitDays ? { visitDays: sheetOptions.current } : {}),
         };
       }
-      // The wallet never opens before the address is on record.
-      if (addressNeeded) return null;
       if (!state.ready || !due || !state.request || !walletStart) {
         track({ name: 'book_blocked', reason: blockedBy() });
         setReview(false);
@@ -548,11 +510,7 @@ export function ExpressPage({
   };
   // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
   const walletOnSheet =
-    review &&
-    !addressNeeded &&
-    !(priorityChosen && !state.earlyStart) &&
-    walletOffered &&
-    walletKind !== null;
+    review && !(priorityChosen && !state.earlyStart) && walletOffered && walletKind !== null;
   useEffect(() => {
     if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
   }, [walletOnSheet, walletKind, track]);
@@ -561,10 +519,6 @@ export function ExpressPage({
   useEffect(() => {
     if (review) track({ name: 'review_shown' });
   }, [review, track]);
-  const addressOnSheet = review && addressNeeded;
-  useEffect(() => {
-    if (addressOnSheet) track({ name: 'address_asked' });
-  }, [addressOnSheet, track]);
   useTrackedFailure(track, 'price', state.priceError);
   // ---- the page
   const flex = tierNamed(tiers, 'flex');
@@ -940,8 +894,6 @@ export function ExpressPage({
                 track({ name: 'review_left', via: 'close' });
                 setReview(false);
               }}
-              address={addressNeeded ? addressForm(view) : null}
-              addressBusy={addressBusy}
               wallet={
                 walletOffered && walletStart ? (
                   <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />

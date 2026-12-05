@@ -170,6 +170,9 @@ export function QuoteRouter({
     express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet
         view={view}
+        client={client}
+        onChanged={changed}
+        track={track}
         paidFor={paidFor}
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
@@ -181,8 +184,10 @@ export function QuoteRouter({
       <>
         {failureNotice}
         <PicksBooked
-          client={client}
           view={view}
+          client={client}
+          onChanged={changed}
+          track={track}
           booked={picks.booked}
           checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
         />

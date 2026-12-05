@@ -58,7 +58,11 @@ export function ClaimFoot({
       <SlideTo words="Slide to claim" busy={busy} onDone={onClaim} />
       {refused && (
         <p className="hp-err" role="alert">
-          {refused === 'taken' ? 'Somebody was first.' : 'That did not go through.'}
+          {refused === 'taken'
+            ? 'Somebody was first.'
+            : refused === 'awaiting_address'
+              ? 'Waiting for the customer’s address.'
+              : 'That did not go through.'}
         </p>
       )}
     </div>

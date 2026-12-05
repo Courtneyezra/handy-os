@@ -26,6 +26,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
+import { serviceAddressOf } from '@handy-os/desk';
 import { findQuoteLinkForJob } from '@handy-os/quoting';
 import {
   arrivalWords,
@@ -118,6 +119,8 @@ export async function offerGap(
     const eligible = await eligibleHandymen(scope, jobId, now);
     if (!eligible.some((h) => h.partyId === contractorPartyId)) throw new PicksRefusal('not_eligible');
   }
+  // No handyman goes, nor offers to, before the customer's full address is in (23 Nov 2026).
+  if (!(await serviceAddressOf(scope, jobId))) throw new PicksRefusal('awaiting_address');
   if (!asksAreOpen(now)) throw new PicksRefusal('outside_hours');
   // One whose time ran out and the queue has not closed yet is closed here, so it cannot block this one.
   const stale = await pendingGapOf(scope, jobId);

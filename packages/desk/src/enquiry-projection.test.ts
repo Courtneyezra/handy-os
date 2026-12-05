@@ -213,8 +213,8 @@ it('records the address the customer gives on the quote page once, through the s
       [businesses.first.businessId, jobId, BY],
     );
   const before = (await recorded()).length;
-  expect(await give('ng11aa')).toEqual({ recorded: true });
-  expect(await give('NG1 1AA')).toEqual({ recorded: true });
+  expect(await give('ng11aa')).toMatchObject({ recorded: true });
+  expect(await give('NG1 1AA')).toMatchObject({ recorded: true });
   const after = await recorded();
   expect(after.slice(before)).toEqual([{ type: 'property.address_recorded', payload: {} }]);
   expect(JSON.stringify(after)).not.toContain('Fiction');

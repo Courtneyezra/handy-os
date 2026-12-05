@@ -387,8 +387,18 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
         api.refuseAddress = null;
         throw new QuoteFailure(409, code);
       }
-      // On record: the page no longer needs it, and still holds no street address.
-      api.page = { ...api.page, serviceAddress: { needed: false, postcode: address.postcode.toUpperCase() } };
+      // On record: her link shows it back to her, with her notes.
+      const { accessNotes, ...door } = address;
+      const was = api.page.visitAddress;
+      api.page = {
+        ...api.page,
+        visitAddress: {
+          address: { ...door, postcode: door.postcode.toUpperCase() },
+          postcode: door.postcode.toUpperCase(),
+          accessNotes: accessNotes === undefined ? (was?.accessNotes ?? null) : accessNotes || null,
+          editable: was?.editable ?? true,
+        },
+      };
       return api.page;
     },
   };

@@ -83,6 +83,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'picks.gap_lapse': note,
     'picks.offer_lapse': note,
     'picks.tell_customer': note,
+    'visit_address.remind': note,
+    'visit_address.cutoff': note,
     'picks.alert': note,
     'media.review_due': note,
     'communication.confirm_preference': note,

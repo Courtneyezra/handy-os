@@ -208,8 +208,11 @@ be matched and goes to Ben; the worker's local postcode directory is configured 
 
 A volunteered `service_address` fact supplies line 1, optional line 2, town and postcode. No door
 is inferred from a postcode, and projection adds no pre-quote address or access question.
-`serviceAddressOf` is the shared full-address check for checkout, invoice issuance, balance
-presentation and setting off for a visit.
+`serviceAddressOf` is the shared full-address check for balance presentation, a handyman claiming
+or being told he is booked on a paid job, and setting off for a visit. Since 23 Nov 2026 checkout and
+invoice issuance need only the postcode from scoping: the customer gives the full address straight
+after paying, on her paid link, through `recordVisitAddress` (the same property path; her access
+notes on the property row, never on an event).
 
 The shared API job read uses the current quote for projected titles, scope lines, materials
 (including unit costs) and pre-booking duration. Intake detail is matched by `lineId` to the

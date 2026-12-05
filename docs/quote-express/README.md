@@ -76,7 +76,7 @@ the record says what has happened on a quote, not how many times.
 | `book_blocked`          | Book, or the wallet button beside it, could not go on                                                                     | `reason`: `no_days`, `day`, `early_start` or `pricing`      |
 | `review_shown`          | Review and pay opens                                                                                                      | `handyman` when it is a named handyman’s offer              |
 | `review_left`           | Review and pay is closed, or Change is tapped on it                                                                       | `via`: `close` or `change`; `handyman` for a named offer    |
-| `address_asked`         | The service address is asked for                                                                                          |                                                             |
+| `address_asked`         | The booked screen asks where we are coming, after payment                                                                 |                                                             |
 | `address_invalid`       | The page sends a field of it back                                                                                         | `field`, never what was typed                               |
 | `address_saved`         | It is saved                                                                                                               |                                                             |
 | `pay_tapped`            | Pay by card, or the wallet button                                                                                         | `method`: `card` or `wallet`; `handyman` for a named offer  |
@@ -134,11 +134,11 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   top, while the page behind it shrinks, rounds its corners and dims; closing it, by its ×, Escape,
   Change or a tap on the page above it, plays the same way back. With reduced motion it fades in and
   out briefly and nothing slides or shrinks.
-- **The service address on Review and pay.** When the API says the job has no full service
-  address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
-  postcode, the postcode filled in from what is held) and the foot's one button saves it before any
-  way to pay is offered, so the wallet never opens without it. A named handyman's Review and pay
-  under customer picks asks for it the same way, before its deposit button.
+- **The service address after payment** (the founder's decision of 23 Nov 2026, for conversion).
+  Review and pay asks for no address: she pays with the postcode from scoping. The booked screen
+  then asks "Where are we coming?" first thing (line 1, optional line 2, town, full postcode filled
+  in from what is held, and an optional box for parking, access or pets), and no handyman is
+  confirmed or can claim the job until it is on record.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
   no address: its visit-day options need its shipping address, so they are off whatever
   `walletVisitDays` says, and `wallet_day_changed` is not sent.

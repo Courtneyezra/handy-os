@@ -42,6 +42,8 @@ export const PICKS_UNAVAILABLE_WHY = [
   'taken',
   'closed',
   'held_by_you',
+  /** Paid, and waiting for the customer's full address before anyone can claim it (23 Nov 2026). */
+  'awaiting_address',
   /** A flexible job none of whose days he could take it on. */
   'no_day',
 ] as const;
@@ -55,6 +57,7 @@ export const PICKS_UNAVAILABLE_WHY = [
  *   day_unavailable  his diary cannot take the job that day
  *   closed           the job is not up to claim
  *   not_yours        a drop of a job he does not hold
+ *   awaiting_address the customer has paid and not yet given her full address: nobody goes until she has
  *   asked_today      the customer has already been asked about an earlier time today
  *   outside_hours    customers are asked about an earlier time only in the day
  */
@@ -65,6 +68,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'day_unavailable',
   'closed',
   'not_yours',
+  'awaiting_address',
   'asked_today',
   'outside_hours',
 ] as const;

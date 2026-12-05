@@ -564,13 +564,14 @@ describe('the record of what stopped a booking', () => {
     expect((await post(path('price', token), { gift: randomUUID() })).status).toBe(409);
     const address = { line1: '7 Fiction Row', town: 'Edinburgh', postcode: 'EH1 1AA' };
     expect((await post(path('serviceAddress', token), { ...address, postcode: 'EH1' })).status).toBe(422);
-    const outside = await post(path('serviceAddress', token), address);
-    expect(await outside.json()).toEqual({ error: 'address_outside_quote' });
+    // The address is asked once she has paid (23 Nov 2026): before then it is refused as such.
+    const early = await post(path('serviceAddress', token), address);
+    expect(await early.json()).toEqual({ error: 'not_booked' });
     expect((await post(path('bookInstant', token), { paymentOption: 'later' })).status).toBe(422);
     expect(await stopped(versionId)).toEqual([
       refusal('price', 'gift_unavailable'),
       refusal('address', 'invalid'),
-      refusal('address', 'address_outside_quote'),
+      refusal('address', 'not_booked'),
       refusal('instant', 'invalid'),
     ]);
     // Ids and closed words only: nothing typed reaches the record, which cannot be erased.

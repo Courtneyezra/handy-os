@@ -288,6 +288,16 @@ export {
 export { paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
 export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
+  ADDRESS_CUTOFF_HOURS,
+  ADDRESS_REMINDER_SOON_MINUTES,
+  addressCutoffAt,
+  addressGiven,
+  alertAddressMissing,
+  awaitingAddress,
+  morningReminderAt,
+  startAddressWait,
+} from './visit-address';
+export {
   arrangeTeam,
   confirmTeamMember,
   prepareTeamPhoto,

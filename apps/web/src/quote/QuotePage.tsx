@@ -25,6 +25,7 @@ import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
+import { Portal } from './portal/Portal';
 import {
   BuyCheap,
   Compare,
@@ -482,6 +483,25 @@ function Accepted({
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
+  // Her paid link as her portal (23 Nov 2026): where we're coming, photos, cancel, message us.
+  const portal = (
+    <div className="hs-portal-wrap">
+      <Portal
+        view={view}
+        client={client}
+        onChanged={onChanged}
+        // Who, when and what she paid are the hub's own, above and below.
+        glance={false}
+        changeDate={
+          view.dateChangeFeePence !== undefined ? (
+            <a className="ex-outline" href="#change-date">
+              Move to another day
+            </a>
+          ) : null
+        }
+      />
+    </div>
+  );
   const record = view.extraWorkRecord ? <ChangeRecord record={view.extraWorkRecord} /> : null;
   if (view.visit === 'done' && booking)
     return (
@@ -495,6 +515,7 @@ function Accepted({
   if (!dated || !booking?.slot)
     return (
       <>
+        {portal}
         <Panel>
           <EarlierTime client={client} />
           <section aria-label="Your booking" className="hs-stack">
@@ -525,6 +546,7 @@ function Accepted({
     <>
       <EarlierTime client={client} />
       <PaidHero view={view} booking={booking} />
+      {portal}
       <Panel>
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (
@@ -828,12 +850,6 @@ function Tracker({
         </p>
       )}
       <DeskContact business={view.business} />
-      <Card tone="note">
-        <b>Two quick things for the day</b>
-        <div className="hs-tiny hs-mut">
-          Where can {name ?? 'your handyman'} park, and will someone be in? Reply on WhatsApp.
-        </div>
-      </Card>
       <KeyValue
         rows={[
           ['Paid', pounds(booking.paidPence)],

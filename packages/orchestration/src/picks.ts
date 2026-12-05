@@ -67,7 +67,13 @@ import {
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { raiseCheckFirst, raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
+import {
+  raiseCheckFirst,
+  raisePaidWithoutDate,
+  raiseUnassigned,
+  serviceAddressOf,
+  transitionJobStage,
+} from '@handy-os/desk';
 import {
   flexibleSaleAllowed,
   flexOptionsOf,
@@ -1137,6 +1143,9 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
     tellCustomer: false,
     tellHandyman: false,
   });
+  // Paid before the address (23 Nov 2026): he is told he is booked once she gives it, and his hour
+  // to hand it back starts then (`addressGiven`, `restartHandBack`).
+  if (!(await serviceAddressOf(scope, jobId))) return true;
   await enqueueJob(
     scope,
     {
@@ -1213,6 +1222,10 @@ async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | '
 }
 
 async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date) {
+  // Paid before the address (23 Nov 2026): nobody is alerted to a job they cannot claim yet. The
+  // alert and Ben's clock (or a flexible job's due day) start when she gives it
+  // (`releaseClaimAfterAddress`).
+  if (!(await serviceAddressOf(scope, claim.jobId))) return;
   // A paid job to claim always alerts every eligible handyman, whether first posted or reposted.
   await enqueueAlert(scope, { jobId: claim.jobId, kind: 'claimable', subjectId: claim.id }, now);
   // A flexible job has days to be picked in; Ben hears of it only if its place cannot be booked.
@@ -1227,6 +1240,31 @@ async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date) {
     },
     now,
   );
+}
+
+/**
+ * The customer gave the address of a paid job up to claim: its handymen are alerted and Ben's
+ * clock starts now, as they would have when it was paid. Nothing when no claim is open.
+ */
+export async function releaseClaimAfterAddress(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<void> {
+  const claim = await liveClaimOf(scope, jobId);
+  if (claim?.status === 'open') await afterOpened(scope, claim, now);
+}
+
+/**
+ * The handyman booked on a paid day is told only now, her address just given: his hour to hand it
+ * back starts now, not at her payment. Nothing when the job is not booked straight to him.
+ */
+export async function restartHandBack(scope: BusinessScope, jobId: string, now: Date): Promise<void> {
+  const claim = await liveClaimOf(scope, jobId);
+  if (claim?.status !== 'claimed' || !claim.handBackUntil) return;
+  const handBackUntil = new Date(now.getTime() + (await readHandBackMinutes(scope)) * MINUTE);
+  if (handBackUntil <= claim.handBackUntil) return;
+  await setClaim(scope, claim, { handBackUntil }, PICKS, now);
 }
 
 /**
@@ -1281,6 +1319,8 @@ export async function claimJob(
   // Ben placed it by hand meanwhile: someone holds it.
   if (await leadOf(scope, input.jobId)) throw new PicksRefusal('taken');
   if (await barredUntil(scope, input.contractorPartyId, now)) throw new PicksRefusal('barred');
+  // No handyman goes before the customer's full address is on record (23 Nov 2026).
+  if (!(await serviceAddressOf(scope, input.jobId))) throw new PicksRefusal('awaiting_address');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
@@ -1570,6 +1610,8 @@ export async function feedPicksOf(
   const guide = await guideRangeOf(scope, jobId);
   if (!guide) return null;
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
+  // Paid before the address (23 Nov 2026): nobody claims it until she has given it.
+  const awaiting = claimable && !(await serviceAddressOf(scope, jobId));
   const eligible =
     reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
 
@@ -1602,6 +1644,9 @@ export async function feedPicksOf(
     } else if (bar) {
       state = 'unavailable';
       why = 'barred';
+    } else if (awaiting) {
+      state = 'unavailable';
+      why = 'awaiting_address';
     } else if (claim.flexThrough) {
       const terms = { ...claim, flexThrough: claim.flexThrough };
       const days = (await pickableDays(scope, terms, reader.partyId, now, true)).map(
@@ -1626,9 +1671,10 @@ export async function feedPicksOf(
     why = 'taken';
   }
 
-  // An earlier time: for a flexible job they may take, or one booked to them for a later day.
+  // An earlier time: for a flexible job they may take, or one booked to them for a later day. None
+  // before the customer's full address is in (23 Nov 2026).
   const gap =
-    claim && ((claimable && eligible && !bar) || yourClaim)
+    claim && ((claimable && eligible && !bar) || yourClaim) && (await serviceAddressOf(scope, jobId))
       ? await gapViewFor(scope, claim, reader.partyId, now)
       : null;
 

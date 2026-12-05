@@ -485,6 +485,11 @@ export const AssignedJobCard = JobCard.extend({
   /** Actual booked days; gaps are not booked. Use membership for today's work. */
   bookingDays: z.array(z.iso.date()).optional(),
   bookingSlot: z.enum(DIARY_SLOTS).optional(),
+  /**
+   * Booked and paid, and the customer has not yet given her full address (the founder's decision of
+   * 23 Nov 2026): he is not confirmed to go until she has. Absent otherwise.
+   */
+  awaitingAddress: z.literal(true).optional(),
   /** The later visits accepted extra work was given, beside the booking; absent when there is none. */
   extraVisits: z
     .array(z.object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) }))
@@ -2404,11 +2409,48 @@ export const QuotePageView = z.object({
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
   /**
-   * Whether the job still needs its full service address before it can be paid for, and the full
-   * postcode already held for it, to fill in for the customer. Never the street address itself.
-   * Set only on an open quote that can be booked here; absent otherwise.
+   * Where the handyman is coming, on her paid link (the founder's decision of 23 Nov 2026: she pays
+   * first, then gives the full address). `address` is the full service address once it is on record,
+   * null until then; `postcode` is the full postcode held from scoping, to fill in for her.
+   * `accessNotes` are her own words on parking, access and pets, kept on the property (his job sheet
+   * shows them) and never on an event. `editable` is true until the handyman sets off. The link's
+   * token is the whole credential, as for everything else on it. Set only once the quote is paid
+   * for; absent otherwise.
    */
-  serviceAddress: z.object({ needed: z.boolean(), postcode: z.string().nullable() }).optional(),
+  visitAddress: z
+    .object({
+      address: z
+        .object({
+          line1: z.string(),
+          line2: z.string().optional(),
+          town: z.string(),
+          postcode: z.string(),
+        })
+        .nullable(),
+      postcode: z.string().nullable(),
+      accessNotes: z.string().nullable(),
+      editable: z.boolean(),
+    })
+    .optional(),
+  /**
+   * Whether she can cancel the paid booking here, and on what terms, worked out by the cancellation
+   * rules the business set (`cancellation`): what comes back to her card and what is kept. `allowed`
+   * is false once the handyman has set off or the work has started, or once she has cancelled; she
+   * then messages us. A refund is decided on the desk (the settings' own rule), so cancelling here
+   * puts the booking on Ben's queue (`booking_cancelled`) to refund on these terms through the
+   * existing refund path. Set only on a paid, unfinished booking.
+   */
+  cancellation: z
+    .object({
+      allowed: z.boolean(),
+      refundPence: pence,
+      keptPence: pence,
+      /** The terms in words, as she reads them before she confirms. */
+      terms: z.string().min(1),
+      /** She has cancelled here: Ben confirms the refund to her card, and the booking ends. */
+      requested: z.boolean(),
+    })
+    .optional(),
   /**
    * The welcome gift on offer (the old app's welcome offer): one small job, done free on the same
    * visit, for a customer this business has not had a paid job from. Absent when the business has
@@ -2765,23 +2807,50 @@ export const QUOTE_PAGE_ROUTES = {
   /** POST a `QuotePageInteraction`: something the customer did on the page, kept for the A/B tests. Answers `{ ok: true }`. */
   interaction: '/public/v1/quotes/:token/interactions',
   /**
-   * POST a `QuoteServiceAddressRequest`: the customer gives the job's full service address before
-   * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
+   * POST a `QuoteServiceAddressRequest`: the customer gives or changes the job's full service
+   * address and access notes, once she has paid and until the handyman sets off. Answers the view;
+   * refused with a `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /**
+   * POST the raw bytes of one photo or video (its `content-type` an image or video type): the
+   * customer adds it for the handyman, on her paid job. Stored against her job as her own media, as
+   * one sent on WhatsApp is. Answers the view.
+   */
+  uploadMedia: '/public/v1/quotes/:token/media',
+  /**
+   * POST a `QuoteCancelBookingRequest`: the customer cancels her paid booking on the terms the page
+   * showed. Refunds through the payment provider. Answers the view.
+   */
+  cancelBooking: '/public/v1/quotes/:token/cancel-booking',
   /** Customer picks: the named offers and instant booking (./api-picks). */
   ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
 
+/** The customer confirms cancelling her paid booking, naming the refund the page showed her. */
+export const QuoteCancelBookingRequest = z.strictObject({ refundPence: pence });
+export type QuoteCancelBookingRequest = z.infer<typeof QuoteCancelBookingRequest>;
+
+/**
+ * Why a cancellation was not made: the terms changed under her (`terms_changed`: read them again),
+ * or the booking can no longer be cancelled here (`not_cancellable`: message us).
+ */
+export const QUOTE_CANCEL_REFUSALS = ['terms_changed', 'not_cancellable'] as const;
+export type QuoteCancelRefusal = (typeof QUOTE_CANCEL_REFUSALS)[number];
+
 /** A full UK postcode, written as a person might: outward code, an optional space, inward code. */
 const FULL_UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
 
-/** The job's full service address, as the customer types it on the quote page. */
+/**
+ * The job's full service address, as the customer types it on her paid link, and her access notes
+ * (parking, access, pets) in her own words. Notes absent leave any she gave before; empty clears them.
+ */
 export const QuoteServiceAddressRequest = z.strictObject({
   line1: z.string().trim().min(1).max(120),
   line2: z.string().trim().max(120).optional(),
   town: z.string().trim().min(1).max(80),
   postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
+  accessNotes: z.string().trim().max(500).optional(),
 });
 export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
 

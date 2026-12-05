@@ -69,10 +69,12 @@ type Day =
 
 export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   needs_confirmation: 'This choice needs confirmation from our team before you can pay. We will be in touch.',
-  service_address_required: 'We need the full address of the job before you pay. Please add it to carry on.',
+  postcode_required:
+    'We need the postcode of the job before you can book. Please message us and we will sort it.',
   address_outside_quote:
     'That postcode is outside the area your quote was priced for. Please check it, or message us so we can look again.',
-  address_on_record: 'We already have an address for this job. Message us if it has changed.',
+  not_booked: 'Your address is asked once your booking is paid for.',
+  on_the_way: 'Your handyman is already on the way. Please message us to change the address.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   no_day_left: 'No handyman is free on the days you left. Keep another day and try again.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
@@ -85,7 +87,6 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
 };
-const NO_ADDRESS_STEP = 'Please message us with the full service address before booking and paying.';
 export const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
 export const OPTION_GONE =
   'One of the extras you added is no longer on offer. Please check your choice again.';
@@ -303,8 +304,7 @@ export function QuoteCard({
       if (code === 'gift_unavailable') onGiftChange?.(null);
       if (code === 'option_unavailable') setPicked([]);
       setProblem(
-        // This older page has no address step: the Express page asks for it in place of this line.
-        (code === 'service_address_required' ? NO_ADDRESS_STEP : REFUSALS[code]) ??
+        REFUSALS[code] ??
           (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code)
             ? null
             : COULD_NOT_START),

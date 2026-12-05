@@ -717,6 +717,26 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'Or confirm with the handyman that he will do it after all',
           ],
         };
+      if (item.reason === 'address_missing')
+        return {
+          happened: <p>The customer paid and has not given the full address of the job.</p>,
+          stopped:
+            'No handyman can be confirmed or claim it until it is on record. She has been reminded on WhatsApp.',
+          options: [
+            'Call or message her for the address, and ask her to add it on her quote link',
+            'It clears itself when she gives it',
+          ],
+        };
+      if (item.reason === 'booking_cancelled')
+        return {
+          happened: <p>The customer has called off a paid booking.</p>,
+          stopped:
+            'The booking stands until you settle it. A cancelled booking with money paid is a refund, decided here.',
+          options: [
+            'Refund her on the cancellation terms her link showed her, and free the handyman’s day',
+            'Mark it done once it is settled',
+          ],
+        };
       if (item.reason === 'late_no_day')
         return {
           happened: (

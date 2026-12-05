@@ -12,6 +12,8 @@
  *   already_accepted  it is already paid for
  *   payment_in_progress  a payment is already under way: no other date or way to pay until it is
  *                     paid, refused, cancelled, or its window (the time the date is held) ends
+ *   postcode_required the job has no postcode from scoping to check the service area against:
+ *                     message us (the full address is asked after payment, never before)
  *   tier_unavailable  the tier is not on offer, or the days chosen are not its days
  *   lines_fixed       the lines kept are not the ones already answered, or none is kept: the lines
  *                     are settled and cannot be changed here
@@ -27,7 +29,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'quote_changed',
   'already_accepted',
   'payment_in_progress',
-  'service_address_required',
+  'postcode_required',
   'tier_unavailable',
   'lines_fixed',
   'scope_requote_needed',
@@ -43,17 +45,13 @@ export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
  *
  *   invalid           the address is not a line, a town and a full UK postcode
  *   address_outside_quote  the postcode is in a different area from the one the quote was priced for
- *   address_on_record a different full address is already on record: the customer messages us
- *   quote_expired     the price is no longer held: refresh the quote first
- *   quote_changed     there is no quote to book on this link just now
- *   already_accepted  it is already paid for
+ *   not_booked        nothing is paid for on this link yet: the address comes after payment
+ *   on_the_way        the handyman has set off: the customer messages us to change it
  */
 export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
   'invalid',
   'address_outside_quote',
-  'address_on_record',
-  'quote_expired',
-  'quote_changed',
-  'already_accepted',
+  'not_booked',
+  'on_the_way',
 ] as const;
 export type QuoteServiceAddressRefusal = (typeof QUOTE_SERVICE_ADDRESS_REFUSALS)[number];
