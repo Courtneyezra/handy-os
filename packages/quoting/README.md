@@ -626,9 +626,13 @@ go and when they do not.
 
 ## A change to the work re-prices itself
 
-Since 26 Nov 2026 the desk confirms a change before it re-prices: it answers her, asks once whether to
-update her quote, and re-prices only on her yes ([the agents guide](../agents/README.md)). A change that
-moves nothing is told as standing and never frozen.
+Since 26 Nov 2026 the desk confirms a change to a quote she has before it re-prices: it answers her,
+asks once whether to update her quote, and re-prices only on her yes
+([the agents guide](../agents/README.md)). A change that moves nothing is told as standing and never
+frozen. A price that has not reached her is re-priced on the turn without asking, so the send waiting on
+that message never takes the old one out. A call that asks for a change is still asked about, and an
+unsent price approved before that call waits while the question is open (`quoteUpdateAsked`); one
+approved since goes.
 
 The founder, 24 Nov 2026: a customer who has her quote and says something that may change the work is
 no longer left with a hidden quote until Ben acts. Where the price that stands is Handy's own

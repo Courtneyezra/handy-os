@@ -864,13 +864,18 @@ back to the frozen link.
   approved, a booked job, a message not placed on one job), falls back to the hold, where Ben's card
   is `quote_frozen`.
 - **Confirmed before it is re-priced** (the founder, 26 Nov 2026; [`requote.ts`](src/requote.ts)).
-  On the turn she asks about a change, nothing is re-priced, held or frozen: the lead is told
+  On the turn she asks about a change to a quote that has reached her, nothing is re-priced, held or
+  frozen: the lead is told
   `change: confirm`, answers her question and asks once, in one line, whether to update her quote
   ("Just the floor then? Shall we update your quote?"), or says the quote stands where the change
   moves nothing (she supplies a part she already supplied, a note). The desk records the turn it
   asked about (`CaseFile.requoteAskedTurnId`); her yes to that question on her next message re-prices
   from the change's own words, and anything else lets it go. Only a change the host would re-price
-  itself is asked about (`reprice.repricesItself`); the rest is held as before. `send_message`
+  itself is asked about (`reprice.repricesItself`); the rest is held as before. A price that has not
+  reached her is not asked about on a message (`reprice.unsent`): the change is re-priced on its turn.
+  A call that changes the work is asked about either way, and an unsent price approved before the call
+  waits while that question is open
+  ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). `send_message`
   refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`).
 - **Work she adds after the quote is recorded, and never called unchanged** (HAO-527, 6 Dec 2026).
   The router's change reading names the jobs the turn adds (`scopeAmendment.added`); the desk keeps

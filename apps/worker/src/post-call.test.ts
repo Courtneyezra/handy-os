@@ -1459,9 +1459,8 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await link(after(120_000))).toBe('frozen');
     });
 
-    // The approved plan for quotes to send themselves (December 2026): once a call has changed the work
-    // of a quote that has not gone, the old price does not go while the question about it is open.
-    it('holds back an unsent quote while the question about a call’s change is open, and sends it on a no', async () => {
+    /** An unsent price of Handy's, then a call that asks for more work and the question that follows it. */
+    async function askedAboutAnUnsentQuote() {
       const { phone, jobId } = await approvedQuote('Handy');
       const writes = (body: string) =>
         receiveMessage(
@@ -1486,6 +1485,7 @@ describe('an answered call whose words never arrive, and the reminders after the
         body: expect.stringMatching(/Shall we update your quote\?$/),
       });
 
+      /** The queued send of the job's standing price. */
       const send = async (time: Date) => {
         const quote = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))!;
         return retryApprovedQuoteLink(t.db, seeded.first, {
@@ -1497,10 +1497,37 @@ describe('an answered call whose words never arrive, and the reminders after the
           now: time,
         });
       };
+      return { jobId, writes, replied, send };
+    }
+
+    // The approved plan for quotes to send themselves (December 2026): once a call has changed the work
+    // of a quote that has not gone, the old price does not go while the question about it is open.
+    it('holds back an unsent quote while the question about a call’s change is open, and sends it on a no', async () => {
+      const { writes, replied, send } = await askedAboutAnUnsentQuote();
       expect(await send(replied)).toBe('unread');
       await writes('No, leave it as it is');
       await workAt(after(120_000), changing());
       expect(await send(after(120_000))).toBe('sent');
+    });
+
+    // The same plan: an approved price sends itself, and the question was about the one before it.
+    it('sends a price approved after the question about a call’s change', async () => {
+      const { jobId, replied, send } = await askedAboutAnUnsentQuote();
+      const standing = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))!
+        .current!;
+      const approved = new Date(replied.getTime() + 60_000);
+      const revised = await approveOrEditQuote(
+        t.db,
+        seeded.first,
+        {
+          versionId: standing.id,
+          byPartyId: seeded.first.parties.operator,
+          edit: { lines: [{ lineKey: standing.lines[0]!.lineKey, minutes: 90 }] },
+        },
+        approved,
+      );
+      expect(revised.status).toBe('approved');
+      expect(await send(approved)).toBe('sent');
     });
 
     // With their WhatsApp window open, a change to this price would be asked about.

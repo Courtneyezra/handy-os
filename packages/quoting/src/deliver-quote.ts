@@ -730,7 +730,11 @@ async function tryQuoteLink(
     }
     // A call can ask for a change to a price that has not gone: the old one waits while the question
     // about it is open. A desk turn answering them has settled the question itself.
-    if (!input.answering?.length && (await quoteUpdateAsked(scope, input.jobId))) return 'unread' as const;
+    if (
+      !input.answering?.length &&
+      (await quoteUpdateAsked(scope, input.jobId, new Date(version.approvedAt!)))
+    )
+      return 'unread' as const;
     if (
       version.approvedBy === 'agent:sku-auto-send' &&
       !(await assessSkuAutoSend(scope, version, false)).eligible
