@@ -41,6 +41,9 @@ updated preview, and a paid customer's refund with a selected reason resolved fr
 The promotion fixture records 100 distinct synthetic reviewed cases through the desk services.
 The form uses the real channel route with fake providers; no worker or model is started.
 
+`desk-computer.spec.ts` alone opens the desk at computer width (1280 by 800, with a mouse): Activity's view
+tabs sit inside its panel and change the view while a card is open.
+
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
