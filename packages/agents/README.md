@@ -111,9 +111,18 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
 - **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
-  cable run keeps its own line, as does cable work on a quote that mounts no TV. Cable work or a
-  bracket offered either way stays as its own either-or lines, and a mount offered either way
-  carries the extras on both. Proved by `src/quoting/quote-agent.test.ts`.
+  cable run keeps its own line, as does cable work on a quote that mounts no TV, and cable or
+  bracket work the earlier quote holds as a line of its own, so a change to it never re-prices an
+  untouched mount; the drafter is told to leave it so, and a re-price names the jobs quoted on their
+  own before its first answer. Cable work or a bracket offered either way
+  stays as its own either-or lines, and a mount offered either way carries the extras on both. Proved
+  by `src/quoting/quote-agent.test.ts`.
+- **A re-priced line is unchanged on the drafter's word or on its figures.** A line the reading of
+  the thread left under its quoted title, answered with the quoted time, count and parts, is
+  unchanged even where the drafter calls it changed. A part off the price list must also be the same
+  part: the same quantity from the same side, the same words in any order with counting words left
+  out, and the same size where both names give one. Otherwise the drafter's word stands. Proved by
+  `src/quoting/quote-agent.test.ts`.
 - **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
   cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
   the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
@@ -814,7 +823,9 @@ back to the frozen link.
   the router reads a customer's message as a change to the work of a quote she already has, and her
   own words are not a restricted matter (`restrictedScopeReview`: an outright "remove", "replace",
   "not X but Y" is still held for a person), the desk runs the quoting lane again before it replies
-  (`QuotingDeps.reprice`): the intake rereads the thread for the work as it now stands, and the host
+  (`QuotingDeps.reprice`): the intake rereads the thread for the work as it now stands, told the
+  jobs on her quote so that one the thread never mentions (one Ben added) stays unless she took it
+  off, and the host
   redrafts from Handy's standing price through the one price writer. The price writer keeps the
   standing version when the charge is the same and replaces it otherwise
   ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). Nothing is held

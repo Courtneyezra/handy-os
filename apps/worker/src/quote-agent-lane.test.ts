@@ -2,6 +2,8 @@
  * The days the quote agent's diary tool stores for a tier are days the quote page will show: a tier
  * the page keeps out of Priority's reach (`tierDays` in packages/quoting/src/date-tiers.ts) is suggested
  * days only after it. Invented handyman and job; the drive is the local estimate.
+ *
+ * Intent: the fix that a stored day is always one the page shows.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withBusiness } from '@handy-os/db';
@@ -11,9 +13,10 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { suggestionReach } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, milesNorth } from '@handy-os/orchestration/testing';
 import { loadFlexConfig } from '@handy-os/quoting';
-import { quoteAgentTools, suggestionReach } from './quote-agent-lane';
+import { quoteAgentTools } from './quote-agent-lane';
 
 let t: TestDatabase;
 let business: SeededBusiness;

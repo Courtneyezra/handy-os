@@ -12,6 +12,7 @@ import handyMark from '../assets/handy-mark.png';
 import { useNow } from '../lib/clock';
 import { FEED_AGAIN, navFor, type NavItem } from './nav';
 import { DeskShell } from './DeskShell';
+import { quoteAt } from '../lib/deskQuote';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -162,7 +163,7 @@ export function AppShell({
     );
   }
 
-  if (/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/.test(location))
+  if (/^\/desk(\/pipeline|\/team(\/[^/]+)?)?$/.test(location) || quoteAt(location))
     return (
       <DeskShell me={me} onSignOut={onSignOut}>
         {children}

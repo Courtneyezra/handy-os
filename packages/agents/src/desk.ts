@@ -397,7 +397,7 @@ export interface DeskDeps extends CaseFileDeps {
     begin(
       file: CaseFile,
       turn: Turn,
-    ): Promise<{ sourceVersionId: string } | { settled: RepriceOutcome } | null>;
+    ): Promise<{ sourceVersionId: string; standing: readonly string[] } | { settled: RepriceOutcome } | null>;
     settle(
       file: CaseFile,
       turn: Turn,
@@ -1318,7 +1318,7 @@ export class Desk implements DeskLike {
           now: this.now,
           file: this.fileDeps(),
           gatePassed: true,
-          reprice: { sourceVersionId: begun.sourceVersionId },
+          reprice: begun,
           onDrafted: (d) => {
             stored = d;
           },

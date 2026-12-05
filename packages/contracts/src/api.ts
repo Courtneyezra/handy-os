@@ -109,6 +109,7 @@ import {
   TURN_STATUSES,
   MESSAGE_CHANNELS,
   INSTANT_PRICE_REASONS,
+  SEND_REFUSALS,
 } from './vocabulary';
 
 /**
@@ -1244,6 +1245,8 @@ export const DeskJobCard = JobCard.extend({
    * Absent for anyone else, and when no number is on file.
    */
   customerPhone: z.string().optional(),
+  /** The last message or call either way with the customer; absent where there has been none. */
+  lastContactAt: at.optional(),
 });
 export type DeskJobCard = z.infer<typeof DeskJobCard>;
 
@@ -3256,12 +3259,48 @@ export type QuoteLineEdit = z.infer<typeof QuoteLineEdit>;
 export const QuoteEditRequest = z.strictObject({ lines: z.array(QuoteLineEdit).max(100) });
 export type QuoteEditRequest = z.infer<typeof QuoteEditRequest>;
 
+/** The most one job of a quote made by hand, or one part typed on it, may be: £1,000,000. */
+const MAX_TYPED_PENCE = 100_000_000;
+const typedPence = z.number().int().min(1).max(MAX_TYPED_PENCE);
+
 /**
- * Ben supplies scope and inputs; the engine supplies every selling price. `emergency` prices every
- * line's labour at the business's published emergency attendance rate, never a multiplier.
+ * A part on a quote made by hand: one from the price list by its code; one typed with what it costs,
+ * which the customer reads as an estimate; or one the standing quote already prices from a receipt on
+ * the job.
  */
-export const ManualQuoteRequest = QuoteEditRequest.extend({
-  lines: QuoteEditRequest.shape.lines.min(1),
+export const ManualQuoteMaterial = z.union([
+  QuoteEditSkuMaterial.extend({ customerSupplies: z.boolean().optional() }),
+  z.strictObject({
+    name: z.string().trim().min(1).max(80),
+    quantity: z.number().int().min(1).max(MAX_MATERIAL_QUANTITY),
+    /** 0 only on a part the customer supplies. */
+    unitCostPence: z.number().int().min(0).max(MAX_TYPED_PENCE),
+    customerSupplies: z.boolean().optional(),
+  }),
+  QuoteEditReceiptMaterial,
+]);
+export type ManualQuoteMaterial = z.infer<typeof ManualQuoteMaterial>;
+
+/**
+ * One job on a quote made by hand, as it should stand. Ben types a price only in `typedPricePence`:
+ * what the customer pays for this job, parts included. It is held to the contribution floor.
+ */
+export const ManualQuoteJob = z.strictObject({
+  lineKey: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(MAX_TITLE_LENGTH),
+  category: z.enum(JOB_CATEGORIES),
+  minutes: editMinutes,
+  materials: z.array(ManualQuoteMaterial).max(MAX_MATERIALS_PER_LINE),
+  steps: editWords(120, 6),
+  assumptions: editWords(240, 12),
+  notIncluded: editWords(120, 8),
+  typedPricePence: typedPence.optional(),
+});
+export type ManualQuoteJob = z.infer<typeof ManualQuoteJob>;
+
+/** `emergency` prices every job's labour at the business's published emergency attendance rate. */
+export const ManualQuoteRequest = z.strictObject({
+  jobs: z.array(ManualQuoteJob).min(1).max(100),
   emergency: z.boolean().optional(),
 });
 export type ManualQuoteRequest = z.infer<typeof ManualQuoteRequest>;
@@ -3275,39 +3314,101 @@ export const EmergencyRate = z.object({
   minimumChargePence: pence,
 });
 export type EmergencyRate = z.infer<typeof EmergencyRate>;
+/**
+ * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until Ben places
+ * the job, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
+ * saved. The others cannot be sent: a message still being read, a change of the work held for his
+ * decision, a message not yet put on a job, or a customer with no phone number or email address.
+ */
+export const MANUAL_QUOTE_HOLDS = [
+  'nobody_to_offer',
+  'tenant_days',
+  'message_waiting',
+  'change_held',
+  'which_job',
+  'no_address',
+] as const;
+
+/** The quote as the customer would read it, priced and written nowhere. */
 export const ManualQuotePreview = z.object({
+  /**
+   * Names this price. A send carries it back, and is refused once the price would differ or the
+   * customer has written since.
+   */
   previewKey: z.string(),
   /** The rate an emergency quote was priced at; absent on any other. */
   emergencyRate: EmergencyRate.optional(),
-  totalPence: z.number().int().nonnegative(),
-  depositPence: z.number().int().nonnegative(),
-  lines: z.array(
+  headline: z.string(),
+  totalPence: pence,
+  depositPence: pence,
+  jobs: z.array(
     z.object({
       lineKey: z.string(),
-      description: z.string(),
+      title: z.string(),
       minutes: z.number().int().nonnegative(),
-      amountPence: z.number().int().nonnegative(),
-      materials: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })),
+      amountPence: pence,
+      /** What Handy's price list gives for this job, beneath a typed price. */
+      handyAmountPence: pence,
+      typed: z.boolean(),
+      /** The least a typed price on this job can be; given where the typed one is under it. */
+      leastPence: pence.optional(),
+      tooLow: z.boolean(),
+      steps: z.array(z.string()),
+      materials: z.array(
+        z.object({ name: z.string(), quantity: z.number().int().positive(), estimate: z.boolean() }),
+      ),
     }),
   ),
+  /** What the longer visit takes off; null where it takes nothing. */
+  longerVisitDiscountPence: pence.nullable(),
+  dates: z.array(z.object({ tier: z.string(), label: z.string(), totalPence: pence })),
+  /** The message that carries the link, in its fixed words, with the link left out. */
+  message: z.string(),
+  /** The landlord the quote goes to, where the job is their tenant's repair; null on any other. */
+  landlord: z.string().nullable(),
+  held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
+  /** False where a price is under the contribution floor, or `held` is one that cannot be sent. */
+  canSend: z.boolean(),
+  /** The quote this one replaces, at the same link; null on a job with none. */
+  replaces: z.object({ versionId: id, byHandy: z.boolean(), sent: z.boolean() }).nullable(),
 });
 export type ManualQuotePreview = z.infer<typeof ManualQuotePreview>;
+
+/** What became of a quote Ben sent. */
+export const ManualQuoteSent = z.object({
+  versionId: id,
+  created: z.boolean(),
+  /** Why it waits instead of going; null once its message is queued. */
+  held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
+  /**
+   * Whether its message went: `retrying` is tried again by itself, `undeliverable` is not. Null
+   * while it waits, or where the message is left to the queue.
+   */
+  delivery: z.enum(['sent', 'retrying', 'undeliverable']).nullable(),
+  /** Why the gate would not send it, where that is what makes it undeliverable. */
+  refusal: z.enum(SEND_REFUSALS).optional(),
+  /** The address the customer opens it at; null while it waits, or where no public address is set. */
+  link: z.string().nullable(),
+});
+export type ManualQuoteSent = z.infer<typeof ManualQuoteSent>;
+
 export const ManualQuoteStartView = z.object({
   jobId: id,
+  /** False once the customer has accepted, or the job is closed: its quote is not changed here. */
   available: z.boolean(),
-  services: z.array(
-    z.object({
-      skuCode: z.string(),
-      name: z.string(),
-      shape: z.enum(['fixed', 'per_unit', 'tiered']),
-      tiers: z.array(z.string()),
-    }),
-  ),
-  materials: z.array(z.object({ skuCode: z.string(), name: z.string() })),
-  receipts: z.array(z.object({ documentId: id, createdAt: z.iso.datetime() })),
+  customer: z.object({ name: z.string(), area: z.string().nullable() }),
+  /** The tenant who reported it, where the job is already their landlord's: the conversation is theirs. */
+  tenant: z.string().nullable(),
+  /** The quote the job holds: none, one not yet sent, or one the customer has been sent. */
+  quote: z.enum(['none', 'draft', 'sent']),
+  versionId: id.nullable(),
+  /** The standing quote's jobs, there to change; empty where the job has no quote. */
+  jobs: z.array(ManualQuoteJob),
+  emergency: z.boolean(),
   /** The rate an emergency is priced at, shown to Ben where he prices one. */
   emergencyRate: EmergencyRate.nullable(),
 });
+export type ManualQuoteStartView = z.infer<typeof ManualQuoteStartView>;
 
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
@@ -3732,12 +3833,7 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['approvals.decide'],
     body: ManualQuoteSendRequest,
-    response: z.object({
-      quoteId: id,
-      versionId: id,
-      versionNo: z.number().int().positive(),
-      created: z.boolean(),
-    }),
+    response: ManualQuoteSent,
   },
   deskJobs: { path: '/v1/desk/jobs', anyOf: ['desk.view_all'], response: DeskJobsView },
   /** The 8am brief. Before 08:00 London it says the brief has not opened. It sends nothing. */

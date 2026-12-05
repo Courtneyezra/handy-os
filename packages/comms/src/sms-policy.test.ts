@@ -7,6 +7,7 @@ import {
   INBOUND_HOLDING_COPY,
   inboundHoldingBody,
   partyActor,
+  QUOTE_READY_SMS_BODY,
   systemActor,
 } from '@handy-os/contracts';
 import {
@@ -21,7 +22,7 @@ import { withBusiness } from '@handy-os/db';
 import { addIdentifier } from '@handy-os/identity';
 import { listOpenExceptions, RE_COMES_BACK } from '@handy-os/desk';
 import { createFakeProviders } from './providers/fakes';
-import { refusedMobile } from './sms-policy';
+import { quoteLinkSms, refusedMobile } from './sms-policy';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -105,6 +106,15 @@ it.each(['immediate', 'callback'] as const)(
     );
   },
 );
+
+// Intent: the review's settled finding on Ben's held-thread quote: his free messages stay barred from text.
+it('lets a person text the quote link’s approved words only with its quote version, and no others', () => {
+  const approved = QUOTE_READY_SMS_BODY.replace(/\{\{\d\}\}/g, 'x');
+  expect(quoteLinkSms(approved, 'desk.human_reply', 'version')).toBe(true);
+  expect(quoteLinkSms(approved, 'desk.human_reply')).toBe(false);
+  expect(quoteLinkSms('Your quote is ready, ring me.', 'desk.human_reply', 'version')).toBe(false);
+  expect(quoteLinkSms(approved, 'contractor.message', 'version')).toBe(false);
+});
 
 it('words the WhatsApp pointer without a promise to come back (the 18 Sep 2026 ruling)', () => {
   expect(inboundHoldingBody('+447700900123')).toBe(

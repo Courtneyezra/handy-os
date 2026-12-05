@@ -11,8 +11,9 @@
  *
  *   lead                 a customer's inbound message or call after a week with none from them: the
  *                        same rule as the desk's speed to lead (speed-to-lead.ts), keyed on the person
- *   quote sent           the first `turn.sent` of a `system.quote` turn about the job (the quote link,
- *                        @handy-os/quoting deliverApprovedQuote)
+ *   quote sent           the first `turn.sent` of the quote link's turn about the job
+ *                        (@handy-os/quoting deliverApprovedQuote): `system.quote`, or the operator's own
+ *                        where they hold the conversation
  *   time to quote sent   the lead that started before the quote was sent, to the quote sent, in working
  *                        minutes; the median over the quotes first sent in the week
  *   callback time        a lead to Ben's first call attempt (`bridge.opened` outbound with no job: the
@@ -230,7 +231,10 @@ export function factsOf(rows: readonly MetricEvent[]): Facts {
         if (p.direction === 'outbound' && p.sender === 'agent.desk' && e.partyId)
           agentTurns.set(e.subjectId, e.partyId);
         const jobId = (p.jobId as string | undefined) ?? e.jobId;
-        if (p.direction === 'outbound' && p.sender === 'system.quote' && jobId)
+        // Ben sends a quote as himself where he has taken the conversation over.
+        const link =
+          p.sender === 'system.quote' || (p.sender === 'desk.human_reply' && p.quoteVersionId !== undefined);
+        if (p.direction === 'outbound' && link && jobId)
           quoteTurns.set(e.subjectId, { jobId, partyId: e.partyId });
         break;
       }

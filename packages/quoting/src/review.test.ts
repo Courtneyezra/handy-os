@@ -19,6 +19,7 @@ import { createCaseFile, listOpenExceptions } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import {
   addHome,
+  addIdentifier,
   addLandlord,
   endTenancy,
   partyForTypedPhone,
@@ -28,7 +29,7 @@ import {
   approveForPicks,
   draftAgentQuote,
   PICKS_APPROVER,
-  previewManualQuote,
+  priceManualQuote,
   QuoteEditRejectedError,
   releaseHeldPrice,
   reviseHeldPrice,
@@ -453,25 +454,47 @@ describe('the operator decides a held price', () => {
 
 describe('the operator’s own manual price', () => {
   it.each([
-    ['floor work with no size', {}, 'Lay laminate flooring in the hall', 'flooring'],
-    ['five separate jobs', { asked: 5 }, 'Put up shelves', 'shelving'],
+    ['floor work with no size', {}, 'Lay laminate flooring in the hall', 'flooring', '+447700900351'],
+    ['five separate jobs', { asked: 5 }, 'Put up shelves', 'shelving', '+447700900352'],
   ] as const)(
     'is bookable at once and badged from the job as it stands: %s',
-    async (_name, job, title, category) => {
+    async (_name, job, title, category, phone) => {
       const customer = await newCustomer();
+      // Ben's quote goes only to a customer who can be reached.
+      await inBusiness((scope) =>
+        addIdentifier(scope, {
+          partyId: customer,
+          address: { kind: 'phone_e164', value: phone },
+          source: 'seed',
+          by: TEST,
+        }),
+      );
       const jobId = await newJob({ ...job, customer });
       await converse(jobId, customer, 'Can you help in our hall?');
       // Under two days' work, so only the job's own facts make it complex.
-      const edit = { lines: [{ lineKey: 'work', add: { title, category, minutes: 300 } }] };
+      const request = {
+        jobs: [
+          {
+            lineKey: 'work',
+            title,
+            category,
+            minutes: 300,
+            materials: [],
+            steps: [],
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+      };
       // A lower money line, so this one price is over it as well.
       await inBusiness((scope) => setQuotingSetting(scope, 'quoting.review_line_pence', 20_000, TEST));
       try {
-        const preview = await previewManualQuote(t.db, business, { jobId, byPartyId: ben(), edit });
+        const preview = await priceManualQuote(t.db, business, { jobId, byPartyId: ben(), request });
         expect(preview.totalPence).toBeGreaterThanOrEqual(20_000);
         const { versionId } = await startManualQuote(t.db, business, {
           jobId,
           byPartyId: ben(),
-          edit,
+          request,
           previewKey: preview.previewKey,
         });
         expect(await versionOf(versionId)).toMatchObject({ status: 'approved', approvedBy: PICKS_APPROVER });

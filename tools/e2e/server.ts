@@ -1,5 +1,6 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedLadderPromotion } from './ops-fixtures';
+import { seedDeskQuoteJob } from './desk-quote-fixtures';
 import { mock } from 'node:test';
 import { seedOfferQuote } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
@@ -128,6 +129,7 @@ const scoping = {
 };
 // The desk's money and compliance screens: a customer free to erase, and a weekly run that paid
 // the seeded handyman's approved payout.
+await seedDeskQuoteJob(database.db, business, now());
 const erasable = await seedErasableCustomer(database.db, business);
 await seedWeeklyRun(database.db, business);
 const refundHandyman = await seedFixtureHandyman(database.db, business, 'Refund Example', now());

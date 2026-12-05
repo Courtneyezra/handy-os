@@ -28,8 +28,8 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { isOpenGateField, type FlexTierRule } from '@handy-os/domain';
-import { systemActor, isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
+import { isOpenGateField } from '@handy-os/domain';
+import { systemActor, isJobCategory, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
@@ -42,9 +42,9 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 import {
-  distanceMiles,
   matchJob,
-  suggestSlots,
+  suggestTierDays,
+  travelMilesOf,
   type TravelTimeProvider,
   type VroomSolver,
 } from '@handy-os/orchestration';
@@ -63,12 +63,11 @@ import {
   searchMaterialsCatalogue,
   priorAttempt,
   longestPickMinutes,
-  priorityReachEnds,
   similarPastQuotes,
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
-import { addDays, capacityOverDays, ukDay, diaryMinutes } from '@handy-os/scheduling';
+import { diaryMinutes } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
 export interface QuoteAgentLaneDeps {
@@ -91,6 +90,8 @@ export interface QuoteAgentLaneInput {
   sourceVersionId?: string;
   /** A re-price of Handy's standing price: kept as it stands when the redraft charges the same (`draftAgentQuote`). */
   keepIfUnchanged?: boolean;
+  /** On a re-price: the titles of the standing quote's jobs the customer withdrew. */
+  withdrawn?: readonly string[];
   /**
    * Asked for once the case passed the gate: a draft whose questions reopen the gate waits for the
    * customer's answers and is not offered to a handyman (the desk's turn asks them).
@@ -133,6 +134,64 @@ interface JobRead {
   mediaAnalysis: string[];
   /** From the handyman's base to the property in a straight line; null when either is unknown. */
   travelDistanceMiles: number | null;
+  /** The lines of the version being redrafted; none on a first draft. */
+  sourceLines: PriorLines;
+}
+
+type PriorLines = NonNullable<Awaited<ReturnType<typeof priorAttempt>>>['lines'];
+
+const jobName = (title: string) => title.trim().replace(/\s+/g, ' ').replace(/\.$/, '').toLowerCase();
+
+/**
+ * The standing quote's lines for the jobs the customer withdrew, an either-or option going with its
+ * job. A title the reading still lists as well is left alone: which of the two went is not known.
+ */
+function withdrawnKeys(
+  intake: ReadonlyArray<{ title: string }>,
+  prior: PriorLines,
+  withdrawn: readonly string[],
+): string[] {
+  const listed = new Set(intake.map((line) => jobName(line.title)));
+  const gone = new Set(withdrawn.map(jobName).filter((title) => !listed.has(title)));
+  const keys = new Set(
+    prior
+      .filter((line) => !line.insteadOf && gone.has(jobName(line.description)))
+      .map((line) => line.lineKey),
+  );
+  return prior
+    .filter((line) => keys.has(line.lineKey) || (line.insteadOf && keys.has(line.insteadOf)))
+    .map((line) => line.lineKey);
+}
+
+/**
+ * A re-price's reading names the jobs afresh (line_1, line_2), and a drafter answers under those
+ * names. The reading copies a job's title where the customer left it alone, so such a job goes to the
+ * drafter under its key on the standing quote: what is kept for it, Ben's price first, is found by
+ * that key. Jobs sharing a title pair in order, and only where both sides hold as many.
+ */
+function underStandingKeys<T extends { lineKey?: string; title: string }>(
+  intake: readonly T[],
+  prior: PriorLines,
+  withdrawn: readonly string[],
+): T[] {
+  const standing = prior.filter((line) => !line.insteadOf && !withdrawn.includes(line.lineKey));
+  const keys = intake.map((line, index) => {
+    const title = jobName(line.title);
+    const read = intake.filter((other) => jobName(other.title) === title);
+    const held = standing.filter((other) => jobName(other.description) === title);
+    return read.length === held.length
+      ? held[intake.slice(0, index).filter((other) => jobName(other.title) === title).length]?.lineKey
+      : undefined;
+  });
+  const claimed = new Set([...keys.filter((key) => key !== undefined), ...withdrawn]);
+  const taken = new Set([...intake, ...prior].map((line) => line.lineKey));
+  let next = 1;
+  return intake.map((line, index) => {
+    if (keys[index]) return { ...line, lineKey: keys[index] };
+    if (!line.lineKey || !claimed.has(line.lineKey)) return line;
+    while (taken.has(`new-${next}`)) next++;
+    return { ...line, lineKey: `new-${next++}` };
+  });
 }
 
 /** At most this many media descriptions reach the agent, the latest kept. */
@@ -164,32 +223,6 @@ async function mediaAnalysisOf(scope: BusinessScope, jobId: string): Promise<str
     if (stored) files.push(stored.file);
   }
   return mediaDescriptionsOf(files);
-}
-
-async function travelOf(
-  scope: BusinessScope,
-  handyman: string | null,
-  property: { latitude: number | null; longitude: number | null },
-): Promise<number | null> {
-  if (!handyman || !isUuid(handyman) || property.latitude === null || property.longitude === null)
-    return null;
-  const [profile] = await scope.tx
-    .select({
-      latitude: schema.contractorProfiles.baseLatitude,
-      longitude: schema.contractorProfiles.baseLongitude,
-    })
-    .from(schema.contractorProfiles)
-    .where(
-      and(
-        eq(schema.contractorProfiles.businessId, scope.businessId),
-        eq(schema.contractorProfiles.partyId, handyman),
-      ),
-    );
-  if (profile?.latitude == null || profile.longitude == null) return null;
-  return distanceMiles(
-    { latitude: profile.latitude, longitude: profile.longitude },
-    { latitude: property.latitude, longitude: property.longitude },
-  );
 }
 
 async function readJob(
@@ -275,7 +308,8 @@ async function readJob(
       handyman,
       category,
       mediaAnalysis: await mediaAnalysisOf(scope, input.jobId),
-      travelDistanceMiles: await travelOf(scope, handyman, {
+      sourceLines: prior?.lines ?? [],
+      travelDistanceMiles: await travelMilesOf(scope, handyman, {
         latitude: job.latitude ?? null,
         longitude: job.longitude ?? null,
       }),
@@ -321,75 +355,25 @@ export function quoteAgentTools(
         ? scoped((scope) => priorAttempt(scope, job.jobId, job.sourceVersionId))
         : Promise.resolve(null),
     suggest_slots: (handyman, _address, tier, minutes) =>
-      scoped(async (scope) => {
-        if (!handyman) return { tier, days: [] };
-        const rules = (await loadFlexConfig(scope)).tiers;
-        const rule = rules.find((r) => r.tier === tier);
-        if (!rule) return { tier, days: [] };
-        const reach = await suggestionReach(scope, rules, rule, handyman, deps.now);
-        if (!reach) return { tier, days: [] };
-        const slots = await suggestSlots(
-          scope,
-          {
-            handymanPartyId: handyman,
-            place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
-            tier,
-            ...reach,
-            jobMinutes: minutes,
-            excludeJobId: job.jobId,
-            // Pick a Day offers every day of its reach, each priced by its route band.
-            limit: tier === 'pick_a_day' ? Number.POSITIVE_INFINITY : deps.slotLimit,
-          },
-          deps.now,
-          { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
-        );
-        return {
-          tier,
-          days: slots.days.map((d) => ({
-            date: d.date,
-            slot: d.slot,
-            routeReason: d.routeReason,
-            source: slots.source,
-            addedDriveMinutes: d.addedDriveMinutes,
-            jobsThatDay: d.jobsThatDay,
-          })),
-        };
-      }),
+      scoped(async (scope) => ({
+        tier,
+        days: handyman
+          ? await suggestTierDays(
+              scope,
+              {
+                jobId: job.jobId,
+                handyman,
+                place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
+                tier,
+                minutes,
+                slotLimit: deps.slotLimit,
+              },
+              deps.now,
+              deps,
+            )
+          : [],
+      })),
   };
-}
-
-/** How far ahead the quote page reads his diary for its dates (`QUOTE_DATES_AHEAD`, apps/api/src/quote-page.ts). */
-const QUOTE_DATES_AHEAD = 28;
-
-/**
- * Where a tier's suggested days may fall: its reach from tomorrow, less the days the quote page keeps
- * for Priority (`priorityReachEnds`, the page's own rule), so every day stored is one the page shows.
- * Priority and Relax (`business_picks`) keep their whole reach. Null when nothing of the tier's reach
- * is left.
- */
-export async function suggestionReach(
-  scope: BusinessScope,
-  rules: readonly FlexTierRule[],
-  rule: FlexTierRule,
-  handymanPartyId: string,
-  now: Date,
-): Promise<{ startOffsetDays: number; windowDays: number } | null> {
-  const whole = { startOffsetDays: 1, windowDays: rule.horizonDays };
-  if (rule.premium || rule.chooser === 'business_picks') return whole;
-  const firstDay = addDays(ukDay(now), 1);
-  const diary = await capacityOverDays(
-    scope,
-    { contractorPartyId: handymanPartyId, from: firstDay, days: QUOTE_DATES_AHEAD },
-    now,
-  );
-  // A day with working hours, booked up or not, as the page reads it.
-  const nextWorkingDay = diary.find((day) => day.window !== undefined)?.day ?? null;
-  const reachEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
-  if (reachEnds === null) return whole;
-  let startOffsetDays = 1;
-  while (addDays(firstDay, startOffsetDays - 1) <= reachEnds) startOffsetDays++;
-  const windowDays = rule.horizonDays - (startOffsetDays - 1);
-  return windowDays > 0 ? { startOffsetDays, windowDays } : null;
 }
 
 /** The price writer's attempt key for a job's first draft, or for the redraft from a version. */
@@ -430,7 +414,21 @@ export async function draftWithQuoteAgent(
         (l) => typeof l.title === 'string',
       )
     : [];
-  const intakeLines = input.intakeLines ?? scopeLines;
+  const read = input.intakeLines ?? scopeLines;
+  const withdrawn = withdrawnKeys(read, job.sourceLines, input.withdrawn ?? []);
+  const intakeLines = input.keepIfUnchanged ? underStandingKeys(read, job.sourceLines, withdrawn) : read;
+  const standingKeys = input.keepIfUnchanged
+    ? intakeLines
+        .filter((line) =>
+          job.sourceLines.some(
+            (held) =>
+              !held.insteadOf &&
+              held.lineKey === line.lineKey &&
+              jobName(held.description) === jobName(line.title),
+          ),
+        )
+        .map((line) => line.lineKey!)
+    : [];
   const run = await runQuoteAgent(
     {
       brief: {
@@ -448,6 +446,8 @@ export async function draftWithQuoteAgent(
         notIncluded: line.notIncluded,
         quantity: line.quantity,
       })),
+      ...(withdrawn.length ? { withdrawnKeys: withdrawn } : {}),
+      ...(standingKeys.length ? { standingKeys } : {}),
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,
@@ -480,6 +480,7 @@ export async function draftWithQuoteAgent(
       lines: draft.lines.map((line) => ({
         lineKey: line.lineKey,
         ...(line.insteadOf ? { insteadOf: line.insteadOf } : {}),
+        ...(line.unchanged ? { unchanged: true } : {}),
         description: line.description,
         category: line.category,
         notIncluded: line.notIncluded,

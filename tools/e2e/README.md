@@ -44,6 +44,10 @@ The form uses the real channel route with fake providers; no worker or model is 
 `desk-computer.spec.ts` alone opens the desk at computer width (1280 by 800, with a mouse): Activity's view
 tabs sit inside its panel and change the view while a card is open.
 
+`desk-quote.spec.ts` has Ben make a quote by hand from New quote for an invented customer
+(`desk-quote-fixtures.ts`): he adds a job, looks at the conversation, checks the quote, sees the
+message that goes with it and sends it, through the real price writer and API.
+
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.

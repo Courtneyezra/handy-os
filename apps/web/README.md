@@ -160,7 +160,7 @@ tracker and the web form:
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
-  (`/desk/jobs`), with **Build a quote** for Ben. Jobs whose current
+  (`/desk/jobs`), with **Build a quote** for Ben, which opens the quote card below. Jobs whose current
   [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
   it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A
@@ -172,9 +172,19 @@ tracker and the web form:
   handyman's words, photos and Handy's estimate, with the time and parts Ben may set and send to the
   customer (`FoundWorkCard.tsx`). All jobs and the job page
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
-  when one is on file, to ring from their phone or copy; a handyman's screens never carry it. See
-  [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
-  the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
+  when one is on file, to ring from their phone or copy; a handyman's screens never carry it. The
+  **quote card** (`DeskQuoteCard.tsx`, at `/desk/jobs/:jobId/manual-quote`) is where Ben makes or
+  changes a quote: **New quote** in the top bar asks who it is for (a customer found by name or phone
+  among those with a job to quote, `/desk/new-quote`), and **Make a quote** or **Change quote** sits on
+  a job's card until the customer accepts. Ben sets each job's time, parts and price beside Handy's,
+  **Check it** reads the quote back with the date prices and shows the message in the conversation, and
+  it is sent from there; a message the customer sends meanwhile is shown and the price read again. A
+  tenant's repair is sent to their landlord, whose message is shown on the card, because the
+  conversation beside it is the tenant's. While it is open the Team and Activity panels fold away; on a phone
+  **Conversation** swaps to the messages and photos. A quote half made is kept in that browser until it
+  is sent or closed with its jobs removed. See
+  [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility,
+  typed prices and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
   plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is
   connected, so the screen says payments are made by hand; see
   [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.
@@ -488,10 +498,10 @@ behind a header above the card. The top bar switches between three views, **Card
   `deskFaces.tsx` says what each card shows and `deskJobFace.tsx` what an opened job shows; a reason
   neither knows reads as a reply, never as its stored word. The quote and money facts on an opened job
   come from the job sheet and are given to staff only.
-- **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote** where a
-  quote can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price,
-  take over the chat, the full card and job, her history). A card with no customer (money on no job,
-  the desk down) has no bar.
+- **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote**, or
+  **Change quote** where the job holds one, until the customer accepts, and **More** (move the booking,
+  refund or complaint, mark ready to price, take over the chat, the full card and job, her history). A
+  card with no customer (money on no job, the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
   with no button gets **Got it**.

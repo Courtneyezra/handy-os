@@ -20,6 +20,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
+import { quoteAt, quotePath } from '../lib/deskQuote';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
 import {
@@ -35,10 +36,12 @@ import type { WriteAsk } from './ChatWriter';
 import { SettingsToCosign } from './DeskExceptions';
 import type { Opens } from './activityRows';
 import { DeskPipeline } from './DeskPipeline';
+import { DeskQuoteCard } from './DeskQuoteCard';
 import { ActivityPanel, TeamPanel, workingThisWeek } from './DeskRails';
 import { arrivalsOf, pileAndNotes, stackTitle } from './deskStacks';
 import { Brief, Pile } from './DeskStage';
 import { DeskTeam } from './DeskTeam';
+import { DeskWhoFor } from './DeskWhoFor';
 import { useDeskPile, type PileCard } from './useDeskPile';
 
 export { stacksOf } from './deskStacks';
@@ -65,6 +68,12 @@ export function DeskOverview() {
   const [location, go] = useLocation();
   const pipeline = location === '/desk/pipeline';
   const team = /^\/desk\/team(?:\/([^/]+))?$/.exec(location);
+  // The quote card is held in the address, so the top bar, a job's card and All jobs all open it.
+  const quoting = routeOpenTo('deskManualQuote', capabilities) ? quoteAt(location) : null;
+  const quotingJob = quoting && quoting !== 'who' ? quoting.jobId : null;
+  const leaveQuote = () => {
+    if (quoting) go('/desk');
+  };
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
@@ -95,7 +104,7 @@ export function DeskOverview() {
           })),
         ]
       : undefined;
-  const showing = !pipeline && !team && !note && !(narrow && panel);
+  const showing = !pipeline && !team && !quoting && !note && !(narrow && panel);
   const pile = useDeskPile(cards, showing);
   const top = pile.current;
   const stack = stacks.find((one) => one.key === top?.key);
@@ -105,11 +114,14 @@ export function DeskOverview() {
   const talk = note ? conversationOf(noteStack) : top && !top.gone ? conversationOf(stack) : null;
   const shown = note ? (note.kind === 'note' ? note.key : undefined) : top?.key;
   const ready = write && write.key === shown ? write : null;
-  const beside = talking ? (ready ?? talk) : null;
+  const beside = talking && !quoting ? (ready ?? talk) : null;
   const shut = () => {
     setTalking(false);
     setWrite(null);
   };
+  useEffect(() => {
+    if (quoteAt(location)) setPanel(null);
+  }, [location]);
 
   const asked = () => {
     focusRef.current = true;
@@ -118,10 +130,12 @@ export function DeskOverview() {
   };
   const openNote = (target: DeskCardTarget) => {
     asked();
+    leaveQuote();
     setNote(target);
   };
   const openCard = (key: string) => {
     asked();
+    leaveQuote();
     setNote(null);
     if (key !== top?.key) shut();
     pile.show(key);
@@ -158,6 +172,7 @@ export function DeskOverview() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (panel) setPanel(null);
+      else if (quoting) leaveQuote();
       else if (beside) shut();
       else if (note) setNote(null);
     };
@@ -165,8 +180,9 @@ export function DeskOverview() {
     return () => document.removeEventListener('keydown', onKey);
   });
 
-  const onStage =
-    note?.kind === 'job'
+  const onStage = quotingJob
+    ? quotingJob
+    : note?.kind === 'job'
       ? note.jobId
       : note?.kind === 'invoices'
         ? 'invoices'
@@ -192,6 +208,7 @@ export function DeskOverview() {
     team: () => <TeamPanel home={home} onHandyman={openHandyman} />,
   };
 
+  const closed = () => go('/desk');
   /** A customer's cards or notes as one card, wherever it stands. */
   const needCard = (
     key: string,
@@ -227,48 +244,60 @@ export function DeskOverview() {
   );
   const closeNote = () => setNote(null);
 
-  const card =
-    note?.kind === 'note' ? (
-      needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
-    ) : note ? (
-      <DeskCard
-        target={note}
-        now={now}
-        canDecide={canDecide}
-        focus={focus}
-        onOpen={openNote}
-        onClose={() => setNote(null)}
-      />
-    ) : top ? (
-      <Pile
-        at={top.at}
-        count={pile.count}
-        unseen={pile.unseen.length}
-        onStep={pile.step}
-        onNew={() => openCard(pile.unseen[0]!)}
-      >
-        {top.key === SETTINGS && !top.gone ? (
-          <section aria-label="Needs you" tabIndex={-1} className="hb-card">
-            <div className="hb-card-meta">
-              <Chip kind="Decision" />
-              <span className="hb-mono">Business settings</span>
-              <AsideButton onClick={pile.putAside} />
-            </div>
-            <div className="hb-card-body">
-              <SettingsToCosign />
-            </div>
-          </section>
-        ) : (
-          needCard(top.key, top.title, {
-            aside: pile.putAside,
-            done: pile.dismiss,
-            words: pile.count > 1 ? 'Next card' : 'Show the morning brief',
-          })
-        )}
-      </Pile>
-    ) : cards ? (
-      <Brief now={now} />
-    ) : null;
+  const card = quotingJob ? (
+    <DeskQuoteCard
+      key={quotingJob}
+      jobId={quotingJob}
+      narrow={narrow}
+      onClose={closed}
+      onDone={() => {
+        setNote(null);
+        go('/desk');
+      }}
+    />
+  ) : quoting ? (
+    <DeskWhoFor now={now} onPick={(jobId) => go(quotePath(jobId))} onClose={closed} />
+  ) : note?.kind === 'note' ? (
+    needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
+  ) : note ? (
+    <DeskCard
+      target={note}
+      now={now}
+      canDecide={canDecide}
+      focus={focus}
+      onOpen={openNote}
+      onClose={() => setNote(null)}
+    />
+  ) : top ? (
+    <Pile
+      at={top.at}
+      count={pile.count}
+      unseen={pile.unseen.length}
+      onStep={pile.step}
+      onNew={() => openCard(pile.unseen[0]!)}
+    >
+      {top.key === SETTINGS && !top.gone ? (
+        <section aria-label="Needs you" tabIndex={-1} className="hb-card">
+          <div className="hb-card-meta">
+            <Chip kind="Decision" />
+            <span className="hb-mono">Business settings</span>
+            <AsideButton onClick={pile.putAside} />
+          </div>
+          <div className="hb-card-body">
+            <SettingsToCosign />
+          </div>
+        </section>
+      ) : (
+        needCard(top.key, top.title, {
+          aside: pile.putAside,
+          done: pile.dismiss,
+          words: pile.count > 1 ? 'Next card' : 'Show the morning brief',
+        })
+      )}
+    </Pile>
+  ) : cards ? (
+    <Brief now={now} />
+  ) : null;
 
   const failures = (
     <>
@@ -279,7 +308,7 @@ export function DeskOverview() {
 
   const stage = (
     <div className="hb-stage">
-      {narrow && !note && failures}
+      {narrow && !note && !quoting && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
         {beside && (
@@ -330,7 +359,7 @@ export function DeskOverview() {
     );
 
   return (
-    <div className={`hs-span hb${beside && !narrow ? ' hb-folded' : ''}`}>
+    <div className={`hs-span hb${(beside || quotingJob) && !narrow ? ' hb-folded' : ''}`}>
       <h1 className="hs-sr">Today</h1>
       {!narrow ? (
         <>

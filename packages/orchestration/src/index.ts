@@ -159,6 +159,13 @@ export {
   revalidateCustomerCompletion,
 } from './customer-completion';
 export {
+  manualQuoteVisit,
+  suggestionReach,
+  suggestTierDays,
+  travelMilesOf,
+  type QuoteDayDeps,
+} from './quote-visit';
+export {
   suggestSlots,
   vroomIds,
   windowProblem,

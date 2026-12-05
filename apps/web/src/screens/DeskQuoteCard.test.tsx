@@ -1,0 +1,593 @@
+// @vitest-environment jsdom
+/**
+ * Intent (the founder, 4 Dec 2026): manual quoting is on the desk. A quote that cannot go, or whose
+ * message cannot be delivered, says why and keeps Send. Ben opens the quote card from the
+ * top bar, a job's card or All jobs, sets each job's time, parts and price, checks what the customer
+ * will read and sends it; a price too low for a profit does not go, and half-made work is kept on
+ * that computer.
+ */
+import type { ApiResponse, JobStage, ManualQuoteJob } from '@handy-os/contracts';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { LIVE_REFRESH_MS } from '../api/hooks';
+import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
+import { answer, renderApp, type Answers, type Call } from '../test/harness';
+
+const work = job(1, { title: 'Hang two shelves' });
+const params = { jobId: work.jobId };
+const conversationId = uuid(70);
+const quotePath = `/desk/jobs/${work.jobId}/manual-quote`;
+
+const shelves: ManualQuoteJob = {
+  lineKey: 'shelves',
+  title: 'Hang two shelves',
+  category: 'shelving',
+  minutes: 90,
+  materials: [],
+  steps: ['Fix both shelves level'],
+  assumptions: [],
+  notIncluded: [],
+};
+
+const startOf = (over: Partial<ApiResponse<'deskManualQuote'>> = {}) =>
+  answer(
+    'deskManualQuote',
+    {
+      jobId: work.jobId,
+      available: true,
+      customer: { name: 'Taylor Sample', area: 'Nottingham NG2' },
+      quote: 'draft',
+      versionId: uuid(51),
+      jobs: [shelves],
+      emergency: false,
+      emergencyRate: null,
+      tenant: null,
+      ...over,
+    },
+    params,
+  );
+
+const priced = (over: Partial<ApiResponse<'deskManualQuotePreview'>> = {}) =>
+  answer(
+    'deskManualQuotePreview',
+    {
+      previewKey: 'a'.repeat(64),
+      headline: 'Two shelves, hung level',
+      totalPence: 12_000,
+      depositPence: 3_600,
+      jobs: [
+        {
+          lineKey: 'shelves',
+          title: 'Hang two shelves',
+          minutes: 90,
+          amountPence: 12_000,
+          handyAmountPence: 12_000,
+          typed: false,
+          tooLow: false,
+          steps: ['Fix both shelves level'],
+          materials: [],
+        },
+      ],
+      longerVisitDiscountPence: null,
+      dates: [{ tier: 'priority', label: 'Within 48 hours', totalPence: 13_500 }],
+      message: 'Hi Taylor, your quote is ready: the link to this quote',
+      landlord: null,
+      held: null,
+      canSend: true,
+      replaces: { versionId: uuid(51), byHandy: true, sent: false },
+      ...over,
+    },
+    params,
+  );
+
+const said = (id: number, body: string, minutes: number) => ({
+  id: uuid(id),
+  at: minutesAgo(minutes),
+  direction: 'inbound' as const,
+  body,
+  writer: { kind: 'customer' as const, name: 'Taylor' },
+});
+
+const thread = (messages: ReturnType<typeof said>[]) => {
+  const view = {
+    conversationId,
+    jobId: work.jobId,
+    control: 'desk' as const,
+    held: false,
+    by: null,
+    since: null,
+    partyId: uuid(800),
+    stop: null,
+  };
+  return {
+    ...answer('deskJobThread', view, params),
+    ...answer('deskThread', { ...view, messages }, { conversationId }),
+  };
+};
+
+const listed = (
+  n: number,
+  name: string,
+  over: { stage?: JobStage; partyId?: string; title?: string } = {},
+) => ({
+  ...job(n, { stage: over.stage ?? 'scoping', title: over.title ?? `Test job ${n}` }),
+  customerName: name,
+  customerPartyId: over.partyId ?? uuid(800 + n),
+  leadName: null,
+});
+
+const desk = (more: Answers = {}): Answers => ({
+  ...answer('me', meAs('operator', 'Test Operator')),
+  ...answer('deskHome', emptyDeskHome()),
+  ...answer('deskExceptions', { items: [] }),
+  ...answer('settingProposals', { proposals: [] }),
+  ...answer('deskJobs', { jobs: [listed(1, 'Taylor Sample')] }),
+  ...answer('jobSheet', sheet({ job: work }), params),
+  ...thread([said(1, 'Can you hang two shelves?', 60)]),
+  ...startOf(),
+  ...priced(),
+  ...more,
+});
+
+const bodies = (calls: Call[], end: string) =>
+  calls.filter((call) => call.method === 'POST' && call.path.endsWith(end)).map((call) => call.body);
+
+const card = () => screen.findByRole('region', { name: 'Quote' });
+const checkIt = async () => {
+  const button = await screen.findByRole('button', { name: 'Check it' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+};
+
+beforeEach(() => localStorage.clear());
+
+describe('where the quote card opens', () => {
+  it('opens from New quote, found by phone number, asking which of two jobs', async () => {
+    const taylor = { partyId: uuid(800) };
+    const view = renderApp({
+      at: '/desk',
+      answers: desk(
+        answer('deskJobs', {
+          jobs: [
+            { ...listed(1, 'Taylor Sample', taylor), customerPhone: '+447700900123' },
+            {
+              ...listed(2, 'Taylor Sample', { ...taylor, title: 'Fix a gate' }),
+              customerPhone: '+447700900123',
+            },
+            { ...listed(3, 'Robin Example'), customerPhone: '+447700900456' },
+            listed(4, 'Accepted Already', { stage: 'accepted' }),
+          ],
+        }),
+      ),
+    });
+    await userEvent.click(await screen.findByRole('link', { name: 'New quote' }));
+    const who = await screen.findByRole('region', { name: 'Who is it for?' });
+    expect(await within(who).findByText('Robin Example')).toBeInTheDocument();
+    expect(within(who).queryByText('Accepted Already')).not.toBeInTheDocument();
+    await userEvent.type(
+      within(who).getByRole('searchbox', { name: 'Name or phone number' }),
+      '07700 900123',
+    );
+    expect(within(who).queryByText('Robin Example')).not.toBeInTheDocument();
+    await userEvent.click(within(who).getByRole('button', { name: /Taylor Sample/ }));
+    await userEvent.click(within(who).getByRole('button', { name: /Test job 1/ }));
+    expect(await card()).toBeInTheDocument();
+    expect(view.path()).toBe(quotePath);
+  });
+
+  it('is behind All jobs’ Build a quote link', async () => {
+    const view = renderApp({ at: '/desk/jobs', answers: desk() });
+    await userEvent.click(await screen.findByRole('link', { name: 'Build a quote' }));
+    expect(await card()).toBeInTheDocument();
+    expect(view.path()).toBe(quotePath);
+  });
+
+  it('is not there for a handyman', async () => {
+    renderApp({ at: quotePath, answers: desk(answer('me', meAs('contractor'))) });
+    expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'New quote' })).not.toBeInTheDocument();
+  });
+
+  it('says an accepted quote cannot be changed here', async () => {
+    renderApp({ at: quotePath, answers: desk(startOf({ available: false })) });
+    expect(await screen.findByText(/cannot be changed here/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check it' })).not.toBeInTheDocument();
+  });
+});
+
+describe('making a quote', () => {
+  it('adds a job in Ben’s words as an hour of general fixing with no parts', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(startOf({ quote: 'none', versionId: null, jobs: [] })),
+    });
+    expect(await screen.findByText('Add each job below.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check it' })).toBeDisabled();
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Add a job in your own words' }),
+      'Rehang a door{Enter}',
+    );
+    await waitFor(() => expect(bodies(view.calls, '/preview')).toHaveLength(1));
+    expect(bodies(view.calls, '/preview')[0]).toEqual({
+      jobs: [
+        {
+          lineKey: expect.any(String),
+          title: 'Rehang a door',
+          category: 'general_fixing',
+          minutes: 60,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
+    });
+  });
+
+  it('sends only after the check, with the price that was checked', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(
+        answer(
+          'deskManualQuoteSend',
+          {
+            versionId: uuid(52),
+            created: true,
+            held: null,
+            delivery: 'sent',
+            link: 'https://quotes.invalid/q/abc',
+          },
+          params,
+        ),
+      ),
+    });
+    await card();
+    expect(screen.queryByRole('button', { name: 'Send to Taylor' })).not.toBeInTheDocument();
+    await checkIt();
+    expect(await screen.findByText('Goes when you press Send to Taylor')).toBeInTheDocument();
+    expect(screen.getByText('Within 48 hours')).toBeInTheDocument();
+    expect(bodies(view.calls, '/send')).toHaveLength(0);
+    const send = screen.getByRole('button', { name: 'Send to Taylor' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Sent to Taylor')).toBeInTheDocument();
+    expect(bodies(view.calls, '/send')).toEqual([{ jobs: [shelves], previewKey: 'a'.repeat(64) }]);
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(view.path()).toBe('/desk'));
+    expect(screen.queryByRole('region', { name: 'Quote' })).not.toBeInTheDocument();
+  });
+
+  it('shows the least a price can be, and holds Check it while one is under it', async () => {
+    const jobs = [
+      {
+        lineKey: 'shelves',
+        title: 'Hang two shelves',
+        minutes: 90,
+        amountPence: 2_000,
+        handyAmountPence: 12_000,
+        typed: true,
+        tooLow: true,
+        leastPence: 8_700,
+        steps: [],
+        materials: [],
+      },
+    ];
+    renderApp({
+      at: quotePath,
+      answers: desk({
+        ...startOf({ jobs: [{ ...shelves, typedPricePence: 2_000 }] }),
+        ...priced({ canSend: false, jobs }),
+      }),
+    });
+    expect(await screen.findByText(/Too low to make a profit\. The least is £87/)).toBeInTheDocument();
+    expect(screen.getByText('One price is too low')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check it' })).toBeDisabled();
+  });
+
+  it('asks the server with the typed price, and drops it on going back to Handy’s', async () => {
+    const jobs = [
+      {
+        lineKey: 'shelves',
+        title: 'Hang two shelves',
+        minutes: 90,
+        amountPence: 15_050,
+        handyAmountPence: 12_000,
+        typed: true,
+        tooLow: false,
+        steps: [],
+        materials: [],
+      },
+    ];
+    const view = renderApp({ at: quotePath, answers: desk(priced({ jobs })) });
+    const price = await screen.findByRole('textbox', { name: 'Price of Hang two shelves, in pounds' });
+    await userEvent.clear(price);
+    await userEvent.type(price, '150.50');
+    await waitFor(() =>
+      expect(bodies(view.calls, '/preview').at(-1)).toEqual({
+        jobs: [{ ...shelves, typedPricePence: 15_050 }],
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Use £120/ }));
+    await waitFor(() => expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [shelves] }));
+  });
+
+  it('puts a removed job back with Undo', async () => {
+    renderApp({ at: quotePath, answers: desk() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Details of Hang two shelves' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove job' }));
+    expect(screen.queryByRole('listitem', { name: 'Hang two shelves' })).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing added yet')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByRole('listitem', { name: 'Hang two shelves' })).toBeInTheDocument();
+  });
+
+  it('keeps half-made work on this computer after the card is closed', async () => {
+    const view = renderApp({ at: quotePath, answers: desk() });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time for Hang two shelves' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close quote' }));
+    view.unmount();
+    renderApp({ at: quotePath, answers: desk() });
+    const time = await screen.findByRole('group', { name: 'Time for Hang two shelves' });
+    expect(within(time).getByText('1h 45m')).toBeInTheDocument();
+  });
+
+  it('prices as an emergency only where the business has set a rate', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(
+        startOf({ emergencyRate: { version: 1, hourlyPence: 9_000, minimumChargePence: 9_000 } }),
+      ),
+    });
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Price as an emergency/ }));
+    await waitFor(() =>
+      expect(bodies(view.calls, '/preview').at(-1)).toEqual({ jobs: [shelves], emergency: true }),
+    );
+  });
+
+  it('offers no emergency price where no rate is set', async () => {
+    renderApp({ at: quotePath, answers: desk() });
+    await screen.findByRole('listitem', { name: 'Hang two shelves' });
+    expect(screen.queryByRole('checkbox', { name: /Price as an emergency/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('checking a quote', () => {
+  it('shows what the customer wrote while Ben was working, before he sends', async () => {
+    const answers = desk();
+    renderApp({ at: quotePath, answers });
+    // The work begins once the thread has been read.
+    expect(await screen.findByText('Can you hang two shelves?')).toBeInTheDocument();
+    Object.assign(answers, thread([said(1, 'Can you hang two shelves?', 60), said(2, 'Make that three', 0)]));
+    await checkIt();
+    expect(await screen.findByText('Taylor wrote while you were working')).toBeInTheDocument();
+  });
+
+  // The server refuses a price read before the customer's latest message, so the card reads it again.
+  it('reads the price again when its refresh brings a new message, and sends that one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const answers = desk();
+      const view = renderApp({ at: quotePath, answers });
+      expect(await screen.findByText('Can you hang two shelves?')).toBeInTheDocument();
+      await checkIt();
+      Object.assign(
+        answers,
+        thread([said(1, 'Can you hang two shelves?', 60), said(2, 'Make that three', 0)]),
+        priced({ previewKey: 'b'.repeat(64) }),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS));
+      expect(await screen.findByText('Taylor wrote while you were working')).toBeInTheDocument();
+      const send = screen.getByRole('button', { name: 'Send to Taylor' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      await waitFor(() =>
+        expect(bodies(view.calls, '/send')).toEqual([{ jobs: [shelves], previewKey: 'b'.repeat(64) }]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not send while the customer’s new message is still being read', async () => {
+    renderApp({ at: quotePath, answers: desk(priced({ held: 'message_waiting', canSend: false })) });
+    await checkIt();
+    expect(await screen.findByText(/still reading a new message from Taylor/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Taylor' })).toBeDisabled();
+  });
+
+  it.each([
+    ['change_held', /A change Taylor asked for waits for your decision. Settle its card on your queue first/],
+    ['which_job', /does not say which job it is about. Put it on its job from your queue first/],
+    ['no_address', /There is no phone number or email address for Taylor/],
+  ] as const)('says why a quote held as %s cannot be sent', async (held, words) => {
+    renderApp({ at: quotePath, answers: desk(priced({ held, canSend: false })) });
+    await checkIt();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/do not cover what the job costs/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Taylor' })).toBeDisabled();
+  });
+
+  it.each([
+    [
+      'undeliverable',
+      undefined,
+      'Not delivered',
+      /could not be delivered. Check how to reach them, then press Send to Taylor again/,
+    ],
+    [
+      'undeliverable',
+      'opted_out',
+      'Not delivered',
+      /could not be sent: Taylor asked not to be contacted. Press Send to Taylor again/,
+    ],
+    ['retrying', undefined, 'Not delivered yet', /has not gone yet. It is tried again by itself/],
+  ] as const)(
+    'does not call a quote sent when its message is %s (%s), and keeps Send',
+    async (delivery, refusal, said, why) => {
+      const view = renderApp({
+        at: quotePath,
+        answers: desk(
+          answer(
+            'deskManualQuoteSend',
+            {
+              versionId: uuid(52),
+              created: true,
+              held: null,
+              delivery,
+              ...(refusal ? { refusal } : {}),
+              link: 'https://quotes.invalid/q/abc',
+            },
+            params,
+          ),
+        ),
+      });
+      await checkIt();
+      const send = await screen.findByRole('button', { name: 'Send to Taylor' });
+      await waitFor(() => expect(send).toBeEnabled());
+      await userEvent.click(send);
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      expect(screen.getByText(why)).toBeInTheDocument();
+      expect(screen.queryByText('Sent to Taylor')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Send to Taylor' }));
+      await waitFor(() => expect(bodies(view.calls, '/send')).toHaveLength(2));
+      expect(bodies(view.calls, '/send')[1]).toEqual(bodies(view.calls, '/send')[0]);
+    },
+  );
+
+  // Intent: the landlord plan's "only that home's landlord gets the price"; the conversation beside
+  // the card is the tenant's, so the landlord's message is not drawn in it.
+  it('sends a tenant’s repair to the landlord, and says it waits for the tenant’s days', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk({
+        ...startOf({ customer: { name: 'Robin Sample', area: 'Nottingham NG2' }, tenant: 'Taylor Sample' }),
+        ...priced({
+          landlord: 'Robin Sample',
+          held: 'tenant_days',
+          message: 'Hi Robin, your tenant has reported a repair: the link to this quote',
+        }),
+        ...answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: true, held: 'tenant_days', delivery: null, link: null },
+          params,
+        ),
+      }),
+    });
+    await checkIt();
+    const message = await screen.findByRole('group', { name: 'Message to Robin' });
+    expect(message).toHaveTextContent('Hi Robin, your tenant has reported a repair');
+    expect(screen.getAllByText(/Hi Robin, your tenant/)).toHaveLength(1);
+    expect(screen.getByText(/waits until the tenant has said which days they are in/)).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: 'Send to Robin' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
+    expect(screen.getByText(/goes to Robin by itself once the tenant has said/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to Robin' })).not.toBeInTheDocument();
+    expect(bodies(view.calls, '/send')).toHaveLength(1);
+  });
+
+  it('says a quote nobody fits is saved and waiting, not sent', async () => {
+    renderApp({
+      at: quotePath,
+      answers: desk({
+        ...priced({ held: 'nobody_to_offer' }),
+        ...answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: true, held: 'nobody_to_offer', delivery: null, link: null },
+          params,
+        ),
+      }),
+    });
+    await checkIt();
+    const send = await screen.findByRole('button', { name: 'Send to Taylor' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
+    expect(screen.getByText(/No handyman fits this job yet, so the quote waits/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
+  });
+
+  // Intent: the approved plan's "If it cannot be delivered, the card says why and keeps Send".
+  it('says a new message stops a saved quote going, and keeps Send', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk(
+        answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: false, held: 'message_waiting', delivery: null, link: null },
+          params,
+        ),
+      ),
+    });
+    await checkIt();
+    const send = await screen.findByRole('button', { name: 'Send to Taylor' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
+    expect(screen.getByText(/still reading a new message from Taylor/)).toBeInTheDocument();
+    expect(screen.queryByText(/tried again by itself|No handyman fits/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Taylor' }));
+    await waitFor(() => expect(bodies(view.calls, '/send')).toHaveLength(2));
+  });
+});
+
+describe('a job’s card', () => {
+  // A sent quote leaves its job at scoping, so the words come from whether the job holds a quote.
+  it.each([
+    ['scoping', { quote: 'none', versionId: null, jobs: [] }, 'Make a quote'],
+    ['scoping', { quote: 'sent' }, 'Change quote'],
+    ['scoping', { quote: 'sent', available: false }, null],
+    ['accepted', { quote: 'sent' }, null],
+  ] as const)('offers a job at %s holding %o: %s', async (stage, held, words) => {
+    const home = emptyDeskHome();
+    home.flow = home.flow.map((segment) =>
+      segment.stage === 'chatting'
+        ? {
+            ...segment,
+            count: 1,
+            jobs: [
+              {
+                jobId: work.jobId,
+                title: work.title,
+                district: 'NG2',
+                holder: null,
+                turn: 'customer',
+                stuck: false,
+              },
+            ],
+          }
+        : segment,
+    );
+    const mounted = vi.spyOn(QueryClient.prototype, 'mount');
+    renderApp({
+      at: '/desk',
+      answers: desk({
+        ...answer('deskHome', home),
+        ...answer('jobSheet', sheet({ job: { ...work, stage } }), params),
+        ...startOf({ ...held, jobs: 'jobs' in held ? [] : [shelves] }),
+      }),
+    });
+    const queries = mounted.mock.contexts.at(-1) as QueryClient;
+    mounted.mockRestore();
+    const waiting = await screen.findByRole('list', { name: 'Waiting on a customer' });
+    await userEvent.click(within(waiting).getByRole('button', { name: /Hang two shelves/ }));
+    const note = await screen.findByRole('region', { name: 'Job' });
+    await within(note).findByText('The job');
+    if (!words) {
+      const asked = () => queries.getQueryState(['deskManualQuote', { jobId: work.jobId }]);
+      // No link is also what the card shows before the quote's own reading arrives, and its arrival
+      // changes nothing on screen, so the app's query cache is where it shows. An accepted job's card
+      // has its sheet by now and must not ask at all.
+      if (stage === 'accepted') expect(asked()).toMatchObject({ status: 'pending', fetchStatus: 'idle' });
+      else await waitFor(() => expect(asked()?.status).toBe('success'));
+      expect(within(note).queryByRole('link', { name: /quote/i })).not.toBeInTheDocument();
+      return;
+    }
+    await userEvent.click(await within(note).findByRole('link', { name: words }));
+    expect(await card()).toBeInTheDocument();
+  });
+});

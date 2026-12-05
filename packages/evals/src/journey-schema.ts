@@ -299,7 +299,7 @@ export type Beat =
   | (BeatBase & { do: 'ben_release_thread' })
   /** Ben marks the case scoped: the gate passes on the brief as it stands and the quote follows (PRD.md requirement 12). */
   | (BeatBase & { do: 'ben_mark_scoped' })
-  | (BeatBase & { do: 'ben_manual_quote'; lines: ManualInputs['lines'] })
+  | (BeatBase & { do: 'ben_manual_quote'; jobs: ManualInputs['jobs'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
       do: 'ben_send_quote';
@@ -845,7 +845,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: do must be one of ${BEAT_KINDS.join(', ')}`);
         return;
       }
-      if (b.do === 'ben_manual_quote' && !ManualQuoteRequest.safeParse({ lines: b.lines }).success)
+      if (b.do === 'ben_manual_quote' && !ManualQuoteRequest.safeParse({ jobs: b.jobs }).success)
         problems.push(`${bat}: manual quote must carry work inputs`);
       if (b.do === 'customer') {
         const hasText = typeof b.text === 'string' && !!b.text.trim();
