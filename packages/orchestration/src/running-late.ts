@@ -2,9 +2,9 @@
  * "Running late": one tap, and each of today's customers and tenants it reaches is told once.
  *
  * The tap records how late and queues one notice per visit (`booking.late_notice`, or
- * `home_visit.late_notice` for a landlord's home visit); the same tap
- * again adds nothing, and a different one replaces what an earlier one has not yet sent. A visit that
- * still fits his day is told its new arrival time. One that does not is asked for another day with no
+ * `home_visit.late_notice` for a landlord's home visit); the same tap again adds nothing, and a
+ * different one replaces what an earlier one has not yet sent. A visit that still fits his day is
+ * told its new arrival time. One that does not is asked for another day with no
  * fee (`askForAnotherDayAutomatically`); where no date picker can be offered, the customer is still
  * told and Ben has a card. A home visit has no picker: its tenants are told, and where it does not
  * fit Ben has a card. Which visits fit is scheduling's `lateDay`.

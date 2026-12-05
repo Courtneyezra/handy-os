@@ -204,7 +204,7 @@ sell only the days typed into their diary until they or Ben press **Confirm thes
 working-days panel.
 
 When a handyman taps that they are running late, the worker tells each of that day's customers their
-new arrival time. Once a customer's window has shut it uses the proposed `visit_running_late_v1`
+new arrival time; the tenants of a home visit that day are told by SMS. Once a customer's window has shut it uses the proposed `visit_running_late_v1`
 utility template, configured the same way
 (`{ "visit_running_late_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
 approves it the same words go by SMS.
