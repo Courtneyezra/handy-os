@@ -6,7 +6,6 @@
  * retired offer chain left on them. Invented people only; the providers are fakes; an embedded
  * Postgres; no model.
  */
-import { receiveMessage } from '@handy-os/comms';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -360,64 +359,6 @@ describe('a standing draft', () => {
     expect(await at((scope) => openException(scope, exceptionKey.quoteReview(job.jobId)))).toMatchObject({
       reason: 'quote_review',
     });
-  });
-
-  // The founder's answer under the same plan: a tenant's price goes to the landlord to approve and
-  // pay, one drafted before the repair could become theirs included.
-  it('becomes the landlord’s and goes to them when a tenant’s standing draft can', async () => {
-    const tenant = { name: 'Uma Sample', phone: '+447700900855' };
-    const job = await stuckDraft(tenant.name, tenant.phone);
-    // The tenant has written from their own number, which proves it is theirs.
-    const arrived = await receiveMessage(
-      t.db,
-      business,
-      {
-        channel: 'whatsapp',
-        from: tenant.phone,
-        to: business.businessPhone,
-        body: 'The shelves have come down.',
-        providerMessageId: `SM${randomUUID()}`,
-      },
-      { now: () => DRAFTED },
-    );
-    expect(arrived.outcome).toBe('recorded');
-    const landlordPartyId = await at(async (scope) => {
-      const writing = { by: BY, createdFrom: 'staff' as const };
-      const landlord = await addLandlord(scope, {
-        ...writing,
-        kind: 'landlord',
-        name: 'Ana Sample',
-        phone: '+447700900856',
-      });
-      const { propertyId } = await addHome(scope, {
-        ...writing,
-        landlordId: landlord.landlordId,
-        address: '5 Test Road, Beeston, NG9 2AB',
-        tenants: [tenant],
-      });
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: BY,
-        subjectId: job.jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `unsent:at-home:${job.jobId}`,
-        jobId: job.jobId,
-      });
-      return landlord.partyId;
-    });
-
-    await watch();
-
-    expect((await versionRow(job.versionId)).status).toBe('approved');
-    const [moved] = await t.admin(
-      'select customer_party_id, tenant_party_id from jobs where business_id = $1 and id = $2',
-      [business.businessId, job.jobId],
-    );
-    expect(moved).toEqual({ customer_party_id: landlordPartyId, tenant_party_id: job.customer });
   });
 
   // The rule a new price already obeys: no customer is sent a page nobody can be booked from. Trade,

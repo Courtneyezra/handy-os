@@ -32,6 +32,7 @@ import {
   QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   STOP_LINES,
   QUOTE_FOLLOW_UP_LINES,
+  TENANT_DAYS_ASK_LINE,
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -416,13 +417,19 @@ export function quoteLinkSms(body: string, sender?: string, quoteVersionId?: str
   return (sender === 'system.quote' || own) && APPROVED_SMS_TEMPLATES.quote_ready.matches(body);
 }
 
-/** The lines a customer waiting for a handyman or a day is texted: fixed copy, from that sender only. */
+/**
+ * The lines a customer waiting for a handyman or a day, or a tenant whose days a price waits on, is
+ * texted: fixed copy, from that sender only.
+ */
 function quoteNoticeSms(body: string, sender?: SenderKey): boolean {
   return (
     sender === 'system.quote_wait' &&
-    [QUOTE_DAY_OPEN_WORDS, QUOTE_NO_DAY_NOTICE_WORDS, QUOTE_NO_HANDYMAN_NOTICE_WORDS].some((words) =>
-      renderedFrom(words, body),
-    )
+    [
+      QUOTE_DAY_OPEN_WORDS,
+      QUOTE_NO_DAY_NOTICE_WORDS,
+      QUOTE_NO_HANDYMAN_NOTICE_WORDS,
+      TENANT_DAYS_ASK_LINE,
+    ].some((words) => renderedFrom(words, body))
   );
 }
 

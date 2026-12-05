@@ -20,8 +20,10 @@
  *                    the hour (ruling 273).
  *
  * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says
- * once that there is no handyman yet, for the unsent-quote sweep that found nobody fits. It also tells a customer whose sent quote
- * has no free day, and tells them once when one opens.
+ * once that there is no handyman yet, for the unsent-quote sweep that found nobody fits. It also tells
+ * a customer whose sent quote has no free day, and tells them once when one opens. And it asks a
+ * tenant, once, for the days they are in, where the sweep approved a price that waits on them: the
+ * desk asks only on a turn of its own.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
@@ -53,6 +55,7 @@ import {
   QUOTE_NO_HANDYMAN_NOTICE_WORDS,
   QUOTE_WAIT_SETTINGS,
   QUOTE_WAIT_UPDATE_TEMPLATE,
+  TENANT_DAYS_ASK_LINE,
   quoteWaitFrom,
   systemActor,
   type Actor,
@@ -555,6 +558,8 @@ const GOES_ANOTHER_WAY: ReadonlySet<SendRefusal> = new Set([
  * Tells a customer, once for the version, what the quote sweep found: no handyman fits their
  * standing draft yet (`QUOTE_NO_HANDYMAN_NOTICE_WORDS`), their sent quote has no free day
  * (`QUOTE_NO_DAY_NOTICE_WORDS`), or a day has opened since (`QUOTE_DAY_OPEN_WORDS`, with their link).
+ * `tenant_days` goes to the tenant instead: the desk's `TENANT_DAYS_ASK_LINE`, unless they have had it
+ * since the job began.
  *
  * It goes by the channel their quote link goes by. No WhatsApp template carries these lines, so with
  * the window shut they go by email, or else by text.
@@ -574,22 +579,33 @@ export async function sendAvailabilityNotice(
     });
     const version = await loadQuoteVersion(scope, versionId);
     if (!version || version.jobId !== jobId) return skipped('not_waiting');
+    const [job] = await scope.tx
+      .select({
+        customerPartyId: jobs.customerPartyId,
+        tenantPartyId: jobs.tenantPartyId,
+        createdAt: jobs.createdAt,
+      })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
     const stands =
       about === 'no_handyman'
         ? version.status === 'draft' && (await nobodyEligible(scope, jobId, now()))
-        : (await dayOnOffer(scope, jobId, versionId, now())) === (about === 'day_open');
+        : about === 'tenant_days'
+          ? (await readUnsentQuote(scope, versionId, now()))?.state === 'awaiting_days'
+          : (await dayOnOffer(scope, jobId, versionId, now())) === (about === 'day_open');
     if (!stands) return skipped('not_waiting');
-    const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
-      .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-    const customerPartyId = job!.customerPartyId;
+    const customerPartyId = about === 'tenant_days' ? job!.tenantPartyId! : job!.customerPartyId;
     const conversation = await conversationOf(scope, customerPartyId);
     if (conversation?.control === 'human' || conversation?.humanHoldsThread) return skipped('held_for_ben');
     if ((await optOutsOfParty(scope, customerPartyId)).some((optOut) => optOut.scope === 'all'))
       return skipped('opted_out');
-    let body = about === 'no_handyman' ? QUOTE_NO_HANDYMAN_NOTICE_WORDS : QUOTE_NO_DAY_NOTICE_WORDS;
-    if (about === 'no_handyman' && conversation) {
+    let body = {
+      no_handyman: QUOTE_NO_HANDYMAN_NOTICE_WORDS,
+      no_day: QUOTE_NO_DAY_NOTICE_WORDS,
+      day_open: QUOTE_DAY_OPEN_WORDS,
+      tenant_days: TENANT_DAYS_ASK_LINE,
+    }[about];
+    if ((about === 'no_handyman' || about === 'tenant_days') && conversation) {
       // A desk reply may have carried the line already.
       const said = await scope.tx
         .select({ body: turns.body })
@@ -600,18 +616,18 @@ export async function sendAvailabilityNotice(
             eq(turns.conversationId, conversation.conversationId),
             eq(turns.direction, 'outbound'),
             inArray(turns.status, ['sent', 'delivered']),
-            gte(turns.occurredAt, version.createdAt),
+            gte(turns.occurredAt, about === 'tenant_days' ? job!.createdAt : version.createdAt),
           ),
         );
-      const { noHandymanLine } = await readQuoteWaitSettings(scope);
-      if (said.some((turn) => turn.body.includes(body) || turn.body.includes(noHandymanLine)))
-        return skipped('already_told');
+      const lines =
+        about === 'no_handyman' ? [body, (await readQuoteWaitSettings(scope)).noHandymanLine] : [body];
+      if (said.some((turn) => lines.some((line) => turn.body.includes(line)))) return skipped('already_told');
     }
     if (about === 'day_open') {
       const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
       if (!origin) return skipped('no_site');
       const link = await createQuoteLink(scope, { quoteId: version.quoteId, by: QUOTE_WAIT });
-      body = QUOTE_DAY_OPEN_WORDS.replace('{{1}}', quoteLink(link.token, origin));
+      body = body.replace('{{1}}', quoteLink(link.token, origin));
     }
     return {
       customerPartyId,

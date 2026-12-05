@@ -1,5 +1,5 @@
 import { reviewSkuDraft } from './sku-auto-send';
-import { awaitsRelease, quoteReviewReasons, reviewOf, type QuoteReview } from './review';
+import { awaitsRelease, quoteReviewReasons, reviewOf, tenantWouldPay, type QuoteReview } from './review';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
@@ -4467,9 +4467,10 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
   await assertQuoteScopeCurrent(scope, current);
-  const ended = await endReviewHold(scope, versionId, now);
+  const { tenants, ended } = await clearForPicks(scope, current, now);
   if (!ended && awaitsRelease(current)) return false;
-  if (!reviewOf(current.pricing) && (await forATenantToPay(scope, current))) {
+  // A tenant never pays, so a price at their home that is not the landlord's to pay waits for a person.
+  if (tenants && !reviewOf(current.pricing)) {
     await holdForReview(scope, current, await quoteReviewReasons(scope, current), now);
     return false;
   }
@@ -4510,14 +4511,10 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   return true;
 }
 
-/** A tenant never pays, so a price at their home that is not the landlord's to pay waits for a person. */
-const forATenantToPay = async (scope: BusinessScope, version: QuoteVersionView) =>
-  (await quoteReviewReasons(scope, version)).includes('tenant_home');
-
-/** Whether the version's price is held and stays so: `forATenantToPay`. */
+/** Whether the version's price is held and stays so, since a tenant would be sent it. */
 export async function heldForTenantsHome(scope: BusinessScope, versionId: string): Promise<boolean> {
   const version = await loadQuoteVersion(scope, versionId);
-  return !!version && awaitsRelease(version) && forATenantToPay(scope, version);
+  return !!version && awaitsRelease(version) && tenantWouldPay(scope, version);
 }
 
 /**
@@ -4540,12 +4537,17 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 export async function endReviewHold(scope: BusinessScope, versionId: string, now = new Date()) {
   const version = await loadQuoteVersion(scope, versionId);
   if (version?.status !== 'draft') return null;
+  return (await clearForPicks(scope, version, now)).ended;
+}
+
+/** `endReviewHold` of a standing draft, saying too whether a tenant would still be sent its price. */
+async function clearForPicks(scope: BusinessScope, version: QuoteVersionView, now: Date) {
   // A restarted draft is held on purpose for a person to read: no automatic approval passes it.
-  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return null;
+  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return { tenants: false, ended: null };
   const tenants =
-    (await forATenantToPay(scope, version)) &&
+    (await tenantWouldPay(scope, version)) &&
     !(await handRepairToLandlord(scope, { jobId: version.jobId, by: PICKS_APPROVER, at: now }));
-  if (!awaitsRelease(version) || tenants) return null;
+  if (!awaitsRelease(version) || tenants) return { tenants, ended: null };
   const review = { ...reviewOf(version.pricing)!, releasedAt: now.toISOString() };
   await markReview(scope, version, review);
   await appendEvent(scope, {
@@ -4558,7 +4560,7 @@ export async function endReviewHold(scope: BusinessScope, versionId: string, now
     occurredAt: now,
   });
   await clearReview(scope, version.jobId, RETIRED_CARDS_ACTOR, 'cleared');
-  return { ...(version.pricing as Record<string, unknown>), review };
+  return { tenants, ended: { ...(version.pricing as Record<string, unknown>), review } };
 }
 
 async function markReview(scope: BusinessScope, version: QuoteVersionView, review: QuoteReview) {

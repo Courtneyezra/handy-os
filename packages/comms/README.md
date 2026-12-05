@@ -167,6 +167,7 @@ and, when a send does not go, says why (`HELD_REPLY_REFUSALS` in `@handy-os/cont
 
 The quote watch's lines to a customer waiting for a handyman or a day (`system.quote_wait`) are
 approved copy too: three fixed lines, one each for no handyman yet, no day free, and a day opened.
+So is the question for a tenant's days, which the watch has asked where a landlord's price waits on them.
 
 Every other outbound SMS uses the approved-copy registry in `src/sms-policy.ts`. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
 SMS delivery path, with copy checked against their registered sender. Outside the emergency exception below and the desk's

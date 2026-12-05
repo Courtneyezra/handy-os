@@ -19,7 +19,7 @@ import {
  * A payload carries ids and state, never contact details or words a person wrote: the handler reads
  * the rows the ids point at, inside the business the job belongs to.
  */
-export const QUOTE_AVAILABILITY_NOTICES = ['no_handyman', 'no_day', 'day_open'] as const;
+export const QUOTE_AVAILABILITY_NOTICES = ['no_handyman', 'no_day', 'day_open', 'tenant_days'] as const;
 export type QuoteAvailabilityNotice = (typeof QUOTE_AVAILABILITY_NOTICES)[number];
 
 export interface QueueJobDefinition {
@@ -194,7 +194,8 @@ export const QUEUE_REGISTRY = {
   'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /**
    * The customer is told once for the version: that no handyman fits its standing draft yet, that
-   * its sent quote has no free day, or that a day has opened since.
+   * its sent quote has no free day, or that a day has opened since. A tenant is asked once for the
+   * days they are in, where their landlord's approved price waits on them.
    */
   'quote.tell_availability': {
     payload: z.strictObject({ jobId: id, versionId: id, about: z.enum(QUOTE_AVAILABILITY_NOTICES) }),

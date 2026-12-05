@@ -27,6 +27,7 @@ import {
   greetingFirstName,
   launchAutonomy,
   QUOTE_WAIT_REVIEW_LINE,
+  TENANT_DAYS_ASK_LINE,
   TENANT_DAYS_NOTE,
   type Escalation,
   type LeadState,
@@ -515,8 +516,7 @@ export function withQuoteWait(text: string, line: string, promise = RE_QUOTE_PRO
   return [...bubbles.slice(0, -1), `${bubbles.at(-1)} ${line}`].join('\n\n');
 }
 
-export const TENANT_DAYS_ASK_LINE =
-  'Which days are you in over the next couple of weeks? The price goes to your landlord once we know.';
+export { TENANT_DAYS_ASK_LINE };
 export const TENANT_PRICE_SENDING_LINE =
   "We're sending the price to your landlord and will tell you when it's booked.";
 export const TENANT_PRICE_SENT_LINE = "The price is with your landlord and we'll tell you when it's booked.";

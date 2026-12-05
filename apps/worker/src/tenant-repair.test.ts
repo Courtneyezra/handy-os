@@ -450,6 +450,62 @@ describe("a tenant's repair price", () => {
     expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
   }, 120_000);
 
+  // The founder's answer under the same plan: a tenant's price goes to the landlord to approve and pay,
+  // one drafted before the repair could become theirs included. Their days are asked as the landlord
+  // route asks them, though no turn of the desk's is under way.
+  it('hands a standing draft to the landlord, asks the tenant once for their days, then sends it', async () => {
+    goTo(Date.parse('2027-05-04T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // Priced while the job was not at the home its customer rents, with nobody to offer it to.
+    await moveJob(repair.jobId, business.propertyId);
+    await nobodyToOffer();
+    await price(repair.jobId);
+    const { versionId } = await quoteOf(repair.jobId);
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.tenantPartyId,
+      tenantPartyId: null,
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ propertyId: repair.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, repair.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: by,
+        subjectId: repair.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `tenant-repair-test:home-again:${repair.jobId}`,
+        jobId: repair.jobId,
+      });
+    });
+    const before = sentTo(repair.tenantPhone).length;
+
+    // Days later, so the tenant's WhatsApp window has shut.
+    pass(48 * HOUR);
+    await insureJoiner('2028-01-01');
+    await watchUnsentQuotes(t.db, business, { now: now() });
+    await runUntil(new Date(Date.now() + 60_000));
+    await watchUnsentQuotes(t.db, business, { now: now() });
+    await runUntil(new Date(Date.now() + 60_000));
+
+    expect(await jobOf(repair.jobId)).toMatchObject({
+      customerPartyId: repair.landlordPartyId,
+      tenantPartyId: repair.tenantPartyId,
+    });
+    expect(sentTo(repair.tenantPhone).slice(before)).toEqual([TENANT_DAYS_ASK_LINE]);
+    expect(sentTo(repair.landlordPhone)).toEqual([]);
+    expect(
+      await withBusiness(t.db, business, (scope) => readUnsentQuote(scope, versionId, now())),
+    ).toMatchObject({ state: 'awaiting_days', version: { status: 'approved' } });
+
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-05-13 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+
+    expect(sentTo(repair.landlordPhone)[0]).toMatch(/https:\/\/quotes\.example\.invalid\/q\//);
+    expect(sentTo(repair.tenantPhone).filter((body) => FIGURE_OR_LINK.test(body))).toEqual([]);
+  }, 120_000);
+
   // The approved plan for quotes to send themselves (December 2026): no complex quote waits for
   // a person, and a tenant's goes to the landlord.
   it('goes to the landlord at once however big it is, and still never to the tenant', async () => {

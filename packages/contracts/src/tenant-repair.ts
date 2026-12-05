@@ -22,6 +22,10 @@ export const TenantDays = z.array(TenantDay).min(1).max(MAX_TENANT_DAYS);
 export const LANDLORD_REMINDER_STEPS = ['two_hours', 'next_morning'] as const;
 export type LandlordReminderStep = (typeof LANDLORD_REMINDER_STEPS)[number];
 
+/** The desk's fixed question for a tenant's days, which their landlord's price waits on. */
+export const TENANT_DAYS_ASK_LINE =
+  'Which days are you in over the next couple of weeks? The price goes to your landlord once we know.';
+
 /** What a tenant reads once their landlord has paid, by text where WhatsApp cannot carry it. */
 export const TENANT_BOOKED_WORDS =
   "Hi {{1}}, your landlord has approved the repair. It's booked with {{2}} on {{3}}, arriving {{4}}. We'll message you when he sets off.";
