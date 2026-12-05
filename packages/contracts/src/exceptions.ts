@@ -677,8 +677,6 @@ export const exceptionKey = {
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
   /** A complaint about work done, passed to the handyman who did it: Ben is told once per message. */
   complaintWithHandyman: (turnId: string) => `complaint_with_handyman:${turnId}`,
-  /** A job sold at once on an unsure scope was paid for: its photos are checked before a handyman goes. */
-  checkFirst: (jobId: string) => `check_first:${jobId}`,
   /** A paid job still with no full address as its visit nears, or at once on Priority: one per job. */
   addressMissing: (jobId: string) => `address_missing:${jobId}`,
   /** An address the customer gave outside the area their quote was priced for: one open per job. */
