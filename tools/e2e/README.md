@@ -48,6 +48,8 @@ tabs sit inside its panel and change the view while a card is open.
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
+On the desk's top bar it checks that, with Cards, Pipeline and Team, the Handy mark stays 20 pixels
+square, Ben's name shows whole and the current view's highlight stays inside the bar.
 
 `feed.spec.ts` opens the handymen's Feed as the preview handyman over invented posts
 (`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). None of those
