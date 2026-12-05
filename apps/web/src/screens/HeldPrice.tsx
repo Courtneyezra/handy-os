@@ -30,6 +30,12 @@ export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {
           `, or up to ${poundsLabel(review.dearestTotalPence)} depending on the either-or choice`}
         . Why it is checked: {review.reasons.map((reason) => REVIEW_REASON_WORDS[reason]).join(', ')}.
       </p>
+      {review.awaitingTenantDays && (
+        <p>
+          The tenant has not said when they are in. If you pass this price now, it waits and goes to the
+          landlord once they do.
+        </p>
+      )}
       <ul aria-label="Lines on this price">
         {review.lines.map((line) => (
           <li key={line.lineKey}>

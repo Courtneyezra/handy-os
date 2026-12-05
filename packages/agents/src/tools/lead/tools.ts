@@ -1471,12 +1471,18 @@ const RE_SOON =
  * link again shortly" while nothing would change until a person acted); and while a person is
  * checking, no promise of when.
  */
-export function hiddenQuoteRefusal(quote: LeadQuoteRef | null | undefined, text: string): string | null {
+export function hiddenQuoteRefusal(
+  quote: LeadQuoteRef | null | undefined,
+  text: string,
+  tenantsRepair = false,
+): string | null {
   if (linkIsUsable(quote)) return null;
   const frozen = quote?.link === 'frozen';
-  const say = frozen
-    ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
-    : 'say we are re-pricing it for the change and the new price will be sent to them here';
+  const say = tenantsRepair
+    ? 'say we are redoing the price for the change and the new one will go to their landlord'
+    : frozen
+      ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
+      : 'say we are re-pricing it for the change and the new price will be sent to them here';
   if (RE_SEND_TO_LINK.test(text))
     return `their quote link will not let them book right now (${frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
   if (frozen && RE_SOON.test(text))
@@ -1550,7 +1556,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     }
     if (args.template !== null)
       return refuse('the window is open: write the reply in your own words, not a template');
-    const hidden = hiddenQuoteRefusal(c.quote, args.text);
+    const hidden = hiddenQuoteRefusal(c.quote, args.text, !!c.tenantRepair);
     if (hidden) return refuse(hidden);
     // The page's own sentences from read_quote go verbatim and say nothing is coming ("then confirm
     // your price and who's coming" is what happens once she books): the rest of the reply is checked.
@@ -2200,7 +2206,13 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     ctx.state.quoteLines = [];
     ctx.state.quotePageSentences = [];
     ctx.state.pricedBySentence = null;
-    const quote = ctx.leadCase.quote;
+    const repairs = ctx.leadCase.landlordRepairs ?? [];
+    const repair =
+      repairs.find((r) => r.quoteRef === args.quote_ref) ??
+      (repairs.length === 1 && !args.quote_ref && !ctx.leadCase.quote ? repairs[0] : undefined);
+    const quote: LeadQuoteRef | null | undefined = repair
+      ? { ref: repair.quoteRef, status: 'sent', ...(repair.link ? { link: repair.link } : {}) }
+      : ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
       return refuse('only the case’s own quote is read back; another quote is never discussed');
@@ -2215,8 +2227,9 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         status: quote.status,
         link: null,
         linkState: quote.link,
-        note:
-          quote.link === 'repricing'
+        note: ctx.leadCase.tenantRepair
+          ? 'the work is being re-priced for a change they asked for: the new price goes to their landlord, never to them. Give no figure or link, and promise no time'
+          : quote.link === 'repricing'
             ? 'the quote is being re-priced for a change they asked for: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here'
             : 'one of us is checking a change they asked for before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time',
       });
@@ -2503,7 +2516,7 @@ const escalate: LeadToolDef<{
   async run(args, ctx) {
     if (args.target === 'handyman' && args.reason !== 'quote_clarification')
       return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
-    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null)
+    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null && !ctx.leadCase.landlordRepairs)
       return refuse('there is no quote to clarify');
     // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
     if (ctx.leadCase.complaintWithHandyman && args.reason === 'complaint')

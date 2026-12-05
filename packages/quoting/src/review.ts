@@ -8,7 +8,7 @@ import { QUOTE_REVIEW_REASONS, type KeepAnEyeReason } from '@handy-os/contracts'
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob, type CaseFile } from '@handy-os/desk';
 import { reviewReasons, type ReviewReason } from '@handy-os/domain';
-import { liveTenanciesOf } from '@handy-os/identity';
+import { liveTenanciesOf, repairLandlordStands } from '@handy-os/identity';
 import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
@@ -51,12 +51,14 @@ interface ReviewFacts {
 
 /**
  * Whether the job's customer rents the place it is at: a home they live in now, or an address not yet
- * told apart from it (none on the job, or only the home's postcode).
+ * told apart from it (none on the job, or only the home's postcode). On a tenant's repair, whether
+ * the tenant no longer rents the home from the landlord who would pay.
  */
 async function atTenantsHome(scope: BusinessScope, jobId: string): Promise<boolean> {
   const [job] = await scope.tx
     .select({
       customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
       propertyId: jobs.propertyId,
       postcode: properties.postcode,
     })
@@ -64,6 +66,7 @@ async function atTenantsHome(scope: BusinessScope, jobId: string): Promise<boole
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return false;
+  if (job.tenantPartyId) return !(await repairLandlordStands(scope, jobId));
   const tenancies = await liveTenanciesOf(scope, job.customerPartyId);
   return tenancies.some(
     (tenancy) =>

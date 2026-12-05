@@ -112,7 +112,8 @@ const callHelps = (c: LeadCase) =>
 
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
-  if (c.state !== 'chat_scoping') return null;
+  // A landlord's reply is mostly about a price already sent, so code drives no scoping of it.
+  if (c.state !== 'chat_scoping' || c.landlordRepairs?.length) return null;
   if (trigger === 'scoped') return { kind: 'ready' };
   if (trigger !== 'inbound') return null;
   if (!c.brief.category || !c.brief.fields.job_type) return null;

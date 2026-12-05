@@ -798,6 +798,20 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'It clears itself when the quote is sent',
           ],
         };
+      if (item.reason === 'no_bookable_dates' && item.tenantsRepair)
+        return {
+          happened: (
+            <p>
+              A landlord opened the price for a tenant’s repair, and none of the tenant’s days can be booked.
+            </p>
+          ),
+          stopped:
+            'The landlord cannot book until one can: the days have passed, are full, or are too short.',
+          options: [
+            'Ask the tenant for other days',
+            'Or open one of their days with a handyman who can do it',
+          ],
+        };
       if (item.reason === 'no_bookable_dates')
         return {
           happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
@@ -854,6 +868,10 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
     work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
     job_ended: 'The job is finished or closed, so it cannot be sent.',
+    not_their_home:
+      'This is a tenant’s repair, and the tenant no longer rents this home from the landlord who would pay. It cannot be sent.',
+    awaiting_days:
+      'This is a tenant’s repair, and the price waits until the tenant says when they are in. It cannot be sent yet.',
   }[quote.state];
   return {
     happened: (

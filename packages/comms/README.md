@@ -348,10 +348,11 @@ a number typed into the web form proves nothing. Proved by `apps/worker/src/tena
 
 On a tenant's repair the landlord is the job's customer and the tenant its contact: the visit's notices,
 calls and messages go to the tenant, and money messages to the landlord. The gate refuses a system
-message carrying a price or a quote link to that tenant. Once it is booked the tenant is told, and the
-landlord once for the job (`booking.confirmed.landlord`, `@handy-os/scheduling`). When a tenant reports
-an emergency their landlord is told at once, once a conversation a day
-(`apps/worker/src/landlord-reminder.ts`). Each has fixed words registered in `src/sms-policy.ts`.
+message carrying a price or a quote link to that tenant, or to anyone once the tenant no longer rents the
+home from the landlord who would pay. Once it is booked the tenant is told, and the landlord once for the
+job (`booking.confirmed.landlord`, `@handy-os/scheduling`), whether or not the tenant's message went. When
+a tenant reports an emergency their landlord is told at once, once a conversation a day, and a notice
+that fails is tried again (`apps/worker/src/landlord-reminder.ts`). Each has fixed words registered in `src/sms-policy.ts`.
 Proved by `apps/api/src/tenant-repair-booking.test.ts` and `apps/worker/src/tenant-repair.test.ts`.
 
 ## The call-first flow (WP2)

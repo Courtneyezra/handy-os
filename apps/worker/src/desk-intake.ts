@@ -142,6 +142,7 @@ import {
   scopeReviewLineTitles,
   lastSentQuote,
   recordTenantDays,
+  repairsAwaitingLandlord,
 } from '@handy-os/quoting';
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
@@ -1244,7 +1245,14 @@ async function prepare(
   const deskReaches =
     first.channel === 'form' &&
     formReachOf((await addressesOfParty(scope, from.partyId)).map((a) => a.value)) !== 'ben';
-  if ((!classification?.escalations.length || gasOnly) && !deskReaches && (await callFirstOn(scope)))
+  // A landlord answering a repair's price is Handy's to answer from that quote, not a lead to ring.
+  const repairReply = !!leadAgent && (await repairsAwaitingLandlord(scope, from.partyId)).length > 0;
+  if (
+    (!classification?.escalations.length || gasOnly) &&
+    !deskReaches &&
+    !repairReply &&
+    (await callFirstOn(scope))
+  )
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,

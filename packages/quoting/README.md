@@ -263,16 +263,28 @@ For the share preserved at approval and used for payment, see
 
 Before a repair at a rented home is priced, `handRepairToLandlord` (`@handy-os/identity`) makes the
 landlord the job's customer and keeps the tenant in `jobs.tenant_party_id`. It does so only for a tenant
-who has written or rung from their own number, and only before a price has been approved. Money and the
+who has written or rung from their own number, and only before a price has been approved; a repair
+handed over and then moved to another home they rent goes to that home's landlord on the same terms.
+While nothing is paid, the tenant must still rent the home from that landlord (`repairLandlordStands`):
+otherwise no link is sent (Ben has it), the gate carries none, the page names no home and shows no
+photos, and no deposit is taken. Money and the
 quote link go to the customer; the visit, its calls and its messages go to the tenant
 (`jobContactPartyId` in `@handy-os/db`). The gate refuses any system message with a price or a quote link
 to the tenant.
 
-- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`).
-  The page offers only those days and parts of days, with no tiers and no sale for Handy to pick the day.
+- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`),
+  and a price left unsent for that says so on Ben's card. The page offers only those days and parts of
+  days, with no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of
+  them. When none can be booked, Ben has a card.
+- The page names the home and shows the tenant's photos of the job.
+- A landlord who writes back while a price waits is answered by Handy from that repair's quote
+  (`repairsAwaitingLandlord`); no call is raised for them, and what the quote does not answer is flagged
+  to Ben.
 - The photo report and tenant liaison come with it, so the page does not sell them.
 - WhatsApp inside the landlord's window and email carry fixed words naming the home and the days. A
-  landlord outside the window with no email gets the ordinary approved quote-ready wording.
+  text, or a WhatsApp outside the window once the proposed quote-ready template is approved, names the
+  home. Until then a landlord outside the window gets the ordinary approved quote-ready wording, which
+  does not.
 - A landlord who has not answered is reminded two hours after the price went and the next morning
   (`apps/worker/src/landlord-reminder.ts`), then leads Ben's list to ring.
 

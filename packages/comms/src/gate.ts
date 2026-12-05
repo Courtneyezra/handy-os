@@ -76,6 +76,8 @@ import {
   type TurnStatus,
   type WhatsAppFailure,
   quoteLinkSendKeys,
+  PROPOSED_TEMPLATES,
+  quoteLinkPath,
   quotePagePath,
 } from '@handy-os/contracts';
 import {
@@ -98,6 +100,7 @@ import {
   hasMarketingConsent,
   marketingNeedsConsent,
   type PartyIdentifier,
+  repairLandlordStands,
 } from '@handy-os/identity';
 import {
   clearCallCardsOnPersonReply,
@@ -157,13 +160,21 @@ const fallsBackToSms = (failure: WhatsAppFailure): boolean => failure === 'not_o
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const isRunId = (value: unknown): value is string => typeof value === 'string' && RUN_ID.test(value);
 
+/** An approved template's quote link is in its button, filled from a bare token. */
+const templateLinksToAQuote = (template: TemplateRef | undefined): boolean =>
+  !!template &&
+  !!PROPOSED_TEMPLATES[template.id]?.buttons?.some(
+    (button) => 'url' in button && button.url.includes(quoteLinkPath('')),
+  );
+
 const carriesPriceOrQuoteLink = (message: OutboundMessage): boolean => {
-  const words = [
-    message.body,
-    ...Object.values(message.template?.variables ?? {}),
-    ...Object.values(message.closedWindowTemplate?.variables ?? {}),
-  ].join('\n');
-  return RE_FIGURE.test(words) || words.includes(quotePagePath(''));
+  const templates = [message.template, message.closedWindowTemplate];
+  const words = [message.body, ...templates.flatMap((t) => Object.values(t?.variables ?? {}))].join('\n');
+  return (
+    RE_FIGURE.test(words) ||
+    [quoteLinkPath(''), quotePagePath('')].some((path) => words.includes(path)) ||
+    templates.some(templateLinksToAQuote)
+  );
 };
 
 async function isTenantOf(scope: BusinessScope, jobId: string, partyId: string): Promise<boolean> {
@@ -708,19 +719,20 @@ async function decide(
     return refuse('person_in_control', 'Ben has taken over customer contact', { purpose });
   // Tenants never pay: whatever composed it, nothing automated tells one the price of their landlord's
   // repair or links them to the page that does.
-  if (
-    entry.kind !== 'person' &&
-    addressedJobId &&
-    carriesPriceOrQuoteLink(message) &&
-    (await isTenantOf(scope, addressedJobId, message.toPartyId))
-  )
-    return refuse(
-      'not_permitted',
-      "a tenant is never sent the price or the link of their landlord's repair",
-      {
+  if (entry.kind !== 'person' && addressedJobId && carriesPriceOrQuoteLink(message)) {
+    if (await isTenantOf(scope, addressedJobId, message.toPartyId))
+      return refuse(
+        'not_permitted',
+        "a tenant is never sent the price or the link of their landlord's repair",
+        {
+          purpose,
+        },
+      );
+    if (!(await repairLandlordStands(scope, addressedJobId)))
+      return refuse('not_permitted', 'the tenant no longer rents this home from the landlord who would pay', {
         purpose,
-      },
-    );
+      });
+  }
   // A handyman holds the contact on his own jobs only: a follow-up about another case still goes
   // (WP2). Human takeover above is the whole conversation, whatever the job.
   if (

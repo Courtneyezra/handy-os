@@ -27,7 +27,7 @@ import {
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
-import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
+import { isTenantsRepair, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
   can,
@@ -53,6 +53,7 @@ import {
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
+  landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { invoiceBalance } from '@handy-os/money';
@@ -260,11 +261,13 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (!version) continue;
     const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
     const dearestTotalPence = await dearestPickPence(scope, version);
+    const landlord = await landlordQuoteOf(scope, version.jobId);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
       totalPence,
       ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
+      ...(landlord && !landlord.days.length ? { awaitingTenantDays: true } : {}),
       // The open either-or options follow the lines: his pass sends them too, and he may change them.
       lines: [
         ...version.lines,
@@ -445,6 +448,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(quoteLines.position);
     if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
+  const tenantsDays = new Set<string>();
+  for (const row of open)
+    if (row.reason === 'no_bookable_dates' && row.jobId && (await isTenantsRepair(scope, row.jobId)))
+      tenantsDays.add(row.key);
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
@@ -484,6 +491,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
             ...completionOnCard(item, completionViews, handymen),
+            ...(tenantsDays.has(item.id) ? { tenantsRepair: true } : {}),
           }
         : item.kind === 'found_work'
           ? { ...item, ...foundCard(found.get(item.id), names) }

@@ -293,7 +293,9 @@ and one for a customer with no phone number or email address cannot be sent. Nor
 nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
 `@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
 [nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
-`apps/api/src/unsent-quotes.test.ts`.
+`apps/api/src/unsent-quotes.test.ts`. A [tenant's repair](../quoting/README.md#a-tenants-repair) cannot
+be sent either while its tenant has not said when they are in (the approved price goes once they do) or
+once they no longer rent the home from the landlord who would pay.
 
 ## Suggested days (WP5)
 

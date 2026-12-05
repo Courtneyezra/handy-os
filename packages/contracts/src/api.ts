@@ -1088,6 +1088,8 @@ export const HeldException = z.object({
     .optional(),
   /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
+  /** The card is about a repair a tenant reported, whose days are the tenant's (`no_bookable_dates`). */
+  tenantsRepair: z.boolean().optional(),
   /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
   quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
   /**
@@ -1104,6 +1106,8 @@ export const HeldException = z.object({
       totalPence: pence,
       /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
       dearestTotalPence: pence.optional(),
+      /** A tenant's repair whose tenant has not said when they are in: a passed price waits for it. */
+      awaitingTenantDays: z.boolean().optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
@@ -2107,6 +2111,8 @@ export const QuotePageView = z.object({
     .nullable()
     .optional(),
   jobTitle: z.string(),
+  /** On a tenant's repair, the home it is at, for the landlord who may let several. */
+  repairHome: z.string().optional(),
   /** Null only when the page is `unavailable`. */
   quote: z
     .object({

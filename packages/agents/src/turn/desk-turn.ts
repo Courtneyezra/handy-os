@@ -1011,7 +1011,11 @@ async function leadTurn(
                 { link: enriched.quote.link === 'frozen' ? ('frozen' as const) : ('repricing' as const) }
               : hooks.repriced === 'confirm'
                 ? { change: 'confirm' as const }
-                : { link: 'open' as const, change: hooks.repriced }),
+                : {
+                    // A tenant's repair has no link of theirs to open.
+                    ...(enriched.tenantRepair ? {} : { link: 'open' as const }),
+                    change: hooks.repriced,
+                  }),
           },
         }
       : enriched;
@@ -1074,7 +1078,14 @@ async function leadTurn(
       note: 'released question: reopening template sent',
     };
   }
-  const config = hooks.redraft ? null : await lead.config(leadCase.state);
+  // A landlord with a repair price waiting reads it back in any state, and is sent no scoping nudge.
+  const configFor = async (c: LeadCase) => {
+    const entry = await lead.config(c.state);
+    return entry && c.landlordRepairs && !c.quote
+      ? { ...entry, tools: [...new Set([...entry.tools, 'read_quote' as const])], nudges: [] }
+      : entry;
+  };
+  const config = hooks.redraft ? null : await configFor(leadCase);
   if (!config && !hooks.redraft) {
     await lead.recordDecisions(
       file,
@@ -1441,7 +1452,7 @@ async function leadTurn(
       callFirst: hooks.callFirst,
     });
     const reopened = lead.enrich ? await lead.enrich(file, read) : read;
-    const entry = await lead.config(reopened.state);
+    const entry = await configFor(reopened);
     if (!entry) {
       hooks.hold(
         'lead_turn_failed',
@@ -1723,7 +1734,7 @@ async function leadTurn(
     jobId: hooks.jobId,
     callFirst: hooks.callFirst,
   });
-  const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+  const nextConfig = await configFor(lead.enrich ? await lead.enrich(file, current) : current);
   if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
     await lead.nudges
       ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })

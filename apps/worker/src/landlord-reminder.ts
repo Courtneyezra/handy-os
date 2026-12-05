@@ -12,6 +12,8 @@ import {
   sendMessage,
   sendResultOf,
   type GateDeps,
+  sendInSlots,
+  slotKey,
 } from '@handy-os/comms';
 import {
   greetingFirstName,
@@ -214,6 +216,8 @@ async function emergencyAt(scope: BusinessScope, turnId: string) {
   return here.length === 1 ? { ...here[0]!, conversationId: turn.conversationId } : null;
 }
 
+const EMERGENCY_NOTICE_SLOTS = 5;
+
 export async function sendLandlordEmergencyNotice(
   db: Database,
   work: QueueWork<'landlord.emergency_notice'>,
@@ -244,17 +248,20 @@ export async function sendLandlordEmergencyNotice(
     };
   });
   if (!due) return 'not_due';
-  const result = await sendMessage(
-    db,
-    context,
-    {
-      ...due,
-      sender: 'system.notification',
-      approver: systemActor('notification'),
-      idempotencyKey: `landlord.emergency:${work.payload.turnId}`,
-    },
-    { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
+  const outcome = await sendInSlots(EMERGENCY_NOTICE_SLOTS, (slot) =>
+    sendMessage(
+      db,
+      context,
+      {
+        ...due,
+        sender: 'system.notification',
+        approver: systemActor('notification'),
+        idempotencyKey: slotKey(`landlord.emergency:${work.payload.turnId}`, slot),
+      },
+      { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
+    ),
   );
-  if (result.outcome === 'failed') throw new Error('the landlord emergency notice has not gone');
-  return result.outcome === 'sent' ? 'sent' : 'not_due';
+  if (outcome === 'retry' || outcome === 'exhausted')
+    throw new Error(`the landlord emergency notice has not gone (${outcome})`);
+  return outcome === 'sent' ? 'sent' : 'not_due';
 }

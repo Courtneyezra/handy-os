@@ -422,9 +422,13 @@ async function confirmBooked(
     seen?.(result);
     return result;
   });
-  if (!visit.tenantsRepair || theirs !== 'sent') return theirs;
+  if (!visit.tenantsRepair) return theirs;
+  // The landlord paid, so hears the day whatever became of the tenant's message.
   const landlords = await tellLandlordOfVisit(db, context, visit, visit.tenantsRepair, slots, deps);
-  return landlords === 'retry' || landlords === 'exhausted' ? landlords : theirs;
+  // `retry` first: a message still to be tried keeps the confirmation queued.
+  for (const unsent of ['retry', 'exhausted'] as const)
+    if (theirs === unsent || landlords === unsent) return unsent;
+  return theirs;
 }
 
 /** Once a job: a rebooked day is the tenant's to hear of, who is the one at home for it. */

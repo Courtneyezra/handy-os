@@ -50,6 +50,7 @@ import {
   can,
   loadPrincipal,
   PermissionDeniedError,
+  repairLandlordStands,
 } from '@handy-os/identity';
 import {
   approveOrEditQuote,
@@ -96,6 +97,8 @@ const jobFacts = {
   closedAt: jobs.closedAt,
   scopeVersion: jobs.scopeVersion,
   customerPartyId: jobs.customerPartyId,
+  tenantPartyId: jobs.tenantPartyId,
+  tenantDays: jobs.tenantDays,
 };
 
 /** What a version's state turns on beyond its own rows, asked only as far as it takes to place it. */
@@ -109,7 +112,13 @@ interface Questions {
 async function stateOf(
   scope: BusinessScope,
   version: QuoteVersionView,
-  job: { stage: string; closedAt: Date | null; scopeVersion: number },
+  job: {
+    stage: string;
+    closedAt: Date | null;
+    scopeVersion: number;
+    tenantPartyId: string | null;
+    tenantDays: readonly unknown[] | null;
+  },
   ask: Questions,
   now: Date,
 ): Promise<UnsentQuoteState> {
@@ -122,6 +131,9 @@ async function stateOf(
   // Her page would offer a booking that nobody can take: the price writer holds a new price on the
   // same check. A job a handyman holds has its handyman.
   if (!(await ask.led()) && !(await eligibleForJob(scope, version.jobId, now)).length) return 'nobody_fits';
+  if (job.tenantPartyId && !(await repairLandlordStands(scope, version.jobId))) return 'not_their_home';
+  // The link is not carried until then, so a Send now could only fail.
+  if (job.tenantPartyId && !job.tenantDays?.length) return 'awaiting_days';
   return version.status === 'approved' ? 'not_gone' : 'ready';
 }
 

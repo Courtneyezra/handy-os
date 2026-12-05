@@ -145,6 +145,8 @@ const QUOTE_UNSENT_WHY = {
   sent_back: 'Sent back to redraft',
   work_changed: 'The work changed',
   job_ended: 'The job has ended',
+  awaiting_days: 'Waiting for the tenant’s days',
+  not_their_home: 'Not a home they rent now',
 } as const;
 
 const FOLLOW_UP_WHY: Record<string, string> = {

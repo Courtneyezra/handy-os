@@ -137,6 +137,15 @@ export interface LeadCase {
   homes?: TenantHome[];
   /** Set once this job is a repair the tenant's landlord pays for. */
   tenantRepair?: { priceSentToLandlord: boolean };
+  /** Set for a landlord writing while a price for a tenant's repair waits for their yes. */
+  landlordRepairs?: Array<{
+    quoteRef: string;
+    title: string;
+    home: string;
+    tenantIn: string;
+    /** Where the repair's quote link stands; absent where nothing holds it back. */
+    link?: LeadQuoteRef['link'];
+  }>;
 
   releasedQuestion?: {
     itemId: string;

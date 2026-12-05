@@ -1991,16 +1991,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteVersionId: id, lockedUntil: z.iso.datetime() }),
   },
-  /**
-   * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
-   * replies and bookings after each can be read. Never the words themselves.
-   */
   /** One of the two reminders a landlord gets for a tenant's repair price they have not answered. */
   'quote.landlord_reminded': {
     subject: 'turns',
     version: 1,
     payload: z.strictObject({ jobId: id, quoteVersionId: id, step: z.enum(LANDLORD_REMINDER_STEPS) }),
   },
+  /**
+   * A follow-up to a quote link went (`turnId` is the subject): which one, and which words, so the
+   * replies and bookings after each can be read. Never the words themselves.
+   */
   'quote.followed_up': {
     subject: 'turns',
     version: 1,

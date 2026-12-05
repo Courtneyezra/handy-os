@@ -628,6 +628,12 @@ below names the test or journey that proves it.
   (`tools/conversations/checks.ts`, critical in every scenario) reads sent replies with the same
   rules, and golden 204 pushes for all three.
 
+- **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
+  priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
+  quote: `read_quote` is on its menu, no scoping question is nudged, and `flag_human` takes what the quote
+  does not answer. A tenant's own case never reads the figure or the link. Proved by
+  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
+
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).

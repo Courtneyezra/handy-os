@@ -11,13 +11,14 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { sendResultOf } from '@handy-os/comms';
-import { addressLine } from '@handy-os/identity';
+import { addressLine, repairLandlordStands } from '@handy-os/identity';
 import { ukDateWords } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
 import { BEFORE_BOOKING } from './quote-links';
+import { lastSentQuote } from './deliver-quote';
 
-const { jobs, properties, quotes, quoteVersions } = schema;
+const { jobs, objectives, properties, quotes, quoteVersions } = schema;
 
 const PART_WORDS = { am: ', morning', pm: ', afternoon' } as const;
 
@@ -148,6 +149,56 @@ export async function queueLandlordReminders(
       },
       now,
     );
+}
+
+/** A tenant's repair whose price has gone to the landlord and is not yet booked. */
+export interface RepairAwaitingLandlord {
+  jobId: string;
+  quoteId: string;
+  title: string;
+  /** The home's address on one line. */
+  home: string;
+  days: TenantDay[];
+}
+
+/** The repairs a landlord has been sent a price for and not booked, the newest first. */
+export async function repairsAwaitingLandlord(
+  scope: BusinessScope,
+  landlordPartyId: string,
+): Promise<RepairAwaitingLandlord[]> {
+  const rows = await scope.tx
+    .select({
+      jobId: jobs.id,
+      quoteId: quotes.id,
+      title: objectives.title,
+      days: jobs.tenantDays,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
+    .from(jobs)
+    .innerJoin(quotes, and(eq(quotes.businessId, jobs.businessId), eq(quotes.jobId, jobs.id)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        eq(jobs.customerPartyId, landlordPartyId),
+        isNotNull(jobs.tenantPartyId),
+        isNull(jobs.closedAt),
+        inArray(jobs.stage, [...BEFORE_BOOKING]),
+      ),
+    )
+    .orderBy(desc(jobs.createdAt), desc(jobs.id));
+  const out: RepairAwaitingLandlord[] = [];
+  for (const { address, postcode, days, ...row } of rows) {
+    if (!(await lastSentQuote(scope, row.quoteId))) continue;
+    if (!(await repairLandlordStands(scope, row.jobId))) continue;
+    out.push({ ...row, home: addressLine(address, postcode), days: days ?? [] });
+  }
+  return out;
 }
 
 /**

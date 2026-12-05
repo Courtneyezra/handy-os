@@ -137,9 +137,11 @@ export {
   landlordQuoteWords,
   queueLandlordReminders,
   recordTenantDays,
+  repairsAwaitingLandlord,
   tenantDayWords,
   unansweredLandlordSince,
   type LandlordQuote,
+  type RepairAwaitingLandlord,
 } from './tenant-quote';
 export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
 export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';

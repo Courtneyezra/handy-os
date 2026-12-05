@@ -245,7 +245,9 @@ import {
   isFixedPriceCoverLine,
   keptLinesPriced,
   loadPriceBandPercent,
+  landlordQuoteOf,
 } from '@handy-os/quoting';
+import { repairLandlordStands } from '@handy-os/identity';
 import {
   dateChangePicker,
   extraVisitsOfJob,
@@ -918,6 +920,15 @@ async function showcaseImageKey(
   );
 }
 
+async function repairHomeOnPage(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<Pick<QuotePageView, 'repairHome'>> {
+  if (!(await repairLandlordStands(scope, jobId))) return {};
+  const home = (await landlordQuoteOf(scope, jobId))?.home;
+  return home ? { repairHome: home } : {};
+}
+
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
 async function customerMediaOnPage(
   scope: BusinessScope,
@@ -1186,6 +1197,7 @@ async function pageBody(
         }
       : null,
     jobTitle: standing.jobTitle,
+    ...(await repairHomeOnPage(scope, standing.jobId)),
     priceLockedUntil: null,
     canRefresh: false,
     dates: [],
@@ -1353,9 +1365,10 @@ async function pageBody(
     : dates.length > 0;
   // Later dates outside the window are the customer's to widen to, and the page says so: not Ben's.
   const laterDates = !!windowed && diary.dates.some((date) => date.day > windowed.through);
-  if (payable && standing.handyman)
-    await keepBen(scope, standing.jobId, version.id, offersDay || laterDates, now);
   const tenantsRepair = await isTenantsRepair(scope, standing.jobId);
+  // On a tenant's repair none of their days may be bookable by anyone, which only Ben can sort out.
+  if (payable && (standing.handyman || tenantsRepair))
+    await keepBen(scope, standing.jobId, version.id, offersDay || laterDates, now);
   return {
     ...base,
     state: 'open',

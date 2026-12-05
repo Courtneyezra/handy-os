@@ -4,7 +4,7 @@
  * carries no words a person wrote, so none are here.
  */
 import type { DeskCustomerView, EventActorKind } from '@handy-os/contracts';
-import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import { addressesOfParty } from '@handy-os/identity';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
@@ -84,10 +84,10 @@ export async function deskCustomer(scope: BusinessScope, partyId: string): Promi
   };
 }
 
-/** The customer of one job. */
+/** The person a job names: its customer, or on a tenant's repair the tenant. */
 export async function deskJobCustomer(scope: BusinessScope, jobId: string): Promise<DeskCustomerView | null> {
   const [job] = await scope.tx
-    .select({ partyId: jobs.customerPartyId })
+    .select({ partyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   return job ? deskCustomer(scope, job.partyId) : null;
