@@ -103,6 +103,10 @@ The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claime
 whose scope is not, and a paid instant booking two days out that Dev holds, his time to hand it back over, each with the same invented cast of
 handymen described in the journeys' notes; `picks-flexible` is a confident job whose quote the quote agent drafted, so its price page
 can offer Let us pick; `apps/api/src/picks-journeys.test.ts` builds them.
+The fixture `tenant-repair` is a landlord on Handy's record with their home and its one tenant, and a
+vetted handyman who fits doors; `apps/worker/src/tenant-repair-journey.test.ts` builds it and plays
+`tenant-repair-landlord-approves` on it. That door plays only the tenant's WhatsApp messages and
+refuses a checkpoint on anything but what the tenant was sent.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue

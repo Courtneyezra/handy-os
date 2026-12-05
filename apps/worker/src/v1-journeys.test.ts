@@ -273,7 +273,8 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
       journey.fixture !== 'manual-quote' &&
       journey.fixture !== 'compliance' &&
       journey.fixture !== 'scoped-job' &&
-      journey.fixture !== 'quote-choice',
+      journey.fixture !== 'quote-choice' &&
+      journey.fixture !== 'tenant-repair',
   );
 
   it('covers the journeys the desk can run and leaves the rest pending', () => {
