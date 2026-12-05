@@ -921,7 +921,9 @@ export async function runQuoteAgent(
           : QUOTE_AGENT_SYSTEM,
         user: userPrompt(input, catalogue, past, prior),
         schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
-        maxTokens: 2000,
+        // An answer cut off at this cap is unreadable and drafts nothing. One job takes about 500
+        // tokens, and a re-price writes every job on the standing quote again.
+        maxTokens: 8000,
       });
     const ask = async () => {
       const answer = await generate();
