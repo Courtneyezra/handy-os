@@ -201,7 +201,8 @@ test('the same job sold fast-track reads its premium back on Review and pay', as
   await shot(page, info, 'picks-01c-fast-track');
 });
 
-test('a job whose enquiry gave only its postcode asks for the address before it can be paid', async ({
+// Intent: payment needs only a full postcode, and the booked page asks for the address first.
+test('a job whose enquiry gave only its postcode is paid for, then asks for the address', async ({
   page,
   request,
 }, info) => {
@@ -210,17 +211,19 @@ test('a job whose enquiry gave only its postcode asks for the address before it 
   await page.goto(`/quote/${fixture.customerPage.postcodeOnly.token}`);
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
   const review = page.getByRole('dialog', { name: 'Review and pay' });
-  const where = review.getByRole('form', { name: 'Where’s the job?' });
-  const pay = review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await expect(review.getByRole('form', { name: 'Where’s the job?' })).toHaveCount(0);
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText('Dev is coming');
+  const where = booked.getByRole('form', { name: 'One thing left: where’s the job?' });
   await expect(where.getByLabel('Postcode')).toHaveValue('NG9 1AA');
-  await expect(pay).toHaveCount(0);
   await where.getByLabel('Address line 1').fill('7 Fiction Row');
   await where.getByLabel('Town or city').fill('Beeston');
+  await where.scrollIntoViewIfNeeded();
   await shot(page, info, 'picks-03b-address');
-  await review.getByRole('button', { name: 'Save address' }).tap();
-  await pay.tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('dialog', { name: /^You’re booked/ })).toContainText('Dev is coming');
+  await where.getByRole('button', { name: 'Save address' }).tap();
+  await expect(booked.getByText('Thanks, we have your address.')).toBeVisible();
   await shot(page, info, 'picks-04-booked');
 });
 

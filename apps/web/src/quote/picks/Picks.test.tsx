@@ -112,7 +112,7 @@ describe('the instant price on the page', () => {
   });
 });
 
-// Intent: a customer who books a named handyman's offer on a job with only a postcode is asked for
+// Intent: a customer who books a named handyman's offer on a job with no full postcode is asked for
 // the address and can pay.
 describe('the job’s address on Review and pay', () => {
   const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
@@ -121,22 +121,22 @@ describe('the job’s address on Review and pay', () => {
     await bookable(page);
     await onSheet();
   };
-  const fillAddress = (postcode?: string) => {
+  const fillAddress = () => {
     const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
     fireEvent.change(within(form).getByLabelText('Address line 1'), { target: { value: '7 Fiction Row' } });
     fireEvent.change(within(form).getByLabelText('Town or city'), { target: { value: 'Nottingham' } });
-    if (postcode) fireEvent.change(within(form).getByLabelText('Postcode'), { target: { value: postcode } });
+    fireEvent.change(within(form).getByLabelText('Postcode'), { target: { value: 'NG1 1AA' } });
     fireEvent.click(within(sheet()).getByRole('button', { name: 'Save address' }));
   };
 
   it('asks for it before the job can be paid for, then books it', async () => {
-    const page = show(picksView(), expressView({ serviceAddress: { needed: true, postcode: 'NG1 1AA' } }));
+    const page = show(picksView(), expressView({ serviceAddress: { needed: true, postcode: null } }));
     const { api, client, paid } = page;
     await book(page);
     const form = within(sheet()).getByRole('form', { name: 'Where’s the job?' });
     expect(form).toHaveTextContent('The full address of the job');
-    // The postcode we hold is filled in; the street never is. No way to pay until it is on record.
-    expect(within(form).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    // No way to pay until it is on record.
+    expect(within(form).getByLabelText('Postcode')).toHaveValue('');
     expect(within(form).getByLabelText('Address line 1')).toHaveValue('');
     expect(pay()).toBeNull();
 
@@ -167,8 +167,7 @@ describe('the job’s address on Review and pay', () => {
       'We need the full address of the job before you pay. Please add it to carry on.',
     );
 
-    // This page was read without the address need, so it holds no postcode to fill in.
-    fillAddress('NG1 1AA');
+    fillAddress();
     await waitFor(() => expect(pay()).not.toBeNull());
     expect(within(sheet()).queryByRole('alert')).toBeNull();
     expect(api.addresses).toHaveLength(1);
@@ -551,6 +550,35 @@ describe('Let us pick on the instant price', () => {
     expect(booked).toHaveTextContent('We tell you the day');
     expect(booked).toHaveTextContent('At least 48 hours before');
     expect(booked).not.toHaveTextContent('We confirm your handyman');
+  });
+});
+
+// Intent: Handy's price paid for with only a postcode asks for the address on its booked page.
+describe('the address once the instant price is paid', () => {
+  it('is asked on the booked page with no handyman yet', async () => {
+    show(
+      picksView({
+        instant: null,
+        handymenLooking: 0,
+        booked: {
+          kind: 'instant',
+          day: '2026-10-09',
+          slot: 'am',
+          doneBy: null,
+          handyman: null,
+          priority: false,
+        },
+      }),
+      expressView({
+        state: 'accepted',
+        serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+        booking: { days: [], slot: null, paidPence: 6_000, balancePence: 14_000, invoiceUrl: null },
+      }),
+    );
+    const booked = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(
+      within(booked).getByRole('form', { name: 'One thing left: where’s the job?' }),
+    ).toBeInTheDocument();
   });
 });
 

@@ -208,8 +208,16 @@ be matched and goes to Ben; the worker's local postcode directory is configured 
 
 A volunteered `service_address` fact supplies line 1, optional line 2, town and postcode. No door
 is inferred from a postcode, and projection adds no pre-quote address or access question.
-`serviceAddressOf` is the shared full-address check for checkout, invoice issuance, balance
-presentation and setting off for a visit.
+A full postcode (`jobPostcodeOf`) is all that checkout and the deposit invoice need.
+`serviceAddressOf` is the shared full-address check for the final invoice and setting off for a visit.
+
+A job paid with only a postcode asks for the address on its booked page. The payment also queues one
+message with the booking link two hours later, held to contact hours (`booking.address_ask`), and a
+watch (`booking.address_check`) that puts a card on Ben's queue (`address_missing`) from 8am the day
+before the visit, or at once on Priority
+([`service-address.ts`](../orchestration/src/service-address.ts)). An address the page refuses for
+being outside the quoted area is `address_outside_quote`, also Ben's; the price is never changed
+there. Saving an address clears both cards.
 
 The shared API job read uses the current quote for projected titles, scope lines, materials
 (including unit costs) and pre-booking duration. Intake detail is matched by `lineId` to the

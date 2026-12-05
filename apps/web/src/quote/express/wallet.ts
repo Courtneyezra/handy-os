@@ -25,6 +25,15 @@ export interface WalletVisitDay {
   detail: string;
 }
 
+/** The billing address the wallet gave with a payment: only ever a suggestion for where the job is. */
+export interface WalletBillingAddress {
+  wallet: WalletKind;
+  line1: string;
+  line2?: string;
+  town: string;
+  postcode: string;
+}
+
 /** What the sheet shows when it opens. */
 export interface WalletSheet {
   lineItems: WalletLineItem[];
@@ -54,7 +63,7 @@ export interface WalletHandlers {
    */
   onApprove(visitDayId: string | undefined): Promise<WalletApproval>;
   /** The provider confirmed the payment. The booking is the API's to confirm. */
-  onPaid(): void;
+  onPaid(billing: WalletBillingAddress | null): void;
   /** The provider could not take the payment: its own words for why, when it gave any. */
   onFailed(message: string | null): void;
 }

@@ -73,6 +73,8 @@ export interface QuotePageProps {
   returning?: boolean;
   /** The page's record of what the customer does. */
   track?: Track | undefined;
+  /** A paid job still without its address: the step that asks for it, until saved. */
+  addressStep?: ReactNode;
 }
 
 export function QuotePage({
@@ -87,6 +89,7 @@ export function QuotePage({
   introPace,
   returning = false,
   track,
+  addressStep,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -227,7 +230,13 @@ export function QuotePage({
               </Quiet>
             </Panel>
           ) : view.state === 'accepted' ? (
-            <Accepted view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
+            <Accepted
+              view={view}
+              quote={view.quote}
+              client={client}
+              onChanged={() => void page.refetch()}
+              addressStep={addressStep}
+            />
           ) : (
             <Expired view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
@@ -474,11 +483,13 @@ function Accepted({
   quote,
   client,
   onChanged,
+  addressStep,
 }: {
   view: QuotePageView;
   quote: Quote;
   client: QuoteClient;
   onChanged: () => void;
+  addressStep?: ReactNode;
 }) {
   const booking = view.booking;
   const dated = Boolean(booking && booking.slot && booking.days.length > 0);
@@ -514,6 +525,7 @@ function Accepted({
             )}
             {booking?.invoiceUrl && <InvoiceLink href={booking.invoiceUrl} />}
           </section>
+          {addressStep}
           {view.pickDay && <PickDay view={view} client={client} onChanged={onChanged} />}
           <Price view={view} quote={quote} />
         </Panel>
@@ -524,6 +536,8 @@ function Accepted({
   return (
     <>
       <EarlierTime client={client} />
+      {/* Above the confirmation: under it, on a phone, the form starts below the first screen. */}
+      {addressStep}
       <PaidHero view={view} booking={booking} />
       <Panel>
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />

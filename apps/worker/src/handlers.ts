@@ -41,6 +41,8 @@ import {
 import {
   chaseFoundWork,
   completionBackstop,
+  runAddressAsk,
+  runAddressCheck,
   runDayMove,
   sendLateNotice,
   revalidateCustomerCompletion,
@@ -508,6 +510,18 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         now,
       }),
+    'booking.address_ask': async (work, now) => {
+      const outcome = await runAddressAsk(db, { businessId: work.businessId }, work.payload, {
+        gate: comms ?? (providers ? { providers } : null),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the message about the address has not gone (${outcome})`);
+      return outcome;
+    },
+    'booking.address_check': (work, now) =>
+      runAddressCheck(db, { businessId: work.businessId }, work.payload, now),
     'booking.late_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the running-late notice's transport is not configured");

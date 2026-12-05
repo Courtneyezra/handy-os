@@ -71,7 +71,7 @@ export interface QuoteClient {
   checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
   /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
   interaction?(interaction: QuotePageInteraction): Promise<void>;
-  /** Give the job's full service address before paying. Answers the page as it then stands. */
+  /** Give the job's full service address, after paying or where no full postcode is held. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
   /** Look for dates in a wider window. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;

@@ -6,8 +6,9 @@
  * A shut window does not fall back to SMS by itself, so while the template is not configured, or the
  * business has no WhatsApp number, the same words are sent as SMS directly.
  *
- * The ask about a change to a booked job goes the same way (`sendJobAsk`). Every other job notice goes
- * on SMS (`sendJobNotice`): there is no WhatsApp template for them.
+ * The ask about a change to a booked job, and the one for a missing address, go the same way
+ * (`sendJobAsk`). Every other job notice goes on SMS (`sendJobNotice`): there is no WhatsApp template
+ * for them.
  *
  * `sendMessage` opens its own transaction. Call these after the caller's transaction has committed.
  */
@@ -85,13 +86,14 @@ export async function sendJobNotice(
 
 /**
  * A question about the job only the customer can answer: the words as free text inside their WhatsApp
- * window, the template once it has shut, and the same words by SMS while that cannot go.
+ * window, the template once it has shut, and the same words by SMS while that cannot go. With no
+ * template, a shut window goes straight to SMS.
  */
 export async function sendJobAsk(
   db: Database,
   context: BusinessContext,
   notice: JobNotice,
-  closedWindowTemplate: { id: string; variables: Record<string, string> },
+  closedWindowTemplate: { id: string; variables: Record<string, string> } | undefined,
   deps: GateDeps,
 ): Promise<SendResult> {
   return whatsappElseText(db, context, aboutJob(notice), closedWindowTemplate, notice.idempotencyKey, deps);

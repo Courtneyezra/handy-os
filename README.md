@@ -407,8 +407,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   The gap goes to Ben (ruling 144).
 - **Loading.** The price and the slots are on their way. The pay button is not active yet.
 - **Error.** The card payment failed, or the slot went while she was paying. She can try the card again
-  or pick another slot. A failed payment does not take the deposit twice. If the service address is
-  missing, the page asks her to send it in the conversation before booking and paying; see the
+  or pick another slot. A failed payment does not take the deposit twice. Paying needs a
+  full postcode; the street address is asked once she has paid. With no full postcode on the job,
+  the page asks for the address first; see the
   [address check](packages/desk/README.md#fresh-enquiry-projection).
 - **No photos.** See the [customer quote guide](apps/web/README.md) for the price assumptions
   and contact options.
