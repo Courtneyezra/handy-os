@@ -17,6 +17,8 @@ message. A job posts itself to the handymen's Feed, the first tab of the handyma
 handyman sees one there only when it is booked for him or up for grabs, with nothing to price or time; the time it really took is recorded once it is finished, and Ben takes posts
 down from the desk's Feed page (posting tips and staged jobs is parked). Under customer picks Handy's price goes out with no handyman approving it: the system approves the draft (`agent:picks`), except a big or complex one, which waits until Ben has checked it; the customer books it at once, and paying for it books the day to the handyman whose diary holds it, who has an hour to hand it back before the claim reopens on the Feed; with Let us pick she pays less on labour and names no day: a day is held, suitable handymen pick one on the Feed, and if none has, the held day is booked to its holder three days before it, and a handyman with a free time inside 48 hours may ask her to take it earlier, which moves nothing without her yes within two hours; one with only a guide range is Ben's. No handyman names a price of their own. The one-at-a-time offer chain is retired. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
+Read [`STRATEGY.md`](STRATEGY.md) before you build or fix anything: its Vision section says which changes to accept or resist, and its Roadmap what comes first.
+
 ## Module map
 
 A pnpm monorepo. The map is data in `boundaries.config.mjs`, and the lint fails an import it does not
