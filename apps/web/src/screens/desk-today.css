@@ -2223,6 +2223,7 @@
   }
   .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-menu {
     top: 100px;
+    max-height: calc(100dvh - 112px);
   }
   /* Beside the card's two buttons a customer's name and town wrap word by word. */
   .hs-bens-desk .hq-card .hb-card-meta {
