@@ -13,6 +13,10 @@ interface BrowserElement {
     createElement(tag: 'video'): BrowserElement;
   };
   className: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
   controls: boolean;
   setAttribute(name: string, value: string): void;
   append(node: BrowserElement): void;
@@ -826,6 +830,38 @@ test('Ben reads a handyman’s history on his phone from the Team tab', async ({
   await page.getByRole('button', { name: 'All handymen' }).tap();
   await expect(page).toHaveURL('/desk/team');
   await expect(handymen).toBeVisible();
+});
+
+// The bug this guards: once the Team view joined Cards and Pipeline, the top bar no longer fitted a
+// phone, so it squeezed the Handy mark out of its square and cut Ben's name short.
+test('Ben’s top bar fits his phone with the mark square and his name whole', async ({ page }) => {
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const bar = page.getByRole('banner');
+  const views = bar.getByRole('navigation', { name: 'Desk views' });
+  for (const view of ['Cards', 'Pipeline', 'Team']) {
+    const here = views.getByRole('link', { name: view, exact: true });
+    await here.tap();
+    await expect(here).toHaveAttribute('aria-current', 'page');
+    expect(await bar.locator('.hb-brand img').boundingBox()).toMatchObject({ width: 20, height: 20 });
+    const name = bar.getByText('Test Operator', { exact: true });
+    const whole = await name.evaluate((element) => {
+      const box = element as unknown as BrowserElement;
+      return box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight;
+    });
+    expect(whole, `${view}: the name is not cut short`).toBe(true);
+    const outline = (await bar.boundingBox())!;
+    const highlight = (await here.boundingBox())!;
+    expect(highlight.x).toBeGreaterThanOrEqual(outline.x);
+    expect(highlight.y).toBeGreaterThanOrEqual(outline.y);
+    expect(highlight.x + highlight.width).toBeLessThanOrEqual(outline.x + outline.width);
+    expect(highlight.y + highlight.height).toBeLessThanOrEqual(outline.y + outline.height);
+    for (const control of [
+      ...(await views.getByRole('link').all()),
+      bar.getByRole('button', { name: 'Sign out' }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({
