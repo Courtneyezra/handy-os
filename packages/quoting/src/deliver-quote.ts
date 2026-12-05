@@ -81,6 +81,7 @@ import {
 import {
   approvedKnowledge,
   leadReplyChannel,
+  quoteUpdateAsked,
   raiseException,
   resolveException,
   transitionJobStage,
@@ -467,8 +468,8 @@ export async function requeueRefusedQuoteLink(
 /**
  * The queued retry of a version's link (`quote.send_link`). `retry` means it has not gone and
  * should be tried again later; `exhausted` that every keyed try failed; `unread` that something the
- * customer sent has to be read first, for which a later try is queued here. Throws for a database
- * that could not be reached, so the queue tries again.
+ * customer sent has to be read first, or a question about changing the quote is open, for which a
+ * later try is queued here. Throws for a database that could not be reached, so the queue tries again.
  */
 export async function retryApprovedQuoteLink(
   db: Database,
@@ -727,6 +728,9 @@ async function tryQuoteLink(
       if (error instanceof StaleQuoteScopeError) return null;
       throw error;
     }
+    // A call can ask for a change to a price that has not gone: the old one waits while the question
+    // about it is open. A desk turn answering them has settled the question itself.
+    if (!input.answering?.length && (await quoteUpdateAsked(scope, input.jobId))) return 'unread' as const;
     if (
       version.approvedBy === 'agent:sku-auto-send' &&
       !(await assessSkuAutoSend(scope, version, false)).eligible

@@ -164,6 +164,18 @@ export async function quoteHeldForPerson(scope: BusinessScope, jobId: string): P
 }
 
 /**
+ * Whether a customer on this job has been asked whether to update the quote and has not written since
+ * (`CaseFile.requoteAskedTurnId`).
+ */
+export async function quoteUpdateAsked(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const records = await scope.tx
+    .select({ record: schema.caseFiles.record })
+    .from(schema.caseFiles)
+    .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, jobId)));
+  return records.some((row) => !!upgradeCaseFile(row.record as unknown as CaseFile).requoteAskedTurnId);
+}
+
+/**
  * Whether a turn is a call that asked for nothing: no words are on record, and none are awaited. A call of
  * no length has none to come; any other counts until the desk stops waiting for its transcript, which takes
  * it off the queue. Once a quote has gone nothing answers a silent call or marks it handled, so counted as

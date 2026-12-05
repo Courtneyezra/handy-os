@@ -56,7 +56,13 @@ import {
 import { assignLead } from '@handy-os/orchestration';
 import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
+import {
+  approveForPicks,
+  approveOrEditQuote,
+  loadQuoteForJob,
+  quoteLinkStandingOf,
+  retryApprovedQuoteLink,
+} from '@handy-os/quoting';
 import { draftTestQuote, priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
 import { deskFor, workDeskQueue } from './desk-worker';
@@ -1451,6 +1457,50 @@ describe('an answered call whose words never arrive, and the reminders after the
       await workAt(after(60_000), changing());
       await workAt(after(120_000), changing());
       expect(await link(after(120_000))).toBe('frozen');
+    });
+
+    // The approved plan for quotes to send themselves (December 2026): once a call has changed the work
+    // of a quote that has not gone, the old price does not go while the question about it is open.
+    it('holds back an unsent quote while the question about a call’s change is open, and sends it on a no', async () => {
+      const { phone, jobId } = await approvedQuote('Handy');
+      const writes = (body: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: seeded.first.businessPhone,
+            body,
+            providerMessageId: randomUUID(),
+          },
+          { now },
+        );
+      await writes('Thanks for your help');
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      const call = await inbound(phone);
+      await finish(call, asksForMore);
+      await workAt(replied, changing());
+      expect(sent(call).at(-1)).toMatchObject({
+        body: expect.stringMatching(/Shall we update your quote\?$/),
+      });
+
+      const send = async (time: Date) => {
+        const quote = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId)))!;
+        return retryApprovedQuoteLink(t.db, seeded.first, {
+          jobId,
+          quoteId: quote.quoteId,
+          versionId: quote.current!.id,
+          providers,
+          publicSiteOrigin: 'https://quotes.example.invalid',
+          now: time,
+        });
+      };
+      expect(await send(replied)).toBe('unread');
+      await writes('No, leave it as it is');
+      await workAt(after(120_000), changing());
+      expect(await send(after(120_000))).toBe('sent');
     });
 
     // With their WhatsApp window open, a change to this price would be asked about.
