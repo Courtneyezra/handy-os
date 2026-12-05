@@ -700,6 +700,37 @@ describe('the quote agent', () => {
     expect(run.draft!.lines[0]!.allowances).toEqual([]);
   });
 
+  // The goal: "Extra work whose words name asbestos is never priced by Handy".
+  it('keeps the asbestos found work raised when its parts would be looked up and asked about again', async () => {
+    const gap = { line: 'Replace kitchen mixer tap', material: 'tap washer' };
+    const answers: QuoteAgentOutput[] = [
+      {
+        ...ANSWER,
+        open_questions: [{ question: 'Is there asbestos under the old lino?', impact: 'high', field: null }],
+        no_catalogue_match: [gap],
+      },
+      { ...ANSWER, open_questions: [], no_catalogue_match: [] },
+    ];
+    const run = await runQuoteAgent(
+      {
+        brief: { category: 'plumbing_minor' },
+        handyman: 'party:h',
+        address: null,
+        tiers: [],
+        foundWork: { description: 'Said: The tap needs replacing and the floor is up.', agreed: [] },
+      },
+      {
+        ...tools(),
+        materials_search: async (terms) =>
+          terms.includes('washer')
+            ? [{ ref: 'sku:tap-washer-12mm', name: 'Tap washer, 12mm', unit: 'item', unitCostPence: 40 }]
+            : [],
+      },
+      new FakeModelClient({ specialist: () => answers.shift()! }),
+    );
+    expect(run.draft).toMatchObject({ asbestos: true });
+  });
+
   it('comes back with the error and the tool calls when the model fails, and never throws', async () => {
     const run = await runQuoteAgent(
       { brief: {}, handyman: 'party:h', address: null },

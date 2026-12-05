@@ -148,6 +148,7 @@ export async function priceFoundWorkJob(
       context,
       {
         ...input,
+        asbestos: run.draft.asbestos,
         surveyNeeded: run.draft.surveyNeeded,
         removeLineKeys: run.draft.removedLines ?? [],
         // Only what could change the lines or the time a lot is worth keeping the customer waiting for.

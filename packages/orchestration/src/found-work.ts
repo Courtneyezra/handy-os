@@ -448,6 +448,8 @@ export async function recordFoundPrice(
     removeLineKeys?: readonly string[];
     /** What Handy cannot price without. Taken only the one time it may ask. */
     questions?: readonly string[];
+    /** Handy's draft names asbestos, in a question it will not ask him or anywhere else. */
+    asbestos?: boolean;
     surveyNeeded?: boolean;
   },
   now: Date = new Date(),
@@ -458,12 +460,10 @@ export async function recordFoundPrice(
     const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
     if (standing?.status !== 'approved') return null;
     const questions = (input.questions ?? []).slice(0, FOUND_WORK_MAX_QUESTIONS);
-    const drafted = input.lines.map((line) => line.description);
-    // Whatever words he used, a drafted line that names gas work or asbestos is never priced. Nor is
-    // work Handy would ask him about asbestos for: he cannot tell by looking, and "yes" names nothing.
-    const hold = drafted.some(namesGasWork)
+    // Whatever words he used. He is never asked about asbestos: he cannot tell by looking.
+    const hold = input.lines.some((line) => namesGasWork(line.description))
       ? 'gas'
-      : [...drafted, ...questions].some(namesAsbestos)
+      : input.asbestos
         ? 'asbestos'
         : null;
     if (hold) {

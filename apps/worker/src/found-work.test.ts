@@ -552,6 +552,8 @@ describe('gas work found on site', () => {
 describe('asbestos found on site', () => {
   const PANEL = "The panel over the cupboard's cracked. They want it taking down and a new one put up.";
   const ASBESTOS = 'It looks like old asbestos board to me.';
+  /** What lies under a floor is a trade's to judge, so this one is never put to the handyman. */
+  const LINO = { question: 'Is there asbestos under the old lino?', impact: 'high' as const, field: null };
 
   it('goes to Ben as it is reported when his typed words name it', async () => {
     const found = await find('2027-02-08', `${PANEL} ${ASBESTOS}`);
@@ -602,6 +604,20 @@ describe('asbestos found on site', () => {
         ],
       },
     ],
+    ['drops its question about it', '2027-04-19', { ...ANSWER, open_questions: [LINO] }],
+    [
+      'can draft nothing for it',
+      '2027-04-26',
+      { ...ANSWER, lines: [], open_questions: [{ ...LINO, impact: 'medium' as const }] },
+    ],
+    [
+      'assumes there is none',
+      '2027-05-10',
+      {
+        ...ANSWER,
+        lines: [{ ...ANSWER.lines[0]!, assumptions: ['Assumes the panel is not asbestos'] }],
+      },
+    ],
   ])('is never priced where his words do not name it but Handy %s', async (_case, day, output) => {
     const found = await find(day, PANEL);
     await price(found, answering(output), `Said: ${PANEL}`);
@@ -609,23 +625,37 @@ describe('asbestos found on site', () => {
     expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
   });
 
+  const unsure: QuoteAgentOutput = {
+    ...ANSWER,
+    open_questions: [{ question: 'What is the panel made of?', impact: 'high', field: null }],
+  };
+  const answerHim = (found: { jobId: string; extraWorkId: string }, words: string) =>
+    answerFoundQuestions(
+      t.db,
+      business,
+      { jobId: found.jobId, byPartyId: handyman(), extraWorkId: found.extraWorkId, answers: [words] },
+      NOW,
+    );
+
   it('stops at his answers when they name it, however often they are sent', async () => {
     const found = await find('2027-03-22', '');
-    const unsure: QuoteAgentOutput = {
-      ...ANSWER,
-      open_questions: [{ question: 'What is the panel made of?', impact: 'high', field: null }],
-    };
     await price(found, answering(unsure), `Said: ${PANEL}`);
-    const answers = () =>
-      answerFoundQuestions(
-        t.db,
-        business,
-        { jobId: found.jobId, byPartyId: handyman(), extraWorkId: found.extraWorkId, answers: [ASBESTOS] },
-        NOW,
-      );
-    expect(await answers()).toMatchObject({ status: 'held' });
-    expect(await answers()).toMatchObject({ status: 'held' });
+    expect(await answerHim(found, ASBESTOS)).toMatchObject({ status: 'held' });
+    expect(await answerHim(found, ASBESTOS)).toMatchObject({ status: 'held' });
     expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
+  });
+
+  it('is never priced when Handy first raises it after his answers, when it asks him nothing more', async () => {
+    const found = await find('2027-05-17', '');
+    await price(found, answering(unsure), `Said: ${PANEL}`);
+    await answerHim(found, 'Some sort of grey board');
+    const raised: QuoteAgentOutput = {
+      ...ANSWER,
+      open_questions: [{ question: 'Is the grey board asbestos?', impact: 'high', field: null }],
+    };
+    await price(found, answering(raised), `Said: ${PANEL}`, 2);
+    expect(await card(found.extraWorkId)).toEqual([{ reason: 'asbestos' }]);
+    expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
   });
 
   it('retells a card already up for a late price as asbestos', async () => {

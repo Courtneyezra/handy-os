@@ -184,9 +184,9 @@ is told it needs a Gas Safe registered engineer, with the safety line when he te
 or carbon monoxide. Proved by `apps/worker/src/found-work.test.ts`.
 
 **Nor is asbestos.** A find is held as asbestos wherever Handy reads the word (`namesAsbestos` in
-@handy-os/desk): what he typed, said or answered, what the video or a photo shows, a drafted line, or a
-question Handy would ask him about it. "Not asbestos" counts too. The handyman is told not to disturb
-it. A find that names both is held as gas work, and he is told of both. Artex is ours, so the word
+@handy-os/desk): what he typed, said or answered, what the video or a photo shows, or anything in Handy's
+draft, a question it would not ask him included. "Not asbestos" counts too. The handyman is told not to
+disturb it. A find that names both is held as gas work, and he is told of both. Artex is ours, so the word
 alone holds nothing. Proved by the same tests.
 
 A changed line is a new line that replaces an agreed one; a removed line is credited at the price
