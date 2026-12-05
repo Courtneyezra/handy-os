@@ -9,7 +9,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { spanLabel } from '../lib/format';
+import { agoLabel } from '../lib/format';
 import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { DONE_WORDS } from './activityRows';
@@ -28,11 +28,6 @@ const DESK_KINDS: ReadonlySet<HomeDone['kind']> = new Set([
   'booked',
   'chased',
 ]);
-
-const ago = (iso: string, now: Date): string => {
-  const span = spanLabel(new Date(iso), now);
-  return span === 'now' ? 'just now' : `${span} ago`;
-};
 
 function useHome() {
   return useRoute('deskHome', undefined, { refetchInterval: LIVE_REFRESH_MS });
@@ -85,7 +80,7 @@ function DoneForYou({ view, now }: { view: DeskHomeView; now: Date }) {
                   {item.title}
                   {item.district ? ` · ${item.district}` : ''}
                 </span>
-                <span className="hs-tiny hs-mut">{ago(item.at, now)}</span>
+                <span className="hs-tiny hs-mut">{agoLabel(new Date(item.at), now)}</span>
               </Link>
             </li>
           ))}

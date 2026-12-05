@@ -31,6 +31,7 @@ import {
   CUSTOMER_WAITING_MS,
   GUARD_NAMES,
   listOpenExceptions,
+  raiseCustomerWaiting,
   readCommunicationRecovery,
   openCaseFileOf,
   saveCaseFile,
@@ -253,6 +254,28 @@ describe('the stall watch', () => {
     expect(again.turnId).toBeTruthy();
     expect((await watch(PAST_BOUND * 2)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
+  });
+
+  // The ask: a held card never shows the stall's raw code; its reason already says it in words.
+  it('says why on the card in words and never lists the code as evidence', async () => {
+    nextDay();
+    const arrived = await writesIn(mobile(), 'The shower is still dripping');
+    await withBusiness(t.db, business, (scope) =>
+      raiseCustomerWaiting(scope, {
+        jobId: null,
+        conversationId: arrived.conversationId,
+        turnId: arrived.turnId,
+        lastReason: 'no_reply_drafted',
+        by: systemActor('stall-watch'),
+        at: now(),
+      }),
+    );
+    const [card] = await stallCards(arrived.conversationId);
+    const recovery = await withBusiness(t.db, business, (scope) => readCommunicationRecovery(scope, card!));
+    expect(recovery?.reason).toBe(
+      'No reply was sent and no card raised within 2 minutes. Last known reason: no reply drafted.',
+    );
+    expect(recovery?.evidence).toEqual([]);
   });
 
   it('clears its card once a reply goes after all', async () => {

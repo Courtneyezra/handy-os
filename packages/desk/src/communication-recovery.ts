@@ -387,7 +387,10 @@ export async function readCommunicationRecovery(
       ...new Set([
         ...(item?.failures ?? []),
         ...failures,
-        ...(recovery.failureCode ? [recovery.failureCode] : []),
+        // The stall watch's code is already said in words in `reason`.
+        ...(recovery.failureCode && recovery.failureKind !== 'customer_waiting'
+          ? [recovery.failureCode]
+          : []),
       ]),
     ],
     control: conversation.control,

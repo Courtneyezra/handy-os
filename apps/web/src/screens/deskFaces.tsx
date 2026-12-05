@@ -19,7 +19,7 @@ import {
 } from '@handy-os/contracts';
 import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
-import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
+import { agoLabel, dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
 import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
@@ -727,7 +727,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       ...base,
       decision: `Ring ${first} back`,
       facts: [
-        { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Rang', value: agoLabel(new Date(item.since), now) },
         { label: 'Ring by', value: due ? dayTimeLabel(due) : 'Now' },
         { label: 'Job', value: item.job?.title ?? 'New enquiry' },
       ],
@@ -775,7 +775,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       ...base,
       decision: `${first} has heard nothing since the call`,
       facts: [
-        { label: 'Call', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Call', value: agoLabel(new Date(item.since), now) },
         { label: 'Why', value: FOLLOW_UP_WHY[item.reason]! },
       ],
       panels: heard,
@@ -851,7 +851,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         facts: [
           {
             label: 'Told it was coming',
-            value: `${spanLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now)} ago`,
+            value: agoLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now),
           },
           withWhom,
         ],
@@ -931,7 +931,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: 'Do you know who this is?',
         facts: [
-          { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+          { label: 'Rang', value: agoLabel(new Date(item.since), now) },
           { label: 'Number', value: 'Withheld' },
         ],
         panels: heard,
