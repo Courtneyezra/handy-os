@@ -17,7 +17,9 @@ import {
   customerInputSequence,
   notifyCustomerOfHandyman,
   readHandymanThread,
+  readDeskWriting,
   receiveMessage,
+  sendDeskMessage,
   sendMessage,
   sendPicksCustomerNotice,
 } from '@handy-os/comms';
@@ -54,6 +56,7 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import {
+  assignLead,
   closeUnsentQuote,
   completeJob,
   confirmJobFile,
@@ -81,10 +84,13 @@ import {
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
+import { readyWords } from './desk-writing';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
 import { deskJobCustomer } from './views/customer';
 import { exceptionsQueue } from './views/desk';
+import { deskHome } from './views/home';
 import { loadJobs } from './views/jobs';
+import { deskTeamFeedback } from './views/team';
 
 const API = 'https://api.handy.example.invalid';
 const WEB = 'https://app.handy.example.invalid';
@@ -170,7 +176,7 @@ afterAll(async () => {
  * A repair a tenant reported at their landlord's home, handed to the landlord with the days the
  * tenant gave and priced by Handy. Both have written on WhatsApp, so both windows are open.
  */
-async function aPricedRepair(
+async function aReportedRepair(
   who: { landlordPhone: string; tenantPhone: string; address: string },
   days: Array<{ day: string; slot: 'am' | 'pm' }>,
 ) {
@@ -241,6 +247,13 @@ async function aPricedRepair(
     expect(await handRepairToLandlord(scope, { jobId, by: BY })).toBe(true);
     await recordTenantDays(scope, { jobId, days, by: BY });
   });
+  return { ...home, jobId, tenantPartyId };
+}
+
+/** A reported repair that Handy has priced. */
+async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
+  const repair = await aReportedRepair(...args);
+  const { jobId } = repair;
   const drafted = await draftAgentQuote(
     t.db,
     business,
@@ -280,8 +293,19 @@ async function aPricedRepair(
     }),
   );
   const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
-  return { ...home, jobId, token, tenantPartyId };
+  return { ...repair, token };
 }
+
+/** A second repair, at another home with its own landlord and tenant. */
+const another = (n: number, day: string) =>
+  aPricedRepair(
+    {
+      landlordPhone: `+4477009009${n}`,
+      tenantPhone: `+4477009009${n + 1}`,
+      address: `${n} Test Road, Beeston, NG9 2AB`,
+    },
+    [{ day, slot: 'am' }],
+  );
 
 const path = (route: keyof typeof QUOTE_PAGE_ROUTES, link = token) =>
   `${API}${QUOTE_PAGE_ROUTES[route].replace(':token', link)}`;
@@ -539,16 +563,6 @@ async function sendThePrice(repair: { jobId: string }) {
 }
 
 describe("a tenant's repair that cannot go as it stands", () => {
-  const another = (n: number, day: string) =>
-    aPricedRepair(
-      {
-        landlordPhone: `+4477009009${n}`,
-        tenantPhone: `+4477009009${n + 1}`,
-        address: `${n} Test Road, Beeston, NG9 2AB`,
-      },
-      [{ day, slot: 'am' }],
-    );
-
   it("tells the landlord the day when the tenant's own message cannot go", async () => {
     const repair = await another(71, '2026-12-11');
     for (const channel of ['whatsapp', 'sms'] as const)
@@ -649,6 +663,56 @@ describe("a tenant's repair that cannot go as it stands", () => {
       expect.objectContaining({ reason: 'no_bookable_dates', tenantsRepair: true }),
     );
     vi.setSystemTime(NOW);
+  });
+});
+
+describe('Ben writing from a tenant’s repair card', () => {
+  const tenantsChat = async () =>
+    (
+      await t.admin<{ id: string }>('select id from conversations where business_id = $1 and party_id = $2', [
+        business.businessId,
+        tenantPartyId,
+      ])
+    )[0]!.id;
+
+  it('sends his own words to the tenant', async () => {
+    const conversationId = await tenantsChat();
+    expect(
+      await scoped((scope) =>
+        readDeskWriting(scope, { conversationId, jobId }, business.parties.operator, new Date()),
+      ),
+    ).toEqual({ channel: 'whatsapp', blocked: null });
+    expect(
+      await sendDeskMessage(
+        t.db,
+        business,
+        {
+          conversationId,
+          jobId,
+          operatorPartyId: business.parties.operator,
+          words: 'Morning Maya, is the side gate left open?',
+          requestId: randomUUID(),
+        },
+        { providers, now: () => new Date() },
+      ),
+    ).toMatchObject({ outcome: 'sent' });
+    expect(sentTo(TENANT_PHONE)).toContain('Morning Maya, is the side gate left open?');
+  });
+
+  it('puts no words about the price or its link ready in the tenant’s chat', async () => {
+    const ready = (purpose: Parameters<typeof readyWords>[1]['purpose']) =>
+      scoped((scope) =>
+        readyWords(scope, { jobId, purpose, by: BY }, (link) => `${WEB}/q/${link}`, new Date()),
+      );
+    for (const purpose of ['pick_day', 'pay_again', 'confirm_work', 'price_late'] as const)
+      expect(await ready(purpose)).toEqual({
+        words: null,
+        why: 'This chat is with the tenant, who is never sent the price or the link. Write to the landlord from their own chat.',
+      });
+    expect(await ready('cannot_do')).toEqual({
+      words: 'Hi Maya, sorry, none of our handymen can take this job on.',
+      why: null,
+    });
   });
 });
 
@@ -758,5 +822,126 @@ describe("a tenant's repair once the handyman has finished", () => {
     const asked = sentTo(landlordPhone).slice(landlordHad + 1);
     expect(asked.join('\n')).toContain('£');
     expect(sentTo(tenantPhone)).toEqual(tenantBeforeConfirming);
+  });
+});
+
+describe('Ben’s own views of a tenant’s repair', () => {
+  it('reads where the job’s talk stands from the tenant’s chat', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await aReportedRepair(
+      {
+        landlordPhone: '+447700900987',
+        tenantPhone: '+447700900988',
+        address: '87 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day: '2026-12-23', slot: 'am' }],
+    );
+    expect(
+      await notify(repair.tenantPartyId, repair.jobId, { body: 'Does the door still lock?' }),
+    ).toMatchObject({ outcome: 'sent' });
+
+    const home = await scoped((scope) => deskHome(scope, new Date()));
+    expect(home.pipeline.find((card) => card.jobId === repair.jobId)).toMatchObject({
+      place: 'chatting',
+      standing: 'customer_turn',
+    });
+  });
+
+  it('keeps the tenant’s name out of what the Team tab quotes', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await aPricedRepair(
+      {
+        landlordPhone: '+447700900989',
+        tenantPhone: '+447700900990',
+        address: '89 Test Road, Beeston, NG9 2AB',
+      },
+      [{ day: '2026-12-16', slot: 'am' }],
+    );
+    await post('open', {}, repair.token);
+    await payFor(repair.token, '2026-12-16', 'am');
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
+    await finishTheVisit(repair.jobId);
+    const answered = await post(
+      'completion',
+      { verdict: 'not_happy', reason: 'Maya Example says the door still sticks.' },
+      repair.token,
+    );
+    expect(answered.status).toBe(200);
+
+    const feedback = await scoped((scope) => deskTeamFeedback(scope, joiner, null));
+    const words = feedback!.rows.find((row) => row.jobId === repair.jobId && row.kind === 'not_happy')!.words;
+    expect(words).toContain('the door still sticks');
+    expect(words).not.toContain('Maya');
+  });
+});
+
+describe('a paid tenant’s repair whose day was lost', () => {
+  it('offers the landlord only the tenant’s days, in the lead handyman’s diary too', async () => {
+    vi.setSystemTime(NOW);
+    const lost = await aPricedRepair(
+      {
+        landlordPhone: '+447700900981',
+        tenantPhone: '+447700900982',
+        address: '81 Test Road, Beeston, NG9 2AB',
+      },
+      [
+        { day: '2026-12-21', slot: 'am' },
+        { day: '2026-12-22', slot: 'pm' },
+      ],
+    );
+    await scoped((scope) =>
+      assignLead(scope, { jobId: lost.jobId, contractorPartyId: joiner, by: BY }, new Date()),
+    );
+    await post('open', {}, lost.token);
+    const started = await post(
+      'checkout',
+      { day: '2026-12-21', slot: 'am', paymentOption: 'deposit_then_balance' },
+      lost.token,
+    );
+    expect(started.status).toBe(200);
+    const reference = QuoteCheckoutStarted.parse(await started.json())
+      .payUrl.split('/')
+      .at(-1)!;
+
+    // The hold runs out, two more of his repairs fill that morning, and news of the payment lands after.
+    vi.setSystemTime(new Date(NOW.getTime() + 21 * 60_000));
+    for (const n of [83, 85]) {
+      const quick = await another(n, '2026-12-21');
+      await scoped((scope) =>
+        assignLead(scope, { jobId: quick.jobId, contractorPartyId: joiner, by: BY }, new Date()),
+      );
+      await post('open', {}, quick.token);
+      const taken = await post(
+        'checkout',
+        { day: '2026-12-21', slot: 'am', paymentOption: 'deposit_then_balance' },
+        quick.token,
+      );
+      expect(taken.status).toBe(200);
+      const quickReference = QuoteCheckoutStarted.parse(await taken.json())
+        .payUrl.split('/')
+        .at(-1)!;
+      payments.settlePayment(quickReference, new Date());
+      const news = payments.webhookFor(quickReference, SECRET, new Date());
+      const booked = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: news.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: news.signature },
+      });
+      expect(await booked.json()).toMatchObject({ outcome: 'booked' });
+    }
+    payments.settlePayment(reference, new Date(NOW.getTime() + 19 * 60_000));
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const late = await app.request(`${API}/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: delivery.rawBody,
+      headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+    });
+    expect(await late.json()).toMatchObject({ outcome: 'paid_without_date' });
+
+    const offered = await pageOf(lost.token);
+    expect(offered.pickDay).toBe(true);
+    expect(offered.dates).toEqual([{ day: '2026-12-22', slots: ['pm'] }]);
+    const refused = await post('pickDay', { day: '2026-12-23', slot: 'am' }, lost.token);
+    expect(refused.status).toBe(409);
   });
 });
