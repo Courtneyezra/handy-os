@@ -74,7 +74,10 @@ The quote also carries `presentation`: how this version is set out for this cust
 `detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`). The
 [desk guide](../../packages/desk/README.md) owns how `quotePagePresentation` reads the version's
 receipt, including inheritance and the standard fallback. Presentation changes no figure, and no
-evidence id, picture fact, customer wording or context reading is sent.
+evidence id, picture fact, customer wording or context reading is sent: the page is sent only as its
+contract reads it, which drops any field it does not know. So a page opened before a release that
+adds a presentation field reads that release's answers, and Ben's case context reads directives
+from either side of a release or a rollback (`src/ops/customer-context.test.ts`).
 The page's `proof` holds the business's own words for each kind of proof, from settings only
 (`proof.invoice_records`, `proof.proof_of_work`, and `invoice.dbs` for vetting); an unset kind is
 absent, and it is the same for every customer. The Express page follows both
