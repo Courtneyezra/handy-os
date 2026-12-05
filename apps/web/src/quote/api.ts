@@ -9,6 +9,8 @@ import {
   DateChangeHold,
   ApiError,
   QUOTE_PAGE_ROUTES,
+  QuoteAddressPicked,
+  QuoteAddressSuggestions,
   QuoteCheckoutStarted,
   QuoteNeedsConfirmation,
   QuoteChoicePrice,
@@ -18,6 +20,8 @@ import {
   QuotePageView,
   QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type QuoteAddressPickRequest,
+  type QuoteAddressSearchRequest,
   type QuoteBookInstantRequest,
   type QuotePageInteraction,
   type QuoteChoicePriceRequest,
@@ -73,6 +77,10 @@ export interface QuoteClient {
   interaction?(interaction: QuotePageInteraction): Promise<void>;
   /** Give the job's full service address, after paying or where no full postcode is held. Answers the page as it then stands. */
   serviceAddress?(address: QuoteServiceAddressRequest): Promise<QuotePageView>;
+  /** Addresses near the job matching what is being typed. Records nothing. */
+  addressSearch?(request: QuoteAddressSearchRequest): Promise<QuoteAddressSuggestions>;
+  /** One suggested address in the form's parts. Records nothing. */
+  addressPick?(request: QuoteAddressPickRequest): Promise<QuoteAddressPicked>;
   /** Look for dates in a wider window. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
   /** The customer-picks model: Handy's price or guide, and what is booked. Starts nothing. */
@@ -189,6 +197,10 @@ export function createQuoteClient({
       }),
     serviceAddress: (body) =>
       ask('serviceAddress', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
+    addressSearch: (body) =>
+      ask('addressSearch', QuoteAddressSuggestions, { method: 'POST', body: JSON.stringify(body) }),
+    addressPick: (body) =>
+      ask('addressPick', QuoteAddressPicked, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     // With jobs crossed off, every price is what booking it with those jobs dropped would charge.
     picks: (declined = []) =>

@@ -217,6 +217,7 @@ test('a job whose enquiry gave only its postcode is paid for, then asks for the 
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });
   await expect(booked).toContainText('Dev is coming');
   const where = booked.getByRole('form', { name: 'One thing left: where’s the job?' });
+  await where.getByRole('button', { name: 'Enter address by hand' }).tap();
   await expect(where.getByLabel('Postcode')).toHaveValue('NG9 1AA');
   await where.getByLabel('Address line 1').fill('7 Fiction Row');
   await where.getByLabel('Town or city').fill('Beeston');

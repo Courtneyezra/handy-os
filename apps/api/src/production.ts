@@ -14,6 +14,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
+import { createGooglePlacesLookup } from '@handy-os/identity';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { createApp } from './app';
@@ -124,6 +125,12 @@ export function createProductionApp(
     quotePage: {
       payments,
       documents,
+      addressLookup: config.googleMapsApiKey
+        ? createGooglePlacesLookup({
+            apiKey: config.googleMapsApiKey,
+            ...(fetchImpl ? { fetch: fetchImpl } : {}),
+          })
+        : null,
       paymentWebhookSecretFor: (businessId) => (ours(businessId) ? config.stripeWebhookSecret : null),
       publicBaseUrl: config.publicBaseUrl,
       webBaseUrl: config.webBaseUrl,

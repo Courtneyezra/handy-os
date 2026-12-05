@@ -103,6 +103,11 @@ import {
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
   type QuoteServiceAddressRefusal,
+  QuoteAddressPickRequest,
+  QuoteAddressSearchRequest,
+  type QuoteAddressPicked,
+  type QuoteAddressSearchRefusal,
+  type QuoteAddressSuggestions,
   type QuoteWalletCheckoutStarted,
   type PricedLine,
   type QuotePageLine,
@@ -134,7 +139,9 @@ import {
   raisePaymentFailed,
   recordServiceAddress,
   resolveException,
+  addressSearchAreaOf,
   serviceAddressNeed,
+  takesServiceAddress,
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
@@ -252,7 +259,7 @@ import {
   landlordQuoteOf,
   raiseRepairHomeGone,
 } from '@handy-os/quoting';
-import { repairLandlordStands } from '@handy-os/identity';
+import { repairLandlordStands, type AddressLookup } from '@handy-os/identity';
 import {
   dateChangePicker,
   extraVisitsOfJob,
@@ -346,7 +353,16 @@ export interface QuotePageDeps {
    * Defaults to `recordedQuoteChoices`, over the quote's stored answers and tiers.
    */
   choices?: QuoteChoices;
+  /** Answers the address form's search. Absent or null, the address is typed. */
+  addressLookup?: AddressLookup | null;
 }
+
+/**
+ * The most one link may ask the address provider in an hour: each ask costs the business, and a few
+ * entries of one address need far fewer. Counted in the process, so a restart starts it again.
+ */
+const ADDRESS_ASKS_AN_HOUR = { search: 60, pick: 15 } as const;
+const HOUR = 60 * 60_000;
 
 /** How far ahead the customer can pick a date: four weeks from tomorrow. */
 export { QUOTE_DATES_AHEAD } from '@handy-os/scheduling';
@@ -1130,6 +1146,8 @@ async function visitOnPage(
 interface ExpressOnPage {
   token: string;
   wallet: WalletPayments | undefined;
+  /** Whether the address form can offer suggestions. */
+  addressSearch: boolean;
 }
 
 /**
@@ -1151,6 +1169,9 @@ async function pageOf(
   const { config, variation } = await quotePageVariationFor(scope, express.token);
   return {
     ...body,
+    ...(body.serviceAddress && express.addressSearch
+      ? { serviceAddress: { ...body.serviceAddress, search: true as const } }
+      : {}),
     express: {
       variation,
       ...(express.wallet && payable
@@ -1869,6 +1890,8 @@ const ROUTES = {
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
   interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
   serviceAddress: pattern(QUOTE_PAGE_ROUTES.serviceAddress),
+  addressSearch: pattern(QUOTE_PAGE_ROUTES.addressSearch),
+  addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
   earlier: pattern(QUOTE_PAGE_ROUTES.earlier),
@@ -1899,7 +1922,22 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   };
   const pageImages = pageImageCache();
 
-  const express = (token: string): ExpressOnPage => ({ token, wallet: payments?.wallet });
+  const lookup = deps.addressLookup ?? null;
+  const express = (token: string): ExpressOnPage => ({
+    token,
+    wallet: payments?.wallet,
+    addressSearch: lookup !== null,
+  });
+  const addressAsks = new Map<string, { since: number; count: number }>();
+  const mayAsk = (kind: keyof typeof ADDRESS_ASKS_AN_HOUR, token: string): boolean => {
+    const at = clock().getTime();
+    for (const [key, spent] of addressAsks) if (at - spent.since >= HOUR) addressAsks.delete(key);
+    const key = `${kind}:${token}`;
+    const spent = addressAsks.get(key) ?? { since: at, count: 0 };
+    if (spent.count >= ADDRESS_ASKS_AN_HOUR[kind]) return false;
+    addressAsks.set(key, { ...spent, count: spent.count + 1 });
+    return true;
+  };
 
   /** Run a read or a command in the token's own business. Null when the token is not one. */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
@@ -3072,6 +3110,62 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return json(200, QuotePageView.parse(result.page), cors);
   }
 
+  /**
+   * The address form's search: `search` lists addresses matching what is being typed, `pick` answers
+   * one of them in the form's parts. Only for a job the page is asking an address of. The typed words,
+   * the suggestions and the pick are passed through and kept nowhere: an address is recorded only by
+   * `serviceAddress`, when the customer sends it.
+   */
+  async function addressSearch(token: string, request: Request, kind: 'search' | 'pick'): Promise<Response> {
+    const refuse = (status: number, error: QuoteAddressSearchRefusal) => json(status, { error }, cors);
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_CHECKOUT_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch {
+      return refuse(400, 'invalid');
+    }
+    const search = kind === 'search' ? QuoteAddressSearchRequest.safeParse(value) : null;
+    const pick = kind === 'pick' ? QuoteAddressPickRequest.safeParse(value) : null;
+    if (!(search ?? pick)!.success) return refuse(422, 'invalid');
+    const now = clock();
+    const area = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      const paid = Boolean(await loadPaidCheckout(scope, standing.jobId));
+      const quoted =
+        paid ||
+        (standing.version !== null &&
+          (await loadPriceLock(scope, standing.version.id, now)).state !== 'lapsed');
+      const asked =
+        quoted && takesServiceAddress(standing.stage, paid)
+          ? await addressSearchAreaOf(scope, standing.jobId)
+          : null;
+      return { asked };
+    });
+    if (!area) return json(404, NOT_FOUND, cors);
+    if (!area.asked) return refuse(409, 'not_needed');
+    if (!lookup) return refuse(503, 'search_unavailable');
+    if (!mayAsk(kind, token)) return refuse(429, 'search_limit');
+    // The provider is asked outside the transaction: no row waits on another business's server.
+    try {
+      if (search?.success) {
+        const answer: QuoteAddressSuggestions = {
+          suggestions: await lookup.suggest({ ...search.data, near: area.asked.near }),
+        };
+        return json(200, answer, cors);
+      }
+      const found: QuoteAddressPicked | null = await lookup.address(pick!.data!);
+      return found ? json(200, found, cors) : refuse(503, 'search_unavailable');
+    } catch (error) {
+      deps.onError?.(error, `quotes/address/${kind}`);
+      return refuse(503, 'search_unavailable');
+    }
+  }
+
   async function messageUs(token: string): Promise<Response> {
     const businessId = businessOfQuoteLinkToken(token);
     const found = await inBusinessOf(token, async (scope) => {
@@ -3646,6 +3740,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.messageUs)) ||
         (token = tokenOf(ROUTES.interaction)) ||
         (token = tokenOf(ROUTES.serviceAddress)) ||
+        (token = tokenOf(ROUTES.addressSearch)) ||
+        (token = tokenOf(ROUTES.addressPick)) ||
         (token = tokenOf(ROUTES.picks)) ||
         (token = tokenOf(ROUTES.bookInstant)) ||
         (token = tokenOf(ROUTES.earlier))
@@ -3699,6 +3795,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.serviceAddress.test(pathname)) {
           name = 'quotes/address';
           return await onTheWayToPaying(token, 'address', () => serviceAddress(token!, request));
+        }
+        if (ROUTES.addressSearch.test(pathname) || ROUTES.addressPick.test(pathname)) {
+          const kind = ROUTES.addressPick.test(pathname) ? 'pick' : 'search';
+          name = `quotes/address/${kind}`;
+          return await addressSearch(token, request, kind);
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';

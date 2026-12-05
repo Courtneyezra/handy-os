@@ -107,6 +107,7 @@ Create these before the first deploy. Every one is production's own: no key, buc
 | Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                                                                                                                                                                                              | `ANTHROPIC_API_KEY`                                                                                                                             |
 | Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                                                                                                                                                                                                       | `GEMINI_API_KEY`                                                                                                                                |
 | Pushover (optional)        | An application at pushover.net and its API token, and each recipient's user key from their own Pushover account. For the office's [call alerts](#call-alerts).                                                                                                                                                                                                                            | `PUSHOVER_APP_TOKEN` (worker); recipients in the setting `call.alert_pushover_keys`                                                             |
+| Google Maps (optional)     | A Google Cloud project with billing on, Places API (New) enabled, and an API key limited to that API. For [address search](#address-search) on the quote page.                                                                                                                                                                                                                            | `GOOGLE_MAPS_API_KEY` (api)                                                                                                                     |
 | Object storage             | A private S3-compatible bucket of production's own (Cloudflare R2 or a Railway bucket, in the EU) that accepts path-style requests (`https://endpoint/bucket/key`), and a key limited to it. The endpoint is `https` with a host. Boot refuses a bucket whose name begins `staging-`.                                                                                                     | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
 
 Webhook URLs, with the business id in the path:
@@ -805,6 +806,18 @@ its planned move to WP0's durable workflow engine are described under
 The monthly return export is at `/v1/desk/cis/returns/:date`.
 
 A handyman is paid only with a verification record (HMRC's answer, recorded at `/v1/desk/handymen/:partyId/cis-verification`) and a counterparty reference with the configured bank (`/v1/desk/handymen/:partyId/payout-recipient`). The reference is the bank's own id for him; no sort code or account number is held here.
+
+## Address search
+
+Where the quote page asks for the job's address, it can suggest addresses as the customer types. The API asks Google's Places API (New); the page loads nothing of Google's and never holds the key. It is off until `GOOGLE_MAPS_API_KEY` is set on the API: without it the customer types the address, as they can with it.
+
+1. In Google Cloud, enable billing and Places API (New) for a project.
+2. Create an API key restricted to Places API (New). Give it no website restriction, since the server uses it, and set a daily quota on the API as the spend cap.
+3. Settle the open item on Google Maps in the processor register (`packages/compliance/src/processors.ts`) before the key is set in production.
+4. Create `GOOGLE_MAPS_API_KEY` as a shared variable in Railway (it is named in `OPTIONAL_SHARED`) and apply. On staging set it on `api`.
+5. Open a booked quote that still needs its address, search, pick and save.
+
+The address bias is the job's own point rounded to about a kilometre. Google bills each address entry's requests together by a session token. Each quote link may ask 60 searches and 15 picks an hour, counted in the API process. A search that fails is reported as an error of `quotes/address/search` or `quotes/address/pick`, with the provider's status and never what was typed.
 
 ## Stripe card payments
 

@@ -361,6 +361,35 @@ export async function serviceAddressNeed(
   return { needed: !(await serviceAddressOf(scope, jobId)), postcode: await jobPostcodeOf(scope, jobId) };
 }
 
+/**
+ * Where to look for the address of a job that has none on record: the point its property is held at,
+ * rounded to about a kilometre so no door is sent anywhere. Null once the address is on record.
+ */
+export async function addressSearchAreaOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ near: { latitude: number; longitude: number } | null } | null> {
+  if (await serviceAddressOf(scope, jobId)) return null;
+  const [property] = await scope.tx
+    .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.properties,
+      and(
+        eq(schema.properties.businessId, schema.jobs.businessId),
+        eq(schema.properties.id, schema.jobs.propertyId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const rounded = (value: number) => Math.round(value * 100) / 100;
+  return {
+    near:
+      property?.latitude != null && property.longitude != null
+        ? { latitude: rounded(property.latitude), longitude: rounded(property.longitude) }
+        : null,
+  };
+}
+
 /** Why a service address given for a job was not recorded. */
 export type ServiceAddressRefusal =
   /** The job is not one an address can be given for now: not found, unpaid and past being booked, or ended. */
@@ -374,12 +403,19 @@ export type ServiceAddressRefusal =
 
 const outwardOf = (postcode: string) => postcode.split(' ')[0]!;
 
+/** Whether a job at this stage can take an address from its quote page. A `paid` job takes one until it ends. */
+export function takesServiceAddress(stage: string, paid: boolean): boolean {
+  return paid
+    ? !(ENDED_JOB_STAGES as readonly string[]).includes(stage)
+    : ['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(stage);
+}
+
 /**
  * The customer gives the job's full service address themselves on their quote page: after paying, or
  * before it for a job with no full postcode. It is recorded on the job's property through the same
  * path as the enquiry projection, never anywhere else: no event carries it. A postcode outside the
  * area the job was priced and matched on is refused, never re-priced here. The same address given
- * again records nothing new. A `paid` job takes one at any stage until it ends.
+ * again records nothing new.
  */
 export async function recordServiceAddress(
   scope: BusinessScope,
@@ -387,10 +423,7 @@ export async function recordServiceAddress(
 ): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  const open = input.paid
-    ? !(ENDED_JOB_STAGES as readonly string[]).includes(job?.stage ?? '')
-    : ['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job?.stage ?? '');
-  if (!job || !open) return { refused: 'not_open' };
+  if (!job || !takesServiceAddress(job.stage, input.paid ?? false)) return { refused: 'not_open' };
   const given = input.address.postcode.trim().toUpperCase();
   const postcode = fullPostcodeIn(given);
   if (!postcode || postcode.replace(' ', '') !== given.replace(/\s+/g, ''))
