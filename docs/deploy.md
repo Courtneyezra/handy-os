@@ -358,7 +358,7 @@ Railway's health check only gates a deploy: a new deployment that does not answe
 
 So set up a check outside Railway, with any uptime service: request both addresses every minute, treat anything but a 200 as down, and alert the captain and Ben by text. Prove it once before real traffic: stop the worker in Railway for a minute and see the alert arrive.
 
-Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
+Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The [error sweep](error-sweep.md) reads those logs and files a fix task for each new error. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
 
 ## The operator program
 
