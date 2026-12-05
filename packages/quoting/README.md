@@ -145,6 +145,10 @@ their uplift; edits credit only its unused balance. Customer line selection
 reconciles the minimum against the lines kept; extra work credits any top-up already charged before
 adding more labour, so the minimum is charged once.
 
+A [tenant's repair](#a-tenants-repair) Ben quotes is the landlord's: preview and send hand it over
+first, so his check names the landlord and shows their message. Until the tenant has given days the
+quote is saved and waits (`tenant_days`), then goes by itself.
+
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.
 

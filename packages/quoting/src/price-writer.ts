@@ -115,7 +115,13 @@ import {
   vatWithin,
   type EnvelopeResult,
 } from '@handy-os/domain';
-import { addressesOfParty, can, handRepairToLandlord, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  can,
+  handRepairToLandlord,
+  loadPrincipal,
+  PermissionDeniedError,
+} from '@handy-os/identity';
 import {
   closeCheckoutsOfVersion,
   noteReplacedPaidVersion,
@@ -153,6 +159,7 @@ import {
   type QuoteEdit,
 } from './quote-edit';
 import { loadPriceLock } from './quote-links';
+import { landlordQuoteOf } from './tenant-quote';
 import {
   findEngineDraft,
   loadQuoteVersion,
@@ -2490,7 +2497,7 @@ export interface ManualQuoteInput {
 }
 
 /** The quote as it would be written, priced. The message that carries it is not the writer's. */
-export type ManualQuotePricing = Omit<ManualQuotePreview, 'message'>;
+export type ManualQuotePricing = Omit<ManualQuotePreview, 'message' | 'landlord'>;
 
 function readManualRequest(body: unknown): ManualQuoteRequest {
   const parsed = ManualQuoteRequest.safeParse(body);
@@ -3065,6 +3072,7 @@ async function manualVersion(
   if (!held && !underFloor) {
     await priceDraft(scope, job.id, versionId, now, linkDelayMs);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
+    else if (await awaitsTenantDays(scope, job.id)) held = 'tenant_days';
   }
 
   const flex = flexOptionsOf(written.flexOptions);
@@ -3149,20 +3157,26 @@ async function manualVersion(
   return { result, quoteId, versionId, versionNo };
 }
 
+/** A tenant's repair whose approved price the quote-link sender keeps until the tenant has given days. */
+const awaitsTenantDays = async (scope: BusinessScope, jobId: string) =>
+  (await landlordQuoteOf(scope, jobId))?.days.length === 0;
+
 /** Thrown inside the preview's savepoint to undo everything it wrote. */
 class PreviewOnly extends Error {}
 
 /** What Ben would send, priced as a send would store it. Nothing is written, and no model is asked. */
-export async function priceManualQuote(
+export async function priceManualQuote<Read = undefined>(
   db: Database,
   context: BusinessContext,
   input: ManualQuoteInput,
-): Promise<ManualQuotePricing> {
+  /** Read the job as the send would leave it, before it is undone. */
+  read?: (trial: BusinessScope) => Promise<Read>,
+): Promise<ManualQuotePricing & { read: Read }> {
   return withBusiness(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
     const request = readManualRequest(input.request);
     const undo = new PreviewOnly();
-    let priced: ManualQuotePricing | undefined;
+    let priced: (ManualQuotePricing & { read: Read }) | undefined;
     try {
       await scope.tx.transaction(async (tx) => {
         const trial = { ...scope, tx };
@@ -3171,7 +3185,8 @@ export async function priceManualQuote(
         const target = await manualTarget(trial, input.jobId);
         assertManualOpen(target);
         const marks = { previewKey: 'preview', requestKey: 'preview' };
-        priced = (await manualVersion(trial, target, request, input, marks)).result;
+        const { result } = await manualVersion(trial, target, request, input, marks);
+        priced = { ...result, read: (await read?.(trial)) as Read };
         throw undo;
       });
     } catch (error) {
@@ -3218,7 +3233,12 @@ export async function startManualQuote(
         versionId: target.standing.id,
         versionNo: target.standing.versionNo,
         created: false,
-        held: target.standing.status === 'approved' ? null : 'nobody_to_offer',
+        held:
+          target.standing.status !== 'approved'
+            ? 'nobody_to_offer'
+            : (await awaitsTenantDays(scope, input.jobId))
+              ? 'tenant_days'
+              : null,
       };
     assertManualOpen(target);
     const marks = { previewKey: input.previewKey, requestKey };

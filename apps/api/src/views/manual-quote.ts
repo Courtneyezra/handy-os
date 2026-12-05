@@ -22,6 +22,7 @@ export async function manualQuoteStart(
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       name: parties.displayName,
+      tenantPartyId: jobs.tenantPartyId,
       address: properties.address,
       postcode: properties.postcode,
     })
@@ -30,6 +31,12 @@ export async function manualQuoteStart(
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!row) return null;
+  const [tenant] = row.tenantPartyId
+    ? await scope.tx
+        .select({ name: parties.displayName })
+        .from(parties)
+        .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.tenantPartyId)))
+    : [];
   const standing = await loadManualStanding(scope, jobId);
   const version = standing?.version ?? null;
   const town = (row.address as { town?: unknown } | null)?.town;
@@ -45,6 +52,7 @@ export async function manualQuoteStart(
         postcode: row.postcode,
       }),
     },
+    tenant: tenant?.name ?? null,
     quote: !version ? 'none' : (await lastSentQuote(scope, standing!.quoteId)) ? 'sent' : 'draft',
     versionId: version?.id ?? null,
     jobs: version ? manualQuoteJobsOf(version) : [],

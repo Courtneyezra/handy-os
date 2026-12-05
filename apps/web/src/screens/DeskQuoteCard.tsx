@@ -207,6 +207,9 @@ function ReadBack({
 
 const NOBODY = 'No handyman fits this job yet, so the quote waits. It is on your queue.';
 
+/** The holds a send saves the quote through, to go later by itself or from the queue. */
+const savedHold = (held: ManualQuotePreview['held']) => held === 'nobody_to_offer' || held === 'tenant_days';
+
 /** What became of a quote whose message has not gone, by what the send answered. */
 const NOT_GONE = {
   retrying: (name: string) => `The message to ${name} has not gone yet. It is tried again by itself.`,
@@ -234,10 +237,8 @@ function refusedWords(name: string, refusal: ManualQuoteSent['refusal']) {
 }
 
 /** Why a quote cannot be sent, where it is not its price. */
-const BLOCKED: Record<
-  Exclude<NonNullable<ManualQuotePreview['held']>, 'nobody_to_offer'>,
-  (name: string) => string
-> = {
+type Blocked = Exclude<NonNullable<ManualQuotePreview['held']>, 'nobody_to_offer' | 'tenant_days'>;
+const BLOCKED: Record<Blocked, (name: string) => string> = {
   message_waiting: (name) => `Handy is still reading a new message from ${name}, so this cannot go yet.`,
   change_held: (name) =>
     `A change ${name} asked for waits for your decision. Settle its card on your queue first: “${QUOTE_FROZEN_LABEL}” if they have been sent a quote, otherwise their held message.`,
@@ -345,7 +346,11 @@ function Editor({
     onError: () => Promise.all([preview.refetch(), thread.refetch()]),
   });
 
-  const name = greetingFirstName(start.customer.name) || start.customer.name;
+  const firstName = (full: string) => greetingFirstName(full) || full;
+  // A tenant's repair is quoted to their landlord, while the conversation stays the tenant's.
+  const landlord = (sent?.preview ?? priced)?.landlord ?? null;
+  const name = firstName(landlord ?? start.customer.name);
+  const writer = start.tenant ?? start.customer.name;
   const about = [start.customer.name, start.customer.area].filter(Boolean).join(' · ');
   const change = (next: Partial<QuoteDraft>) => {
     send.reset();
@@ -374,11 +379,11 @@ function Editor({
 
   const conversation = (
     <ConversationSide
-      of={{ name: start.customer.name, jobId, conversationId: undefined }}
+      of={{ name: writer, jobId, conversationId: undefined }}
       onClose={narrow ? () => setTalking(false) : undefined}
       closeLabel="Back to quote"
       pending={
-        view === 'check' && !sent && priced?.message
+        view === 'check' && !sent && !landlord && priced?.message
           ? { words: priced.message, button: `Send to ${name}` }
           : undefined
       }
@@ -388,7 +393,7 @@ function Editor({
   if (narrow && talking) return conversation;
   const swap = narrow && (
     <button type="button" className="hb-btn" onClick={() => setTalking(true)}>
-      {view === 'check' && !sent ? 'Message' : 'Conversation'}
+      {view === 'check' && !sent && !landlord ? 'Message' : 'Conversation'}
     </button>
   );
 
@@ -396,7 +401,7 @@ function Editor({
   if (sent) {
     const { result, preview: shown } = sent;
     const unsent = result.delivery === 'sent' ? null : result.delivery;
-    const waiting = result.held && result.held !== 'nobody_to_offer' ? result.held : null;
+    const waiting = result.held && !savedHold(result.held) ? (result.held as Blocked) : null;
     const canPress = !!(unsent || waiting);
     card = (
       <QuoteFrame
@@ -448,6 +453,11 @@ function Editor({
                 : `Sent to ${name}`}
         </p>
         {result.held === 'nobody_to_offer' && <p className="hq-notice">{NOBODY}</p>}
+        {result.held === 'tenant_days' && (
+          <p className="hq-notice">
+            It goes to {name} by itself once the tenant has said which days they are in.
+          </p>
+        )}
         {waiting && (
           <p className="hq-notice" role="alert">
             {BLOCKED[waiting](name)}
@@ -473,7 +483,7 @@ function Editor({
     );
   } else if (view === 'check') {
     const ready = preview.current && !preview.isError ? priced : undefined;
-    const blocked = ready?.held === 'nobody_to_offer' ? null : ready?.held;
+    const blocked = ready?.held && !savedHold(ready.held) ? (ready.held as Blocked) : null;
     card = (
       <QuoteFrame
         about={about}
@@ -505,7 +515,7 @@ function Editor({
       >
         {since.length > 0 && (
           <div className="hq-notice" role="status">
-            <b>{name} wrote while you were working</b>
+            <b>{firstName(writer)} wrote while you were working</b>
             {since.map((message) => (
               <Message key={message.id} from="them">
                 {message.body}
@@ -539,6 +549,12 @@ function Editor({
             No handyman fits this job yet. If you send it, the quote waits on your queue.
           </p>
         )}
+        {ready?.held === 'tenant_days' && (
+          <p className="hq-notice">
+            If you send it, the quote waits until the tenant has said which days they are in, then goes to{' '}
+            {name} by itself.
+          </p>
+        )}
         {ready && !ready.canSend && !blocked && (
           <p className="hq-notice" role="alert">
             These prices do not cover what the job costs, so it cannot go. Go back and change them.
@@ -551,6 +567,15 @@ function Editor({
           <ReadBack preview={priced} jobs={jobs} names={partNames} />
         ) : (
           <p className="dk-quiet">Pricing</p>
+        )}
+        {priced?.landlord && (
+          // Not drawn in the conversation beside the card, which is the tenant's.
+          <div className="hq-notice" role="group" aria-label={`Message to ${name}`}>
+            <b>
+              This is a tenant’s repair, so the quote and this message go to {priced.landlord}, their landlord
+            </b>
+            <p className="hq-words">{priced.message}</p>
+          </div>
         )}
       </QuoteFrame>
     );

@@ -2145,6 +2145,10 @@
   color: var(--desk-fg-1);
   white-space: pre-wrap;
 }
+.hs-bens-desk .hq-words {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
 .hs-bens-desk .hq-which {
   padding: 4px 10px 10px;
 }

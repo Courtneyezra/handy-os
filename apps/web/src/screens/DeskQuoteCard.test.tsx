@@ -43,6 +43,7 @@ const startOf = (over: Partial<ApiResponse<'deskManualQuote'>> = {}) =>
       jobs: [shelves],
       emergency: false,
       emergencyRate: null,
+      tenant: null,
       ...over,
     },
     params,
@@ -72,6 +73,7 @@ const priced = (over: Partial<ApiResponse<'deskManualQuotePreview'>> = {}) =>
       longerVisitDiscountPence: null,
       dates: [{ tier: 'priority', label: 'Within 48 hours', totalPence: 13_500 }],
       message: 'Hi Taylor, your quote is ready: the link to this quote',
+      landlord: null,
       held: null,
       canSend: true,
       replaces: { versionId: uuid(51), byHandy: true, sent: false },
@@ -454,6 +456,39 @@ describe('checking a quote', () => {
       expect(bodies(view.calls, '/send')[1]).toEqual(bodies(view.calls, '/send')[0]);
     },
   );
+
+  // Intent: the landlord plan's "only that home's landlord gets the price"; the conversation beside
+  // the card is the tenant's, so the landlord's message is not drawn in it.
+  it('sends a tenant’s repair to the landlord, and says it waits for the tenant’s days', async () => {
+    const view = renderApp({
+      at: quotePath,
+      answers: desk({
+        ...startOf({ customer: { name: 'Robin Sample', area: 'Nottingham NG2' }, tenant: 'Taylor Sample' }),
+        ...priced({
+          landlord: 'Robin Sample',
+          held: 'tenant_days',
+          message: 'Hi Robin, your tenant has reported a repair: the link to this quote',
+        }),
+        ...answer(
+          'deskManualQuoteSend',
+          { versionId: uuid(52), created: true, held: 'tenant_days', delivery: null, link: null },
+          params,
+        ),
+      }),
+    });
+    await checkIt();
+    const message = await screen.findByRole('group', { name: 'Message to Robin' });
+    expect(message).toHaveTextContent('Hi Robin, your tenant has reported a repair');
+    expect(screen.getAllByText(/Hi Robin, your tenant/)).toHaveLength(1);
+    expect(screen.getByText(/waits until the tenant has said which days they are in/)).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: 'Send to Robin' });
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
+    expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
+    expect(screen.getByText(/goes to Robin by itself once the tenant has said/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to Robin' })).not.toBeInTheDocument();
+    expect(bodies(view.calls, '/send')).toHaveLength(1);
+  });
 
   it('says a quote nobody fits is saved and waiting, not sent', async () => {
     renderApp({

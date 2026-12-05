@@ -25,14 +25,19 @@ import {
 import { priceManualQuote, quoteInputHold, startManualQuote, type ManualQuoteInput } from './price-writer';
 import { createQuoteLink } from './quote-links';
 import { loadQuoteForJob, loadQuoteVersion } from './quotes';
+import { landlordQuoteOf, landlordQuoteWords } from './tenant-quote';
 
 const { jobs, objectives, parties } = schema;
 
 /**
- * The quote message in its fixed words, its link left out. The message that goes may be worded by
- * the composer at the time of sending, which keeps the same facts.
+ * The quote message in its fixed words, its link left out, and the landlord it goes to where the job
+ * is a tenant's repair. A customer's message may be worded by the composer at the time of sending,
+ * which keeps the same facts.
  */
-async function messageWords(scope: BusinessScope, jobId: string): Promise<string> {
+async function messageWords(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<Pick<ManualQuotePreview, 'message' | 'landlord'>> {
   const [row] = await scope.tx
     .select({ name: parties.displayName, objective: objectives.title })
     .from(jobs)
@@ -43,14 +48,21 @@ async function messageWords(scope: BusinessScope, jobId: string): Promise<string
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   const quote = await loadQuoteForJob(scope, jobId);
-  return quoteReadyWords({
+  const landlord = await landlordQuoteOf(scope, jobId);
+  const facts = {
     firstName: greetingFirstName(row?.name ?? ''),
     job: jobTopic(row?.objective ?? undefined),
-    instant: true,
     link: 'the link to this quote',
-    callLine: null,
-    updated: !!quote && (await lastSentQuote(scope, quote.quoteId)) !== null,
-  }).replaceAll('*', '');
+  };
+  const words = landlord
+    ? landlordQuoteWords({ ...facts, ...landlord })
+    : quoteReadyWords({
+        ...facts,
+        instant: true,
+        callLine: null,
+        updated: !!quote && (await lastSentQuote(scope, quote.quoteId)) !== null,
+      });
+  return { message: words.replaceAll('*', ''), landlord: landlord ? (row?.name ?? null) : null };
 }
 
 /** What Ben would send, priced and worded. Nothing is written, and no model is asked. */
@@ -59,8 +71,10 @@ export async function previewManualQuote(
   context: BusinessContext,
   input: ManualQuoteInput,
 ): Promise<ManualQuotePreview> {
-  const priced = await priceManualQuote(db, context, input);
-  return { ...priced, message: await withBusiness(db, context, (scope) => messageWords(scope, input.jobId)) };
+  const { read, ...priced } = await priceManualQuote(db, context, input, (trial) =>
+    messageWords(trial, input.jobId),
+  );
+  return { ...priced, ...read };
 }
 
 const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']>> = {

@@ -3315,11 +3315,13 @@ export const EmergencyRate = z.object({
 export type EmergencyRate = z.infer<typeof EmergencyRate>;
 /**
  * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until Ben places
- * the job. The others cannot be sent: a message still being read, a change of the work held for his
+ * the job, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
+ * saved. The others cannot be sent: a message still being read, a change of the work held for his
  * decision, a message not yet put on a job, or a customer with no phone number or email address.
  */
 export const MANUAL_QUOTE_HOLDS = [
   'nobody_to_offer',
+  'tenant_days',
   'message_waiting',
   'change_held',
   'which_job',
@@ -3361,6 +3363,8 @@ export const ManualQuotePreview = z.object({
   dates: z.array(z.object({ tier: z.string(), label: z.string(), totalPence: pence })),
   /** The message that carries the link, in its fixed words, with the link left out. */
   message: z.string(),
+  /** The landlord the quote goes to, where the job is their tenant's repair; null on any other. */
+  landlord: z.string().nullable(),
   held: z.enum(MANUAL_QUOTE_HOLDS).nullable(),
   /** False where a price is under the contribution floor, or `held` is one that cannot be sent. */
   canSend: z.boolean(),
@@ -3392,6 +3396,8 @@ export const ManualQuoteStartView = z.object({
   /** False once the customer has accepted, or the job is closed: its quote is not changed here. */
   available: z.boolean(),
   customer: z.object({ name: z.string(), area: z.string().nullable() }),
+  /** The tenant who reported it, where the job is already their landlord's: the conversation is theirs. */
+  tenant: z.string().nullable(),
   /** The quote the job holds: none, one not yet sent, or one the customer has been sent. */
   quote: z.enum(['none', 'draft', 'sent']),
   versionId: id.nullable(),
