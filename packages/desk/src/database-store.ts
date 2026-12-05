@@ -251,7 +251,8 @@ export async function quotePagePresentation(
     for (const receipt of Array.isArray(receipts) ? (receipts as unknown[]) : []) {
       const { purpose, quoteVersionId, directives } = (receipt ?? {}) as Record<string, unknown>;
       if (purpose !== 'quote' || typeof quoteVersionId !== 'string' || kept.has(quoteVersionId)) continue;
-      // A receipt written in a shape this release does not read is no receipt: the page is standard.
+      // A field this release does not know is dropped; a value it does not know makes it no
+      // receipt, and the page is standard.
       const read = PresentationDirectives.safeParse(directives);
       if (read.success) kept.set(quoteVersionId, read.data);
     }

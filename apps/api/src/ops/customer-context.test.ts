@@ -20,7 +20,9 @@ import {
   loadCaseFile,
   openEnquiryJob,
   readCaseContext,
+  recordPresentation,
   recordSaidContext,
+  saveCaseFile,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
@@ -256,3 +258,36 @@ it.each([false, true])(
     expect((await route('deskSetPicture', jobId, 'operator', body)).status).toBe(409);
   },
 );
+
+// 5 Dec 2026: after a rollback, a receipt a newer release kept with a presentation field this one
+// does not know must not stop Ben reading the case. His desk tab reads the answer with the same
+// contract the API checks it against before sending it.
+it('shows Ben a case whose receipt a newer release kept with fields this one does not know', async () => {
+  const { jobId, caseFileId } = await readCase();
+  const directives = await withBusiness(t.db, seeded.first, async (scope) => {
+    const held = (await loadCaseFile(scope, caseFileId))!;
+    const kept = structuredClone(
+      recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key: 'newer' }),
+    );
+    // The guarantee's promise order and worried questions, as the release that adds them keeps them
+    // for a landlord's quote.
+    Object.assign(held.file.context!.presentations!.at(-1)!.directives, {
+      guaranteeOrder: [
+        'put_right',
+        'pay_after',
+        'invoice_record',
+        'fixed_price',
+        'vetted',
+        'tidy_up',
+        'refund_if_we_cancel',
+      ],
+      fears: 'letting',
+    });
+    await saveCaseFile(scope, held, { by, now: NOW });
+    return kept;
+  });
+  const read = await route('deskJobContext', jobId);
+  expect(read.status).toBe(200);
+  const view = CustomerContextView.parse(await read.json());
+  expect(view.presentationHistory!.at(-1)!.directives).toEqual(directives);
+});
