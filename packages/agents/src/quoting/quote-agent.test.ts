@@ -959,63 +959,99 @@ describe('the pricing rules a draft is settled by', () => {
 
   // The founder, 4 Dec 2026: Ben's price stays on a job a change left alone. The answer is a real
   // drafter's to "There are actually two TVs to mount now", which says nothing of the cables.
-  it.each<[string, Partial<Line>, boolean, string[], boolean | undefined]>([
-    ['unchanged on the quoted time and parts, though called changed', {}, false, ['mount', 'cables'], true],
-    ['changed where its time moved', { hours: 1 }, false, ['mount', 'cables'], undefined],
-    ['changed where she now supplies its part', {}, true, ['mount', 'cables'], undefined],
-    ['changed where the reading named the job afresh', {}, false, ['mount'], undefined],
-  ])('keeps a quoted cable job on its own line, %s', (_, said, hers, leftAlone, unchanged) => {
-    const quotedLine = { materials: [], category: 'general_fixing' as const };
-    const prior: PriorAttempt = {
-      versionNo: 2,
-      openQuestions: [],
-      clarification: null,
-      lines: [
-        { ...quotedLine, lineKey: 'mount', description: 'Mount a TV on the living room wall', hours: 1 },
-        {
-          ...quotedLine,
-          lineKey: 'cables',
-          description: 'Hide the TV cables in trunking',
-          hours: 0.5,
-          allowances: [{ name: 'Cable trunking, white', quantity: 2 }],
-        },
-      ],
-    };
-    const settled = settleDraft(
-      answer(
-        [
-          line('Mount a TV on the living room wall', 'tv_mounting', 1, {
-            line_key: 'mount',
-            unchanged: true,
-          }),
-          line('Mount a TV on the bedroom wall', 'tv_mounting', 1),
-          line('Fit trunking to hide TV cables', 'electrical_minor', 0.5, {
-            line_key: 'cables',
-            unchanged: false,
-            ...said,
-          }),
-        ],
-        [
+  type Names = [quoted: string, redrafted: string];
+  const reworded: Names = ['Cable trunking, white', '2m white cable trunking'];
+  it.each<[string, Partial<Line>, Names, boolean, string[], boolean | undefined]>([
+    [
+      'unchanged on the quoted time and parts, though called changed',
+      {},
+      reworded,
+      false,
+      ['mount', 'cables'],
+      true,
+    ],
+    [
+      'unchanged where the rewording adds a counting word',
+      {},
+      ['Cable trunking, white', 'White cable trunking, 2m length'],
+      false,
+      ['mount', 'cables'],
+      true,
+    ],
+    ['changed where its time moved', { hours: 1 }, reworded, false, ['mount', 'cables'], undefined],
+    ['changed where she now supplies its part', {}, reworded, true, ['mount', 'cables'], undefined],
+    [
+      'changed where its part is another one',
+      {},
+      ['Cable trunking, white', '2m brushed brass cable trunking'],
+      false,
+      ['mount', 'cables'],
+      undefined,
+    ],
+    [
+      'changed where its part is another size',
+      {},
+      ['Cable trunking, white, 2m', '3m white cable trunking'],
+      false,
+      ['mount', 'cables'],
+      undefined,
+    ],
+    ['changed where the reading named the job afresh', {}, reworded, false, ['mount'], undefined],
+  ])(
+    'keeps a quoted cable job on its own line, %s',
+    (_, said, [quoted, material], hers, leftAlone, unchanged) => {
+      const quotedLine = { materials: [], category: 'general_fixing' as const };
+      const prior: PriorAttempt = {
+        versionNo: 2,
+        openQuestions: [],
+        clarification: null,
+        lines: [
+          { ...quotedLine, lineKey: 'mount', description: 'Mount a TV on the living room wall', hours: 1 },
           {
-            line: 'Fit trunking to hide TV cables',
-            material: '2m white cable trunking',
-            quantity: 2,
-            ...(hers ? { customer_supplies: true } : { estimated_unit_cost_pence: 600 }),
+            ...quotedLine,
+            lineKey: 'cables',
+            description: 'Hide the TV cables in trunking',
+            hours: 0.5,
+            allowances: [{ name: quoted, quantity: 2 }],
           },
         ],
-      ),
-      [],
-      prior,
-      [],
-      [],
-      leftAlone,
-    );
-    expect(settled.lines.map((l) => [l.lineKey, l.unchanged])).toEqual([
-      ['mount', true],
-      ['line-1', undefined],
-      ['cables', unchanged],
-    ]);
-  });
+      };
+      const settled = settleDraft(
+        answer(
+          [
+            line('Mount a TV on the living room wall', 'tv_mounting', 1, {
+              line_key: 'mount',
+              unchanged: true,
+            }),
+            line('Mount a TV on the bedroom wall', 'tv_mounting', 1),
+            line('Fit trunking to hide TV cables', 'electrical_minor', 0.5, {
+              line_key: 'cables',
+              unchanged: false,
+              ...said,
+            }),
+          ],
+          [
+            {
+              line: 'Fit trunking to hide TV cables',
+              material,
+              quantity: 2,
+              ...(hers ? { customer_supplies: true } : { estimated_unit_cost_pence: 600 }),
+            },
+          ],
+        ),
+        [],
+        prior,
+        [],
+        [],
+        leftAlone,
+      );
+      expect(settled.lines.map((l) => [l.lineKey, l.unchanged])).toEqual([
+        ['mount', true],
+        ['line-1', undefined],
+        ['cables', unchanged],
+      ]);
+    },
+  );
 
   it('keeps a new socket behind the TV as its own line', () => {
     const settled = settleDraft(

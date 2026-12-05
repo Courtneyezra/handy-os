@@ -603,25 +603,75 @@ function chargeHisParts(output: QuoteAgentOutput): QuoteAgentOutput {
   };
 }
 
+/** Words in a part's name that count or measure it and do not say what it is. */
+const COUNTING = new Set([
+  'm',
+  'mm',
+  'cm',
+  'inch',
+  'litre',
+  'metre',
+  'length',
+  'roll',
+  'pack',
+  'pair',
+  'box',
+  'of',
+  'x',
+]);
+
+/** What a part off the price list is, read from its name whatever the order of the words, and its sizes. */
+function namedPart(name: string): { words: string; sizes: string } {
+  const tokens = name.toLowerCase().match(/[a-z0-9]+(?:\.[0-9]+[a-z]*)?/g) ?? [];
+  const plain = (list: string[]) => list.sort().join(' ');
+  return {
+    words: plain(
+      tokens
+        .filter((token) => !/\d/.test(token))
+        .map((token) => token.replace(/(?<=[a-z]{3})(?<!s)s$/, ''))
+        .filter((token) => !COUNTING.has(token)),
+    ),
+    sizes: plain(tokens.filter((token) => /\d/.test(token))),
+  };
+}
+
 /**
- * The same time, count, price-list parts and other parts, each supplied by the same side. A part off
- * the price list is not compared by name: a redraft words the same one afresh.
+ * The same time, count, price-list parts and other parts, each supplied by the same side. A redraft
+ * words the same part off the price list afresh ("Cable trunking, white", "2m white cable trunking"),
+ * so such a part is the same where its words are, and its sizes where both names give one. Anything
+ * else may be a part she changed, and the drafter's word stands.
  */
 function sameTimeAndParts(line: DraftLine, was: PriorAttemptLine): boolean {
-  const parts = (list: ReadonlyArray<{ ref?: string; quantity: number; customerSupplies?: boolean }>) =>
+  const parts = (list: ReadonlyArray<{ ref: string; quantity: number; customerSupplies?: boolean }>) =>
     list
-      .map((part) => `${part.ref ?? ''} ${part.quantity} ${!!part.customerSupplies}`)
+      .map((part) => `${part.ref} ${part.quantity} ${!!part.customerSupplies}`)
       .sort()
       .join();
-  const offList = (list: ReadonlyArray<{ quantity: number; customerSupplies?: boolean }>) =>
-    parts(list.map(({ quantity, customerSupplies }) => ({ quantity, customerSupplies })));
+  const quoted = was.allowances ?? [];
+  const unmatched = [...line.allowances];
+  const stillHeld = quoted.every((part) => {
+    const before = namedPart(part.name);
+    const at = unmatched.findIndex((now) => {
+      const after = namedPart(now.name);
+      return (
+        now.quantity === part.quantity &&
+        !now.customerSupplies === !part.customerSupplies &&
+        after.words === before.words &&
+        (!after.sizes || !before.sizes || after.sizes === before.sizes)
+      );
+    });
+    if (at < 0) return false;
+    unmatched.splice(at, 1);
+    return true;
+  });
   return (
     !line.unresolved &&
     line.minutes === Math.round(was.hours * 60) &&
     line.unitCount === (was.quantity ?? null) &&
     (line.extraMinutes ?? 0) === (was.extraMinutes ?? 0) &&
     parts(line.materials) === parts(was.materials) &&
-    offList(line.allowances) === offList(was.allowances ?? [])
+    stillHeld &&
+    !unmatched.length
   );
 }
 

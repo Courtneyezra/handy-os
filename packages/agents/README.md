@@ -118,8 +118,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   by `src/quoting/quote-agent.test.ts`.
 - **A re-priced line is unchanged on the drafter's word or on its figures.** A line the reading of
   the thread left under its quoted title, answered with the quoted time, count and parts, is
-  unchanged even where the drafter calls it changed. A part off the price list is compared by its
-  quantity and who supplies it, not by its name. Proved by `src/quoting/quote-agent.test.ts`.
+  unchanged even where the drafter calls it changed. A part off the price list must also be the same
+  part: the same quantity from the same side, the same words in any order with counting words left
+  out, and the same size where both names give one. Otherwise the drafter's word stands. Proved by
+  `src/quoting/quote-agent.test.ts`.
 - **A TV mount's extras are charged on top of its minimum.** The line records the minutes spent on
   cable work or on taking down an old mount or bracket: those of the lines folded into it, plus what
   the model says its own line holds. Hanging the TV and fitting its bracket are the mount. A redraft
