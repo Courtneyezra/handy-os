@@ -420,7 +420,9 @@ original directives and their evidence rather than selecting from a newer pictur
 The customer's quote page reads its layout choices from that receipt through
 `quotePagePresentation`, which returns only `QuotePagePresentation`'s fields (no evidence ids), the
 nearest receipt along the versions the page's version was made from, and the standard values where
-none was kept ([store tests](src/database-store.test.ts)).
+none was kept ([store tests](src/database-store.test.ts)). A receipt a newer release kept with a
+field this one does not know is read without that field, so a rollback keeps each quote's set-out;
+one holding a value it does not know reads as none.
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat

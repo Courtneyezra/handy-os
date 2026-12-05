@@ -90,8 +90,14 @@ export type CustomerPicture = z.infer<typeof CustomerPicture>;
 export const PRESENTATION_PROOF = ['invoice_records', 'proof_of_work', 'vetting'] as const;
 export type PresentationProof = (typeof PRESENTATION_PROOF)[number];
 
-/** The complete, bounded interface to a reply/copy writer. Never a price or scope input. */
-export const PresentationDirectives = z.strictObject({
+/**
+ * The complete, bounded interface to a reply/copy writer. Never a price or scope input.
+ *
+ * A field it does not know is dropped, not refused: a release that adds one is read by pages and
+ * desk tabs opened before it, and its kept receipts by a release rolled back to. A value it does not
+ * know in a field it does is still refused.
+ */
+export const PresentationDirectives = z.object({
   version: z.literal(1),
   pictureVersion: z.number().int().nonnegative(),
   leadWith: z.enum(['standard', 'scope_certainty', 'timing', 'inclusions']),
@@ -107,8 +113,9 @@ export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
 
 /**
  * What the customer's quote page is told of a quote version's directives: how to set the quote out,
- * and nothing of why. The evidence ids, the picture's version and the reply channel stay behind, and
- * the shape is strict, so a picture fact, a customer's words or a context reading cannot ride along.
+ * and nothing of why. The evidence ids, the picture's version and the reply channel stay behind. The
+ * API sends a page only as `QuotePageView` reads it, so any other field is dropped before it leaves:
+ * a picture fact, a customer's words or a context reading cannot ride along.
  */
 export const QuotePagePresentation = PresentationDirectives.pick({
   leadWith: true,
