@@ -308,6 +308,35 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   // The plain-English explanation leads the page.
   await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
   await shot(page, info, 'wp7-01-explanation-first');
+  // HAO-391, piece 1: a long job's words stop at three lines on a phone and four on a computer,
+  // until she asks for the rest.
+  const explanation = page.getByRole('region', { name: 'What we will do' });
+  const readMore = explanation.getByRole('button', { name: 'Read more' });
+  await expect(readMore).toHaveAttribute('aria-expanded', 'false');
+  expect((await readMore.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  const words = page.locator(`[id="${await readMore.getAttribute('aria-controls')}"]`);
+  const lines = () =>
+    words.evaluate((element) => {
+      const { getComputedStyle } = globalThis as unknown as {
+        getComputedStyle(of: unknown): { lineHeight: string };
+      };
+      const box = element as unknown as { offsetHeight: number; firstElementChild: unknown };
+      return box.offsetHeight / parseFloat(getComputedStyle(box.firstElementChild).lineHeight);
+    });
+  expect(await lines()).toBeCloseTo(3, 1);
+  const phone = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect.poll(lines).toBeCloseTo(4, 1);
+  await page.setViewportSize(phone);
+  await readMore.tap();
+  await expect(explanation.getByRole('button', { name: 'Read less' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(await lines()).toBeGreaterThan(8);
+  await shot(page, info, 'wp7-01a-explanation-open');
+  await explanation.getByRole('button', { name: 'Read less' }).tap();
+  expect(await lines()).toBeCloseTo(3, 1);
   // Every job shows its cross, with no "Edit jobs" to open first; a cross saves a job for another
   // visit, and its tap target is the iPhone's 44px.
   await expect(page.getByRole('button', { name: 'Edit jobs' })).toHaveCount(0);
