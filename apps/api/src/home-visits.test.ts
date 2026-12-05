@@ -24,7 +24,7 @@ import {
 import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
-import { memoryObjectStore } from '@handy-os/money';
+import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
 import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
@@ -295,6 +295,7 @@ describe('a home’s visits', () => {
       day: '2026-11-10',
       slot: 'pm',
       finished: false,
+      payPence: 6000,
     });
     const shut = await call('handyman', 'POST', path('setHandymanAvailability', { partyId: handyman() }), {
       days: [{ day: '2026-11-10', isAvailable: false }],
@@ -509,4 +510,92 @@ describe('erasing someone whose home was visited', () => {
       }
     },
   );
+});
+
+/**
+ * A finished home visit records and pays the handyman £60, the visit with its hour of small fixes
+ * that the approved landlord plan assumes, through the same ledger and payout as other jobs.
+ */
+describe('a finished visit’s pay', () => {
+  beforeAll(() =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', systemActor('home-visits-test')),
+    ),
+  );
+
+  it('is owed once he finishes, approved and paid by Ben, and shown on his statements', async () => {
+    const { visitId } = await aFinishedVisit('71', '2026-11-23');
+    expect((await visit(visitId)).pay).toMatchObject({
+      approvedPayPence: 6000,
+      owedPence: 6000,
+      paidPence: 0,
+      status: 'awaiting_sign_off',
+    });
+    const listed = async () =>
+      (await ok<ApiResponse<'deskPayouts'>>(call('ben', 'GET', path('deskPayouts')))).visits.find(
+        (each) => each.visitId === visitId,
+      );
+    expect(await listed()).toMatchObject({
+      address: '71 Test Road, Beeston, NG9 2AB',
+      visitedOn: '2026-11-23',
+      money: { owedPence: 6000, payoutId: null, blockers: [] },
+    });
+
+    const transfer = { reference: 'TEST-VISIT-71', paidOn: '2026-11-23', verified: true };
+    // Nothing is recorded as paid before Ben has approved it, and the handyman approves nothing.
+    expect(
+      await refused(
+        call('ben', 'POST', path('recordManualVisitPayout', { visitId }), { ...transfer, amountPence: 4800 }),
+      ),
+    ).toEqual([422, 'money_not_ready']);
+    expect((await call('handyman', 'POST', path('signOffVisit', { visitId }), {})).status).toBe(403);
+
+    // Registered at the 20% rate: £12 of the £60 goes to HMRC.
+    const approved = await ok<ApiResponse<'signOffVisit'>>(
+      call('ben', 'POST', path('signOffVisit', { visitId }), {}),
+    );
+    expect(approved.money).toMatchObject({ status: 'owed', owedPence: 4800, taxDeductionPence: 1200 });
+    expect(
+      await refused(
+        call('ben', 'POST', path('recordManualVisitPayout', { visitId }), { ...transfer, amountPence: 6000 }),
+      ),
+    ).toEqual([422, 'money_not_ready']);
+    const paid = await ok<ApiResponse<'recordManualVisitPayout'>>(
+      call('ben', 'POST', path('recordManualVisitPayout', { visitId }), { ...transfer, amountPence: 4800 }),
+    );
+    expect(paid.money).toMatchObject({
+      status: 'paid',
+      owedPence: 0,
+      paidPence: 4800,
+      paidOn: '2026-11-23',
+      transferReference: 'TEST-VISIT-71',
+    });
+    expect(await listed()).toBeUndefined();
+    expect((await visit(visitId)).pay).toMatchObject({ status: 'paid', paidPence: 4800 });
+
+    const statements = await ok<ApiResponse<'handymanStatements'>>(
+      call('handyman', 'GET', path('handymanStatements')),
+    );
+    const mine = statements.jobs.find((each) => each.homeVisitId === visitId)!;
+    expect(mine).toMatchObject({ jobId: null, labourPence: 6000, netPence: 4800, status: 'paid' });
+    expect(mine.text).toContain(`Home visit: ${visitId}`);
+    const weekly = await ok<ApiResponse<'handymanWeeklyStatements'>>(
+      call('handyman', 'GET', path('handymanWeeklyStatements')),
+    );
+    expect(weekly.weeks.flatMap((week) => week.lines)).toContainEqual(
+      expect.objectContaining({ homeVisitId: visitId, jobId: null, netPence: 4800 }),
+    );
+  });
+
+  it('has nothing to pay or approve for a visit that is not finished', async () => {
+    clock = NOW;
+    const home = await aLetHome('72');
+    const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+    await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day: '2026-11-24', slot: 'am' }));
+    expect((await visit(visitId)).pay).toMatchObject({ owedPence: 0, status: 'not_approved' });
+    expect(await refused(call('ben', 'POST', path('signOffVisit', { visitId }), {}))).toEqual([
+      404,
+      'not_found',
+    ]);
+  });
 });
