@@ -2186,8 +2186,9 @@ export const QuotePageView = z.object({
   /**
    * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
    * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
-   * next window out, which the customer may widen to (`QUOTE_PAGE_ROUTES.widenWindow`); null once it
-   * is any time. Absent when no window narrows the dates, or the page is not `open`.
+   * window the customer is offered to widen to (`QUOTE_PAGE_ROUTES.widenWindow`): the first one out
+   * that adds an open day, else the next one out; null once it is any time. Absent when no window
+   * narrows the dates, or the page is not `open`.
    */
   window: z
     .object({
@@ -2195,7 +2196,7 @@ export const QuotePageView = z.object({
       through: day,
       byDate: day.nullable(),
       wider: z.enum(WINDOW_URGENCY).nullable(),
-      /** Later dates his diary has, outside the window: widening would show them. */
+      /** Open days outside the window, in the diary or the eligible handymen's: widening would show them. */
       laterDates: z.boolean(),
     })
     .optional(),
@@ -2631,7 +2632,7 @@ export const CustomerCompletionRequest = z
   .refine((value) => value.verdict !== 'not_happy' || !!value.reason, { message: 'A reason is required.' });
 export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest>;
 
-/** The customer widens the window to the next one out, the one the page offered as `window.wider`. */
+/** The customer widens the window to the one the page offered as `window.wider`. */
 export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
 export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
 
@@ -2750,7 +2751,7 @@ export const QUOTE_PAGE_ROUTES = {
   concern: '/public/v1/quotes/:token/concern',
   /**
    * POST a `QuoteWidenWindowRequest`: the customer widens the window the dates are looked for in, to
-   * the next one out. Answers the view.
+   * a wider one. Answers the view.
    */
   widenWindow: '/public/v1/quotes/:token/window',
   /** POST a `DateChangeChoice`: a paid customer whose job has no day books one. Answers the view. */
