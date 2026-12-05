@@ -1,13 +1,14 @@
 /**
  * Which window the dates were looked for in ("We looked for dates this week"), and the way out of
- * it: a button that widens the window to the next one out. The API decides the window and keeps the
- * dates inside it; this only says so and posts the customer's choice. The answer is the whole page,
- * so it replaces the quote the page is showing.
+ * it: widening to the window the API offers. The API decides the windows and keeps the dates inside
+ * them; this only says so and posts the customer's choice. The answer is the whole page, so it
+ * replaces the quote the page is showing.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QuoteClient } from './api';
 import { QUOTE_QUERY_KEY } from './express/useQuoteView';
+import { PICKS_QUERY_KEY } from './picks/usePicks';
 
 type Window = NonNullable<QuotePageView['window']>;
 type Urgency = Window['urgency'];
@@ -50,25 +51,51 @@ export function widenLabel(to: Urgency, emphasised: boolean): string {
   }
 }
 
-export function WindowNote({
-  window,
-  datesEmpty,
-  client,
-  className = '',
-}: {
-  window: QuotePageView['window'];
-  datesEmpty: boolean;
-  client: QuoteClient;
-  className?: string;
-}) {
+/** The one way to widen, shared by the note's button and the bar's. */
+export function useWidening(window: QuotePageView['window'], client: QuoteClient | undefined) {
   const queries = useQueryClient();
   const widen = useMutation({
-    mutationFn: (to: Urgency) => client.widenWindow!({ to }),
-    onSuccess: (view) => queries.setQueryData(QUOTE_QUERY_KEY, view),
+    mutationFn: (to: Urgency) => client!.widenWindow!({ to }),
+    onSuccess: (view) => {
+      queries.setQueryData(QUOTE_QUERY_KEY, view);
+      // What Handy's price offers (Priority, "let us pick") is worked from the window too.
+      void queries.invalidateQueries({ queryKey: PICKS_QUERY_KEY });
+      void queries.invalidateQueries({ queryKey: ['picks-kept'] });
+    },
   });
+  const target = window?.wider && client?.widenWindow ? window.wider : null;
+  return {
+    target,
+    pending: widen.isPending,
+    failed: widen.isError,
+    go: () => {
+      if (target) widen.mutate(target);
+    },
+  };
+}
+
+export type Widening = ReturnType<typeof useWidening>;
+
+interface NoteProps {
+  window: QuotePageView['window'];
+  datesEmpty: boolean;
+  className?: string;
+}
+
+/** The note where nothing else on the page widens. */
+export function WindowNote({ client, ...props }: NoteProps & { client: QuoteClient }) {
+  return <SharedWindowNote {...props} widening={useWidening(props.window, client)} />;
+}
+
+export function SharedWindowNote({
+  window,
+  datesEmpty,
+  widening,
+  className = '',
+}: NoteProps & { widening: Widening }) {
   if (!window) return null;
   const line = windowLine(window);
-  const target = window.wider && client.widenWindow ? window.wider : null;
+  const { target } = widening;
   if (!line && !target) return null;
   const emphasised = datesEmpty || window.laterDates;
   return (
@@ -79,13 +106,13 @@ export function WindowNote({
           type="button"
           className="ex-window-btn"
           data-emphasis={emphasised || undefined}
-          disabled={widen.isPending}
-          onClick={() => widen.mutate(target)}
+          disabled={widening.pending}
+          onClick={widening.go}
         >
           {widenLabel(target, emphasised)}
         </button>
       )}
-      {widen.isError && (
+      {widening.failed && (
         <p role="alert" className="ex-window-line">
           We could not look further just now. Please try again.
         </p>

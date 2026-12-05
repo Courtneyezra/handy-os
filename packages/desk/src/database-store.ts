@@ -26,7 +26,7 @@ import {
   type QuotePagePresentation,
 } from '@handy-os/contracts';
 import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
-import { widerUrgency } from '@handy-os/domain';
+import { isWiderUrgency } from '@handy-os/domain';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
@@ -520,8 +520,8 @@ export const WIDENED_TIMEFRAME_LABEL: Record<'this_week' | 'next_two_weeks' | 'f
 
 /**
  * The customer widens the window the desk inferred (the founder's decision of 18 Nov 2026): on the
- * quote page, to the next one out (`widerUrgency`, @handy-os/domain). Only ever wider: a request for
- * anything but the next window out of the current one changes nothing, so a repeated tap is safe.
+ * quote page, to the window it offers (`widenTarget`, @handy-os/domain). Only ever wider: a request
+ * for a window no further out than the current one changes nothing, so a repeated tap is safe.
  * It is the newest statement of when the job is wanted, so an older fact read later does not undo it,
  * and the window the desk inferred is kept beside it (`originalCustomerTimeframe`).
  */
@@ -536,7 +536,7 @@ export async function widenJobCustomerTimeframe(
     .where(mine)
     .for('update');
   const current = job?.customerTimeframe;
-  if (!job || !current?.urgency || widerUrgency(current.urgency) !== input.to) return { widened: false };
+  if (!job || !current?.urgency || !isWiderUrgency(current.urgency, input.to)) return { widened: false };
   const jobScope = job.jobScope as Record<string, unknown>;
   const at = input.at.toISOString();
   await scope.tx

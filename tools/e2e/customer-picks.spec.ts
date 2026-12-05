@@ -16,6 +16,7 @@ interface Fixture {
     unsure: { token: string };
     noDays: { token: string };
     tiered: { token: string };
+    tieredUrgent: { token: string };
   };
 }
 
@@ -118,6 +119,37 @@ test('the grown bar offers Priority within 48 hours with its price and no day', 
   await review.getByRole('checkbox').check();
   await expect(pay).toBeEnabled();
   await shot(page, info, 'picks-01g-priority-review');
+});
+
+// A bug fixed: on a quote nobody holds whose urgent window held only Priority days, the yellow
+// button read "Pick a day" and its press did nothing.
+test('a window with only Priority days offers later ones, and the yellow button gets there', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tieredUrgent.token}`);
+  const bar = bookBar(page);
+  await bar.getByRole('button', { name: /^Book/ }).tap();
+  await expect(bar.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
+  await noPriceCard(page);
+  const main = bar.getByRole('button', { name: /^(Pick a day|Later dates)$/ });
+  await expect(main).toBeVisible();
+  await shot(page, info, 'picks-11-urgent-open');
+  await main.tap();
+  const calendar = bar.getByRole('list', { name: 'Dates and prices' });
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  await shot(page, info, 'picks-11b-urgent-pressed');
+  await expect(review.or(calendar)).toBeVisible();
+  await expect(bar.getByRole('group', { name: 'The dates we looked for' })).toContainText(
+    'We looked for dates this week.',
+  );
+  await shot(page, info, 'picks-11c-urgent-widened');
+  await bar.getByRole('button', { name: /^Book · £/ }).tap();
+  await expect(review).toBeVisible();
+  await shot(page, info, 'picks-11d-urgent-review');
 });
 
 // A bug fixed: on a quote with date tiers the page sent Pick a Day without its day, and the
