@@ -715,14 +715,17 @@ it('keeps a reopened undelivered draft unavailable for approval', async () => {
   ).rejects.toThrow(/current scope/);
 });
 
-it.each([false, true])(
-  'routes an undelivered correction through redraft or Ben (approved: %s)',
-  async (approved) => {
+// 'repriced' is the approved plan for quotes to send themselves (December 2026): their approved quote
+// has not gone and a message changes the work, so the old price never goes and the new one does.
+it.each(['redraft', 'held', 'repriced'] as const)(
+  'routes an undelivered correction to a redraft, to Ben or to a re-price: %s',
+  async (route) => {
+    const approved = route !== 'redraft';
     const { receiveMessage } = await import('@handy-os/comms');
     const { createFakeProviders } = await import('@handy-os/comms/testing');
     const { openConversation } = await import('@handy-os/desk/testing');
     const { createCaseFile, loadCaseFile, recordFact } = await import('@handy-os/desk');
-    const { approveOrEditQuote, loadQuoteForJob } = await import('@handy-os/quoting');
+    const { approveOrEditQuote, loadQuoteForJob, retryApprovedQuoteLink } = await import('@handy-os/quoting');
     const { callRepliesRead, routerReading, scopingReading, composerWrites, boundedScope, classifiedSource } =
       await import('@handy-os/agents/testing');
     const { COMMUNICATION_SYSTEM, EXTRACTION_SYSTEM, QUOTE_AGENT_SYSTEM } = await import('@handy-os/agents');
@@ -730,7 +733,7 @@ it.each([false, true])(
     const { workDeskQueue } = await import('./desk-worker');
     let clock = Date.parse('2026-10-20T10:00:00Z');
     const now = () => new Date(clock);
-    const phone = approved ? '+447700900871' : '+447700900870';
+    const phone = { redraft: '+447700900870', held: '+447700900871', repriced: '+447700900872' }[route];
     const writes = async (body: string) => {
       clock += 1000;
       const result = await receiveMessage(
@@ -755,7 +758,8 @@ it.each([false, true])(
         {
           line_key: 'line_1',
           description,
-          hours: 4,
+          // The changed work takes longer, so it charges differently from the quoted work.
+          hours: description === 'Fit one blind' ? 4 : 6,
           materials: [],
           confidence: 0.9,
           category: 'curtain_blinds',
@@ -817,26 +821,33 @@ it.each([false, true])(
         by: TEST,
       }),
     );
-    const correction = await writes('Two blinds actually, not one. I have both, the wall is brick. NG1 1AA.');
-    await withBusiness(t.db, seeded.first, (scope) =>
-      reviewCommunicationScope(scope, correction.turnId, now()),
+    // A change of quantity against a quoted line is Ben's to check, so the re-priced one changes the kind.
+    const asked = route === 'repriced' ? 'Make it blackout fabric' : 'Two blinds actually, not one';
+    const correction = await writes(
+      route === 'repriced' ? `${asked}. NG1 1AA.` : `${asked}. I have both, the wall is brick. NG1 1AA.`,
     );
-    const reset = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
-    expect(reset!.file.job.quoteRef).toBe(first.quoteId);
-    if (approved) {
-      expect(reset!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
-      expect(reset!.file.gateReopen).toBeFalsy();
-    } else {
-      expect(reset!.file.stage).toBe('scoping');
-      expect(reset!.file.gateReopen?.versionId).toBe(first.versionId);
+    // Otherwise the correction takes the desk's own intake, as a message in production does.
+    if (route !== 'repriced') {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        reviewCommunicationScope(scope, correction.turnId, now()),
+      );
+      const reset = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
+      expect(reset!.file.job.quoteRef).toBe(first.quoteId);
+      if (approved) {
+        expect(reset!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+        expect(reset!.file.gateReopen).toBeFalsy();
+      } else {
+        expect(reset!.file.stage).toBe('scoping');
+        expect(reset!.file.gateReopen?.versionId).toBe(first.versionId);
+      }
+      await expect(
+        approveOrEditQuote(t.db, seeded.first, {
+          versionId: first.versionId,
+          byPartyId: seeded.first.parties.operator,
+          edit: { lines: [] },
+        }),
+      ).rejects.toThrow(/current scope/);
     }
-    await expect(
-      approveOrEditQuote(t.db, seeded.first, {
-        versionId: first.versionId,
-        byPartyId: seeded.first.parties.operator,
-        edit: { lines: [] },
-      }),
-    ).rejects.toThrow(/current scope/);
     const lines = [
       {
         title: 'Fit two blinds',
@@ -853,13 +864,9 @@ it.each([false, true])(
         call.system === COMMUNICATION_SYSTEM
           ? {
               communication: { kind: 'none', confidence: 1 },
-              scopeAmendment: classifiedSource(call)!.includes('Two blinds'),
+              scopeAmendment: classifiedSource(call)!.includes(asked),
             }
-          : routerReading(
-              call.user.includes('Two blinds')
-                ? { scopeAmendment: { words: 'Two blinds actually, not one' } }
-                : {},
-            ),
+          : routerReading(call.user.includes(asked) ? { scopeAmendment: { words: asked } } : {}),
       ),
       specialist: (call) => {
         if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
@@ -914,17 +921,35 @@ it.each([false, true])(
             },
       composer: () => composerWrites("Thanks, we'll get your quote over."),
     });
+    const providers = createFakeProviders();
     await workDeskQueue(t.db, seeded.first, {
-      providers: createFakeProviders(),
+      providers,
       now,
       quietMs: 0,
       leadAgent: true,
       locatePostcode: () => ({ latitude: 52.9548, longitude: -1.1581 }),
       desk: { client },
     });
-    expect(replacements).toBe(approved ? 0 : 1);
+    expect(replacements).toBe(route === 'held' ? 0 : 1);
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
-    if (approved) {
+    if (route === 'repriced') {
+      // The send of the old version that waited behind this message, then that of the new one.
+      const send = (versionId: string) =>
+        retryApprovedQuoteLink(t.db, seeded.first, {
+          jobId,
+          quoteId: first.quoteId,
+          versionId,
+          providers,
+          publicSiteOrigin: 'https://quotes.example.invalid',
+          now: now(),
+        });
+      expect(await send(first.versionId)).not.toBe('sent');
+      expect(await send(quote!.current!.id)).toBe('sent');
+      const bodies = providers.messaging.sent.map((m) => m.body);
+      expect(bodies.filter((body) => body.includes('/q/'))).toHaveLength(1);
+      expect(bodies.filter((body) => /shall we update/i.test(body))).toEqual([]);
+    }
+    if (route === 'held') {
       const held = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
       expect(held!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
       return;
