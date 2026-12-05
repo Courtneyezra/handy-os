@@ -50,6 +50,7 @@ import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
+import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
@@ -511,6 +512,8 @@ export const HandymanWorkView = z.object({
   completed: z.array(AssignedJobCard).optional(),
   /** Held amendments and approved quotes whose link has not left the outbound gate. */
   withDesk: z.array(AssignedJobCard).optional(),
+  /** His home visits: those booked, soonest first, then those finished in the last four weeks. */
+  visits: z.array(HandymanVisitCard).optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
@@ -3502,6 +3505,7 @@ const ExtraDeclinedResponse = z.object({
  */
 export const API_ROUTES = {
   ...LANDLORD_ROUTES,
+  ...HOME_VISIT_ROUTES,
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
     path: '/v1/handyman/work',

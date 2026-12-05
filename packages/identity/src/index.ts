@@ -41,6 +41,7 @@ export {
   businessOfInvitationToken,
   claimInvitation,
   claimLogin,
+  hashLinkToken,
   INVITE_LIFETIME_DAYS,
   inviteLogin,
   linkLogin,

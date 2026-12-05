@@ -7,7 +7,9 @@ import {
   HomeListView,
   LandlordFormView,
   LANDLORD_FORM_API_PATH,
+  VisitDoneView,
   type AddHomeRequest,
+  type LandlordBookVisitRequest,
 } from '@handy-os/contracts';
 import type { z } from 'zod';
 
@@ -26,6 +28,7 @@ export interface LandlordFormClient {
   read(): Promise<LandlordFormView>;
   addHome(home: AddHomeRequest): Promise<HomeAddedView>;
   addList(text: string): Promise<HomeListView>;
+  bookVisit(request: LandlordBookVisitRequest): Promise<unknown>;
 }
 
 export interface LandlordFormClientOptions {
@@ -68,5 +71,6 @@ export function createLandlordFormClient({
     read: () => call(LandlordFormView, ''),
     addHome: (home) => call(HomeAddedView, '/homes', home),
     addList: (text) => call(HomeListView, '/list', { text }),
+    bookVisit: (request) => call(VisitDoneView, '/visits', request),
   };
 }

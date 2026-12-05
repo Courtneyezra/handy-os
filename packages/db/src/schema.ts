@@ -88,6 +88,10 @@ import {
   LEAD_STATES,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
+  HOME_CHECK_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
+  HOME_VISIT_STATUSES,
   LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
@@ -522,6 +526,106 @@ export const tenancies = pgTable(
     isActor('tenancies_added_by_check', t.addedBy),
     isActor('tenancies_ended_by_check', t.endedBy),
     check('tenancies_ended_check', sql`(${t.endedAt} is null) = (${t.endedBy} is null)`),
+  ],
+);
+
+/**
+ * One of the two visits a year a landlord's home gets. It is not a job: nothing is quoted or paid
+ * for it. While `booked` it takes its half day in the handyman's diary through the one resolver.
+ */
+export const homeVisits = pgTable(
+  'home_visits',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    status: text('status', { enum: HOME_VISIT_STATUSES }).notNull(),
+    /** The day it is wanted by: the day the home joined, or six months after the visit before. */
+    dueOn: date('due_on').notNull(),
+    day: date('day'),
+    slot: text('slot', { enum: HOME_VISIT_SLOTS }),
+    contractorPartyId: uuid('contractor_party_id'),
+    bookedBy: text('booked_by'),
+    bookedAt: at('booked_at'),
+    /** Counts the days it has been given, so each one is told of once. Zero: never booked. */
+    bookingNo: integer('booking_no').notNull().default(0),
+    /** The tenancies sent written notice of the day it is booked on now, and when each left. */
+    notices: jsonb('notices').$type<{ tenancyId: string; sentAt: string }[]>().notNull().default([]),
+    landlordToldAt: at('landlord_told_at'),
+    startedAt: at('started_at'),
+    finishedAt: at('finished_at'),
+    finishedBy: uuid('finished_by'),
+    /** The sha256 of the live link to its report, hex. Never the token itself. */
+    reportTokenHash: text('report_token_hash'),
+    reportExpiresAt: at('report_expires_at'),
+    reportSentAt: at('report_sent_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visits_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_visits_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within(
+      'home_visits_contractor_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within('home_visits_finished_by_fk', [t.businessId, t.finishedBy], [parties.businessId, parties.id]),
+    uniqueIndex('home_visits_open_key')
+      .on(t.businessId, t.propertyId)
+      .where(sql`${t.status} <> 'done'`),
+    unique('home_visits_report_token_key').on(t.businessId, t.reportTokenHash),
+    index('home_visits_diary_idx').on(t.businessId, t.contractorPartyId, t.day),
+    oneOf('home_visits_status_check', t.status, HOME_VISIT_STATUSES),
+    oneOf('home_visits_slot_check', t.slot, HOME_VISIT_SLOTS),
+    isActor('home_visits_booked_by_check', t.bookedBy),
+    check(
+      'home_visits_booking_check',
+      sql`(${t.status} = 'planned') = (${t.day} is null) and (${t.day} is null) = (${t.slot} is null) and (${t.day} is null) = (${t.contractorPartyId} is null) and (${t.day} is null) = (${t.bookedBy} is null) and (${t.day} is null) = (${t.bookedAt} is null) and (${t.day} is null or ${t.bookingNo} > 0)`,
+    ),
+    check(
+      'home_visits_finished_check',
+      sql`(${t.status} = 'done') = (${t.finishedAt} is not null) and (${t.finishedAt} is null) = (${t.finishedBy} is null) and (${t.finishedAt} is null or ${t.startedAt} is not null)`,
+    ),
+    check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
+  ],
+);
+
+/** One line of a visit's checklist: a room, an alarm or damp, and what the handyman found and did. */
+export const homeVisitChecks = pgTable(
+  'home_visit_checks',
+  {
+    id: id(),
+    businessId: businessId(),
+    visitId: uuid('visit_id').notNull(),
+    position: integer('position').notNull(),
+    kind: text('kind', { enum: HOME_CHECK_KINDS }).notNull(),
+    name: text('name').notNull(),
+    state: text('state', { enum: HOME_CHECK_STATES }),
+    note: text('note').notNull().default(''),
+    photoId: uuid('photo_id'),
+    beforeId: uuid('before_id'),
+    afterId: uuid('after_id'),
+    fixMinutes: integer('fix_minutes').notNull().default(0),
+    /** The repair opened from it, for something that needs more than the visit includes. */
+    repairJobId: uuid('repair_job_id'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visit_checks_visit_fk', [t.businessId, t.visitId], [homeVisits.businessId, homeVisits.id]),
+    within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
+    within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
+    within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
+    unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
+    oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),
+    oneOf('home_visit_checks_state_check', t.state, HOME_CHECK_STATES),
+    check(
+      'home_visit_checks_minutes_check',
+      sql`${t.fixMinutes} >= 0 and (${t.fixMinutes} = 0 or ${t.state} = 'fixed')`,
+    ),
   ],
 );
 

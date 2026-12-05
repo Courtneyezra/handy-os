@@ -26,6 +26,9 @@
  *          access notes (how to get into their home, as the property's own access notes go).
  *   goes   their jobs' posts in the handymen's Feed: taken down, with the title, lines and media
  *          they held. The handymen's own guesses and comments on them stay, naming no customer.
+ *   goes   a home visit's notes, added room names and photos, for the landlord and for whoever rented
+ *          the home when it was made; the landlord's booked visits leave the diary and their report
+ *          links stop.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
  *          every amount on the version: this is what was sold and for how much, the same record the
  *          invoice carries, kept six years.
@@ -59,8 +62,10 @@ import {
   type Database,
 } from '@handy-os/db';
 import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
-import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm';
+import { revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
+  redactHomeVisitCheck,
   redactLandlordNote,
   redactTenancy,
   eraseIdentifier,
@@ -109,6 +114,8 @@ const {
   landlords,
   landlordNotes,
   tenancies,
+  homeVisits,
+  homeVisitChecks,
 } = schema;
 
 /** Where a file is deleted from. The object store (@handy-os/money) is one. */
@@ -309,6 +316,54 @@ async function eligibility(
   return null;
 }
 
+/**
+ * The visits an erasure reaches: those to their homes as a landlord, and those made to a home while
+ * they rented it.
+ */
+async function visitsReached(scope: BusinessScope, partyIds: string[]) {
+  const { tx, businessId } = scope;
+  const theirs = await tx
+    .select({ id: homeVisits.id, status: homeVisits.status, startedAt: homeVisits.startedAt })
+    .from(homeVisits)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, homeVisits.businessId), eq(landlords.id, homeVisits.landlordId)),
+    )
+    .where(and(eq(homeVisits.businessId, businessId), inArray(landlords.partyId, partyIds)));
+  const rented = await tx
+    .selectDistinct({ id: homeVisits.id })
+    .from(homeVisits)
+    .innerJoin(
+      tenancies,
+      and(eq(tenancies.businessId, homeVisits.businessId), eq(tenancies.propertyId, homeVisits.propertyId)),
+    )
+    .where(
+      and(
+        eq(homeVisits.businessId, businessId),
+        inArray(tenancies.tenantPartyId, partyIds),
+        sql`${homeVisits.startedAt} >= ${tenancies.startedAt} and (${tenancies.endedAt} is null or ${homeVisits.startedAt} <= ${tenancies.endedAt})`,
+      ),
+    );
+  return { theirs, ids: [...new Set([...theirs, ...rented].map((visit) => visit.id))] };
+}
+
+/** The photos taken on those visits. */
+async function visitPhotos(scope: BusinessScope, partyIds: string[]): Promise<string[]> {
+  const { ids } = await visitsReached(scope, partyIds);
+  if (!ids.length) return [];
+  const checks = await scope.tx
+    .select({
+      photo: homeVisitChecks.photoId,
+      before: homeVisitChecks.beforeId,
+      after: homeVisitChecks.afterId,
+    })
+    .from(homeVisitChecks)
+    .where(and(eq(homeVisitChecks.businessId, scope.businessId), inArray(homeVisitChecks.visitId, ids)));
+  return checks
+    .flatMap((check) => [check.photo, check.before, check.after])
+    .filter((id): id is string => id !== null);
+}
+
 /** Their stored files still to delete: what they sent, and the recordings and transcripts of their calls. */
 async function filesOf(
   scope: BusinessScope,
@@ -358,6 +413,7 @@ async function filesOf(
     ...recordings.map((row) => row.id),
     ...bridged.flatMap((row) => [row.recording, row.transcript]),
   ].filter((id): id is string => id !== null);
+  const alsoTheirs = [...callDocuments, ...(await visitPhotos(scope, partyIds))];
   return tx
     .select({ id: documents.id, storageKey: documents.storageKey })
     .from(documents)
@@ -366,8 +422,8 @@ async function filesOf(
         eq(documents.businessId, businessId),
         isNull(documents.erasedAt),
         notInArray(documents.kind, [...KEPT_DOCUMENT_KINDS]),
-        callDocuments.length
-          ? or(inArray(documents.partyId, partyIds), inArray(documents.id, callDocuments))
+        alsoTheirs.length
+          ? or(inArray(documents.partyId, partyIds), inArray(documents.id, alsoTheirs))
           : inArray(documents.partyId, partyIds),
       ),
     );
@@ -636,6 +692,22 @@ async function completeRequest(
         )
     : [];
   await count('landlord_notes', ids(notes), (id) => redactLandlordNote(scope, id, how));
+
+  // An erased landlord's visits leave the diary and their reports stop opening. What was written on
+  // a visit goes with the landlord, or with whoever rented the home when it was made.
+  const reached = await visitsReached(scope, partyIds);
+  for (const visit of reached.theirs) {
+    if (visit.status === 'booked' && !visit.startedAt)
+      await unbookHomeVisit(scope, { visitId: visit.id, by: ask.by }, ask.now);
+    await revokeVisitReportLink(scope, { visitId: visit.id, by: ask.by });
+  }
+  const written = reached.ids.length
+    ? await tx
+        .select({ id: homeVisitChecks.id })
+        .from(homeVisitChecks)
+        .where(and(eq(homeVisitChecks.businessId, businessId), inArray(homeVisitChecks.visitId, reached.ids)))
+    : [];
+  await count('home_visit_checks', ids(written), (id) => redactHomeVisitCheck(scope, id, how));
 
   await count('party_identifiers', identifierIds, (id) => eraseIdentifier(scope, id, how));
   await count('parties', partyIds, (id) => erasePartyName(scope, id, how));

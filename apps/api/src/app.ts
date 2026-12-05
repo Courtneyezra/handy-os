@@ -149,6 +149,7 @@ import {
   inviteHandyman,
   setHandymanActive,
 } from './handymen';
+import { mountHomeVisits, mountVisitReport } from './home-visits';
 import { mountLandlordForm } from './landlord-form';
 import {
   deskWriter,
@@ -462,6 +463,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
   // Apart from the routes too: the link's token is the credential.
   mountLandlordForm(app, auth.db, landlordDeps);
+  mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
   // provider's session says which login; the invitation link's token says which business and which
@@ -518,8 +520,8 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
 
   serve('me', ({ scope, principal }) => me(scope, principal));
-  serve('handymanWork', ({ scope, principal, requestUrl }) =>
-    handymanWork(scope, principal.partyId, photos, requestUrl),
+  serve('handymanWork', ({ scope, principal, requestUrl, now }) =>
+    handymanWork(scope, principal.partyId, photos, requestUrl, now),
   );
   serve('jobPay', ({ scope, principal, params }) =>
     isUuid(params.jobId) ? jobPay(scope, principal.partyId, params.jobId) : Promise.resolve(null),
@@ -593,6 +595,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   }
+  mountHomeVisits(app, auth.db, photos, landlordDeps);
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now }) =>
     isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),
@@ -1106,7 +1109,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         return c.json(route.response.parse(view));
       } catch (error) {
         if (error instanceof AvailabilityRefused)
-          return refuse(error.code === 'not_found' ? 404 : error.code === 'past_day' ? 422 : 400, error.code);
+          return refuse(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 422, error.code);
         throw error;
       }
     });

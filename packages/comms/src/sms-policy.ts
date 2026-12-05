@@ -4,6 +4,10 @@ import {
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
+  HOME_VISIT_BOOKED_WORDS,
+  HOME_VISIT_NOTICE_WORDS,
+  HOME_VISIT_OFF_WORDS,
+  HOME_VISIT_REPORT_WORDS,
   LANDLORD_LINK_WORDS,
   TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
@@ -172,6 +176,13 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.credit_alarm',
     /^Handy's OpenRouter credit is down to \$[\d.]+\. When it runs out, Handy's AI stops\. Top up: https:\/\/openrouter\.ai\/settings\/credits$/,
   ),
+  home_visit: {
+    sender: 'system.home_visit',
+    matches: (body: string) =>
+      [HOME_VISIT_NOTICE_WORDS, HOME_VISIT_OFF_WORDS, HOME_VISIT_BOOKED_WORDS, HOME_VISIT_REPORT_WORDS].some(
+        (words) => renderedFrom(words, body),
+      ),
+  },
   ben_missed_you: {
     sender: 'system.call_bridge',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),

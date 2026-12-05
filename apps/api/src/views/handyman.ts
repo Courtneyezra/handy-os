@@ -11,6 +11,7 @@ import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, listHeldQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
+import { handymanVisitCards } from './home-visits';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { heldExtraVisits } from '@handy-os/scheduling';
 import { jobPays } from '../job-money';
@@ -39,6 +40,7 @@ export async function handymanWork(
   partyId: string,
   photos: ObjectStore | null = null,
   requestUrl: string | null = null,
+  now: Date = new Date(),
 ): Promise<HandymanWorkView> {
   const held = await scope.tx
     .select({ jobId: assignments.jobId, assignedAt: assignments.assignedAt })
@@ -108,6 +110,7 @@ export async function handymanWork(
     verifying: [],
     completed: [],
     withDesk: [],
+    visits: await handymanVisitCards(scope, partyId, now),
   };
   // Customer picks: a job reaches him on the Feed (claims and offers), never as an offer here.
   const pay = await jobPays(
