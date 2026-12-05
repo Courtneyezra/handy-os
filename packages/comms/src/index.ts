@@ -102,6 +102,7 @@ export {
   type HandymanSendInput,
   type HandymanSendResult,
 } from './handyman-thread';
+export { readDeskWriting, sendDeskMessage, type DeskSendInput, type DeskWritingTarget } from './desk-writing';
 export {
   ENDED_JOB_STAGES,
   LIVE_JOB_STAGES,

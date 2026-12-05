@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { pathOf } from '../api/client';
 import { runningFineLabel } from '../lib/format';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, atFor, DESK_CARD, refusal, renderApp as mount } from '../test/harness';
+import { answer, atFor, DESK_CARD, refusal, renderApp as mount, asPhone } from '../test/harness';
 import { exceptionLabel } from './DeskExceptions';
 
 /**
@@ -1248,6 +1248,7 @@ describe('a failed completion check', () => {
   });
 
   it('names missing photos, and answers Check it again on the card', async () => {
+    asPhone();
     const failures = ['photo_after:task-1'];
     const item = check(failures);
     const { calls } = show(item, answer('deskCompletionAction', { outcome: 'checked', failures }, at(item)));
@@ -1265,6 +1266,12 @@ describe('a failed completion check', () => {
       await screen.findByText('Checked. The after photos are still missing, so the invoice waits.'),
     ).toBeVisible();
     expect(posted(calls)).toEqual([{ action: 'check' }]);
+  });
+
+  it('leaves the call to the handyman out at a computer', async () => {
+    show(check(['photo_after:task-1']));
+    expect(await screen.findByRole('button', { name: 'Check it again' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Call Ravi' })).not.toBeInTheDocument();
   });
 
   it('names the other card that holds a happy sign-off, and opens it', async () => {

@@ -53,6 +53,21 @@ export const isWatchItem = (item: { kind: string; reason?: string | null }): boo
   (item.kind === 'unassigned' && (WATCH_UNASSIGNED_REASONS as readonly string[]).includes(item.reason ?? ''));
 
 /**
+ * The faces of a failed completion check's card (`completion_validation_failed`). An unhappy customer
+ * comes first, then another card holding the job, then missing proof.
+ */
+export const COMPLETION_CHECK_FACES = ['unhappy', 'held', 'unchecked'] as const;
+export type CompletionCheckFace = (typeof COMPLETION_CHECK_FACES)[number];
+
+export function completionCheckFaceOf(item: {
+  completionFailures?: readonly string[] | undefined;
+  completion?: { otherCard?: unknown } | undefined;
+}): CompletionCheckFace {
+  if (item.completionFailures?.includes('customer_not_happy')) return 'unhappy';
+  return item.completion?.otherCard ? 'held' : 'unchecked';
+}
+
+/**
  * What the board marks amber on a customer's row: worth watching, not yet Ben's.
  *
  *   late_start         the booked start has passed and he has not set off
@@ -365,7 +380,14 @@ export const PipelineCard = z.strictObject({
   bookedDay: IsoDate.nullable(),
   slot: z.enum(DIARY_SLOTS).nullable(),
   /** Why it is on hold: set exactly when its place is `on_hold`, with `exceptionId` its card. */
-  hold: z.strictObject({ kind: z.enum(EXCEPTION_KINDS), reason: reasonWord.nullable() }).nullable(),
+  hold: z
+    .strictObject({
+      kind: z.enum(EXCEPTION_KINDS),
+      reason: reasonWord.nullable(),
+      /** Which face a failed completion check's card shows, so both name it alike. */
+      check: z.enum(COMPLETION_CHECK_FACES).optional(),
+    })
+    .nullable(),
 });
 export type PipelineCard = z.infer<typeof PipelineCard>;
 

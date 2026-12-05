@@ -63,6 +63,12 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   express request to start inside the cancellation period, which the claim keeps
   (`job_claims.early_start_request`) on every day it holds and on a repost.
   Proved by the picks journeys ("a paid instant job keeps its day").
+- **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
+  open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
+  every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
+  claim as sold keeps them, so the founder's week still counts a Let us pick booking.
+  Proved by the picks journeys and the quote page's tests.
 - **Priority is a faster Handy's price** (the founder's ruling): the customer picks no day. Every
   open place in its reach is tried, soonest first (`priorityPlaces`, @handy-os/quoting), and the
   claim keeps the last day promised (`job_claims.priority_through`), here and on a repost. A day

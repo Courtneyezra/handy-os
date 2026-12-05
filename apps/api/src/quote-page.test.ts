@@ -2220,6 +2220,66 @@ describe('the payment provider’s webhook', () => {
     expect(await exceptionsOf(other.jobId)).toEqual([]);
   });
 
+  // The approved card plan's chat change: a paid customer with no day picks one from their quote page.
+  it('lets a paid customer with no day book another, at the price already paid', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+
+    const offered = await page(token);
+    expect(offered.pickDay).toBe(true);
+    expect(offered.dates.find((date) => date.day === WED)?.slots ?? []).not.toContain('am');
+    expect(offered.dates.find((date) => date.day === THU)?.slots).toContain('pm');
+
+    const taken = await post(path('pickDay', token), { day: WED, slot: 'am' });
+    expect([taken.status, await taken.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+    expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'paid_without_date' }]);
+
+    const picked = await post(path('pickDay', token), { day: THU, slot: 'pm' });
+    expect(picked.status).toBe(200);
+    const view = QuotePageView.parse(await picked.json());
+    expect(view).toMatchObject({
+      state: 'accepted',
+      booking: { days: [THU], slot: 'pm', paidPence: 6_900, balancePence: 13_500 },
+    });
+    expect(view.pickDay).toBeUndefined();
+    expect(await ledger(jobId, 'provider_clearing')).toBe(6_900);
+    expect(await one(`select stage from jobs where id = $1`, [jobId])).toEqual({ stage: 'scheduled' });
+    expect(await exceptionsOf(jobId)).toEqual([]);
+    expect(
+      await one(
+        `select count(*)::int as n from queue.jobs where type = 'handyman.notify' and payload->>'jobId' = $1 and payload->>'kind' = 'booked'`,
+        [jobId],
+      ),
+    ).toEqual({ n: 1 });
+
+    // The same press again answers the booking as it stands; another day is not this route's to move.
+    expect((await post(path('pickDay', token), { day: THU, slot: 'pm' })).status).toBe(200);
+    const moved = await post(path('pickDay', token), { day: THU, slot: 'am' });
+    expect([moved.status, await moved.json()]).toEqual([409, { error: 'no_day_needed' }]);
+    expect(
+      await one(`select count(*)::int as n from bookings where job_id = $1 and status = 'confirmed'`, [
+        jobId,
+      ]),
+    ).toEqual({ n: 1 });
+  });
+
+  it('books no day for a quote that has not been paid for', async () => {
+    const { token, jobId } = await quoted();
+    expect((await page(token, 'open')).pickDay).toBeUndefined();
+    const refused = await post(path('pickDay', token), { day: THU, slot: 'pm' });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'no_day_needed' }]);
+    expect(await one(`select count(*)::int as n from bookings where job_id = $1`, [jobId])).toEqual({ n: 0 });
+  });
+
   it('books a late payment all the same when nobody took the day', async () => {
     const { token, jobId } = await quoted();
     const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);

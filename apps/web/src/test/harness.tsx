@@ -5,7 +5,7 @@
 import '@testing-library/jest-dom/vitest';
 import { API_ROUTES, type ApiResponse, type ApiRoute, type ApiRouteKey } from '@handy-os/contracts';
 import { cleanup, configure, render } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterEach, onTestFinished } from 'vitest';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { App } from '../app';
@@ -27,6 +27,19 @@ if (!HTMLDialogElement.prototype.showModal) {
 }
 
 afterEach(cleanup);
+
+/** The rest of this test is read at a phone's width; jsdom otherwise reads as a computer. */
+export function asPhone() {
+  const had = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 899.98px)',
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  onTestFinished(() => {
+    window.matchMedia = had;
+  });
+}
 
 /** A refusal, as the API words one. */
 export const refusal = (status: number, error: string, reason?: string) =>

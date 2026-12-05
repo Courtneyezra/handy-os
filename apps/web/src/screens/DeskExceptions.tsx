@@ -18,13 +18,15 @@ import {
   type RefundReason,
   type Escalation,
   type UnsentQuote,
+  type DeskReadyPurpose,
 } from '@handy-os/contracts';
 import { Button, Chip, ExceptionCard as QueueCard, type ExceptionCardProps } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { useRing } from './CallButton';
+import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { faceOf, firstName, useCardData } from './deskFaces';
+import { faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
 import { Decision, Facts, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
@@ -1309,6 +1311,7 @@ export function ExceptionCard({
   older = false,
   onSaid,
   onAside,
+  onWrite,
 }: {
   item: ExceptionItem;
   rank: number;
@@ -1320,6 +1323,8 @@ export function ExceptionCard({
   onSaid?: (line: string) => void;
   /** Puts the whole card aside: the way off one that has nothing to press. */
   onAside?: () => void;
+  /** Opens the customer's chat beside the card. Left out where the card holds its own chat. */
+  onWrite?: (ask: WriteAsk) => void;
   now: Date;
   canManage: boolean;
   /** The business's refund limit: past it on the job, a refund is the founder's. */
@@ -1338,6 +1343,7 @@ export function ExceptionCard({
       ? [GOT_IT]
       : [...stored].sort((a, b) => Number('reply' in b.body) - Number('reply' in a.body));
   const way = face?.way;
+  const [asked, setAsked] = useState<Asked>();
   const phone = usePhoneWidth();
   const people = useRoute('deskHandymen', undefined, { enabled: way?.kind === 'handyman' && phone });
   const mobile =
@@ -1403,11 +1409,18 @@ export function ExceptionCard({
   const threadId =
     item.conversationId ??
     (item.kind === 'held' ? (item.recovery?.conversationId ?? item.callTask?.conversationId) : undefined);
+  const customer = firstName(item.customerName);
+  const writable = !hasNoCustomer(item) && (!!item.job || !!threadId);
+  const writeTo = writable ? { name: customer, asked } : undefined;
   const thread = item.job ? (
-    <ThreadControl jobId={item.job.jobId} />
+    <ThreadControl jobId={item.job.jobId} writeTo={writeTo} />
   ) : threadId ? (
-    <ThreadControl conversationId={threadId} />
+    <ThreadControl conversationId={threadId} writeTo={writeTo} />
   ) : null;
+  const write = (purpose?: DeskReadyPurpose) =>
+    onWrite
+      ? onWrite({ name: item.customerName, jobId: item.job?.jobId, conversationId: threadId, purpose })
+      : setAsked((last) => ({ purpose, n: (last?.n ?? 0) + 1 }));
   const send = (next: Action) => {
     setFailed(false);
     setNobodyNew(false);
@@ -1425,10 +1438,48 @@ export function ExceptionCard({
     pendingPence === undefined &&
     refundAssignee(refundPence, item.refundedPence, refundLimitPence) === 'founder' &&
     !canManage;
+  const writeButton = (key: string, label: string, dark: boolean, purpose?: DeskReadyPurpose) =>
+    writable ? (
+      <Button key={key} variant={dark ? 'dark' : 'ghost'} block={false} onClick={() => write(purpose)}>
+        {label}
+      </Button>
+    ) : null;
+  // Ben rings from his phone. At a computer a card's call to the customer is a message instead.
+  const buttonFor = (one: Way | undefined, key: 'way' | 'also') => {
+    const dark = key === 'way';
+    if (one?.kind === 'page')
+      return (
+        <Link key={key} href={one.href} className={`hs-btn hs-btn-${dark ? 'dark' : 'ghost'}`}>
+          {one.label}
+        </Link>
+      );
+    if (one?.kind === 'write') return writeButton(key, one.label, dark, one.purpose);
+    if (one?.kind === 'call') {
+      if (!phone) return dark ? writeButton(key, `Write to ${customer}`, dark) : null;
+      return (
+        <Button
+          key={key}
+          variant={dark ? 'dark' : 'ghost'}
+          block={false}
+          disabled={ring.busy}
+          onClick={ring.ring}
+        >
+          {one.label}
+        </Button>
+      );
+    }
+    return one?.kind === 'handyman' && mobile ? (
+      <a key={key} href={`tel:${mobile}`} className={`hs-btn hs-btn-${dark ? 'dark' : 'ghost'}`}>
+        {one.label}
+      </a>
+    ) : null;
+  };
+  const wayButton = buttonFor(way, 'way');
+  const alsoButton = buttonFor(face?.also, 'also');
   const refundButton = canRefundComplaint && refundPence !== null && (
     <Button
       key="refund"
-      variant={way ? 'ghost' : 'dark'}
+      variant={wayButton ? 'ghost' : 'dark'}
       block={false}
       disabled={action.isPending || !given.note}
       onClick={() => {
@@ -1459,7 +1510,7 @@ export function ExceptionCard({
   );
   // One button leads the row. Found work's is sending his price, in the form above these.
   const leads = (index: number) =>
-    index === 0 && item.kind !== 'found_work' && !(face && (way || canRefundComplaint));
+    index === 0 && item.kind !== 'found_work' && !(face && (wayButton || canRefundComplaint));
   const actionButtons = actions.map((next, index) => (
     <Button
       key={next.label}
@@ -1480,24 +1531,11 @@ export function ExceptionCard({
       Open and decide
     </Link>
   );
-  const wayButton =
-    way?.kind === 'call' ? (
-      <Button key="way" variant="dark" block={false} disabled={ring.busy} onClick={ring.ring}>
-        {way.label}
-      </Button>
-    ) : way?.kind === 'page' ? (
-      <Link key="way" href={way.href} className="hs-btn hs-btn-dark">
-        {way.label}
-      </Link>
-    ) : way?.kind === 'handyman' && mobile ? (
-      <a key="way" href={`tel:${mobile}`} className="hs-btn hs-btn-dark">
-        {way.label}
-      </a>
-    ) : null;
   // A card with nothing to press can still be put away. A held message carries its own buttons.
   const bare =
     !!onAside &&
     !wayButton &&
+    !alsoButton &&
     !actions.length &&
     !refundButton &&
     // Its buttons are its own (`CompletionCheckActions`), among the inputs.
@@ -1508,6 +1546,7 @@ export function ExceptionCard({
   const buttons = face
     ? [
         wayButton,
+        alsoButton,
         refundButton,
         ...actionButtons,
         decideLink,
@@ -1522,7 +1561,7 @@ export function ExceptionCard({
     <>
       {callBridge && <CallFollowUp bridgeId={callBridge} />}
       {isCompletionCheck(item) && item.assignee !== 'founder' && (
-        <CompletionCheckActions item={item} slim={slim} older={older} onSaid={onSaid} />
+        <CompletionCheckActions item={item} slim={slim} older={older} onSaid={onSaid} onWrite={write} />
       )}
       {actions.some((next) => next.sendsReply) && (
         <label className="hs-stack">
