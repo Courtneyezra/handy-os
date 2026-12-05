@@ -20,6 +20,8 @@ const directives: PresentationDirectives = {
   showProof: ['vetting', 'proof_of_work'],
   concernAnswers: ['vetting', 'proof_of_work', 'disruption'],
   payerNote: 'confirm_both',
+  guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
+  fears: 'agent',
   evidenceIds: ['evidence_1', 'evidence_2'],
 };
 
@@ -55,7 +57,7 @@ const page = (quote: Record<string, unknown> = {}, rest: Record<string, unknown>
 });
 
 describe("the quote page's presentation", () => {
-  it("is the directives' six layout choices and nothing else of them", () => {
+  it("is the directives' set-out choices and nothing else of them", () => {
     const shown = quotePagePresentationOf(directives);
     expect(shown).toEqual({
       leadWith: 'timing',
@@ -64,6 +66,8 @@ describe("the quote page's presentation", () => {
       showProof: ['vetting', 'proof_of_work'],
       concernAnswers: ['vetting', 'proof_of_work', 'disruption'],
       payerNote: 'confirm_both',
+      guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
+      fears: 'agent',
     });
     expect(QuotePagePresentation.parse(shown)).toEqual(shown);
     // A copy, so the page's lists are never the receipt's own.
@@ -133,6 +137,17 @@ describe("the quote page's presentation", () => {
       showProof: [],
       concernAnswers: [],
       payerNote: 'none',
+      // HAO-391: nothing known gets the homeowner order with neutral words, the new promises in.
+      guaranteeOrder: [
+        'put_right',
+        'fixed_price',
+        'pay_after',
+        'vetted',
+        'invoice_record',
+        'tidy_up',
+        'refund_if_we_cancel',
+      ],
+      fears: 'neutral',
     });
     const first = QuotePageView.parse(page());
     expect(first.quote!.presentation).toEqual(standardQuotePresentation());
@@ -141,6 +156,31 @@ describe("the quote page's presentation", () => {
     expect(
       QuotePageView.parse(page({ presentation: quotePagePresentationOf(directives) })).quote!.presentation,
     ).toEqual(quotePagePresentationOf(directives));
+  });
+});
+
+// Intent: a quote keeps the set-out written when it was drafted, so directives kept before the
+// guarantee was set out per customer must still read, with the standard guarantee.
+describe('directives kept before the Handy Guarantee was set out', () => {
+  it('keep their own choices and take the standard guarantee', () => {
+    const before = {
+      version: 1,
+      pictureVersion: 3,
+      leadWith: 'timing',
+      detail: 'concise',
+      tone: 'plain',
+      channel: 'current',
+      showProof: [],
+      concernAnswers: ['timing'],
+      payerNote: 'none',
+      evidenceIds: ['evidence_1'],
+    };
+    expect(quotePagePresentationOf(PresentationDirectives.parse(before))).toEqual({
+      ...standardQuotePresentation(),
+      leadWith: 'timing',
+      detail: 'concise',
+      concernAnswers: ['timing'],
+    });
   });
 });
 

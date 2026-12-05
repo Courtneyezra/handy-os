@@ -1,7 +1,7 @@
 /**
  * The old contextual quote's page sections, around the price card, with their markup and classes
- * (handyservices-app `PersonalizedQuotePage`'s live contextual branch, `WhyNotCheaperSection`,
- * `ContractorProfile`, `ValueGuarantee`, `ValueSocialProof`, `HassleComparisonCard`).
+ * (handyservices-app `PersonalizedQuotePage`'s live contextual branch, `ContractorProfile`,
+ * `ValueSocialProof`, `HassleComparisonCard`), and the Handy Guarantee with its hero badge.
  *
  * The page carries the skin of the handyman who accepted the job (ruling 45): his first name, his
  * photo and introduction where the business has set them, and his trades. With no handyman yet, it
@@ -11,16 +11,26 @@
  * carries no rating, no job count and no check that is not on record for him. The work gallery is
  * the business's pictures, with their captions and no label, never tied to him. Each of reviews, videos and gallery is hidden while the business has set none.
  */
-import type { QuotePageView } from '@handy-os/contracts';
+import {
+  QUOTE_GUARANTEE_MONTHS,
+  type GuaranteeFears,
+  type GuaranteePromise,
+  type QuotePageView,
+} from '@handy-os/contracts';
 import { motion } from 'framer-motion';
 import {
+  BadgePoundSterling,
   CalendarDays,
   Check,
   Clock,
   MessageCircle,
+  Moon,
+  ReceiptText,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Star,
+  Undo2,
   Wallet,
   Wrench,
   type LucideIcon,
@@ -33,9 +43,6 @@ import { AxaMark, isAxa } from './AxaMark';
 import { isReel } from './Reels';
 import { WistiaVideo } from './WistiaVideo';
 import { bookingLabel, coverLabel, durationLabel, pounds, whatsappLink } from './format';
-
-/** The guarantee, in the one set of words every section uses. */
-export const GUARANTEE_WORDS = '12-month workmanship guarantee';
 
 /**
  * The business's cover in the one set of words every section uses: what it covers (`coverLabel`),
@@ -68,6 +75,9 @@ export function skinOf(view: QuotePageView): Skin | null {
     scenes: view.skin?.scenes ?? {},
   };
 }
+
+/** The guarantee as the comparison words it. */
+const GUARANTEE_WORDS = '12-month workmanship guarantee';
 
 /** The old page's `SectionWrapper`. */
 function SectionWrapper({
@@ -268,6 +278,7 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
             Your tenant’s repair at {view.repairHome}
           </p>
         )}
+        <GuaranteeBadge />
         {view.reviews ? (
           // The business's own Google rating, as it copied it, in place of the quote's message line:
           // plain, no bubble.
@@ -311,79 +322,6 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         )}
       </motion.div>
       {children}
-    </SectionWrapper>
-  );
-}
-
-type Accountability = { icon: LucideIcon; mark?: ReactNode; title: string; sub: string };
-
-/**
- * "A cheap handyman is a gamble.": the old price-objection section, straight after the price. Each
- * card says only what Handy records it does; the cover card is there only when the business has
- * set its insurance.
- */
-export function WhyNotCheaper({ view }: { view: QuotePageView }) {
-  const cover = coverWords(view.trust);
-  const cards: Accountability[] = [
-    {
-      icon: RotateCcw,
-      title: 'We come back free',
-      sub: 'Not right? Tell us within 12 months and we put it right at no charge.',
-    },
-    ...(cover
-      ? [
-          {
-            icon: ShieldCheck,
-            ...(isAxa(view.trust) ? { mark: <AxaMark className="h-[34px] w-[34px]" /> } : {}),
-            title: 'You’re covered',
-            sub: `${cover}.`,
-          },
-        ]
-      : []),
-    {
-      icon: Wallet,
-      title: 'You pay the rest when it’s done',
-      sub: 'Your deposit books the date. The balance comes once the work is finished and you have seen the photos.',
-    },
-  ];
-  return (
-    <SectionWrapper className="bg-white" aria-labelledby="cheaper-heading">
-      <div className="max-w-2xl md:max-w-3xl mx-auto w-full py-8 md:py-14">
-        <div className="text-center mb-8">
-          <h2
-            id="cheaper-heading"
-            className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight max-w-2xl mx-auto"
-          >
-            A cheap handyman is a gamble.
-          </h2>
-        </div>
-        <div
-          className={`grid ${cards.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3 md:gap-4 max-w-3xl mx-auto`}
-        >
-          {cards.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.title}
-                className="rounded-2xl border-2 border-[#7DB00E]/60 bg-white p-5 text-center shadow-lg shadow-[#7DB00E]/10"
-              >
-                {item.mark ? (
-                  <div className="h-12 flex items-center justify-center mb-3">{item.mark}</div>
-                ) : (
-                  <div className="w-12 h-12 rounded-full bg-[#7DB00E]/10 text-[#5a8a00] flex items-center justify-center mx-auto mb-3">
-                    <Icon className="w-6 h-6" strokeWidth={2.4} aria-hidden="true" />
-                  </div>
-                )}
-                <div className="font-bold text-slate-900 text-[16px]">{item.title}</div>
-                <div className="text-slate-600 text-[13.5px] mt-1.5 leading-snug">{item.sub}</div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-6 rounded-xl bg-[#0b2a52] text-white text-center font-bold text-[15px] md:text-base py-3.5 px-4 max-w-3xl mx-auto">
-          With us, it's not a gamble.
-        </div>
-      </div>
     </SectionWrapper>
   );
 }
@@ -512,124 +450,245 @@ export function BuyCheap() {
   );
 }
 
+const GUARANTEE_ID = 'handy-guarantee';
+
+/** The badge under the hero's headline: the guarantee in a few words, and the way down to it. */
+function GuaranteeBadge() {
+  const open = () => {
+    const section = document.getElementById(GUARANTEE_ID);
+    if (!section) return;
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+    // After the scroll is asked for: focusing first would jump there and leave nothing to glide.
+    section.querySelector('h2')?.focus({ preventScroll: true });
+  };
+  return (
+    <button
+      type="button"
+      onClick={open}
+      className="mb-4 inline-flex min-h-11 items-center gap-2.5 rounded-full border-[1.5px] border-[#7DB00E] bg-[#7DB00E]/15 py-1.5 pl-2 pr-4 text-left backdrop-blur-sm transition-colors hover:bg-[#7DB00E]/25"
+    >
+      <ShieldCheck className="h-7 w-7 shrink-0 text-[#7DB00E]" aria-hidden="true" />
+      <span className="leading-tight">
+        <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-[#a3d65f]">
+          Handy Guarantee
+        </span>{' '}
+        <span className="block text-[12px] text-slate-200">
+          Put right free for {QUOTE_GUARANTEE_MONTHS} months
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** The worried question above each promise, in the words of whose property the work is at. */
+const FEARS: Record<GuaranteeFears, Record<GuaranteePromise, string>> = (() => {
+  const shared = {
+    refund_if_we_cancel: 'What if the job falls through?',
+    out_of_hours_business: 'Can’t close to let us in?',
+  };
+  const home = {
+    ...shared,
+    put_right: 'Worried it won’t be done right?',
+    fixed_price: 'Worried the price will creep up?',
+    pay_after: 'Worried about paying up front?',
+    vetted: 'Who’s coming into your home?',
+    invoice_record: 'Want it in writing?',
+    tidy_up: 'Worried about the mess?',
+  };
+  return {
+    home,
+    // The homeowner's questions, without assuming the work is at their home.
+    neutral: { ...home, vetted: 'Who’s coming to do the work?' },
+    landlord: {
+      ...shared,
+      put_right: 'A bodge means another call-out?',
+      fixed_price: 'Worried the bill will grow?',
+      pay_after: 'Can’t be there to check the work?',
+      vetted: 'Who’s going into your tenant’s home?',
+      invoice_record: 'Chasing paperwork for your accounts?',
+      tidy_up: 'Mess left for your tenant?',
+    },
+    agent: {
+      ...shared,
+      put_right: 'Comebacks landing on your desk?',
+      fixed_price: 'Need your client to approve the cost?',
+      pay_after: 'Paying before the job is done?',
+      vetted: 'Chasing contractors for their papers?',
+      invoice_record: 'Need records for your client?',
+      tidy_up: 'Mess left for the tenant?',
+    },
+    business: {
+      ...shared,
+      put_right: 'Worried it won’t last?',
+      fixed_price: 'No surprises on the bill?',
+      pay_after: 'Paying before it’s finished?',
+      vetted: 'Liability on your premises?',
+      invoice_record: 'Need a proper invoice for the books?',
+      tidy_up: 'Customers seeing mess?',
+    },
+  };
+})();
+
+const LEDES: Record<GuaranteeFears, string> = {
+  home: 'In your home: what every Handy job comes with.',
+  landlord: 'For the homes you let: what every Handy job comes with.',
+  agent: 'For the properties you manage: what every Handy job comes with.',
+  business: 'For your premises: what every Handy job comes with.',
+  neutral: 'What every Handy job comes with.',
+};
+
+type Promised = { icon: LucideIcon; title: string; detail: string };
+
+/** Each promise's words. The insured card is not here: it says only what the business has set. */
+const PROMISES: Record<Exclude<GuaranteePromise, 'vetted'>, Promised> = {
+  put_right: {
+    icon: RotateCcw,
+    title: 'Not right? We put it right free.',
+    detail: `Tell us within ${QUOTE_GUARANTEE_MONTHS} months of the job and we come back at no charge.`,
+  },
+  fixed_price: {
+    icon: BadgePoundSterling,
+    title: 'Your price is fixed.',
+    detail: 'If extra work is needed, you accept a revised quote before it starts.',
+  },
+  pay_after: {
+    icon: Wallet,
+    title: 'You pay the rest when it’s done.',
+    detail:
+      'Your deposit books the date. The balance comes once the work is finished and you have seen the photos.',
+  },
+  invoice_record: {
+    icon: ReceiptText,
+    title: 'A proper invoice, one record.',
+    detail: 'A proper invoice for every job, and your job and payment kept on one Handy record.',
+  },
+  tidy_up: {
+    icon: Sparkles,
+    title: 'We tidy up.',
+    detail: 'We tidy up and take away the debris from the job when we finish.',
+  },
+  refund_if_we_cancel: {
+    icon: Undo2,
+    title: 'If we cancel, you get it all back.',
+    detail: 'If we ever have to cancel, you get a full refund of your deposit.',
+  },
+  out_of_hours_business: {
+    icon: Moon,
+    title: 'We work around your opening hours.',
+    detail: 'We can work evenings or weekends, so you need not close.',
+  },
+};
+
+const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`);
+
 /**
- * The guarantee and the cover, in one band: the old `ValueGuarantee` in the words of the recorded
- * guarantee, and the business's insurance as it set it, with the policy's own details when it has
- * entered current proof. The same words as every other mention on the page.
+ * The cover and the vetting as the business set them (`invoice.insured`, its current policy and
+ * `invoice.dbs`); null with no cover set. The title names a DBS check only when those words do.
  */
-export function Guarantee({
-  businessName,
-  trust,
+function vettedPromise(trust: QuotePageView['trust']): Promised | null {
+  const cover = coverWords(trust);
+  if (!cover) return null;
+  const checked = trust?.identity;
+  return {
+    icon: ShieldCheck,
+    title: checked && /\bDBS\b/i.test(checked) ? 'Insured and DBS-checked.' : 'Insured.',
+    detail: [cover, checked].flatMap((words) => (words ? [sentence(words)] : [])).join(' '),
+  };
+}
+
+/** The policy's own dates and limits, once the business has entered current proof. */
+function PolicyDetails({ trust }: { trust: QuotePageView['trust'] }) {
+  const policy = trust?.insurance;
+  if (!policy) return null;
+  // A limit the card's cover words already say is not listed again beneath them.
+  const limits = policy.limits.filter((limit) => limit !== coverLabel(trust));
+  return (
+    <section aria-label="Insurance details" className="mt-1.5 text-[12px] text-slate-400">
+      <p>
+        Policy period: {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)}
+      </p>
+      {limits.length > 0 && (
+        <ul>
+          {limits.map((limit) => (
+            <li key={limit}>{limit}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The Handy Guarantee, straight after the price: the old price-objection headline, then each fear
+ * and the promise that answers it. Which promises, their order and which fears are the quote's own
+ * (`quote.presentation`); the page never learns why.
+ */
+export function HandyGuarantee({
+  view,
   imageUrl,
-  express = false,
 }: {
-  businessName: string;
-  trust?: QuotePageView['trust'];
+  view: QuotePageView;
   /** The handyman's guarantee scene, when the business has set one. */
   imageUrl?: string | undefined;
-  /** The Express page's band: the guarantee in one sentence, and its cards centred. */
-  express?: boolean;
 }) {
-  const cover = coverWords(trust);
-  const policy = trust?.insurance;
-  // A limit the heading above already says is not listed again beneath it.
-  const limits = policy?.limits.filter((limit) => limit !== coverLabel(trust)) ?? [];
-  // Centred, the icon sits above: beside a title that wraps it would be left at the card's edge.
-  const title = `flex items-center gap-2 font-bold text-white ${express ? 'flex-col text-balance' : ''}`;
+  if (!view.quote) return null;
+  const { guaranteeOrder, fears } = view.quote.presentation;
+  const cards = guaranteeOrder.flatMap((key) => {
+    const promised = key === 'vetted' ? vettedPromise(view.trust) : PROMISES[key];
+    return promised ? [{ key, ...promised }] : [];
+  });
   return (
-    <SectionWrapper
-      className="bg-[#1D2D3D] text-white relative py-16 lg:py-24"
-      aria-labelledby="guarantee-heading"
+    <section
+      id={GUARANTEE_ID}
+      aria-label="The Handy Guarantee"
+      className="scroll-mt-14 border-b border-white/10 bg-[#1D2D3D] px-4 py-12 text-center text-white md:py-16"
     >
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '50px' }}
-        transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
-        className="w-full max-w-2xl md:max-w-3xl"
-      >
-        <p className="text-[#7DB00E] text-xs font-bold uppercase tracking-[0.2em] mb-4">
-          {cover ? 'Guaranteed and insured' : 'Our guarantee'}
+      <div className="mx-auto w-full max-w-xl">
+        <p className="mb-3 flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[#7DB00E]">
+          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+          The Handy Guarantee
         </p>
-        <h2 id="guarantee-heading" className="text-4xl md:text-5xl lg:text-6xl font-light mb-8 text-white">
-          <span className="font-bold block leading-tight">
-            Not right?
-            <br />
-            We return and fix it{' '}
-            <span
-              className="whitespace-nowrap"
-              style={{
-                backgroundImage:
-                  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='12' viewBox='0 0 120 12'><path d='M2 8 C 30 2, 70 2, 118 7' stroke='%237DB00E' stroke-width='5' fill='none' stroke-linecap='round'/></svg>\")",
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'bottom left',
-                backgroundSize: '100% 0.5em',
-                paddingBottom: '0.12em',
-              }}
-            >
-              free
-            </span>
-            .
-          </span>
+        <h2
+          tabIndex={-1}
+          className="rounded text-3xl font-extrabold leading-[1.1] tracking-tight text-white text-balance md:text-4xl"
+        >
+          A cheap handyman is a gamble.
         </h2>
-        <div className={`grid gap-3 max-w-xl mx-auto ${express ? 'text-center' : 'text-left'}`}>
-          {imageUrl && (
-            <img
-              src={imageUrl}
-              alt=""
-              className="w-full aspect-[4/3] object-cover object-[center_30%] rounded-2xl shadow-xl ring-1 ring-white/10"
-              data-testid="guarantee-image"
-            />
-          )}
-          <div className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5">
-            <p className={title}>
-              <RotateCcw className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
-              {GUARANTEE_WORDS}
-            </p>
-            <p
-              className={`mt-1.5 text-slate-300 text-[15px] leading-relaxed ${express ? 'text-balance' : ''}`}
-            >
-              {express ? (
-                'Tell us within 12 months and we put it right at no charge.'
+        <p className="mt-3 text-[15px] text-slate-300 text-balance">{LEDES[fears]}</p>
+        {imageUrl && (
+          <img
+            src={imageUrl}
+            alt=""
+            className="mt-6 aspect-[4/3] w-full rounded-2xl object-cover object-[center_30%] shadow-xl ring-1 ring-white/10"
+            data-testid="guarantee-image"
+          />
+        )}
+        <ol className="mt-6 grid gap-2.5 text-left">
+          {cards.map(({ key, icon: Icon, title, detail }) => (
+            <li key={key} className="flex gap-3 rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+              {key === 'vetted' && isAxa(view.trust) ? (
+                <AxaMark className="h-8 w-8" />
               ) : (
-                <>
-                  If the work is not right, tell {businessName} within 12 months of the job. We review it and
-                  put it right at no charge, and any fix or return visit is recorded against your job. Your
-                  legal rights still apply.
-                </>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7DB00E]/15 text-[#a3d65f]">
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                </span>
               )}
-            </p>
-          </div>
-          {cover && (
-            <section
-              className="rounded-2xl bg-white/[0.06] ring-1 ring-white/10 p-5"
-              aria-label="Insurance details"
-            >
-              <p className={title}>
-                <ShieldCheck className="w-5 h-5 text-[#7DB00E]" aria-hidden="true" />
-                {cover}
-              </p>
-              {policy && (
-                <>
-                  <p className="mt-1.5 text-slate-300 text-[14px]">
-                    Policy period: {policyDate(policy.validFrom)} to {policyDate(policy.validUntil)}
-                  </p>
-                  {limits.length > 0 && (
-                    <ul className="mt-1 space-y-0.5">
-                      {limits.map((limit) => (
-                        <li key={limit} className="text-slate-300 text-[14px]">
-                          {limit}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )}
-            </section>
-          )}
-        </div>
-      </motion.div>
-    </SectionWrapper>
+              <div className="min-w-0">
+                <p className="text-[12.5px] text-slate-400">{FEARS[fears][key]}</p>
+                <p className="font-extrabold leading-snug text-white">{title}</p>
+                <p className="mt-0.5 text-[13.5px] leading-snug text-slate-300">{detail}</p>
+                {key === 'vetted' && <PolicyDetails trust={view.trust} />}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-4 rounded-xl bg-[#0b2a52] px-4 py-3.5 text-[15px] font-bold">
+          With us, it's not a gamble.
+        </p>
+        <p className="mt-3 text-[12px] text-slate-400">Your legal rights still apply.</p>
+      </div>
+    </section>
   );
 }
 

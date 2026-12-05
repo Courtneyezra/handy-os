@@ -91,6 +91,36 @@ export const PRESENTATION_PROOF = ['invoice_records', 'proof_of_work', 'vetting'
 export type PresentationProof = (typeof PRESENTATION_PROOF)[number];
 
 /**
+ * The Handy Guarantee's promises, each a card on the quote page; their words are the page's. A quote
+ * names which it carries and in what order.
+ */
+export const GUARANTEE_PROMISES = [
+  'put_right',
+  'fixed_price',
+  'pay_after',
+  'vetted',
+  'invoice_record',
+  'tidy_up',
+  'refund_if_we_cancel',
+  'out_of_hours_business',
+] as const;
+export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
+export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
+/** Which set of worried questions the page puts above the promises. */
+export const GUARANTEE_FEARS = ['home', 'landlord', 'agent', 'business', 'neutral'] as const;
+export type GuaranteeFears = (typeof GUARANTEE_FEARS)[number];
+/** The guarantee as set out for a customer nothing is known about. */
+export const STANDARD_GUARANTEE_ORDER: readonly GuaranteePromise[] = [
+  'put_right',
+  'fixed_price',
+  'pay_after',
+  'vetted',
+  'invoice_record',
+  'tidy_up',
+  'refund_if_we_cancel',
+];
+
+/**
  * The complete, bounded interface to a reply/copy writer. Never a price or scope input.
  *
  * A field it does not know is dropped, not refused: a release that adds one is read by pages and
@@ -107,6 +137,9 @@ export const PresentationDirectives = z.object({
   showProof: z.array(z.enum(PRESENTATION_PROOF)),
   concernAnswers: z.array(z.enum(PICTURE_VALUES.concerns)),
   payerNote: z.enum(['none', 'confirm_approval', 'confirm_payer', 'confirm_both']),
+  // Defaulted: directives kept before the guarantee was set out per customer carry neither.
+  guaranteeOrder: z.array(GuaranteePromise).default(() => [...STANDARD_GUARANTEE_ORDER]),
+  fears: z.enum(GUARANTEE_FEARS).default('neutral'),
   evidenceIds: z.array(z.string()),
 });
 export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
@@ -124,6 +157,8 @@ export const QuotePagePresentation = PresentationDirectives.pick({
   showProof: true,
   concernAnswers: true,
   payerNote: true,
+  guaranteeOrder: true,
+  fears: true,
 });
 export type QuotePagePresentation = z.infer<typeof QuotePagePresentation>;
 
@@ -135,6 +170,8 @@ export const standardQuotePresentation = (): QuotePagePresentation => ({
   showProof: [],
   concernAnswers: [],
   payerNote: 'none',
+  guaranteeOrder: [...STANDARD_GUARANTEE_ORDER],
+  fears: 'neutral',
 });
 
 /** The page's part of a version's directives, field by field: nothing else of them is copied. */
@@ -145,6 +182,8 @@ export const quotePagePresentationOf = (directives: PresentationDirectives): Quo
   showProof: [...directives.showProof],
   concernAnswers: [...directives.concernAnswers],
   payerNote: directives.payerNote,
+  guaranteeOrder: [...directives.guaranteeOrder],
+  fears: directives.fears,
 });
 
 /** One optional call prompt; choices are closed and unknown is always an option. */

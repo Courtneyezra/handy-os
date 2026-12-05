@@ -420,8 +420,8 @@ Open, for the founder, most serious first:
 7. **The booked page prints the cancellation terms and the £15 reschedule fee as fixed text**
    (`apps/web/src/quote/Sections.tsx:655`, `apps/web/src/quote/QuotePage.tsx:472`). They match the
    default today; changing `policy.cancellation` would leave the page saying the old terms.
-8. **"12-month guarantee" is fixed text on the quote page and the invoice**
-   (`apps/web/src/quote/Sections.tsx:293`, `packages/money/src/balance.ts:268`). Every other trust claim
+8. **The 12-month guarantee is fixed text on the quote page (as the Handy Guarantee) and the invoice**
+   (`apps/web/src/quote/Sections.tsx`, `packages/money/src/balance.ts:268`). Every other trust claim
    is omitted until set. Decision: confirm the guarantee is offered.
 9. **The legal entity can now be recorded** with the operator command `legal-entity` (step 3.10).
    The customer's invoice, the handyman's statements and the privacy notice then name it. Still open:
