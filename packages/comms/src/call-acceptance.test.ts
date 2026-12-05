@@ -5,7 +5,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { systemActor, type Actor, type EventType, type EventPayload } from '@handy-os/contracts';
+import {
+  BEN_MISSED_YOU_TEMPLATE,
+  systemActor,
+  type Actor,
+  type EventType,
+  type EventPayload,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -65,7 +71,7 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   await setTestSetting(t.db, seeded.first, 'comms.approved_templates', {
     missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
-    ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+    [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: `HX${'b'.repeat(32)}` },
     handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
   });
   await withBusiness(t.db, seeded.first, async (scope) => {

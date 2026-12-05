@@ -33,7 +33,12 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { CommunicationRecovery, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
+import {
+  BEN_MISSED_YOU_TEMPLATE,
+  CommunicationRecovery,
+  PROPOSED_TEMPLATES,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1069,6 +1074,56 @@ describe('production call-first', () => {
       await work(client);
       const last = providers.messaging.sent.filter((message) => message.to === phone).at(-1)!;
       expect(last.body).toBe(CALL_UNCONNECTED_LINE);
+    });
+
+    it('outside their WhatsApp window, tells them in the approved words that ask for no call time, and leaves Ben no card (the desk books no call times, 5 Dec 2026)', async () => {
+      const call = await callNowRinging();
+      await onAssigneeStatus(
+        t.db,
+        seeded.first,
+        call.bridgeId,
+        { callStatus: 'no-answer', callSid: null, durationSeconds: null },
+        bridge,
+      );
+      const sid = `HX${'e'.repeat(32)}`;
+      const was = at;
+      // A day on, the window their last WhatsApp message opened has shut.
+      at = new Date(at.getTime() + 25 * 60 * 60_000);
+      await setTestSetting(
+        t.db,
+        seeded.first,
+        'comms.approved_templates',
+        {
+          missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+          [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: sid },
+        },
+        at,
+      );
+      try {
+        await benMissed(t.db, seeded.first, call.bridgeId, bridge, now);
+        expect(call.sentTo().slice(call.before)).toEqual([
+          expect.objectContaining({
+            channel: 'whatsapp',
+            template: expect.objectContaining({ id: sid }),
+            // The job's title is the scoped job type the model read, "leaking kitchen tap".
+            body: "Hi there, it's Ben from Handy Services. I tried to give you a ring just now about leaking kitchen tap. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
+          }),
+        ]);
+        expect(
+          (await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope))).filter(
+            (row) => row.conversationId === call.arrived.conversationId && row.reason === 'call_back_now',
+          ),
+        ).toEqual([]);
+      } finally {
+        await setTestSetting(
+          t.db,
+          seeded.first,
+          'comms.approved_templates',
+          { missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` } },
+          at,
+        );
+        at = was;
+      }
     });
   });
 

@@ -274,10 +274,10 @@ confirmation (its answering is its acceptance, with no whisper and no key). Howe
 fails (it rings out, a handset's voicemail answers, the leg is refused or superseded, or the bridge
 errors), `callNowFailed` books nothing and tells the customer we could not get to the phone and that
 the job carries on in the chat (`CALL_UNCONNECTED_LINE`). There is no retry. Outside the WhatsApp
-window it falls back to the approved `ben_missed_you_v2` template. Why it failed is recorded on
-`CaseFile.callOffer` as a `call_now_failed` event and as a trace span. Ben gets the `call_back_now`
-card only when the customer could not be told in those words: nothing went, or only the template,
-which promises a ring back. A conversation Ben has taken over gets nothing sent.
+window it falls back to the approved `ben_missed_you_v3` template, which invites a reply or photos and
+asks for no time to ring. Why it failed is recorded on `CaseFile.callOffer` as a `call_now_failed`
+event and as a trace span. Ben gets the `call_back_now` card only when nothing could be sent. A
+conversation Ben has taken over gets nothing sent.
 A missed callback booked before booking stopped is still rung once more after five minutes, then the
 customer is told the same, under the same card rule. Both follow-ups use the gate and record the
 delivered channel on the case. Delivery follows the
