@@ -2210,7 +2210,8 @@ export const QuotePageView = z.object({
    * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
    * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
    * window the customer is offered to widen to (`QUOTE_PAGE_ROUTES.widenWindow`): the first one out
-   * that adds an open day, else the next one out; null once it is any time. Absent when no window narrows the dates, or the page is not `open`.
+   * that adds an open day, else the next one out; null once it is any time. Absent when no window
+   * narrows the dates, or the page is not `open`.
    */
   window: z
     .object({
