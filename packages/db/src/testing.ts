@@ -7,7 +7,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { refuseProductionHost } from '@handy-os/contracts';
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import type { Database } from './client';
@@ -52,6 +52,42 @@ export async function migrationsBefore(tag: string): Promise<string> {
 }
 
 /**
+ * A query sent on a transaction while another query on it is still running. In production a
+ * transaction is one `pg` client: `pg` 8 queues the second query and warns, and `pg` 9 refuses it.
+ * PGlite would quietly queue it, so the test database refuses it instead.
+ */
+export class ConcurrentTransactionQueryError extends Error {
+  constructor(running: string, sent: string) {
+    super(
+      `a query was sent on a transaction while another on it was still running; await each in turn.\n` +
+        `  running: ${running.slice(0, 200)}\n  sent: ${sent.slice(0, 200)}`,
+    );
+    this.name = 'ConcurrentTransactionQueryError';
+  }
+}
+
+function oneQueryAtATime(tx: Transaction): Transaction {
+  let running: string | undefined;
+  const send = <T>(text: string, run: () => Promise<T>): Promise<T> => {
+    if (running !== undefined) return Promise.reject(new ConcurrentTransactionQueryError(running, text));
+    running = text;
+    return run().finally(() => {
+      running = undefined;
+    });
+  };
+  return {
+    query: (query, params, options) => send(query, () => tx.query(query, params, options)),
+    sql: (strings, ...params) => send(strings.join('$'), () => tx.sql(strings, ...params)),
+    exec: (query, options) => send(query, () => tx.exec(query, options)),
+    rollback: () => tx.rollback(),
+    listen: (channel, callback) => tx.listen(channel, callback),
+    get closed() {
+      return tx.closed;
+    },
+  };
+}
+
+/**
  * A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared.
  * With `before`, it stops short of that migration, as the database stood when a release carrying it
  * began; `migrate()` then applies the rest, as the API's pre-deploy command does.
@@ -61,6 +97,8 @@ export async function createTestDatabase(options: { before?: string } = {}): Pro
   // The shared snapshot has every migration, so a database short of one is migrated from empty.
   const snapshot = options.before ? undefined : process.env.HANDY_TEST_DATABASE_SNAPSHOT;
   const client = snapshot ? new PGlite({ loadDataDir: new Blob([await readFile(snapshot)]) }) : new PGlite();
+  const transaction = client.transaction.bind(client);
+  client.transaction = (callback) => transaction((tx) => callback(oneQueryAtATime(tx)));
   const pglite = drizzle(client, { schema });
   const run = () => migrate(pglite, { migrationsFolder: MIGRATIONS_FOLDER });
   if (options.before) {

@@ -88,3 +88,30 @@ it('leaves a failing exit code alone in a process that imports it, as the test r
   expect(run.stderr).toBe('');
   expect(run.status).toBe(3);
 });
+
+// pg 8 warns, and pg 9 refuses, a query sent on a client still running one; a transaction is one client.
+it('refuses a query sent on a transaction while another on it is still running', async () => {
+  const t = await createTestDatabase();
+  try {
+    const seeded = await seedTestBusinesses(t.db);
+    expect(
+      await failure(
+        withBusiness(t.db, seeded.first, (scope) =>
+          Promise.all([scope.tx.select().from(parties), scope.tx.select().from(parties)]),
+        ),
+      ),
+    ).toMatch(/ConcurrentTransactionQueryError: a query was sent on a transaction while another/);
+    const inTurn = await withBusiness(t.db, seeded.first, async (scope) => [
+      await scope.tx.select().from(parties),
+      await scope.tx.select().from(parties),
+    ]);
+    expect(inTurn[1]).toEqual(inTurn[0]);
+    const apart = await Promise.all([
+      withBusiness(t.db, seeded.first, (scope) => scope.tx.select().from(parties)),
+      withBusiness(t.db, seeded.second, (scope) => scope.tx.select().from(parties)),
+    ]);
+    expect(apart[0].map((p) => p.businessId)).not.toContain(seeded.second.businessId);
+  } finally {
+    await t.close();
+  }
+});
