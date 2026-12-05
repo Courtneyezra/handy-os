@@ -18,7 +18,12 @@ import {
 } from '@handy-os/agents';
 import { ProviderSendError, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, systemActor } from '@handy-os/contracts';
+import {
+  APPROVED_TEMPLATE_SETTING,
+  QUOTE_READY_TEMPLATE,
+  QUOTE_WAIT_NO_HANDYMAN_LINE,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -561,6 +566,27 @@ describe('what a tenant is told once their repair is ready to price', () => {
 
     expect(told).toContain('candle wax');
     expect(told).toContain(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+
+  // Plan, change 2: the tenant is still asked for their days when the reply also promised a price.
+  it('asks for their days when a reply promises a price for a repair nobody can be offered', async () => {
+    goTo(Date.parse('2027-04-12T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it.',
+      scoping("Thanks for that. We'll get your price over shortly.", undefined, [], true),
+    );
+
+    expect(told).toContain('Thanks for that.');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toContain(QUOTE_WAIT_NO_HANDYMAN_LINE);
   }, 120_000);
 
   it('says the price is going to the landlord once the days are in', async () => {

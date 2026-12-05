@@ -1676,7 +1676,7 @@ async function leadTurn(
   const staged = !forTenant
     ? timed
     : tenantRepairWords(
-        uncovered ? withoutQuotePromise(timed) : timed,
+        timed,
         {
           priceSent: forTenant.priceSentToLandlord,
           daysKnown,
@@ -1713,11 +1713,12 @@ async function leadTurn(
       withWait = [...rest, wait.line].join('\n\n');
     }
   }
-  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
+  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269). A
+  // tenant's own lines have already replaced it, and were fitted to the channel as the last words.
   const text =
     waited?.promise === 'review' && withWait !== null
       ? withWait
-      : uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
+      : uncovered && !forTenant && RE_QUOTE_PROMISE.test(result.reply.text)
         ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
         : waited && withWait !== null
           ? withWait
