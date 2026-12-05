@@ -70,7 +70,7 @@ export async function runDayMove(
   const { now } = deps;
   const prepared: Prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
+      .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, work.jobId)));
     if (!job) return { skip: 'no_job' };
@@ -101,6 +101,8 @@ export async function runDayMove(
       }
       return { carded: why };
     };
+    // The date picker is on the landlord's quote page, and the day is the tenant's: Ben arranges it.
+    if (job.tenantPartyId) return card('tenants_repair');
     if (!deps.gate) return card('notices_not_configured');
     if (work.reason === 'date_clash') {
       try {

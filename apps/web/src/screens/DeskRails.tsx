@@ -245,7 +245,7 @@ export function ActivityPanel({
       about={queue.data && `${cards.length} waiting on you`}
       className="hb-activity"
     >
-      <div className="hb-tabs" role="group" aria-label="View">
+      <div className="hb-activity-tabs" role="group" aria-label="View">
         {ACTIVITY_TABS.map(([value, words]) => (
           <button key={value} type="button" aria-pressed={tab === value} onClick={() => setTab(value)}>
             {words}

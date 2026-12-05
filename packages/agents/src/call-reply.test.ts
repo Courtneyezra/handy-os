@@ -111,6 +111,5 @@ describe('the call reply', () => {
     });
     expect(read.by).toBe('fallback');
     expect(read.reply?.kind ?? null).toBe(kind);
-    expect(read.reply?.needsCallback ?? false).toBe(kind === 'later');
   });
 });

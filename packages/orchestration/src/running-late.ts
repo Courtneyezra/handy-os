@@ -120,7 +120,8 @@ export async function sendLateNotice(
     if (!visit) return null;
     if (work.fits) return { visit, words: null, key: base };
     // A later visit for extra work has no picker of its own.
-    if (standing.booked) {
+    // The date picker is on the quote page, which is the landlord's: a tenant's repair is Ben's to move.
+    if (standing.booked && !visit.tenantsRepair) {
       try {
         const asked = await askForAnotherDayAutomatically(
           scope,

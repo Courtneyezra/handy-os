@@ -2,10 +2,10 @@
  * His week at a glance, at the top of Work: what this week's work is worth to him, and which of its
  * weekdays are booked. Each day is the same card as on his calendar: the morning is the top half, the
  * afternoon the bottom, filled where work is booked. Money is his pay only: what is paid, what is
- * owed, and what booked work will pay. A job counts in the week its first booked day falls in. It
- * opens My pay.
+ * owed, and what booked work will pay. A job counts in the week its first booked day falls in, a
+ * home visit in the week of its day. It opens My pay.
  */
-import type { AssignedJobCard } from '@handy-os/contracts';
+import type { AssignedJobCard, HandymanVisitCard } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Link } from 'wouter';
 
@@ -53,10 +53,14 @@ export function weekGlance(
   today: string,
   booked: readonly AssignedJobCard[],
   done: readonly AssignedJobCard[],
+  checks: readonly HandymanVisitCard[] = [],
 ): WeekGlance {
   const week = weekDays(today);
   const days = week.slice(0, DAY_LETTERS.length).map((day) => {
-    const here = [...booked, ...done].flatMap(visitsOf).filter((visit) => visit.days.includes(day));
+    const here = [
+      ...[...booked, ...done].flatMap(visitsOf),
+      ...checks.map((check) => ({ days: [check.day], slot: check.slot })),
+    ].filter((visit) => visit.days.includes(day));
     // A morning or an afternoon visit takes its half; a full day, or a visit with no slot, takes both.
     const takes = (slot: 'am' | 'pm') =>
       here.some((visit) => visit.slot === slot || (visit.slot !== 'am' && visit.slot !== 'pm'));
@@ -73,6 +77,12 @@ export function weekGlance(
     if (booked.includes(job) && job.pay.paidPence + job.pay.owedPence === 0)
       bookedPence += job.pay.approvedPayPence ?? 0;
   }
+  for (const check of checks) {
+    if (!week.includes(check.day)) continue;
+    paidPence += check.paidPence;
+    owedPence += check.owedPence;
+    if (!check.finished) bookedPence += check.payPence;
+  }
   return { days, paidPence, owedPence, bookedPence };
 }
 
@@ -80,12 +90,15 @@ export function WeekStrip({
   today,
   booked,
   done,
+  checks = [],
 }: {
   today: string;
   booked: readonly AssignedJobCard[];
   done: readonly AssignedJobCard[];
+  /** His home visits, which fill their half and pay like any booking. */
+  checks?: readonly HandymanVisitCard[];
 }) {
-  const glance = weekGlance(today, booked, done);
+  const glance = weekGlance(today, booked, done, checks);
   const total = glance.paidPence + glance.owedPence + glance.bookedPence;
   const parts = [
     glance.paidPence ? `Paid ${formatPence(glance.paidPence)}` : null,

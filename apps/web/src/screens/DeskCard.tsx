@@ -17,7 +17,7 @@ import { CardWriter, ChatWriter, type Asked, type WriteAsk } from './ChatWriter'
 import { CompletionRefund, unhappyCheckOf } from './CompletionCheck';
 import { ConversationThread } from './ConversationThread';
 import { ExceptionCard, OpeningInvoices } from './DeskExceptions';
-import { faceLabel, hasNoCustomer } from './deskFaces';
+import { aboutHandyman, faceLabel, hasNoCustomer } from './deskFaces';
 import { jobFaceOf } from './deskJobFace';
 import { Decision, Facts, Panel, StageTrack, usePhoneWidth } from './deskPanels';
 import { NudgeButton } from './DeskRails';
@@ -571,7 +571,10 @@ export function NeedCard({
     several ? <p className="dv-about">{item.job?.title ?? 'New enquiry'}</p> : null;
   const about = first
     ? [
-        !several && first.customerName !== first.job?.title ? first.customerName : null,
+        aboutHandyman(first) ? 'Handyman' : null,
+        !several && !aboutHandyman(first) && first.customerName !== first.job?.title
+          ? first.customerName
+          : null,
         several ? null : first.job?.area,
       ]
         .filter(Boolean)

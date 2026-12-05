@@ -125,8 +125,9 @@ tracker and the web form:
   is picked from the phone, and one that did not upload is kept to send again), with words and photos
   if he likes, shows any questions Handy has, then what changes, the time, parts and his pay to send
   or correct once, and says when Ben has it. The parts list marks what the customer supplies, and a
-  find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell. Ben's
-  card for it on Today says it is gas work, which is never priced. It reloads the sheet every five seconds while a find is open.
+  find held as gas work says it needs a Gas Safe registered engineer, with the safety line for a smell;
+  one held as asbestos says not to disturb it. Ben's card on Today says which it is, and that it is never
+  priced. It reloads the sheet every five seconds while a find is open.
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
@@ -151,8 +152,8 @@ tracker and the web form:
   owns the disposition requirements. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
-  time; Ben marks it Done after the call. A withheld-call card shows the call or voicemail words
-  when available; Ben marks it Done after dealing with it. A card for a call Ben took about a
+  time; Ben marks it Done after the call. A withheld-call line in Activity shows the call or
+  voicemail words when available. A card for a call Ben took about a
   handyman's job shows any available words and asks him to pass them on or reply to the customer,
   then mark it Done. The [worker guide](../worker/README.md#the-call-first-flow-wp2) owns call-card
   routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
@@ -475,6 +476,9 @@ behind a header above the card. The top bar switches between three views, **Card
   can take, then everything else. Settings to co-sign come first. One customer's cards fold into one
   card, across her jobs and conversations (a card that names no customer folds by its job, then its
   conversation), in the place of its most urgent card, newest first, the older ones folded.
+- **A tenant's repair**: a card is in the tenant's name, whose chat and calls it opens. Its lines
+  about the quote, paying, refunds and confirming the work name the landlord, and no button takes
+  the money or the price to the tenant.
 - **One layout** for every card and opened job, at both widths: a label and the waiting time; the
   job, customer and area; one line saying what Ben decides; up to three facts; panels holding the
   thing itself; and its buttons, each press answered with one line. An opened job adds a stage track.
@@ -483,8 +487,8 @@ behind a header above the card. The top bar switches between three views, **Card
   come from the job sheet and are given to staff only.
 - **The bar** under a card: **Chat** (her thread, and the box to write to her), **Make a quote** where a
   quote can be built by hand, and **More** (move the booking, refund or complaint, mark ready to price,
-  take over the chat, the full card and job, her history). A card with no customer (a withheld number,
-  money on no job, the desk down) has no bar.
+  take over the chat, the full card and job, her history). A card with no customer (money on no job,
+  the desk down) has no bar.
 - **Calls are for a phone.** **Call** is on the bar and the cards below 900px only. At a computer a
   card's call to the customer becomes **Write to** them, a handyman's call is left out, and a card left
   with no button gets **Got it**.
@@ -492,7 +496,8 @@ behind a header above the card. The top bar switches between three views, **Card
   opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
   opens the chat with words ready, added after anything Ben has typed; nothing goes until Ben presses **Send**. Where nothing can go, the
-  box says why and Send is shut. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
+  box says why and Send is shut; for a paid customer with no day whom the approved pick-a-day message
+  can still reach, the box gives way to that message and **Send this message**. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
   owns what may be sent. An opened job that waits on his word (new, chatting, with the customer, paid
   with no handyman, closed) leads with **Write to the customer**; a handyman's turn and a job on the
   day keep it under **More**.
@@ -580,15 +585,27 @@ To look at the desk with a believable morning on it, run the preview API from
 ## Ben's landlords
 
 **Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
-Ben last spoke to them and whether to ring them now, those due first. **Add landlord** takes a name, a
+Ben last spoke to them and whether to ring them now: first those who have left a tenant's repair price
+unanswered, then those otherwise due. **Add landlord** takes a name, a
 mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
 own form, texted or only shown. Changes need `landlords.manage`.
 
 The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
-sign-in. It shows their homes, with only the end of each tenant's number, and adds more. Moving a
-tenant out is Ben's.
+sign-in. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
+the half day of each home's next visit. Moving a tenant out is Ben's.
+
+## Home visits
+
+The landlord's desk page shows each home's next visit (its day, who makes it, whether the tenant has
+been told), books, moves or unbooks it, lists finished ones with what needs work, and makes a new link
+to a report. A finished one links to its handyman's payment (`/desk/visits/:visitId`), which **Owed
+money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, and
+open at `/visits/:visitId`, where the checklist is answered one room at a time. This week's pay on
+**Work** and **Me** counts a visit in the week of its day: booked before it is finished, then owed or
+paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
+look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts
 
@@ -725,6 +742,9 @@ Human, each kind in its own colour (`screens/ThreadEntry.tsx`). A call is one el
 length, a short summary and **Read the full call**, which opens the transcript with each speaker's
 name in its own column. Opening a call that has no summary asks for one. The handyman's job messages
 draw the same transcript lines (`ui/CallLines.tsx`). `ThreadEntry.test.tsx` covers the element.
+
+A message Handy sent says so while it is still going, and when it was not delivered, went only in part
+or could not be confirmed. One that went has no mark.
 
 ## Conversation explanations
 

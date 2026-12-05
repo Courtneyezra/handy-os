@@ -21,6 +21,7 @@ import { raiseCallTask } from '@handy-os/scheduling';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
   beginInboundCall,
+  checkMissedCall,
   noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
@@ -820,17 +821,59 @@ describe('a missed inbound call', () => {
     }
   });
 
-  it('raises no call task for a missed new caller by default, only the one "Call back now." card (the founder’s decision of 18 Nov 2026)', async () => {
-    const call = await missed(`+447700900${serial++}`);
-    const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
-      (item) => item.conversationId === call.conversationId,
-    );
-    expect(open.map((item) => item.reason)).toEqual(['call_back_now']);
+  it('texts a missed new caller first: no card until two working hours pass without a word (the approved "text first", 5 Dec 2026)', async () => {
+    const phone = `+447700900${serial++}`;
+    const call = await missed(phone);
+    const open = async () =>
+      (await withBusiness(t.db, business, listOpenExceptions))
+        .filter((item) => item.conversationId === call.conversationId)
+        .map((item) => item.reason);
+    expect(providers.messaging.sent.filter((message) => message.to.endsWith(phone))).toHaveLength(1);
+    // No call task either: none is raised for a new lead by default (the founder’s decision of 18 Nov 2026).
+    expect(await open()).toEqual([]);
+    await checkMissedCall(t.db, business, call.bridgeId, deps());
+    expect(await open()).toEqual(['call_back_now']);
   });
+
+  it.each(['before', 'after'] as const)(
+    'leaves no card for a missed caller who replies in the chat %s the two hours (the approved call-card rules, 5 Dec 2026)',
+    async (when) => {
+      const phone = `+447700900${serial++}`;
+      const call = await missed(phone);
+      const reply = async () => {
+        now = new Date(now.getTime() + 5 * 60_000);
+        const arrived = await receiveMessage(
+          t.db,
+          business,
+          {
+            channel: 'sms',
+            from: phone,
+            to: business.businessPhone,
+            body: 'It is the bathroom tap, it will not stop dripping',
+            providerMessageId: randomUUID(),
+          },
+          { now: () => now },
+        );
+        expect(arrived.outcome).toBe('recorded');
+      };
+      const open = async () =>
+        (await withBusiness(t.db, business, listOpenExceptions))
+          .filter((item) => item.conversationId === call.conversationId)
+          .map((item) => item.reason);
+      if (when === 'before') await reply();
+      await checkMissedCall(t.db, business, call.bridgeId, deps());
+      if (when === 'after') {
+        expect(await open()).toEqual(['call_back_now']);
+        await reply();
+      }
+      expect(await open()).toEqual([]);
+    },
+  );
 
   it('closes "Call back now." and a booked callback once Ben and the customer have spoken', async () => {
     const phone = `+447700900${serial++}`;
     const call = await missed(phone);
+    await checkMissedCall(t.db, business, call.bridgeId, deps());
     const startsAt = new Date(now.getTime() + 24 * 60 * 60_000);
     await withBusiness(t.db, business, (scope) =>
       raiseException(scope, {

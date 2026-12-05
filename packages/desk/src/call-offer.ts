@@ -18,23 +18,18 @@
  *                  requests and emergencies before that gate; an existing offer must not block
  *                  emergency escalation. While an offer is still to come or unanswered, Scoping
  *                  mentions no photo and asks for none, so evidence intake cannot delay the call.
- *   What           the one question that turn: a soft call-only invitation, "now" only where a
- *                  call can ring. No clock menus or photo request. The fixed words are not the
+ *   What           the one question that turn: a soft call-only invitation, made only where a call
+ *                  can ring now. No time is offered or booked (the captain unticked callbacks as a
+ *                  reason for Ben, 5 Dec 2026), and no photo request. The fixed words are not the
  *                  composer's, so the commitment guard never refuses the offer itself.
  *   An answer      read by the model (`readCallReply`, agents package) as now, later, a stated
  *                  time, a no, or not an answer, with code reading only a plain yes or no
  *                  (`plainCallReply`); `offerAnswerOf` turns it into what is done. A no or photos
  *                  is a decline, and the call is never offered again in this job unless they ask;
- *                  a stated time books the free slot it names, without a named day only today's
- *                  hidden slots, and bare numbers cannot select an unseen slot; "now", or a plain
- *                  yes to an offer that included now, rings where a call can ring; a yes to a
- *                  named morning books its first free morning slot, otherwise asks when suits.
- *                  A stated time that names no slot they were shown is looked up in Ben's whole
- *                  diary (`slotsNear`): free, on the day they meant, it is booked; otherwise they
- *                  are offered the nearest free times and pick one. It goes to Ben to arrange only
- *                  when the diary has no time to offer at all or the booking itself fails (the
- *                  founder's instruction of 23 Nov 2026), so nobody is rung unexpectedly. Job
- *                  information is not an answer. The quote continues independently.
+ *                  "now", or a plain yes to an offer of a call now, rings where a call can ring.
+ *                  A time, "later", a yes when no call can ring, and a ring that cannot be placed
+ *                  are answered by carrying on in the chat, with no card for Ben. Job information
+ *                  is not an answer. The quote continues independently.
  *   No answer      one gentle call-only nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
@@ -42,9 +37,8 @@
  *
  * The state is kept on the conversation (`CaseFile.callOffer`), so the offer is made once a
  * conversation and a new job is a new conversation. With no `CallOfferDeps` handed to the desk
- * nothing here runs. When anybody is free for the call is the availability resolver's and ringing is
- * the call bridge's: both reach this file through `CallTimes` and the desk's own acts, never worked
- * out here.
+ * nothing here runs. Whether a call can ring, and ringing, are the call bridge's: both reach this
+ * file through `CallTimes` and the desk's own acts, never worked out here.
  *
  * Lifted from handyservices-app `server/comms-v2/desk/call-offer.ts`. The moment the offer is made
  * was changed for ruling 258, which that file predates: it waited for Scoping's questions about the
@@ -54,11 +48,11 @@ import type { CaseFile, Party, Turn } from './case-file';
 import { isCallOfferLine, type CallOfferLineKind, type FixedLine } from './fixed-lines';
 import { asksForCall, bareQuoteRequest } from './lexicon';
 import { recordedScope } from './scoping';
-import { isWithinClock, OFFICE_HOURS, SOCIABLE_HOURS, ukParts } from './uk-clock';
+import { isWithinClock, SOCIABLE_HOURS } from './uk-clock';
 
 export { isCallOfferLine, type CallOfferLineKind };
 
-/** One time a call can be had, as the offer shows it. Read from the availability resolver, never worked out here. */
+/** A call time on a record from before the desk stopped booking them. */
 export interface CallSlot {
   startsAt: string;
   endsAt: string;
@@ -66,19 +60,13 @@ export interface CallSlot {
   label: string;
 }
 
-/** What the free call times could be read as: the slots, or why they could not be read. */
-export type NextCallSlots = { ok: true; slots: CallSlot[] } | { ok: false; reason: string };
-
 /**
- * Where the call's times come from. The desk owns when the call is offered and what an answer to
- * the offer means; when anybody is free to take it is the availability resolver's
- * (@handy-os/scheduling), and ringing is the call bridge's. Both reach the desk through this.
+ * Whether a call can ring. The desk owns when the call is offered and what an answer to the offer
+ * means; ringing is the call bridge's, and reaches the desk through this.
  */
 export interface CallTimes {
   /** Whether a call can ring at this instant: call hours, and nobody already on a bridged call. Never throws; a failed read is false. */
   nowCanRing(at: Date): Promise<boolean>;
-  /** The next free slots after `at`, oldest first. */
-  nextSlots(at: Date, requested?: boolean): Promise<NextCallSlots>;
 }
 
 /** How long an unanswered offer waits before its one nudge (design choice: the same two quiet hours as R11's question). */
@@ -116,14 +104,10 @@ export interface CallOffer {
   offeredTurnId: string | null;
   /** Whether ringing now was available when the standing offer was recorded. */
   nowOffered: boolean;
-  /** Free callback times last checked, oldest first; the invitation never lists a menu. Older offers may have shown these. */
-  slots: CallSlot[];
-  /** False for call-only invitations: a bare number/ordinal cannot pick a time they never saw. Absent on older menu offers. */
+  /** Call times an older offer checked or showed. The desk books none. */
+  slots?: CallSlot[];
   slotMenuShown?: boolean;
-  /**
-   * The UK day (YYYY-MM-DD) of the working morning an out-of-hours offer named ("Shall I give you a
-   * ring on Monday morning?"): a plain yes books that morning's first free slot. Absent otherwise.
-   */
+  /** The UK day (YYYY-MM-DD) of the working morning an older out-of-hours offer named. */
   morningOf?: string;
   /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
   emergency?: boolean;
@@ -136,11 +120,11 @@ export interface CallOffer {
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
   nudgeNotSent: string | null;
-  /** How the call was taken: rung now, or a slot booked. */
+  /** How the call was taken: rung now, or (on an older record) a slot booked. */
   takenAs: 'now' | 'slot' | null;
   /** The bridge that rang Ben for a call now. */
   bridgeId: string | null;
-  /** The slot booked for the call. */
+  /** The slot booked for the call, on an older record: that booking still rings. */
   slotStartsAt: string | null;
   history: CallOfferEvent[];
 }
@@ -157,39 +141,12 @@ export interface CallOfferDeps {
 
 // ---------------------------------------------------------------- the words
 
-/** "Tuesday 30 September" and "10:30am" of a slot, on the UK clock; a time on the hour loses its ":00". */
-function slotParts(slot: CallSlot): { day: string; time: string } {
-  const [day, time] = slot.label.split(', ');
-  return { day: day!, time: time!.replace(':00', '') };
+export function offerLineText(): string {
+  return 'Fancy a quick call? We can ring you now if that suits.';
 }
 
-function joinOr(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
-}
-
-/**
- * The slots as a customer reads them, a day named once: "Tuesday 30 September at 10:30am, 11am or
- * 11:30am", or across two days "Friday 2 October at 5pm or 5:30pm, or Monday 5 October at 8am".
- */
-export function slotsInWords(slots: readonly CallSlot[]): string {
-  const days: Array<{ day: string; times: string[] }> = [];
-  for (const s of slots) {
-    const { day, time } = slotParts(s);
-    const last = days[days.length - 1];
-    if (last && last.day === day) last.times.push(time);
-    else days.push({ day, times: [time] });
-  }
-  const each = days.map((d) => `${d.day} about ${joinOr(d.times)}`);
-  return each.length <= 1 ? (each[0] ?? '') : `${each.slice(0, -1).join(', ')}, or ${each[each.length - 1]}`;
-}
-
-export function offerLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
-  return nowOk ? 'Fancy a quick call? We can ring you now if that suits.' : 'Fancy a quick call?';
-}
-
-export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
-  return nowOk ? 'Want a quick call with Ben? He can ring now if that suits.' : 'Want a quick call with Ben?';
+export function realPersonLineText(): string {
+  return 'Want a quick call with Ben? He can ring now if that suits.';
 }
 
 /** The one gentle call nudge. */
@@ -197,7 +154,7 @@ export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /**
  * A call now, while Ben's leg rings (the founder, 19 Nov 2026: never tell the customer "now" until a
  * person has accepted the leg). It promises no instant call; their phone ringing once Ben answers is
- * the confirmation, and a call nobody takes becomes a booked callback (`callNowBookedLineText`).
+ * the confirmation, and a call nobody takes is carried on in the chat (`CALL_UNCONNECTED_LINE`).
  */
 export const CALL_HOLDING_LINE = 'Lovely, just grabbing someone for you, give us a couple of minutes.';
 /**
@@ -207,10 +164,10 @@ export const CALL_HOLDING_LINE = 'Lovely, just grabbing someone for you, give us
 export const EMERGENCY_HOLDING_LINE = "We're getting you connected to someone, give us a couple of minutes.";
 /** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
 export const CUSTOMER_MISSED_LINE =
-  'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.';
+  'Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.';
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
-  'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.';
+  "Sorry we missed your call. Reply here with what needs doing or some photos, or leave it and we'll ring you back.";
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
@@ -218,47 +175,18 @@ export const INBOUND_MISSED_LINE =
  * `ringUsLineText`), so they are not asked two opposite things; this goes only where it has none.
  */
 export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
-/** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 269). */
-export const EMERGENCY_UNBRIDGED_LINE = "We'll pick this up as soon as we can.";
-
-/** Ask when suits after consent, without listing a clock menu. */
-export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
-  return `${slotGone ? 'Sorry, that time has just gone. ' : ''}When would suit you for a quick call?`;
-}
-
-/**
- * The time they asked for is not free: the nearest free times, for them to pick from. `timed` false
- * when their words held no clock time to be sorry about ("the first one", "sometime Wednesday").
- */
-export function nearLineText(slots: readonly CallSlot[], timed = true): string {
-  return `${timed ? "Sorry, we can't ring you then. " : ''}We could ring you on ${slotsInWords(slots)}. Which suits?`;
-}
-
-/** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
-export function benOnAJobLineText(_slots: readonly CallSlot[]): string {
-  return "Sorry, we're on a job right now. When would suit you for a quick call?";
-}
-
-/** A call-now's fallback callback starts at least this far on, so it is never a second "now". */
-export const CALL_NOW_FALLBACK_LEAD_MS = 15 * 60_000;
+/** An emergency when Ben could not be rung: the advice stands and the chat carries on (rulings 89, 269). */
+export const EMERGENCY_UNBRIDGED_LINE =
+  "We couldn't connect a call just then. Tell us what's happening here, with a photo if it's safe.";
+/** A call asked for at a time, later, or when none can ring: no time is booked. */
+export const CALL_IN_CHAT_LINE =
+  "We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.";
+/** A call nobody took, or that could not be placed. */
+export const CALL_UNCONNECTED_LINE =
+  "Sorry, we couldn't get to the phone just then. We can carry on here: tell us what needs doing, or send a few photos.";
 
 /**
- * A call-now nobody took (no answer, a voicemail, answered with the customer never dialled, refused, a
- * bridge error): the next free callback, booked, named in the one message the customer gets, with a
- * reply to change it (the founder, 19 Nov 2026, approved word for word).
- */
-export function callNowBookedLineText(slot: CallSlot): string {
-  // The founder's wording, approved verbatim on 19 Nov 2026; the time is the slot's customer label.
-  return `Sorry, we couldn't get to the phone just then. We've booked you in for a call at ${slot.label}. Reply here if another time suits better.`;
-}
-
-/** A call-now nobody took, with no free callback to book: they are asked when suits, and Ben has the card. */
-export function callNowNoSlotLineText(): string {
-  return "Sorry, we couldn't get to the phone just then. When would suit you for a quick call?";
-}
-
-/**
- * Why a call-now became a booked callback, in the desk's own words, from the bridge's recorded error
+ * Why a call-now did not connect, in the desk's own words, from the bridge's recorded error
  * (and the status it ended in). Read on Ben's desk and in the trace.
  */
 export function callNowFailureWords(error: string | null, status?: string | null): string {
@@ -291,12 +219,6 @@ export function callNowFailureWords(error: string | null, status?: string | null
     default:
       return `the call did not connect (${[status, error].filter(Boolean).join(': ') || 'no reason recorded'})`;
   }
-}
-
-/** The slot, booked. */
-export function bookedLineText(slot: CallSlot): string {
-  const { day, time } = slotParts(slot);
-  return `OK, we'll ring you on ${day} about ${time}.`;
 }
 
 export function callOfferLine(kind: CallOfferLineKind, text: string): FixedLine {
@@ -495,33 +417,10 @@ export function breakInAdvice(text: string): string | null {
     : null;
 }
 
-export interface OfferTimes {
-  /** "Now" may be offered: call hours, and Ben not already on a bridged call. */
-  nowOk: boolean;
-  slots: CallSlot[];
-  /** Why the slots could not be read, when they could not. */
-  slotsUnread: string | null;
-}
-
-/** What an offer may put to the customer now. */
-export async function offerTimes(at: Date, deps: CallOfferDeps): Promise<OfferTimes> {
-  const read = await deps.times.nextSlots(at);
-  return {
-    nowOk: await deps.times.nowCanRing(at),
-    slots: read.ok ? read.slots : [],
-    slotsUnread: read.ok ? null : read.reason,
-  };
-}
-
 // ---------------------------------------------------------------- the answer
 
 export type OfferAnswer =
-  | { kind: 'declined'; why: string }
-  | { kind: 'slot'; slot: CallSlot }
-  | { kind: 'now' }
-  | { kind: 'later'; needsCallback?: true }
-  | { kind: 'another_time' }
-  | { kind: 'yes' };
+  { kind: 'declined'; why: string } | { kind: 'now' } | { kind: 'later' } | { kind: 'yes' };
 
 /**
  * How the customer's reply reads about a call (the captain, 26 Oct 2026, option (a)): ring now, later
@@ -538,7 +437,6 @@ export interface CallReply {
   /** The customer's own words for when the call should be, on `later` and `at_time`; empty otherwise. */
   time: string;
   why?: string;
-  needsCallback?: true;
 }
 /** What the reply answers: a call offered now or for a named morning, our push to ring us, or no offer at all. */
 export type CallOfferedAs = 'now' | 'morning' | 'ring_us' | 'none';
@@ -550,8 +448,6 @@ export function callOfferedAs(
   return offer.ringUs ? 'ring_us' : offer.nowOffered ? 'now' : 'morning';
 }
 
-const RE_DAY =
-  /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|weekend|(?:this|in the) (?:morning|afternoon|evening))\b/i;
 /** A call asked of us in words addressed to us. Never a bare "a ring" or "the slot", which name things on the job. */
 const RE_CALL_PHRASE =
   /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell|buzz)|a ring back|call now|ring now)\b/;
@@ -628,206 +524,15 @@ export function plainCallReply(
 }
 
 /**
- * The reply as the call offer acts on it. A stated time books the one free slot it names, as a
- * customer's pick always has (`pickedSlot`); a stated time with no such slot goes to a person to
- * arrange, and a deferral with no time bookable asks when suits. A yes rings now where the turn says
- * "now", else takes the call as it was offered. Not an answer leaves the offer as it stands.
+ * The reply as the call offer acts on it. A yes rings now where the turn says "now", else takes the
+ * call as it was offered; a time or a deferral is `later`, since no time is booked. Not an answer
+ * leaves the offer as it stands.
  */
-export function offerAnswerOf(
-  reply: CallReply | null,
-  text: string,
-  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  now: Date = new Date(),
-): OfferAnswer | null {
+export function offerAnswerOf(reply: CallReply | null, text: string): OfferAnswer | null {
   if (!reply || reply.kind === 'not_an_answer') return null;
   if (reply.kind === 'declined') return { kind: 'declined', why: reply.why ?? 'they turned the call down' };
   if (reply.kind === 'now') return RE_NOW.test(normalised(text)) ? { kind: 'now' } : { kind: 'yes' };
-  const when = reply.time.trim();
-  if (when) {
-    // Without a slot menu shown, only today's free slots can match unless they name a day (hidden slots are never guessed).
-    const candidates =
-      offer.slotMenuShown === false ? slotsOnNamedDay(when, offer.slots, now, true) : offer.slots;
-    const slot = pickedSlot(when, candidates, now);
-    if (slot) return { kind: 'slot', slot };
-  }
-  return reply.kind === 'at_time' && when
-    ? { kind: 'another_time' }
-    : { kind: 'later', ...(reply.needsCallback ? { needsCallback: true } : {}) };
-}
-
-/** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
-const RE_TIME =
-  /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
-function callTimeWords(text: string): string {
-  return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
-}
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-
-/** Every hour and minute the text names, each with whether it said am or pm. */
-function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
-  text = callTimeWords(text);
-  const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
-  for (const m of Array.from(text.matchAll(RE_TIME))) {
-    if (m[1]) out.push({ hour: Number(m[2]), minute: 30, meridiem: null });
-    else if (m[3])
-      out.push({
-        hour: Number(m[3]),
-        minute: Number(m[4] ?? 0),
-        meridiem: m[5]!.toLowerCase().startsWith('a') ? 'am' : 'pm',
-      });
-    else if (m[6]) out.push({ hour: Number(m[6]), minute: Number(m[7]), meridiem: null });
-    else if (m[8]) out.push({ hour: Number(m[8]), minute: 0, meridiem: null });
-  }
-  return out.filter((t) => t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute < 60);
-}
-
-/** Whether a slot starts at the time named: am and pm as said, else the working-day reading of a bare hour (2 is 2pm). */
-function slotAt(slot: CallSlot, t: { hour: number; minute: number; meridiem: 'am' | 'pm' | null }): boolean {
-  const p = ukParts(new Date(slot.startsAt));
-  if (p.minute !== t.minute) return false;
-  const hour =
-    t.meridiem === 'pm' && t.hour < 12 ? t.hour + 12 : t.meridiem === 'am' && t.hour === 12 ? 0 : t.hour;
-  if (t.meridiem) return p.hour === hour;
-  return p.hour === hour || (hour >= 1 && hour <= 7 && p.hour === hour + 12);
-}
-
-/** The offered slots on the UK day the words name (a weekday, today or tomorrow), every one when they name none. */
-function slotsOnNamedDay(
-  text: string,
-  slots: readonly CallSlot[],
-  now: Date,
-  defaultToday = false,
-): readonly CallSlot[] {
-  const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
-  const relative = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i.test(text)
-    ? 0
-    : /\btomorrow\b/i.test(text)
-      ? 1
-      : defaultToday && weekday < 0
-        ? 0
-        : null;
-  if (weekday < 0 && relative === null) return slots;
-  const dayOf = (d: Date) => {
-    const p = ukParts(d);
-    return `${p.year}-${p.month}-${p.day}`;
-  };
-  const named = relative === null ? null : dayOf(new Date(now.getTime() + relative * 86_400_000));
-  return slots.filter((s) => {
-    const at = new Date(s.startsAt);
-    return (weekday < 0 || ukParts(at).weekday === weekday) && (named === null || dayOf(at) === named);
-  });
-}
-
-/** Match a requested clock time to exactly one resolver candidate, restricted to the named day when present. Ordinal menu choices are not accepted. */
-export function pickedSlot(
-  text: string,
-  allSlots: readonly CallSlot[],
-  now: Date = new Date(),
-): CallSlot | null {
-  if (!allSlots.length) return null;
-  const rest = callTimeWords(text)
-    .replace(RE_TIME, '')
-    .replace(
-      /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|this|morning|afternoon|evening|on|at)\b/gi,
-      '',
-    )
-    .replace(/[\s,.!?]+/g, '');
-  if (rest) return null;
-  const period = /\b(morning|afternoon|evening)\b/i.exec(text)?.[1]?.toLowerCase();
-  if (
-    period &&
-    !/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|this)\b/i.test(text)
-  )
-    return null;
-  if (period && /\b(?:today|this (?:morning|afternoon|evening))\b/i.test(text)) {
-    const hour = ukParts(now).hour;
-    if ((period === 'morning' && hour >= 12) || (period === 'afternoon' && hour >= 17)) return null;
-  }
-  const slots = slotsOnNamedDay(text, allSlots, now).filter((slot) => {
-    const hour = ukParts(new Date(slot.startsAt)).hour;
-    return (
-      !period ||
-      (period === 'morning' ? hour < 12 : period === 'afternoon' ? hour >= 12 && hour < 17 : hour >= 17)
-    );
-  });
-  const times = timesIn(text);
-  if (!times.length && RE_DAY.test(text)) return slots[0] ?? null;
-  if (times.length) {
-    const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
-    return matching.length === 1 ? matching[0]! : null;
-  }
-  return null;
-}
-
-/** Words that make a stated time a range or a week we cannot see ("before 3pm", "Tuesday next week"): never booked on a guess. */
-const RE_LOOSE_TIME =
-  /\b(?:before|after|by|until|till|between|from|around|next|week|weekend|month|or|either|any ?time|sometime|later|earlier)\b|\dish\b/i;
-
-/** A UK wall-clock instant as a number, so times are compared as the customer reads them. */
-const wallClock = (d: Date) => {
-  const p = ukParts(d);
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
-};
-
-/**
- * The free times nearest the one the customer asked for, from Ben's whole diary (the founder's
- * instruction of 23 Nov 2026: the desk offers a time itself before it asks a person to arrange one).
- * `slots` are the resolver's free candidates, oldest first. The time is read as a customer types it
- * (a bare hour from 1 to 7 is the afternoon), on the day they name, else today, else tomorrow once
- * today's has passed. `exact` is the free slot at that very time, and only when the words leave no
- * doubt: one stated time, not a bare number or a range ("before 3pm"), on a day that did not have to
- * be guessed. `slots` are
- * the `limit` nearest, oldest first; with no time in the words (`timed` false), the first free ones
- * on the day named.
- */
-export function slotsNear(
-  text: string,
-  slots: readonly CallSlot[],
-  now: Date = new Date(),
-  limit = 2,
-): { exact: CallSlot | null; slots: CallSlot[]; timed: boolean } {
-  const times = timesIn(text);
-  const t = times[0];
-  if (!slots.length) return { exact: null, slots: [], timed: !!t };
-  if (!t) {
-    const onDay = slotsOnNamedDay(text, slots, now);
-    return { exact: null, slots: (onDay.length ? onDay : slots).slice(0, limit), timed: false };
-  }
-  const hour =
-    t.meridiem === 'pm' && t.hour < 12
-      ? t.hour + 12
-      : t.meridiem === 'am' && t.hour === 12
-        ? 0
-        : !t.meridiem && t.hour >= 1 && t.hour <= 7
-          ? t.hour + 12
-          : t.hour;
-  const today = ukParts(now);
-  const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
-  const ahead = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i.test(text)
-    ? 0
-    : /\btomorrow\b/i.test(text)
-      ? 1
-      : weekday >= 0
-        ? (weekday - today.weekday + 7) % 7
-        : null;
-  let target = Date.UTC(today.year, today.month - 1, today.day + (ahead ?? 0), hour, t.minute);
-  const rolled = ahead === null && target <= wallClock(now);
-  if (rolled) target += 86_400_000;
-  const ranked = slots
-    .map((slot) => ({ slot, away: Math.abs(wallClock(new Date(slot.startsAt)) - target) }))
-    .sort((a, b) => a.away - b.away || a.slot.startsAt.localeCompare(b.slot.startsAt));
-  const bare = /^\s*\d{1,2}\s*[.!]?\s*$/.test(text);
-  return {
-    exact:
-      !rolled && !bare && !RE_LOOSE_TIME.test(text) && times.length === 1 && ranked[0]!.away === 0
-        ? ranked[0]!.slot
-        : null,
-    slots: ranked
-      .slice(0, limit)
-      .map((r) => r.slot)
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
-    timed: true,
-  };
+  return { kind: 'later' };
 }
 
 // ---------------------------------------------------------------- the record
@@ -842,50 +547,16 @@ function event(
   offer.history.push({ at: at.toISOString(), event: e, detail, turnId });
 }
 
-const ukDayKey = (d: Date) => {
-  const p = ukParts(d);
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
-};
-
-/**
- * The next working morning from `at`, on the UK office clock: this morning before opening on a
- * working day, else the next working day. How many days ahead, its weekday and its UK day; the
- * out-of-hours call offer names it and a yes to that offer books it.
- */
-export function nextCallMorning(at: Date): { ahead: number; weekday: number; day: string } {
-  const today = ukParts(at);
-  if (OFFICE_HOURS.days.includes(today.weekday) && today.hour < OFFICE_HOURS.startHour)
-    return { ahead: 0, weekday: today.weekday, day: ukDayKey(at) };
-  let ahead = 1;
-  while (!OFFICE_HOURS.days.includes((today.weekday + ahead) % 7)) ahead++;
-  return {
-    ahead,
-    weekday: (today.weekday + ahead) % 7,
-    day: ukDayKey(new Date(Date.UTC(today.year, today.month - 1, today.day + ahead, 12))),
-  };
-}
-
-/** The first free slot on the named morning, before midday, or null when that morning has none. */
-export function morningSlot(slots: readonly CallSlot[], day: string): CallSlot | null {
-  return (
-    slots.find((s) => ukDayKey(new Date(s.startsAt)) === day && ukParts(new Date(s.startsAt)).hour < 12) ??
-    null
-  );
-}
-
 /** The offer, recorded once the reply carrying it has gone. */
 export function recordOffer(
   file: CaseFile,
-  input: { at: Date; turnId: string | null; nowOffered: boolean; slots: CallSlot[]; morningOf?: string },
+  input: { at: Date; turnId: string | null; nowOffered: boolean },
 ): CallOffer {
   const offer: CallOffer = {
     state: 'offered',
     offeredAt: input.at.toISOString(),
     offeredTurnId: input.turnId,
     nowOffered: input.nowOffered,
-    slots: input.slots,
-    slotMenuShown: false,
-    ...(input.morningOf ? { morningOf: input.morningOf } : {}),
     nudgedAt: null,
     nudgeNotSent: null,
     takenAs: null,
@@ -893,13 +564,7 @@ export function recordOffer(
     slotStartsAt: null,
     history: [],
   };
-  event(
-    offer,
-    input.at,
-    'offered',
-    `${input.nowOffered ? 'now, ' : ''}call-only invitation; ${input.slots.length} free callback times checked`,
-    input.turnId,
-  );
+  event(offer, input.at, 'offered', `${input.nowOffered ? 'now, ' : ''}call-only invitation`, input.turnId);
   file.callOffer = offer;
   return offer;
 }
@@ -909,50 +574,11 @@ export function recordDeclined(offer: CallOffer, at: Date, why: string, turnId: 
   event(offer, at, 'declined', why, turnId);
 }
 
-export function recordTimesAgain(
-  offer: CallOffer,
-  at: Date,
-  slots: CallSlot[],
-  why: string,
-  turnId: string,
-): void {
-  offer.slots = slots;
-  offer.slotMenuShown = false;
-  offer.nowOffered = false;
-  delete offer.morningOf;
-  event(offer, at, 'times_again', why, turnId);
-}
-
-/**
- * The nearest free times were put to the customer in place of the one they asked for: these are a
- * menu they saw, so the time they answer with picks from them.
- */
-export function recordSlotsShown(
-  offer: CallOffer,
-  at: Date,
-  slots: CallSlot[],
-  why: string,
-  turnId: string,
-): void {
-  offer.slots = slots;
-  offer.slotMenuShown = true;
-  offer.nowOffered = false;
-  delete offer.morningOf;
-  event(offer, at, 'times_again', why, turnId);
-}
-
 export function recordRungNow(offer: CallOffer, at: Date, bridgeId: string, turnId: string): void {
   offer.state = 'taken';
   offer.takenAs = 'now';
   offer.bridgeId = bridgeId;
   event(offer, at, 'rung_now', `bridge ${bridgeId}`, turnId);
-}
-
-export function recordSlotBooked(offer: CallOffer, at: Date, slot: CallSlot, turnId: string): void {
-  offer.state = 'taken';
-  offer.takenAs = 'slot';
-  offer.slotStartsAt = slot.startsAt;
-  event(offer, at, 'slot_booked', slot.label, turnId);
 }
 
 /** A call asked for after they declined the offer: noted once a turn, and the callback path answers it as ever. */
@@ -961,29 +587,27 @@ export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: stri
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
 }
 
-/** Ben missed the call and its retry: retain fresh resolver candidates for the next callback answer. */
-export function recordBenMissed(offer: CallOffer, at: Date, slots: CallSlot[], turnId: string): void {
-  if (offer.history.some((h) => h.event === 'ben_missed' && h.turnId === turnId)) return;
+/** The offer stands again after a call that did not connect, so "ring me now" is still read. */
+function reopen(offer: CallOffer): void {
   offer.state = 'offered';
   offer.takenAs = null;
   offer.nowOffered = false;
-  offer.slots = slots;
-  offer.slotMenuShown = false;
   offer.slotStartsAt = null;
   delete offer.morningOf;
-  event(offer, at, 'ben_missed', 'Ben missed the call and its retry: which time suits', turnId);
 }
 
-/**
- * A call-now nobody took (the founder, 19 Nov 2026): why, and the callback booked in its place, or
- * none when no slot was free. The offer stands again with the fresh free times, so a better time they
- * reply with is read and booked as any callback time is; a plain yes to the booked time is taken as
- * it stands (`slotStartsAt`). Once a bridge.
- */
+/** Ben missed the call and its retry. */
+export function recordBenMissed(offer: CallOffer, at: Date, turnId: string): void {
+  if (offer.history.some((h) => h.event === 'ben_missed' && h.turnId === turnId)) return;
+  reopen(offer);
+  event(offer, at, 'ben_missed', 'Ben missed the call and its retry', turnId);
+}
+
+/** A call-now nobody took (the founder, 19 Nov 2026), and why. Once a bridge. */
 export function recordCallNowFailed(
   offer: CallOffer,
   at: Date,
-  input: { bridgeId: string; why: string; slot: CallSlot | null; slots: CallSlot[]; turnId: string | null },
+  input: { bridgeId: string; why: string; turnId: string | null },
 ): boolean {
   if (
     offer.history.some(
@@ -991,44 +615,17 @@ export function recordCallNowFailed(
     )
   )
     return false;
-  offer.state = 'offered';
-  offer.takenAs = null;
-  offer.nowOffered = false;
-  offer.slots = input.slots;
-  offer.slotMenuShown = false;
-  offer.slotStartsAt = input.slot?.startsAt ?? null;
-  delete offer.morningOf;
-  event(
-    offer,
-    at,
-    'call_now_failed',
-    `bridge ${input.bridgeId}: ${input.why}; ${input.slot ? `callback booked for ${input.slot.label}` : 'no free callback to book'}`,
-    input.turnId,
-  );
+  reopen(offer);
+  event(offer, at, 'call_now_failed', `bridge ${input.bridgeId}: ${input.why}`, input.turnId);
   return true;
 }
 
-/**
- * The customer missed the call Ben placed (ruling 250: "sorry we missed you, when suits for a
- * call?"): the offer stands again, so the time they reply with is read as a callback time, as after
- * Ben missed it. Once a bridge; false when the offer is not that call's.
- */
-export function recordCustomerMissed(
-  offer: CallOffer,
-  at: Date,
-  bridgeId: string,
-  slots: CallSlot[],
-): boolean {
+/** The customer missed the call Ben placed. Once a bridge; false when the offer is not that call's. */
+export function recordCustomerMissed(offer: CallOffer, at: Date, bridgeId: string): boolean {
   if (offer.state !== 'taken' || (offer.takenAs === 'now' && offer.bridgeId !== bridgeId)) return false;
   if (offer.history.some((h) => h.event === 'customer_missed' && h.detail === `bridge ${bridgeId}`))
     return false;
-  offer.state = 'offered';
-  offer.takenAs = null;
-  offer.nowOffered = false;
-  offer.slots = slots;
-  offer.slotMenuShown = false;
-  offer.slotStartsAt = null;
-  delete offer.morningOf;
+  reopen(offer);
   event(offer, at, 'customer_missed', `bridge ${bridgeId}`, null);
   return true;
 }

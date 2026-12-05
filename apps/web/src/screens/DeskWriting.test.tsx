@@ -292,6 +292,39 @@ describe('Ben writes to a customer from a card', () => {
     expect(sends(calls)).toEqual([]);
   });
 
+  // HAO-371: a paid customer with no day, WhatsApp shut and no email, is sent the approved message.
+  it('gives way to the approved pick-a-day message where nothing typed can go, and sends it on his press', async () => {
+    const why = 'WhatsApp is closed until Priya writes again. Your words cannot go by text instead.';
+    const message =
+      'Hi Priya, we have your payment for repair the garden fence, but it has no day booked yet, sorry. Pick the day that suits you on your job page. Any questions, just reply here.';
+    const path = API_ROUTES.deskSendPickDay.path.replace(':conversationId', CHAT);
+    const { calls } = open([noDay], {
+      [WRITING]: { channel: null, blocked: why, pickDay: { words: message, button: 'Pick your day' } },
+      ...answer(
+        'deskSendPickDay',
+        { outcome: 'sent', turnId: uuid(71), channel: 'whatsapp' },
+        { conversationId: CHAT },
+      ),
+    });
+    await userEvent.click(await within(await needs()).findByRole('button', { name: 'Ask Priya to pick' }));
+    const side = await chat();
+    expect(await within(side).findByText(message)).toBeVisible();
+    expect(within(side).getByText(why)).toBeVisible();
+    expect(within(side).getByText('Button: Pick your day, which opens their job page')).toBeVisible();
+    expect(within(side).queryByRole('textbox')).toBeNull();
+    const posted = () => calls.filter((call) => call.method === 'POST' && call.path === path);
+    expect(posted()).toEqual([]);
+
+    const press = within(side).getByRole('button', { name: 'Send this message' });
+    await userEvent.click(press);
+    expect(await within(side).findByRole('status')).toHaveTextContent('Sent to Priya.');
+    // The sent message is in the chat now: neither its preview nor a second press stays under it.
+    expect(press).not.toBeInTheDocument();
+    expect(within(side).queryByText(message)).toBeNull();
+    expect(posted().map((call) => call.body)).toEqual([{ jobId: JOB, requestId: expect.any(String) }]);
+    expect(sends(calls)).toEqual([]);
+  });
+
   it('keeps the box under the chat on a card’s own page, where its button fills it', async () => {
     const { calls } = open(
       [unhappy],

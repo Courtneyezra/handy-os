@@ -59,6 +59,26 @@ describe('the next step', () => {
     expect(nextStep(tap(), 'scoped', config)).toEqual({ kind: 'ready' });
   });
 
+  // Review finding on tenant repairs: a price a landlord left unanswered must not stop their new
+  // enquiry being scoped.
+  it('leaves a landlord’s reply to the lead only while the price is chased and no other place is named', () => {
+    const repair = (chased: boolean) => ({
+      quoteRef: 'q1',
+      title: 'Rehang the back door',
+      home: '14 Elm Road, Beeston, NG9 2AB',
+      tenantIn: 'Tuesday 8 December, morning',
+      days: [{ day: '2026-12-08', slot: 'am' as const }],
+      chased,
+    });
+    expect(kind(tap())).not.toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(true)] }))).toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(true)], location: 'NG9 2AB' }))).toBeNull();
+    expect(kind(tap({ landlordRepairs: [repair(false)] }))).toBe(kind(tap()));
+    const elsewhere = tap({ landlordRepairs: [repair(true)], location: 'NG7 2QP' });
+    expect(kind(elsewhere)).toBe(kind(tap({ location: 'NG7 2QP' })));
+    expect(kind(elsewhere)).not.toBeNull();
+  });
+
   it('goes call, video, open question, gate, hidden detail, postcode, ready', () => {
     const replied = thread(
       ['customer', 'Can you fit a door and put up two curtain poles?'],

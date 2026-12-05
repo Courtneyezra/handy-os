@@ -42,7 +42,9 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { withoutContactDetails } from '@handy-os/domain';
 import { capacityOverDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { deskPayouts, jobPays } from '../job-money';
+import { visitTitles } from '../visit-money';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { calendar, districtOf, jobFacts, liveJobs, waitingOnHandymen, weeks, type LiveJob } from './home';
 import { reasonOf } from './pipeline';
@@ -64,6 +66,7 @@ const {
   quotes,
   quoteVersions,
 } = schema;
+const tenants = alias(schema.parties, 'tenants');
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -188,6 +191,8 @@ interface JobHistory extends Keyed {
   title: string;
   district: string | null;
   customerName: string;
+  /** Set on a tenant's repair, where either person may be named in what was said. */
+  tenantName: string | null;
   /** The moment the row is dated by. */
   at: Date;
   day: string;
@@ -234,6 +239,7 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
       progress: jobs.progressStep,
       closedAt: jobs.closedAt,
       customerName: parties.displayName,
+      tenantName: tenants.displayName,
     })
     .from(jobs)
     .innerJoin(
@@ -241,6 +247,7 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
     .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .leftJoin(tenants, and(eq(tenants.businessId, jobs.businessId), eq(tenants.id, jobs.tenantPartyId)))
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)));
   const factsOf = new Map(facts.map((row) => [row.jobId, row]));
@@ -409,6 +416,7 @@ async function jobHistory(scope: BusinessScope, partyId: string): Promise<JobHis
         title: job.title,
         district: districtOf(job.postcode),
         customerName: job.customerName,
+        tenantName: job.tenantName,
         at,
         day,
         outcome,
@@ -605,7 +613,9 @@ async function feedbackHistory(
     row: { jobId: job.jobId, title: job.title, district: job.district, key, day: ukDay(at), ...rest },
   });
   const clean = (job: JobHistory, words: string | null) =>
-    words?.trim() ? withoutContactDetails(words.trim(), [job.customerName]) : null;
+    words?.trim()
+      ? withoutContactDetails(words.trim(), [job.customerName, ...(job.tenantName ? [job.tenantName] : [])])
+      : null;
 
   const signed = await scope.tx
     .select()
@@ -812,14 +822,15 @@ export async function deskTeamPay(
     .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.contractorPartyId, partyId)));
   const titles = await jobFacts(
     scope,
-    rows.map((row) => row.jobId),
+    rows.flatMap((row) => row.jobId ?? []),
   );
+  const visits = await visitTitles(scope, partyId);
   const statements = rows.map((row) => {
     const day = row.paidOn ?? ukDay(row.createdAt);
     const payout: TeamPayout = {
       payoutId: row.id,
       jobId: row.jobId,
-      title: titles.get(row.jobId)?.title ?? 'Job',
+      title: row.jobId ? (titles.get(row.jobId)?.title ?? 'Job') : visits.get(row.homeVisitId!)!,
       statementNumber: row.statementNumber,
       netPence: row.netPence,
       status: row.status,
@@ -834,14 +845,25 @@ export async function deskTeamPay(
     after,
   );
   return {
-    toCome: finished.jobs
-      .filter((job) => job.money.payoutId === null)
-      .map((job) => ({
-        jobId: job.jobId,
-        title: job.title,
-        amountPence: job.money.approvedPayPence,
-        blockers: job.money.blockers,
-      })),
+    toCome: [
+      ...finished.jobs
+        .filter((job) => job.money.payoutId === null)
+        .map((job) => ({
+          jobId: job.jobId,
+          title: job.title,
+          amountPence: job.money.approvedPayPence,
+          blockers: job.money.blockers,
+        })),
+      ...finished.visits
+        .filter((visit) => visit.money.payoutId === null)
+        .map((visit) => ({
+          jobId: null,
+          homeVisitId: visit.visitId,
+          title: `Home visit, ${visit.address}`,
+          amountPence: visit.money.approvedPayPence,
+          blockers: visit.money.blockers,
+        })),
+    ],
     goingOut: statements
       .filter((entry) => unpaid(entry.payout.status))
       .sort((a, b) => a.payout.statementNumber - b.payout.statementNumber)

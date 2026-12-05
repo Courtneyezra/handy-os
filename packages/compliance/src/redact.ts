@@ -12,6 +12,7 @@
  */
 import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { HOME_VISIT_ROOMS } from '@handy-os/domain';
 import { redactQuoteVersionWords } from '@handy-os/quoting';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 
@@ -31,6 +32,7 @@ const {
   inboundReceipts,
   tenancies,
   landlordNotes,
+  homeVisitChecks,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -66,6 +68,7 @@ async function record(
     | 'inbound_receipt.redacted'
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
+    | 'home_visit_check.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -202,6 +205,40 @@ export async function redactLandlordNote(
   return true;
 }
 
+/**
+ * What was written about a home on a visit goes: the note, and the name of a room the handyman added.
+ * What was checked, and how it was found, stay with the home's record.
+ */
+export async function redactHomeVisitCheck(
+  scope: BusinessScope,
+  checkId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const [held] = await scope.tx
+    .select({ note: homeVisitChecks.note, name: homeVisitChecks.name, kind: homeVisitChecks.kind })
+    .from(homeVisitChecks)
+    .where(
+      and(
+        eq(homeVisitChecks.businessId, scope.businessId),
+        eq(homeVisitChecks.id, checkId),
+        isNull(homeVisitChecks.redactedAt),
+      ),
+    )
+    .for('update');
+  if (!held) return false;
+  const added = held.kind === 'room' && !HOME_VISIT_ROOMS.some((room) => room === held.name);
+  await scope.tx
+    .update(homeVisitChecks)
+    .set({
+      note: held.note ? ERASED_WORDS : '',
+      ...(added ? { name: ERASED_WORDS } : {}),
+      redactedAt: how.now,
+    })
+    .where(and(eq(homeVisitChecks.businessId, scope.businessId), eq(homeVisitChecks.id, checkId)));
+  await record(scope, 'home_visit_check.redacted', checkId, how);
+  return true;
+}
+
 /** A word that is still someone's: not empty and not already replaced. */
 const isWords = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && value !== ERASED_WORDS;
@@ -247,13 +284,18 @@ function redactScopeWords(jobScope: Record<string, unknown>): {
 export async function redactJob(scope: BusinessScope, jobId: string, how: Redaction): Promise<boolean> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
   const [job] = await scope.tx
-    .select({ timeframe: schema.jobs.customerTimeframe, scope: schema.jobs.scope })
+    .select({
+      timeframe: schema.jobs.customerTimeframe,
+      scope: schema.jobs.scope,
+      tenantDays: schema.jobs.tenantDays,
+    })
     .from(schema.jobs)
     .where(mine)
     .for('update');
   if (!job) return false;
   const words = redactScopeWords(job.scope as Record<string, unknown>);
   if (
+    !job.tenantDays &&
     (!job.timeframe || job.timeframe.label === ERASED_WORDS) &&
     !Object.hasOwn(words.scope, 'originalCustomerTimeframe') &&
     !words.changed
@@ -265,6 +307,7 @@ export async function redactJob(scope: BusinessScope, jobId: string, how: Redact
     .update(schema.jobs)
     .set({
       scope: remaining,
+      tenantDays: null,
       customerTimeframe: job.timeframe ? { ...job.timeframe, label: ERASED_WORDS } : null,
     })
     .where(mine);

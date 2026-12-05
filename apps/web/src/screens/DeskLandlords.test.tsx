@@ -27,6 +27,7 @@ const view: LandlordView = {
       ownerName: null,
       tenants: [{ tenancyId: TENANCY, name: 'Sam Example', mobile: '+447700900931', welcomedAt: null }],
       movedOut: [],
+      visits: { open: null, done: [] },
     },
   ],
   openRepairs: 2,

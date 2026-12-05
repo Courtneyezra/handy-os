@@ -13,6 +13,10 @@ interface BrowserElement {
     createElement(tag: 'video'): BrowserElement;
   };
   className: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
   controls: boolean;
   setAttribute(name: string, value: string): void;
   append(node: BrowserElement): void;
@@ -320,6 +324,35 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   // The plain-English explanation leads the page.
   await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
   await shot(page, info, 'wp7-01-explanation-first');
+  // HAO-391, piece 1: a long job's words stop at three lines on a phone and four on a computer,
+  // until she asks for the rest.
+  const explanation = page.getByRole('region', { name: 'What we will do' });
+  const readMore = explanation.getByRole('button', { name: 'Read more' });
+  await expect(readMore).toHaveAttribute('aria-expanded', 'false');
+  expect((await readMore.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+  const words = page.locator(`[id="${await readMore.getAttribute('aria-controls')}"]`);
+  const lines = () =>
+    words.evaluate((element) => {
+      const { getComputedStyle } = globalThis as unknown as {
+        getComputedStyle(of: unknown): { lineHeight: string };
+      };
+      const box = element as unknown as { offsetHeight: number; firstElementChild: unknown };
+      return box.offsetHeight / parseFloat(getComputedStyle(box.firstElementChild).lineHeight);
+    });
+  expect(await lines()).toBeCloseTo(3, 1);
+  const phone = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect.poll(lines).toBeCloseTo(4, 1);
+  await page.setViewportSize(phone);
+  await readMore.tap();
+  await expect(explanation.getByRole('button', { name: 'Read less' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(await lines()).toBeGreaterThan(8);
+  await shot(page, info, 'wp7-01a-explanation-open');
+  await explanation.getByRole('button', { name: 'Read less' }).tap();
+  expect(await lines()).toBeCloseTo(3, 1);
   // Every job shows its cross, with no "Edit jobs" to open first; a cross saves a job for another
   // visit, and its tap target is the iPhone's 44px.
   await expect(page.getByRole('button', { name: 'Edit jobs' })).toHaveCount(0);
@@ -842,6 +875,38 @@ test('Ben reads a handyman’s history on his phone from the Team tab', async ({
   await page.getByRole('button', { name: 'All handymen' }).tap();
   await expect(page).toHaveURL('/desk/team');
   await expect(handymen).toBeVisible();
+});
+
+// The bug this guards: once the Team view joined Cards and Pipeline, the top bar no longer fitted a
+// phone, so it squeezed the Handy mark out of its square and cut Ben's name short.
+test('Ben’s top bar fits his phone with the mark square and his name whole', async ({ page }) => {
+  await person(page, 'operator');
+  await page.goto('/desk');
+  const bar = page.getByRole('banner');
+  const views = bar.getByRole('navigation', { name: 'Desk views' });
+  for (const view of ['Cards', 'Pipeline', 'Team']) {
+    const here = views.getByRole('link', { name: view, exact: true });
+    await here.tap();
+    await expect(here).toHaveAttribute('aria-current', 'page');
+    expect(await bar.locator('.hb-brand img').boundingBox()).toMatchObject({ width: 20, height: 20 });
+    const name = bar.getByText('Test Operator', { exact: true });
+    const whole = await name.evaluate((element) => {
+      const box = element as unknown as BrowserElement;
+      return box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight;
+    });
+    expect(whole, `${view}: the name is not cut short`).toBe(true);
+    const outline = (await bar.boundingBox())!;
+    const highlight = (await here.boundingBox())!;
+    expect(highlight.x).toBeGreaterThanOrEqual(outline.x);
+    expect(highlight.y).toBeGreaterThanOrEqual(outline.y);
+    expect(highlight.x + highlight.width).toBeLessThanOrEqual(outline.x + outline.width);
+    expect(highlight.y + highlight.height).toBeLessThanOrEqual(outline.y + outline.height);
+    for (const control of [
+      ...(await views.getByRole('link').all()),
+      bar.getByRole('button', { name: 'Sign out' }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test('Ben takes a thread from All jobs and the job, and marks a held case scoped', async ({

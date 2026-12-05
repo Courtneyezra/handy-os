@@ -25,6 +25,7 @@
  */
 import type { LeadTool, StateConfigEntry } from '@handy-os/contracts';
 import type { GateMissingField } from '@handy-os/domain';
+import { answersRepairPrice } from '@handy-os/quoting';
 import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tools/lead/hidden-details';
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
@@ -96,7 +97,7 @@ export function videoShots(c: Pick<LeadCase, 'brief'>): string {
 
 /** A call can still be offered on this case: for the budget's end, not only when call-first makes it due. */
 const callStillOffered = (c: LeadCase) =>
-  !!c.callFirst && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
+  !!c.callFirst && c.workingHours && !c.callOffered && !c.prefersText && !c.spokeToPerson && !c.callDeclined;
 
 const RE_STRUGGLING =
   /\b(?:hard|difficult|tricky) to (?:explain|describe|put into words)\b|\b(?:not sure|don['’]?t know|no idea) how to (?:explain|describe|put it)\b|\bcan(?:['’]?t|not) (?:really |quite )?(?:explain|describe) (?:it|this|properly|what)\b|\beasier to (?:explain|talk it through) (?:on|over) the phone\b/i;
@@ -110,9 +111,14 @@ const callHelps = (c: LeadCase) =>
   rulesOf(c).callOffer !== 'on_request' &&
   (callWantedFirst(c) || c.thread.some((m) => m.from === 'customer' && RE_STRUGGLING.test(m.text)));
 
+/** A landlord replying about a repair price still being chased: code neither scopes nor nudges it. */
+export const repairPriceReply = (c: LeadCase): boolean =>
+  !!c.landlordRepairs &&
+  answersRepairPrice(c.landlordRepairs, [c.location, String(c.brief.fields.postcode?.value ?? '')]);
+
 /** The case's next step, or null where the lead keeps the choice. */
 export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): NextStep | null {
-  if (c.state !== 'chat_scoping') return null;
+  if (c.state !== 'chat_scoping' || repairPriceReply(c)) return null;
   if (trigger === 'scoped') return { kind: 'ready' };
   if (trigger !== 'inbound') return null;
   if (!c.brief.category || !c.brief.fields.job_type) return null;

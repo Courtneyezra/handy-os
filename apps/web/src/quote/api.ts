@@ -78,7 +78,7 @@ export interface QuoteClient {
   uploadMedia?(file: Blob): Promise<QuotePageView>;
   /** Cancel the paid booking on the terms the page showed, naming its refund. */
   cancelBooking?(request: QuoteCancelBookingRequest): Promise<QuotePageView>;
-  /** Look for dates in the next window out. Answers the page as it then stands. */
+  /** Look for dates in a wider window. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
   /** The customer-picks model: Handy's price or guide, and what is booked. Starts nothing. */
   picks?(declined?: readonly string[]): Promise<QuotePicksView>;

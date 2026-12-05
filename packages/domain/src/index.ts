@@ -6,12 +6,13 @@
  * and the figure of his pay. The price lock and what a reissue does to a price are here too, and
  * the job's state machine (`transition`), the scoping gate with its precision metric (`gate`,
  * `reopenGate`, `gatePrecision`), and the autonomy ladder's arithmetic (`ladderMetrics`,
- * `promotionHolds`), and the customer context reading (`readCustomerContext`), which never reaches a
+ * `promotionHolds`), the rules of a home visit (`home-visit.ts`), and the customer context reading (`readCustomerContext`), which never reaches a
  * price. Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
 export * from './contribution';
 export * from './call-transcript';
+export * from './home-visit';
 export {
   allocateBucketsToLines,
   computeStructuralBuckets,
@@ -343,6 +344,7 @@ export * from './transcription-cost';
 export * from './sku-auto-send';
 export * from './commercial-pricing';
 export * from './customer-window';
+export * from './tenant-days';
 export {
   INSTANT_LINE_CONFIDENCE,
   judgeInstantPrice,

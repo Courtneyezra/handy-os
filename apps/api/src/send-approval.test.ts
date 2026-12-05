@@ -2,13 +2,13 @@
  * Ben's approval of a reply the autonomy ladder held (PRD.md section 8): the card's "approve" sends
  * the held words through the one gate in his name and only then closes the card; "decline" closes
  * it and nothing goes; a send the gate does not carry, or a host with no way to send, leaves the
- * card open. Invented people only; the providers are fakes.
+ * card open and says why. Invented people only; the providers are fakes.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receiveMessage, sendMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { BUSINESS_HEADER, partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -28,7 +28,9 @@ import {
   type ReplyChannel,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { resolveDeskException } from './actions/exceptions';
+import { createApp } from './app';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -54,16 +56,20 @@ async function heldSend(
   channel: ReplyChannel = 'whatsapp',
   unansweredSince?: string,
   answers?: boolean,
+  to: { partyId: string; conversationId: string } = {
+    partyId: business.parties.customer,
+    conversationId: business.conversationId,
+  },
 ) {
   const { file } = openConversation(
-    { personId: business.parties.customer, text: 'My kitchen tap drips. NG9 2AB' },
+    { personId: to.partyId, text: 'My kitchen tap drips. NG9 2AB' },
     { newId: () => randomUUID() },
   );
   return withBusiness(t.db, business, async (scope) => {
     const stored = await createCaseFile(scope, {
       file,
-      conversationId: business.conversationId,
-      partyId: business.parties.customer,
+      conversationId: to.conversationId,
+      partyId: to.partyId,
       jobId: null,
       by: BY,
     });
@@ -286,16 +292,129 @@ describe('approving a send the autonomy ladder held', () => {
   });
 
   it('leaves the card open when the gate does not carry the send', async () => {
-    // Free words by SMS are refused at the gate: SMS carries approved copy only.
+    // This customer has only written on WhatsApp, so no text may carry the desk's words to them.
     const { key } = await heldSend('Thanks. Can you see a model name on the tap?', 'sms');
     const before = sentBodies().length;
-    await expect(
+    const approve = () =>
       resolveDeskException(t.db, principal(), key, 'approved', AT, 'Send it', null, {
         providers,
         now: () => AT,
-      }),
-    ).rejects.toMatchObject({ status: 502, code: 'send_failed' });
+      });
+    await expect(approve()).rejects.toMatchObject({
+      status: 502,
+      code: 'send_failed',
+      reason: 'text_not_allowed',
+    });
+    // Approving again, with the cause still standing, still says why (HAO-172).
+    await expect(approve()).rejects.toMatchObject({ reason: 'text_not_allowed' });
     expect(sentBodies().length).toBe(before);
     expect(await stillOpen(key)).toBe(true);
+  });
+
+  // HAO-373: a held reply refused on approval goes when approved again once what refused it is gone.
+  it('sends a refused reply when approved again after its cause is gone', async () => {
+    const phone = '+447700900878';
+    const minutes = (n: number) => new Date(AT.getTime() + n * 60_000);
+    const writes = (body: string, at: Date) =>
+      receiveMessage(
+        t.db,
+        business,
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${business.businessPhone}`,
+          body,
+          providerMessageId: randomUUID(),
+        },
+        { now: () => at },
+      );
+    const arrived = await writes('My kitchen tap drips. NG9 2AB', minutes(-25 * 60));
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const words = 'Thanks. Is it a mixer tap with one lever?';
+    const { key } = await heldSend(words, 'whatsapp', undefined, undefined, arrived);
+    const toThem = () => providers.messaging.sent.filter((m) => m.to.endsWith(phone)).map((m) => m.body);
+    const approve = (at: Date) =>
+      resolveDeskException(t.db, principal(), key, 'approved', at, 'Send it', null, {
+        providers,
+        now: () => at,
+      });
+
+    // A day after their message the WhatsApp window has shut.
+    await expect(approve(AT)).rejects.toMatchObject({ status: 502, reason: 'window_shut' });
+    expect(toThem()).toEqual([]);
+    expect(await stillOpen(key)).toBe(true);
+
+    await writes('Are you still there?', minutes(1));
+    expect(await approve(minutes(2))).toMatchObject({ outcome: 'resolved' });
+    expect(toThem()).toEqual([words]);
+    expect(await stillOpen(key)).toBe(false);
+  });
+
+  // HAO-172: approving a held reply to a customer who wrote by text sends it by text, or the card
+  // says why it cannot. A person's own words still go by text only as approved copy (HAO-328).
+  it('sends a texting customer the held words by text, and says why changed words cannot go', async () => {
+    const phone = '+447700900877';
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: 'My kitchen tap drips. NG9 2AB',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => AT },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const words = 'Thanks. Is it a mixer tap with one lever?';
+    const { fileId, key } = await heldSend(words, 'sms', undefined, undefined, arrived);
+    const texted = () =>
+      providers.messaging.sent.filter((m) => m.to === phone).map(({ channel, body }) => ({ channel, body }));
+    const app = createApp({
+      auth: {
+        db: t.db,
+        provider: createStubAuthProvider({
+          ben: { provider: 'clerk', subject: 'ben', expiresAt: new Date('2026-10-21T10:00:00Z') },
+        }),
+        clerkWebhookSigningSecret: null,
+        now: () => AT,
+      },
+      delivery: { providers, now: () => AT },
+    });
+    await withBusiness(t.db, business, (scope) =>
+      linkLogin(scope, { partyId: business.parties.operator, provider: 'clerk', subject: 'ben', by: BY }),
+    );
+    const approve = async (body: Record<string, unknown>) => {
+      const answer = await app.request(`/v1/desk/exceptions/${encodeURIComponent(key)}/resolve`, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ben',
+          [BUSINESS_HEADER]: business.businessId,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ resolution: 'approved', ...body }),
+      });
+      return { status: answer.status, body: (await answer.json()) as unknown };
+    };
+
+    expect(await approve({ editedBody: 'Hi, is it a mixer tap?' })).toEqual({
+      status: 502,
+      body: { error: 'send_failed', reason: 'text_changed' },
+    });
+    expect(texted()).toEqual([]);
+    expect(await stillOpen(key)).toBe(true);
+
+    // Refusing the changed words leaves the words as written free to go.
+    expect(await approve({})).toMatchObject({ status: 200, body: { outcome: 'resolved' } });
+    expect(texted()).toEqual([{ channel: 'sms', body: words }]);
+    expect(await stillOpen(key)).toBe(false);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
+    expect(stored!.file.turns.at(-1)).toMatchObject({
+      direction: 'outbound',
+      channel: 'sms',
+      body: words,
+      approver: partyActor(business.parties.operator),
+    });
   });
 });

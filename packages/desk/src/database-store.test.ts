@@ -679,7 +679,7 @@ describe("a quote version's presentation for the customer's page", () => {
     expect(await shown(jobId, [draft], seeded.second)).toEqual(standardQuotePresentation());
   });
 
-  it('reads no receipt that was kept for a reply, names no version, or is in a shape it does not know', async () => {
+  it('reads no receipt that was kept for a reply, names no version, or holds a value it does not know', async () => {
     const jobId = (await kept(seeded.first.parties.customer)).jobId!;
     const versionId = randomUUID();
     await setDetail(jobId, 'detailed');
@@ -715,5 +715,36 @@ describe("a quote version's presentation for the customer's page", () => {
       await saveCaseFile(scope, held, { by: TEST });
     });
     expect(await shown(jobId, [versionId])).toEqual(standardQuotePresentation());
+  });
+
+  // 5 Dec 2026: after a rollback, a quote whose receipt a newer release kept with a field this one
+  // does not know keeps the set-out kept for it, rather than falling back to the standard one.
+  it('reads a receipt a newer release kept with fields this one does not know, without them', async () => {
+    const jobId = (await kept(seeded.first.parties.customer)).jobId!;
+    const versionId = randomUUID();
+    await setDetail(jobId, 'detailed');
+    await inBusiness(async (scope) => {
+      const held = (await caseFileOfJob(scope, jobId))!;
+      const key = `quote:${jobId}:${versionId}`;
+      recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key });
+      const receipt = held.file.context!.presentations!.find((r) => r.id === `presentation:${key}`)!;
+      receipt.quoteVersionId = versionId;
+      // The guarantee's promise order and worried questions, as the release that adds them keeps
+      // them for a landlord's quote.
+      Object.assign(receipt.directives, {
+        guaranteeOrder: [
+          'put_right',
+          'pay_after',
+          'invoice_record',
+          'fixed_price',
+          'vetted',
+          'tidy_up',
+          'refund_if_we_cancel',
+        ],
+        fears: 'letting',
+      });
+      await saveQuotePresentation(scope, held, held.file, receipt, TEST);
+    });
+    expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), detail: 'detailed' });
   });
 });

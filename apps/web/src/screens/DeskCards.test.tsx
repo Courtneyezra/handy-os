@@ -15,7 +15,16 @@ import {
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { emptyDeskHome, job, meAs, minutesAgo, sheet, unassigned, uuid } from '../test/fixtures';
+import {
+  deskHandyman,
+  emptyDeskHome,
+  job,
+  meAs,
+  minutesAgo,
+  sheet,
+  unassigned,
+  uuid,
+} from '../test/fixtures';
 import { answer, asPhone, renderApp, type Answers } from '../test/harness';
 
 const base = {
@@ -101,6 +110,13 @@ async function settled(expected: string[]) {
 }
 
 describe('the cards that need Ben, one layout each', () => {
+  // The ask: a card under a minute old reads "just now", never "now ago".
+  it('a card under a minute old: just now as its wait and as the time of the call', async () => {
+    open([held('call_handoff_failed', { since: minutesAgo(0) })]);
+    const card = await settled(['Call: just now', 'Why: It failed to send']);
+    expect(card.querySelector('.hb-card-meta .hb-mono')).toHaveTextContent(/^just now$/);
+  });
+
   it('a reply to approve: the wait and who holds the job, their words, the reply, send or not', async () => {
     open([
       held('customer_waiting', {
@@ -171,16 +187,30 @@ describe('the cards that need Ben, one layout each', () => {
     expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
   });
 
-  // The goal: "gas work is never priced, Ben is told at once".
-  it('gas work found on site says on the card that it is gas, and asks no price', async () => {
+  // The goals: "gas work is never priced, Ben is told at once", and "Extra work whose words name
+  // asbestos is never priced by Handy: Ben has it".
+  it.each([
+    [
+      'gas' as const,
+      'They’ve asked if I can replace the gas valve while I’m here.',
+      'Gas work: what happens now?',
+      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
+    ],
+    [
+      'asbestos' as const,
+      'The panel over the cupboard’s cracked. It looks like old asbestos board to me.',
+      'Asbestos: what happens now?',
+      'It names asbestos, which Handy never prices: it needs an asbestos specialist.',
+    ],
+  ])('%s found on site says so on the card, and asks no price', async (reason, description, asks, why) => {
     open([
       {
         ...base,
         id: `found_work:${uuid(881)}`,
         kind: 'found_work',
-        reason: 'gas',
+        reason,
         handymanName: 'Ravi Example',
-        description: 'They’ve asked if I can replace the gas valve while I’m here.',
+        description,
         video: null,
         videoWords: null,
         questions: [],
@@ -191,10 +221,8 @@ describe('the cards that need Ben, one layout each', () => {
       },
     ]);
     const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: No price']);
-    expect(decision(card)).toBe('Gas work: what happens now?');
-    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
-      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
-    );
+    expect(decision(card)).toBe(asks);
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(why);
   });
 
   // Filmed work may take agreed work off as well as add to it; neither reads as having no price.
@@ -293,6 +321,53 @@ describe('the cards that need Ben, one layout each', () => {
     expect(within(card).getByText('Change the price')).toBeVisible();
   });
 
+  // Change 2 of the approved landlord plan (tenant repairs): the price goes to the landlord, who
+  // alone is spoken to about the money.
+  it('a price sent on a tenant’s repair is answered with the landlord it goes to', async () => {
+    const item = held('quote_review', {
+      customerName: 'Maya Example',
+      payerName: 'Priya Example',
+      review: {
+        versionId: uuid(88),
+        reasons: ['over_money_line'],
+        totalPence: 42000,
+        lines: [{ lineKey: 'panel', description: 'Replace two fence panels', minutes: 180, pence: 42000 }],
+      },
+    });
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send at £420.00' }));
+    expect(await screen.findByText('The quote is on its way to Priya.')).toBeVisible();
+  });
+
+  it('a new total below what was paid on a tenant’s repair: the landlord, and no way to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `below_paid:${uuid(5)}`,
+        kind: 'below_paid',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        proposedTotalPence: 3000,
+        paidPence: 4900,
+      },
+    ]);
+    const card = await settled(['New total: £30.00', 'Paid: £49.00', 'Accepted: No']);
+    expect(decision(card)).toBe('Settle the new total with Priya');
+    expect(buttons(card)).toEqual(['Close, it is settled']);
+  });
+
+  it('a price still awaited on a tenant’s repair offers no words about it in the tenant’s chat', async () => {
+    open([
+      held('quote_wait', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        quoteWait: { waitingSince: minutesAgo(95) },
+      }),
+    ]);
+    const card = await needs();
+    await expect.poll(() => buttons(card)).toEqual(['Make the quote', 'Close, nothing sent']);
+  });
+
   it('a paid job nobody took: what is paid, the day, how long, who is free, give or offer again', async () => {
     const full: HomeHandyman = {
       ...ravi,
@@ -355,6 +430,51 @@ describe('the cards that need Ben, one layout each', () => {
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
       { action: 'ask_handyman' },
     ]);
+  });
+
+  // Change 2 of the approved landlord plan (tenant repairs): the landlord pays and confirms the work,
+  // and what is written in the card's chat goes to the tenant.
+  it('an unhappy finish on a tenant’s repair: the landlord’s words and confirming, by their name', async () => {
+    open([
+      held('completion_validation_failed', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        completionFailures: ['customer_not_happy'],
+        completionReason: 'The new panel is loose.',
+        completion: {
+          invoiceDuePence: 37_100,
+          refundablePence: 4900,
+          doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+          handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+        },
+      }),
+    ]);
+    const card = await settled([
+      'Invoice: £371.00, on hold',
+      'Done by: Ravi, yesterday',
+      'To put right: Free for Priya',
+    ]);
+    expect(decision(card)).toBe('Put this right with Priya');
+    expect(card).toHaveTextContent('Priya wrote');
+    expect(card).toHaveTextContent('Priya confirms');
+    expect(buttons(card)).toEqual(['Ask Ravi to fix it']);
+  });
+
+  it('a failed payment on a tenant’s repair: whose payment, and no ask written to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `payment_failed:${uuid(4)}`,
+        kind: 'payment_failed',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        stage: 'deposit',
+        amountPence: 4900,
+      },
+    ]);
+    const card = await needs();
+    await expect.poll(() => decision(card)).toBe('Priya’s payment failed');
+    expect(buttons(card).join()).not.toContain('pay again');
   });
 
   // A handyman is rung from a phone only in this layout, so at a computer the check is the one button.
@@ -421,6 +541,37 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).toEqual(['Write to Priya', 'Done, I told Priya']);
   });
 
+  // The owner's approved change: a handyman not on WhatsApp has one card, named for him.
+  it('a handyman not getting job notices: named for him, with a call to him and no customer chat', async () => {
+    asPhone();
+    open(
+      [
+        {
+          ...base,
+          id: `message_unsent:handyman_not_on_whatsapp:${uuid(901)}`,
+          kind: 'message_unsent',
+          reason: 'handyman_notice_not_on_whatsapp',
+          job: null,
+          customerName: 'Ravi Example',
+          handymanPartyId: uuid(901),
+        },
+      ],
+      answer('deskHandymen', {
+        people: [deskHandyman({ partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900123' })],
+        spareMaskedNumbers: [],
+      }),
+    );
+    const card = await settled(['Handyman: Ravi Example', 'Since: Tue 6 Oct, 9:30', 'Why: Not on WhatsApp']);
+    expect(decision(card)).toBe('Ravi is not getting job notices');
+    expect(await within(card).findByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900123',
+    );
+    expect(buttons(card)).toEqual(['Call Ravi', 'Done, Ravi knows']);
+    expect(bar(card)).toEqual([]);
+    expect(card).not.toHaveTextContent('No job yet');
+  });
+
   it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
     const { calls } = open(
       [held('lead_flag', { leadFlagNotes: ['They asked whether we paint fences.'] })],
@@ -454,6 +605,11 @@ describe('the cards that need Ben, one layout each', () => {
     open([
       held('withheld_call', { job: null, conversationId: uuid(61), callWords: 'Call me about the shed.' }),
     ]);
+    // Intent: a withheld-number call is a line to know, not a card that needs Ben (the approved
+    // call-card plan, 5 Dec 2026).
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: 'Good to know' })).getByRole('button'),
+    );
     const card = await settled(['Rang: 1h ago', 'Number: Withheld']);
     expect(buttons(card)).toEqual(['Done']);
     expect(bar(card)).toEqual([]);

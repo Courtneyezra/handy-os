@@ -6,8 +6,8 @@
  * and queue items that need him. Beside it are the quotes that have gone quiet (`quote_quiet`),
  * watched for him with nothing to decide. The same read carries the team board (each handyman's
  * Monday to Friday, the customer price booked this week, and his live customers, with the jobs nobody
- * holds apart) and what happened lately: what the system did on its own, the enquiries, the
- * customers' messages and calls, and the handymen's visits.
+ * holds apart) and what happened lately: what the system did on its own, the cards it closed, the
+ * enquiries, the customers' messages and calls, and the handymen's visits.
  *
  * The Pipeline tab's cards (`./pipeline.ts`) are in the same answer.
  *
@@ -26,6 +26,7 @@
  */
 import { readHandymanThread } from '@handy-os/comms';
 import {
+  CALL_CARDS_ACTOR,
   FLOW_STAGES,
   HOME_DONE_LIMIT,
   HOME_NUDGE_AFTER_MINUTES,
@@ -33,6 +34,7 @@ import {
   isUuid,
   isWatchItem,
   QUOTE_QUIET_WATCH_DAYS,
+  RETIRED_CARDS_ACTOR,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -52,7 +54,7 @@ import {
   type JobStage,
   type ProgressStep,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
 import {
   loadCurrentQuoteVersions,
@@ -60,7 +62,7 @@ import {
   quoteQuietness,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { capacityOverDays, heldExtraVisits } from '@handy-os/scheduling';
+import { capacityOverDays, heldExtraVisits, heldHomeVisits } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, max, ne, notInArray, or, sql } from 'drizzle-orm';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { OPEN_STAGES } from './jobs';
@@ -174,7 +176,7 @@ export async function liveJobs(scope: BusinessScope, today: string): Promise<Liv
       stage: jobs.stage,
       progress: jobs.progressStep,
       createdAt: jobs.createdAt,
-      customerPartyId: jobs.customerPartyId,
+      customerPartyId: jobContactPartyId,
     })
     .from(jobs)
     .innerJoin(
@@ -326,6 +328,7 @@ export async function weeks(
     const mine: Pick<(typeof booked)[number], 'days' | 'slot'>[] = [
       ...booked.filter((row) => row.partyId === partyId),
       ...(await heldExtraVisits(scope, partyId)),
+      ...(await heldHomeVisits(scope, partyId)),
     ];
     let bookedHalves = 0;
     let workingHalves = 0;
@@ -558,6 +561,62 @@ async function doneForYou(scope: BusinessScope, now: Date): Promise<Source> {
   };
 }
 
+/** The cards the system closed because today's rules would not raise them. */
+async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> {
+  const { conversations, exceptions } = schema;
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      actor: events.actor,
+      kind: exceptions.kind,
+      jobId: exceptions.jobId,
+      partyId: conversations.partyId,
+    })
+    .from(events)
+    .innerJoin(
+      exceptions,
+      and(eq(exceptions.businessId, events.businessId), eq(exceptions.id, events.subjectId)),
+    )
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.businessId, exceptions.businessId),
+        eq(conversations.id, exceptions.conversationId),
+      ),
+    )
+    .where(
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'exception.resolved'),
+        inArray(events.actor, [RETIRED_CARDS_ACTOR, CALL_CARDS_ACTOR]),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => {
+      const call = row.actor === CALL_CARDS_ACTOR;
+      return {
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        kind: call
+          ? 'call_card_closed'
+          : row.kind === 'message_unsent'
+            ? 'notice_card_closed'
+            : 'offer_card_closed',
+        jobId: row.jobId,
+        // The other closed cards are about a handyman, so they name no customer.
+        customerPartyId: call ? row.partyId : null,
+        handymanPartyId: null,
+      };
+    }),
+  };
+}
+
 /** New enquiries, and the handymen setting off, arriving and finishing. */
 async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
   const rows = await scope.tx
@@ -713,6 +772,7 @@ async function latestOf(
 ): Promise<{ done: HomeDone[]; doneSince: string | null }> {
   const sources = [
     await doneForYou(scope, now),
+    await closedBySystem(scope, now),
     await jobSteps(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];
@@ -755,10 +815,10 @@ interface Talk {
 }
 
 /**
- * What each job and its own customer last said to each other: a handyman's thread on the job says
- * nothing about her, and a call out or an unsent message answers nothing she wrote. Folded here from
- * two single-table reads, because as one join a planner short of statistics read every turn again for
- * each job.
+ * What each job and its own contact (on a tenant's repair, the tenant) last said to each other: a
+ * handyman's thread on the job says nothing about them, and a call out or an unsent message answers
+ * nothing they wrote. Folded here from two single-table reads, because as one join a planner short of
+ * statistics read every turn again for each job.
  */
 async function jobTalk(scope: BusinessScope, live: readonly LiveJob[]): Promise<Map<string, Talk>> {
   const theirs = await scope.tx

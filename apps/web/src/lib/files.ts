@@ -105,3 +105,15 @@ export async function uploadTeamMember(client: ApiClient, file: File, firstName:
   await client.put(granted.uploadUrl, file, granted.headers);
   return client.post('deskTeamMemberStored', { documentId: granted.documentId }, { firstName, role });
 }
+
+/** Upload one photo of a home visit: the same three steps, on the visit's routes. */
+export async function uploadVisitPhoto(client: ApiClient, visitId: string, file: File) {
+  const granted = await client.post(
+    'handymanVisitPhoto',
+    { visitId },
+    { contentType: file.type.toLowerCase(), byteLength: file.size, sha256: await sha256Hex(file) },
+  );
+  if (!('uploadUrl' in granted)) return granted;
+  await client.put(granted.uploadUrl, file, granted.headers);
+  return client.post('handymanVisitPhotoStored', { visitId, documentId: granted.documentId }, {});
+}

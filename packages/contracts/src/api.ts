@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
 import { QuotePageVariation } from './quote-express';
@@ -50,6 +51,7 @@ import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
+import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
@@ -105,6 +107,7 @@ import {
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
   TURN_STATUSES,
+  MESSAGE_CHANNELS,
   INSTANT_PRICE_REASONS,
 } from './vocabulary';
 
@@ -137,10 +140,27 @@ const count = z.number().int().nonnegative();
 /** What every refusal answers with. The word says what kind of refusal, never why in detail. */
 export const ApiError = z.object({
   error: z.string(),
-  /** A refused answer to an offer says why: `taken`, `expired` or `closed`. */
+  /**
+   * A refused answer to an offer says why: `taken`, `expired` or `closed`. A held reply that did not
+   * go on approval says which of `HELD_REPLY_REFUSALS`.
+   */
   reason: z.string().optional(),
 });
 export type ApiError = z.infer<typeof ApiError>;
+
+/** Why a held reply did not go when a person approved it, for its card to explain. */
+export const HELD_REPLY_REFUSALS = [
+  'text_changed',
+  'text_not_allowed',
+  'window_shut',
+  'opted_out',
+  'no_address',
+  'personal_contact',
+  'superseded',
+  'unconfirmed',
+  'not_delivered',
+] as const;
+export type HeldReplyRefusal = (typeof HELD_REPLY_REFUSALS)[number];
 
 // ---------------------------------------------------------------- who is asking
 
@@ -244,33 +264,12 @@ export const OfferCard = z.object({
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
-/** His money only: the approved amount before tax, and what remains owed or has been paid. */
-export const JobPayView = z.object({
-  approvedPayPence: z.number().int().nonnegative().nullable(),
-  materialsPence: z.number().int().nonnegative(),
-  owedPence: z.number().int().nonnegative(),
-  paidPence: z.number().int().nonnegative(),
-  /** `reversed`: a person undid the paid payout from the console; nothing is owed or paid on it. */
-  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid', 'reversed']),
-  paidOn: z.iso.date().nullable(),
-  taxDeductionPence: z.number().int().nonnegative().optional(),
-  vatPence: z.number().int().nonnegative().optional(),
-});
-export type JobPayView = z.infer<typeof JobPayView>;
-
-export const DeskJobMoneyView = JobPayView.extend({
-  payoutId: id.nullable(),
-  customerPaid: z.boolean(),
-  blockers: z.array(z.string()),
-  transferReference: z.string().nullable(),
-});
-export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
-
 /** The operator's outstanding handyman payments, oldest work first. */
 export const DeskPayoutsView = z.object({
   jobs: z.array(
     z.object({ jobId: id, title: z.string(), handymanName: z.string().nullable(), money: DeskJobMoneyView }),
   ),
+  visits: z.array(DeskVisitPayView),
 });
 export type DeskPayoutsView = z.infer<typeof DeskPayoutsView>;
 
@@ -293,10 +292,12 @@ export const CisStatementCard = z.object({
 });
 export type CisStatementCard = z.infer<typeof CisStatementCard>;
 
-/** The statement for one job's payout: his labour, materials, what was withheld and what he is paid. */
+/** The statement for one payout: his labour, materials, what was withheld and what he is paid. */
 export const JobStatementCard = z.object({
   payoutId: id,
-  jobId: id,
+  /** What it pays for: a job, or a home visit. Exactly one is set. */
+  jobId: id.nullable(),
+  homeVisitId: id.nullable(),
   statementNumber: z.number().int().min(1),
   document: z.enum(['job_statement', 'self_billed_invoice']),
   signedOffOn: z.iso.date(),
@@ -318,10 +319,11 @@ export const HandymanStatementsView = z.object({
 });
 export type HandymanStatementsView = z.infer<typeof HandymanStatementsView>;
 
-/** One payout on his weekly statement: the job it pays and how it was worked out. */
+/** One payout on his weekly statement: the work it pays and how it was worked out. */
 export const WeeklyStatementLine = JobStatementCard.pick({
   payoutId: true,
   jobId: true,
+  homeVisitId: true,
   statementNumber: true,
   signedOffOn: true,
   paidOn: true,
@@ -472,14 +474,6 @@ export type DeadLetterItem = z.infer<typeof DeadLetterItem>;
 export const DeadLetterView = z.object({ jobs: z.array(DeadLetterItem) });
 export type DeadLetterView = z.infer<typeof DeadLetterView>;
 
-export const ManualPayoutRequest = z.object({
-  reference: z.string().trim().min(1).max(200),
-  paidOn: z.iso.date(),
-  amountPence: z.number().int().positive(),
-  verified: z.literal(true),
-});
-export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
-
 export const AssignedJobCard = JobCard.extend({
   /** Why this quote is with Handy rather than the customer. */
   quoteAttention: z.enum(['held', 'approved_not_sent', 'pricing']).optional(),
@@ -516,6 +510,8 @@ export const HandymanWorkView = z.object({
   completed: z.array(AssignedJobCard).optional(),
   /** Held amendments and approved quotes whose link has not left the outbound gate. */
   withDesk: z.array(AssignedJobCard).optional(),
+  /** His home visits: those booked, soonest first, then those finished in the last four weeks. */
+  visits: z.array(HandymanVisitCard).optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
@@ -610,6 +606,8 @@ export const JobSheetExtraWork = z.object({
   canCorrect: z.boolean(),
   /** It names gas work, which Handy never prices. `safety` is the safety step when he told of a smell. */
   gas: z.object({ safety: z.string().optional() }).optional(),
+  /** It names asbestos, which he must not disturb and Handy never prices. */
+  asbestos: z.literal(true).optional(),
   /** The work as it was understood: each change, the time and pay it adds or takes off, and the parts. */
   priced: z
     .object({
@@ -787,6 +785,11 @@ const exception = {
   job: JobCard.nullable(),
   conversationId: id.nullable().optional(),
   customerName: z.string(),
+  /**
+   * On a tenant's repair, the landlord, who pays for the job and confirms the work. `customerName` is
+   * then the tenant, whom the visit is arranged with. Absent on every other job.
+   */
+  payerName: z.string().optional(),
   /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
   customerPartyId: id.optional(),
   /** When that customer last wrote or rang in: a card Ben put aside comes back when this moves on. */
@@ -931,6 +934,11 @@ export const MessageUnsentException = z.object({
   kind: z.literal('message_unsent'),
   /** Why it did not arrive: a word, never the message. */
   reason: reasonWord,
+  /**
+   * Set on the card for a handyman whose number is not on WhatsApp. It has no job, and its
+   * `customerName` is the handyman's.
+   */
+  handymanPartyId: id.optional(),
 });
 export type MessageUnsentException = z.infer<typeof MessageUnsentException>;
 
@@ -954,6 +962,8 @@ export const PayoutFailedException = z.object({
   ...exception,
   kind: z.literal('payout_failed'),
   payoutId: id,
+  /** Set when the payout is a home visit's; a job's is on the card's job. */
+  homeVisitId: id.optional(),
   handymanName: z.string(),
   /** The bank's word for the refusal, or `unreconciled`. */
   failure: reasonWord,
@@ -1088,6 +1098,8 @@ export const HeldException = z.object({
     .optional(),
   /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
+  /** The card is about a repair a tenant reported, whose days are the tenant's (`no_bookable_dates`). */
+  tenantsRepair: z.boolean().optional(),
   /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
   quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
   /**
@@ -1104,6 +1116,8 @@ export const HeldException = z.object({
       totalPence: pence,
       /** The most they would pay keeping dearer either-or options; absent where no choice costs more. */
       dearestTotalPence: pence.optional(),
+      /** A tenant's repair whose tenant has not said when they are in: a passed price waits for it. */
+      awaitingTenantDays: z.boolean().optional(),
       lines: z.array(z.object({ lineKey: z.string(), description: z.string(), minutes, pence })),
     })
     .optional(),
@@ -1133,6 +1147,8 @@ export const HeldException = z.object({
       closureProposed: z.boolean().optional(),
       /** A reply the autonomy ladder holds for approval: approved, it is sent as written (`outgoingMessage`). */
       sendProposed: z.boolean().optional(),
+      /** The channel a held reply goes on when approved. */
+      sendChannel: z.enum(MESSAGE_CHANNELS).optional(),
       notification: z.literal('not_recorded'),
       acknowledgement: z.literal('not_recorded'),
     })
@@ -2107,6 +2123,8 @@ export const QuotePageView = z.object({
     .nullable()
     .optional(),
   jobTitle: z.string(),
+  /** On a tenant's repair, the home it is at, for the landlord who may let several. */
+  repairHome: z.string().optional(),
   /** Null only when the page is `unavailable`. */
   quote: z
     .object({
@@ -2120,6 +2138,8 @@ export const QuotePageView = z.object({
        * recorded yet. Once answered, each line's `answer` says how.
        */
       answerable: z.boolean(),
+      /** Services that come with this quote at no charge: a landlord's, for a repair their tenant reported. */
+      included: z.array(z.enum(SERVICE_OPTIONS)).min(1).optional(),
       /**
        * The first offered line of each either-or pair the customer has answered with the other one.
        * It is gone from `lines`, and a later choice still names it among its `declined`. A second
@@ -2171,8 +2191,9 @@ export const QuotePageView = z.object({
   /**
    * The window the dates were looked for in, as the desk inferred it at scoping (the founder's
    * decision of 18 Nov 2026): "we looked for dates this week". `dates` stay inside it. `wider` is the
-   * next window out, which the customer may widen to (`QUOTE_PAGE_ROUTES.widenWindow`); null once it
-   * is any time. Absent when no window narrows the dates, or the page is not `open`.
+   * window the customer is offered to widen to (`QUOTE_PAGE_ROUTES.widenWindow`): the first one out
+   * that adds an open day, else the next one out; null once it is any time. Absent when no window
+   * narrows the dates, or the page is not `open`.
    */
   window: z
     .object({
@@ -2180,7 +2201,7 @@ export const QuotePageView = z.object({
       through: day,
       byDate: day.nullable(),
       wider: z.enum(WINDOW_URGENCY).nullable(),
-      /** Later dates his diary has, outside the window: widening would show them. */
+      /** Open days outside the window, in the diary or the eligible handymen's: widening would show them. */
       laterDates: z.boolean(),
     })
     .optional(),
@@ -2653,7 +2674,7 @@ export const CustomerCompletionRequest = z
   .refine((value) => value.verdict !== 'not_happy' || !!value.reason, { message: 'A reason is required.' });
 export type CustomerCompletionRequest = z.infer<typeof CustomerCompletionRequest>;
 
-/** The customer widens the window to the next one out, the one the page offered as `window.wider`. */
+/** The customer widens the window to the one the page offered as `window.wider`. */
 export const QuoteWidenWindowRequest = z.strictObject({ to: z.enum(WINDOW_URGENCY) });
 export type QuoteWidenWindowRequest = z.infer<typeof QuoteWidenWindowRequest>;
 
@@ -2772,7 +2793,7 @@ export const QUOTE_PAGE_ROUTES = {
   concern: '/public/v1/quotes/:token/concern',
   /**
    * POST a `QuoteWidenWindowRequest`: the customer widens the window the dates are looked for in, to
-   * the next one out. Answers the view.
+   * a wider one. Answers the view.
    */
   widenWindow: '/public/v1/quotes/:token/window',
   /** POST a `DateChangeChoice`: a paid customer whose job has no day books one. Answers the view. */
@@ -3541,7 +3562,7 @@ const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
 });
-/** `held`: his answers name gas work, and the operator has it. */
+/** `held`: his answers name gas work or asbestos, and the operator has it. */
 const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
 /** `held` or `pricing`: it could not be offered at that price, and the operator or Handy prices it again. */
 const ExtraSentResponse = z.object({ extraWorkId: id, status: z.enum(['proposed', 'held', 'pricing']) });
@@ -3569,6 +3590,7 @@ const ExtraDeclinedResponse = z.object({
  */
 export const API_ROUTES = {
   ...LANDLORD_ROUTES,
+  ...HOME_VISIT_ROUTES,
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {
     path: '/v1/handyman/work',

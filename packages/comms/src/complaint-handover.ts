@@ -19,7 +19,7 @@
  * commit together or not at all. The same complaint passed again changes nothing.
  */
 import { greetingFirstName, type Actor, type JobStage } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseComplaintWithHandyman } from '@handy-os/desk';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { inboundDocumentIds } from './inbound-media';
@@ -71,7 +71,7 @@ export async function handymanWhoDidTheWork(
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, customerPartyId),
+        eq(jobContactPartyId, customerPartyId),
         inArray(jobs.stage, [...FINISHED, ...UNDER_WAY]),
       ),
     )

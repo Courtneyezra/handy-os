@@ -40,10 +40,9 @@ function gasDoor(reply: string) {
   return new StubDoor({
     callOffer: {
       enabled: async () => null,
-      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+      times: { nowCanRing: async () => true },
       acts: {
         ringNow: async () => ({ ok: true, bridgeId: 'bridge-test' }),
-        bookSlot: async () => ({ ok: true }),
       },
     },
     now: () => new Date('2026-10-20T10:00:00Z'),

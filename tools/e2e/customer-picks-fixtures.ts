@@ -48,7 +48,7 @@ const VETTED_ON = new Date('2026-10-01T09:00:00Z');
 const GAS = 'gas_fitting';
 
 export type CustomerPicksName =
-  'instant' | 'fastTrack' | 'postcodeOnly' | 'guide' | 'unsure' | 'noDays' | 'tiered';
+  'instant' | 'fastTrack' | 'postcodeOnly' | 'guide' | 'unsure' | 'noDays' | 'tiered' | 'tieredUrgent';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -126,13 +126,14 @@ export async function seedCustomerPicksFixtures(
     ['unsure', false],
     ['noDays', true],
     ['tiered', true],
+    ['tieredUrgent', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
-      ...(name === 'tiered'
+      ...(name === 'tiered' || name === 'tieredUrgent'
         ? {
             choice: {
               explanation: 'The dripping tap, three shelves and the sticking back door.',
@@ -143,6 +144,22 @@ export async function seedCustomerPicksFixtures(
     });
     jobs.set(name, fixture.jobId);
     tokens[name] = fixture.token;
+    // Wanted urgently: the days inside her window are all Priority's, so no other date shows.
+    if (name === 'tieredUrgent')
+      await withBusiness(db, business, async (scope) => {
+        await scope.tx
+          .update(schema.jobs)
+          .set({ customerTimeframe: { urgency: 'urgent', byDate: null, label: 'invented urgent words' } })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
+        await appendEvent(scope, {
+          type: 'job.customer_timeframe_recorded',
+          actor: BY,
+          subjectId: fixture.jobId,
+          payload: {},
+          idempotencyKey: `e2e-picks:timeframe:${fixture.jobId}`,
+          jobId: fixture.jobId,
+        });
+      });
     if (name === 'postcodeOnly')
       await withBusiness(db, business, async (scope) => {
         const propertyId = randomUUID();

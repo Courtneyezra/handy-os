@@ -11,6 +11,7 @@ import {
   maskedUnclearBackstop,
   storeCallRecording,
   notifyCustomerOfHandyman,
+  checkMissedCall,
   notifyHandyman,
   sendPicksAlert,
   sendPicksCustomerNotice,
@@ -57,6 +58,7 @@ import {
   lapseOffer,
   sendGapAsk,
   raiseIfNothingToBook,
+  sendLandlordFinishedNotice,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -65,9 +67,12 @@ import {
   sendBookingReminder,
   sendWeekConfirmed,
   sendWeekNudge,
+  sendHomeVisitCalledOff,
+  sendHomeVisitReport,
 } from '@handy-os/scheduling';
 import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
+import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
 import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
@@ -83,6 +88,7 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
+import { priceVisitFinding } from './home-visit-findings';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -235,8 +241,35 @@ export function queueHandlers({
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
+    'call.missed_check': (work, now) =>
+      checkMissedCall(db, { businessId: work.businessId }, work.payload.bridgeId, { now: () => now }),
     'call.alert': (work, now) =>
       sendCallAlert(db, { businessId: work.businessId }, work.payload, { push, now: () => now }),
+    'home_visit.report': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit report's transport is not configured");
+      return sendHomeVisitReport(
+        db,
+        { businessId: work.businessId },
+        { ...work.payload, attempt: work.attempt },
+        { providers: transport, now: () => now, ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}) },
+      );
+    },
+    'home_visit.called_off': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the visit notice's transport is not configured");
+      return sendHomeVisitCalledOff(db, { businessId: work.businessId }, work.payload, {
+        providers: transport,
+        now: () => now,
+      });
+    },
+    'home_visit.finding': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceVisitFinding(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
+      });
+    },
     'quote.send_link': async (work, now) => {
       const transport = providers ?? comms?.providers;
       if (!transport) throw new Error('the quote link has no channel providers');
@@ -261,6 +294,28 @@ export function queueHandlers({
       if (!gate) throw new Error("the quote's follow-up transport is not configured");
       return sendQuoteFollowUp(db, work, now, {
         gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.price_reminder': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord reminder's transport is not configured");
+      return sendLandlordReminder(db, work, now, {
+        gate,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord.emergency_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's emergency notice has no transport configured");
+      return sendLandlordEmergencyNotice(db, work, now, { gate });
+    },
+    'landlord.finished_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's finished-work notice has no transport configured");
+      return sendLandlordFinishedNotice(db, { businessId: work.businessId }, work.payload.jobId, {
+        ...gate,
+        now: () => now,
         ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
       });
     },

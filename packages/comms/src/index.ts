@@ -24,6 +24,7 @@ export {
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
+  checkMissedCall,
   benMissedMessage,
   placeBenCall,
   beginOfficeDial,
@@ -102,7 +103,16 @@ export {
   type HandymanSendInput,
   type HandymanSendResult,
 } from './handyman-thread';
-export { readDeskWriting, sendDeskMessage, type DeskSendInput, type DeskWritingTarget } from './desk-writing';
+export {
+  readDeskWriting,
+  readPickDayMessage,
+  sendDeskMessage,
+  sendPickDayMessage,
+  type DeskSendInput,
+  type DeskWritingTarget,
+  type PickDaySendInput,
+  type PickDayTarget,
+} from './desk-writing';
 export {
   ENDED_JOB_STAGES,
   LIVE_JOB_STAGES,
@@ -144,6 +154,7 @@ export {
   sendStatuses,
   sendStatusesByKey,
   sendTurnsByKey,
+  undeliveredOf,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
@@ -269,6 +280,7 @@ export {
   type HandymanNoticeKind,
   type NoticeResult,
 } from './handyman-notice';
+export { gatherHandymanNoticeCards } from './handyman-whatsapp-card';
 export {
   detectOptOut,
   isBareAcknowledgement,
@@ -409,3 +421,4 @@ export { recordClassifiedOptOut } from './classified-opt-out';
 
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
 export { isOfficeSip, sipDialledNumber } from './sip-address';
+export { closeCallCards } from './call-card-sweep';

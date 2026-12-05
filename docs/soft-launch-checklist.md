@@ -95,10 +95,11 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
-(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1`,
-`quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026. They are "proposed"
-purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default id, and the
-setter takes one only with `"approved": true`.
+(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
+`quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
+`landlord_repair_price_v1` and `pick_day_ask_v1` on 5 Dec 2026. They are "proposed" purposes in code
+(`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
+only with `"approved": true`.
 
 ```json
 {
@@ -116,7 +117,9 @@ setter takes one only with `"approved": true`.
   "visit_running_late_v1": { "id": "HX42ccad21909f7d33a44d90faeb696133", "approved": true },
   "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true },
   "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true },
-  "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true }
+  "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true },
+  "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true },
+  "pick_day_ask_v1": { "id": "HX4b670fe0a1271dd4fd9ccca0c835a633", "approved": true }
 }
 ```
 
@@ -139,6 +142,10 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   a map that names either.
 - `tenant_welcome_v1` (a new tenant's welcome) is **approved by Meta as utility**. With a map without it,
   tenants' welcomes wait and none is lost.
+- `landlord_repair_price_v1` (a tenant's repair price for the landlord, with a **See the price**
+  button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it only once the
+  release that knows the purpose is live; a map without it sends a landlord outside their window
+  `quote_ready_picks_v3`, with the home as its job.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
@@ -159,6 +166,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `extra_work_ask_v1` (extra or changed work waiting for the customer's answer, with a **See the
   change** button) is **approved by Meta as utility**. A map without it sends the ask by SMS to a
   customer outside their window.
+- `pick_day_ask_v1` (a paid customer with no day, whom Ben's own words cannot reach, with a **Pick
+  your day** button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it
+  only once the release that knows the purpose is live; a map without it offers Ben no such message.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
@@ -205,6 +215,9 @@ in a box he can change.
 - **Decline**: needs a one-line note. Nothing goes; he then replies himself from the thread or rings.
 - A held follow-up is not sent if the customer has written since: the card stays open for him to
   decline.
+- A reply that cannot go (the WhatsApp window has shut, the customer asked not to be contacted) stays
+  on its card, which says why. Approving it again once that has changed sends it; a reply that may
+  already have gone is never sent twice.
 - A reply the agent drafted as a WhatsApp template (the customer's window had shut) goes as the
   approved copy: its words cannot be changed, so decline it to say something else.
 

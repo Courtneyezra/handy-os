@@ -66,6 +66,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  A tenant's repair keeps to the days the tenant gave, in either diary.
   The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
   claim as sold keeps them, so the founder's week still counts a Let us pick booking.
   Proved by the picks journeys and the quote page's tests.
@@ -174,13 +175,13 @@ of what he found, with words and photos if he likes, and never gives a time, par
 and agreed work that must change or come off. The find is saved and `extra.price` queued in one
 transaction. A job has one find open at a time, so a second tap adds nothing.
 
-| Status     | What it means                                                                               | What happens next                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`          | Handy's questions or price, or Ben's price                                           |
-| `asking`   | Handy asked about what it cannot price without. It asks once                                | His answers send it back to `pricing`, and Ben's clock starts again                  |
-| `checking` | The handyman reads the changes, their time, parts and what his pay does, never prices       | He sends it, or says it is not right: once for another price, the second time to Ben |
-| `held`     | Gas work, a check every quote gets, the profit check, a second correction or an emptied job | Ben sets lines and what comes off, which goes straight to her, or turns it down      |
-| `proposed` | She has a fixed price to accept                                                             | Her answer, as for any extra work                                                    |
+| Status     | What it means                                                                                           | What happens next                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`                      | Handy's questions or price, or Ben's price                                           |
+| `asking`   | Handy asked about what it cannot price without. It asks once                                            | His answers send it back to `pricing`, and Ben's clock starts again                  |
+| `checking` | The handyman reads the changes, their time, parts and what his pay does, never prices                   | He sends it, or says it is not right: once for another price, the second time to Ben |
+| `held`     | Gas work or asbestos, a check every quote gets, the profit check, a second correction or an emptied job | Ben sets lines and what comes off, which goes straight to her, or turns it down      |
+| `proposed` | She has a fixed price to accept                                                                         | Her answer, as for any extra work                                                    |
 
 **Gas work is never priced.** A find goes to `held` as gas work as soon as what he typed, said on
 the video or answered names it (`namesGasWork` in @handy-os/desk, which counts any mention of a
@@ -188,6 +189,12 @@ boiler), when the quote agent reads it as gas work, or when a drafted line names
 only shows is not read for it. The whole find goes to Ben, other work in it included. The handyman
 is told it needs a Gas Safe registered engineer, with the safety line when he tells of a gas smell
 or carbon monoxide. Proved by `apps/worker/src/found-work.test.ts`.
+
+**Nor is asbestos.** A find is held as asbestos wherever Handy reads the word (`namesAsbestos` in
+@handy-os/desk): what he typed, said or answered, what the video or a photo shows, or anything in Handy's
+draft, a question it would not ask him included. "Not asbestos" counts too. The handyman is told not to
+disturb it. A find that names both is held as gas work, and he is told of both. Artex is ours, so the word
+alone holds nothing. Proved by the same tests.
 
 A changed line is a new line that replaces an agreed one; a removed line is credited at the price
 agreed for it. Accepting cancels the tasks of the lines that went. The diary never shrinks for a
@@ -280,14 +287,29 @@ Ben's two choices, through the exceptions resolve route:
   that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
   failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
-  Where no approved price is left, the cards waiting for that price close.
+  Where no approved price is left, the cards waiting for that price close. A tenant's repair price
+  that has already gone is the exception: only its card closes.
 
 A quote a handyman once sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
 nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
 `@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
 [nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
-`apps/api/src/unsent-quotes.test.ts`.
+`apps/api/src/unsent-quotes.test.ts`. A [tenant's repair](../quoting/README.md#a-tenants-repair) cannot
+be sent either while its tenant has not said when they are in (the approved price goes once they do) or
+once they no longer rent the home from the landlord who would pay. A price already sent comes back to
+the card when the landlord tries to pay after that: it stays while the home is not theirs, and Close
+puts it away without declining the quote.
+
+## Cards the system closes
+
+`closeRetiredCards` (`src/retired-cards.ts`, run each minute by the worker) closes open cards
+today's rules would not raise: those of the retired offers to one handyman at a time
+(`RETIRED_OFFER_CARD_REASONS`), and those raised for each undelivered notice to a handyman whose
+number is not on WhatsApp, which
+[his one card](../comms/README.md#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts)
+replaces. Activity lists each as closed by the system. Proved by `src/retired-cards.test.ts` and
+`apps/api/src/retired-cards.test.ts`.
 
 ## Suggested days (WP5)
 

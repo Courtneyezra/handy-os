@@ -41,10 +41,15 @@ updated preview, and a paid customer's refund with a selected reason resolved fr
 The promotion fixture records 100 distinct synthetic reviewed cases through the desk services.
 The form uses the real channel route with fake providers; no worker or model is started.
 
+`desk-computer.spec.ts` alone opens the desk at computer width (1280 by 800, with a mouse): Activity's view
+tabs sit inside its panel and change the view while a card is open.
+
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
+On the desk's top bar it checks that, with Cards, Pipeline and Team, the Handy mark stays 20 pixels
+square, Ben's name shows whole and the current view's highlight stays inside the bar.
 
 `feed.spec.ts` opens the handymen's Feed as the preview handyman over invented posts
 (`feed-fixtures.ts`: journey media, drawn tiles and the drawn test-pattern video only). None of those

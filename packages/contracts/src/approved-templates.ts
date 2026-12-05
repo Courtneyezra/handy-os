@@ -199,12 +199,28 @@ export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 /** The proposed utility copy of a new tenant's welcome (`PROPOSED_TEMPLATES`). */
 export const TENANT_WELCOME_TEMPLATE = 'tenant_welcome_v1';
 
+/** The proposed utility copy of a tenant's repair price to the landlord, for a shut window (`PROPOSED_TEMPLATES`). */
+export const LANDLORD_PRICE_TEMPLATE = 'landlord_repair_price_v1';
+
 /**
  * A landlord's link to their own form, texted when Ben sends it: fixed copy, by text only.
  * {{1}} their first name, {{2}} the link.
  */
 export const LANDLORD_LINK_WORDS =
   'Hi {{1}}, this is Handy Services. Add your homes and tenants here: {{2}}\nThe link works for 30 days.';
+
+/**
+ * The texts about a home visit: fixed copy, by text only. The notice is the tenant's written notice
+ * of a visit. {{1}} the first name, {{2}} the home, {{3}} the day, {{4}} the hours or the link.
+ */
+export const HOME_VISIT_NOTICE_WORDS =
+  'Hi {{1}}, this is Handy Services. We will visit {{2}} on {{3}}, between {{4}}, to check the home for your landlord. If that does not suit, reply to this message.';
+export const HOME_VISIT_OFF_WORDS =
+  'Hi {{1}}, this is Handy Services. Our visit to {{2}} on {{3}} is off. We will write again with any new day.';
+export const HOME_VISIT_BOOKED_WORDS =
+  'Hi {{1}}, this is Handy Services. The check of {{2}} is booked for {{3}}, between {{4}}. We send any tenant written notice.';
+export const HOME_VISIT_REPORT_WORDS =
+  'Hi {{1}}, this is Handy Services. We have checked {{2}}. Your report with photos: {{3}}';
 
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
@@ -220,6 +236,8 @@ export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 export const VISIT_RUNNING_LATE_TEMPLATE = 'visit_running_late_v1';
 /** The proposed utility copy asking a customer to answer a change to their booked job (`PROPOSED_TEMPLATES`). */
 export const EXTRA_WORK_ASK_TEMPLATE = 'extra_work_ask_v1';
+/** The proposed utility copy of a paid customer's link to pick their day (`PROPOSED_TEMPLATES`). */
+export const PICK_DAY_TEMPLATE = 'pick_day_ask_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -274,10 +292,13 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
  *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
+ *   pick_day_ask_v1          a paid customer with no day, whom Ben's own words cannot reach, picks one
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
  *                            until it is approved the welcome waits, and nothing else is sent
+ *   landlord_repair_price_v1 a tenant's repair price is ready for the landlord, naming the home and
+ *                            the tenant's days; until it is configured the quote-ready copy goes
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -402,6 +423,19 @@ export const PROPOSED_TEMPLATES: Readonly<
     variables: { '1': 'name', '2': 'landlord', '3': 'address' },
   },
   /**
+   * A tenant's repair price is ready for the landlord who pays for it, for a window that has shut.
+   * {{1}} their first name, {{2}} the home, {{3}} the job's title, {{4}} the days the tenant is in;
+   * the button's {{5}} is the quote link's token. Never a figure. Inside the window the longer fixed
+   * words go instead (`landlordQuoteWords` in @handy-os/quoting). Until it is configured, the
+   * quote-ready copy goes with the home as its job. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [LANDLORD_PRICE_TEMPLATE]: {
+    body: 'Hi {{1}}, this is Handy Services. Your tenant at {{2}} has reported a repair, and the price for {{3}} is ready. You can approve it and pay the deposit on the link. Your tenant is in on {{4}}. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'address', '3': 'job', '4': 'days', '5': 'link' },
+    buttons: [{ type: 'url', text: 'See the price', url: '{origin}/q/{{5}}' }],
+  },
+  /**
    * The video ask after a call that named the job (the founder, 26 Nov 2026: the generic
    * `video_request`, "could you send us a quick video of the job?", went after calls where the
    * customer had described it). {{1}} her first name, {{2}} the call's scoped job as a short title
@@ -424,6 +458,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'utility',
     variables: { '1': 'name', '2': 'handyman', '3': 'link' },
     buttons: [{ type: 'url', text: 'See the change', url: '{origin}/q/{{3}}' }],
+  },
+  /**
+   * A paid job has no day, and neither Ben's own words nor an email can reach the customer. Ben
+   * presses it from their chat. {{1}} their first name, {{2}} the job's title; the button's {{3}} is
+   * the quote link's token, whose page offers the days. No price and no fee is named, and no promise
+   * of a day. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [PICK_DAY_TEMPLATE]: {
+    body: 'Hi {{1}}, we have your payment for {{2}}, but it has no day booked yet, sorry. Pick the day that suits you on your job page. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job', '3': 'link' },
+    buttons: [{ type: 'url', text: 'Pick your day', url: '{origin}/q/{{3}}' }],
   },
   /**
    * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote

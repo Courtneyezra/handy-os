@@ -17,7 +17,7 @@
 import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { declinedKeys, visitLines } from './eitherOr';
@@ -211,6 +211,11 @@ export function QuotePage({
           {view.state === 'accepted' && view.quote && view.extraWork && (
             <ExtraWork view={view} quote={view.quote} client={client} onChanged={() => void page.refetch()} />
           )}
+          {view.repairHome && (
+            <Panel>
+              <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+            </Panel>
+          )}
           {view.quote?.explanation && view.state !== 'unavailable' && (
             <Panel>
               <Explanation text={view.quote.explanation} light />
@@ -259,8 +264,16 @@ function Frame({
   );
 }
 
-/** The plain-English explanation the page leads with: what the work is, and why it costs what it does. */
+/**
+ * The plain-English explanation the page leads with: what the work is, and why it costs what it does.
+ * In the hero a long one is cut to three lines (four on a computer) so the price card stays in view;
+ * the paid and expired pages' light panel always shows it whole.
+ */
 export function Explanation({ text, light = false }: { text: string; light?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wordsId = useId();
+  const { runsOver, words, allowance } = useRunsOver(text);
+  const cut = !light && runsOver && !open;
   return (
     <section
       aria-labelledby="explanation-heading"
@@ -276,16 +289,80 @@ export function Explanation({ text, light = false }: { text: string; light?: boo
       >
         What we will do
       </h2>
-      {text.split(/\n{2,}/).map((paragraph) => (
-        <p
-          key={paragraph}
-          className={`text-[15px] leading-relaxed text-pretty ${light ? 'text-slate-700' : 'text-slate-200'}`}
+      <div className="relative">
+        {/* Cut short, the paragraphs run on with no space between them, so the cut falls between lines. */}
+        <div
+          id={wordsId}
+          ref={words}
+          className={cut ? `overflow-hidden ${HERO_CUT}` : light ? 'space-y-2' : 'space-y-3'}
         >
-          {paragraph}
-        </p>
-      ))}
+          {text.split(/\n{2,}/).map((paragraph) => (
+            <p
+              key={paragraph}
+              className={`text-[15px] leading-relaxed text-pretty ${light ? 'text-slate-700' : 'text-slate-200'}`}
+            >
+              {paragraph}
+            </p>
+          ))}
+        </div>
+        {!light && (
+          <>
+            {/* As tall as the lines allowed, to measure the words against at this width. */}
+            <div
+              ref={allowance}
+              aria-hidden="true"
+              data-testid="explanation-allowance"
+              className={`invisible absolute left-0 top-0 w-0 text-[15px] ${HERO_LINES}`}
+            />
+            {runsOver && (
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={wordsId}
+                onClick={() => setOpen(!open)}
+                className="mt-1.5 min-h-8 px-3 text-[13px] font-bold text-[#a3d65f]"
+              >
+                {open ? 'Read less' : 'Read more'}
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
+}
+
+/** Three lines of the explanation's type, four from a computer's width. 1.625 is `leading-relaxed`. */
+const HERO_LINES = 'h-[calc(1.625em*3)] md:h-[calc(1.625em*4)]';
+const HERO_CUT =
+  'max-h-[calc(1.625*15px*3)] md:max-h-[calc(1.625*15px*4)] [mask-image:linear-gradient(#000_60%,transparent)] [-webkit-mask-image:linear-gradient(#000_60%,transparent)]';
+
+/**
+ * Whether the words need more lines than allowed. It adds up the paragraphs' own heights, which are
+ * the same cut or open, so the answer cannot flip when the cut or the space between them changes.
+ */
+function useRunsOver(text: string) {
+  const words = useRef<HTMLDivElement>(null);
+  const allowance = useRef<HTMLDivElement>(null);
+  const [runsOver, setRunsOver] = useState(false);
+  useLayoutEffect(() => {
+    const box = words.current;
+    const limit = allowance.current;
+    if (!box || !limit) return;
+    const paragraphs = Array.from(box.querySelectorAll('p'));
+    const measure = () => {
+      const needed = paragraphs.reduce((sum, paragraph) => sum + paragraph.offsetHeight, 0);
+      // Heights are whole pixels and a line is not, so a few pixels over is still the same lines.
+      setRunsOver(needed > limit.offsetHeight + 3);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    // The paragraphs too: a late font changes their height while the cut box keeps its own.
+    const watch = new ResizeObserver(measure);
+    for (const element of [limit, ...paragraphs]) watch.observe(element);
+    return () => watch.disconnect();
+  }, [text]);
+  return { runsOver, words, allowance };
 }
 
 /** The card everything to do with the price sits in. */

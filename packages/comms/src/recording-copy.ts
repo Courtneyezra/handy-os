@@ -51,7 +51,9 @@ export function createTwilioRecordingProvider(config: {
   };
 }
 
-const actor = systemActor('recording-copy');
+/** Who raises the card for a recording the queue gave up on. */
+export const RECORDING_COPY_ACTOR = systemActor('recording-copy');
+const actor = RECORDING_COPY_ACTOR;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /** Retryable copy, verified by reading back the bytes before the document claims durability. */

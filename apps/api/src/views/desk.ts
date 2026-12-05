@@ -27,7 +27,7 @@ import {
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
   can,
@@ -53,6 +53,7 @@ import {
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
+  landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { invoiceBalance } from '@handy-os/money';
@@ -82,6 +83,8 @@ const {
   roleAssignments,
   jobCompletions,
   invoices,
+  homeVisits,
+  landlords,
 } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
@@ -260,11 +263,13 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (!version) continue;
     const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
     const dearestTotalPence = await dearestPickPence(scope, version);
+    const landlord = await landlordQuoteOf(scope, version.jobId);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
       totalPence,
       ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
+      ...(landlord && !landlord.days.length ? { awaitingTenantDays: true } : {}),
       // The open either-or options follow the lines: his pass sends them too, and he may change them.
       lines: [
         ...version.lines,
@@ -384,6 +389,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
   );
+  const landlords = await visitLandlords(
+    scope,
+    open.flatMap((row) => row.homeVisitId ?? []),
+  );
   const refunded = new Map<string, number>();
   for (const row of open)
     if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
@@ -445,11 +454,21 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(quoteLines.position);
     if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
+  const payers = await tenantRepairPayers(scope, jobIds);
+  const tenantsDays = new Set(
+    open.flatMap((row) =>
+      row.reason === 'no_bookable_dates' && row.jobId && payers.has(row.jobId) ? [row.key] : [],
+    ),
+  );
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
       if (!row.jobId) {
-        const customer = row.conversationId ? customers.get(row.conversationId) : undefined;
+        const customer = row.homeVisitId
+          ? landlords.get(row.homeVisitId)
+          : row.conversationId
+            ? customers.get(row.conversationId)
+            : undefined;
         return customer === undefined
           ? []
           : [toItem(row, null, customer.name, customer.partyId, [], names, handymen, refunded, payoutById)];
@@ -484,14 +503,57 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
             ...completionOnCard(item, completionViews, handymen),
+            ...(tenantsDays.has(item.id) ? { tenantsRepair: true } : {}),
           }
         : item.kind === 'found_work'
           ? { ...item, ...foundCard(found.get(item.id), names) }
           : item.kind === 'outside_guardrails' && markedLines.has(item.id)
             ? { ...item, lines: markedLines.get(item.id) }
             : item,
-    );
+    )
+    .map((item) => {
+      const payerName = item.job ? payers.get(item.job.jobId) : undefined;
+      return payerName ? { ...item, payerName } : item;
+    });
 };
+
+/** The landlord's name on each of these jobs that is a repair a tenant reported, by job. */
+async function tenantRepairPayers(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (!jobIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, name: parties.displayName })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.id, [...jobIds]),
+        isNotNull(jobs.tenantPartyId),
+      ),
+    );
+  return new Map(rows.map((row) => [row.jobId, row.name]));
+}
+
+/** The landlord each home visit was for, by visit: who a card about its payout is shown against. */
+async function visitLandlords(
+  scope: BusinessScope,
+  visitIds: readonly string[],
+): Promise<Map<string, { name: string; partyId: string }>> {
+  if (!visitIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ visitId: homeVisits.id, partyId: parties.id, name: parties.displayName })
+    .from(homeVisits)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, homeVisits.businessId), eq(landlords.id, homeVisits.landlordId)),
+    )
+    .innerJoin(parties, and(eq(parties.businessId, landlords.businessId), eq(parties.id, landlords.partyId)))
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, [...visitIds])));
+  return new Map(rows.map((row) => [row.visitId, { name: row.name, partyId: row.partyId }]));
+}
 
 /** The facts each failed completion check's card shows, by job, read as the cards are. */
 async function completionCards(
@@ -657,7 +719,12 @@ function toItem(
     case 'receipt_to_check':
       return { ...shared, kind: 'receipt_to_check', material: row.context.material ?? null };
     case 'message_unsent':
-      return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
+      return {
+        ...shared,
+        kind: 'message_unsent',
+        reason: row.context.refusal,
+        ...(row.context.handymanPartyId ? { handymanPartyId: row.context.handymanPartyId } : {}),
+      };
     case 'call_to_reconcile':
       return { ...shared, kind: 'call_to_reconcile' };
     case 'below_paid':
@@ -673,6 +740,7 @@ function toItem(
         ...shared,
         kind: 'payout_failed',
         payoutId: row.context.payoutId,
+        ...(row.homeVisitId ? { homeVisitId: row.homeVisitId } : {}),
         handymanName: (payout && names.get(payout.partyId)) ?? 'the handyman',
         failure: row.context.failure,
         attempts: row.context.attempts,
@@ -1107,7 +1175,7 @@ export async function deskErasurePerson(scope: BusinessScope, identifier: string
   const [total] = await scope.tx
     .select({ value: count() })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, match.partyId)));
+    .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(match.partyId)));
   const contacts = await addressesOfParty(scope, match.partyId);
   return {
     person: {

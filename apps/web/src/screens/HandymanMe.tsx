@@ -19,8 +19,8 @@ import { MyDiary } from './MyDiary';
 function PayCards() {
   const work = useRoute('handymanWork', undefined, { refetchInterval: LIVE_REFRESH_MS });
   if (!work.data) return null;
-  const { booked, verifying = [], completed = [] } = work.data;
-  const glance = weekGlance(ukDayOf(new Date()), booked, [...verifying, ...completed]);
+  const { booked, verifying = [], completed = [], visits = [] } = work.data;
+  const glance = weekGlance(ukDayOf(new Date()), booked, [...verifying, ...completed], visits);
   const cards = [
     { cap: 'Paid', pence: glance.paidPence },
     { cap: 'Owed', pence: glance.owedPence },

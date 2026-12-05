@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { customerWindow, inWindow, pickableDays, widerUrgency } from './customer-window';
+import {
+  customerWindow,
+  inWindow,
+  isWiderUrgency,
+  pickableDays,
+  widenTarget,
+  widerUrgency,
+} from './customer-window';
 
 /** Tuesday 6 October 2026. */
 const TUE = '2026-10-06';
@@ -49,6 +56,28 @@ describe('the customer’s window', () => {
     expect(widerUrgency('next_two_weeks')).toBe('flexible');
     expect(widerUrgency('by_date')).toBe('flexible');
     expect(widerUrgency('flexible')).toBeNull();
+  });
+
+  // HAO-382: widening goes to the first window that adds a day.
+  it('offers the first wider window that adds an open day', () => {
+    // Saturday 10 October: urgent and this week both end on Monday 12.
+    const saturday = window({ urgency: 'urgent', byDate: null }, '2026-10-10');
+    expect(widenTarget(saturday, ['2026-10-12', '2026-10-13'])).toBe('next_two_weeks');
+    // Nothing open inside two weeks: any time is the first that shows the day.
+    expect(widenTarget(saturday, ['2026-10-30'])).toBe('flexible');
+    // On a Tuesday this week reaches Sunday, so it adds Friday.
+    expect(widenTarget(window({ urgency: 'urgent', byDate: null }), ['2026-10-09'])).toBe('this_week');
+    // No later day anywhere: the next window out, as the customer may still say she can wait.
+    expect(widenTarget(saturday, ['2026-10-12'])).toBe('this_week');
+    expect(widenTarget(window(null), ['2026-10-30'])).toBeNull();
+  });
+
+  it('knows which windows are further out', () => {
+    expect(isWiderUrgency('urgent', 'flexible')).toBe(true);
+    expect(isWiderUrgency('by_date', 'flexible')).toBe(true);
+    expect(isWiderUrgency('this_week', 'this_week')).toBe(false);
+    expect(isWiderUrgency('next_two_weeks', 'this_week')).toBe(false);
+    expect(isWiderUrgency('by_date', 'next_two_weeks')).toBe(false);
   });
 
   it('lets a handyman pick from tomorrow to the end of the window, always at least one day', () => {

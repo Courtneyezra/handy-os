@@ -40,10 +40,10 @@ export const WATCH_HOLD_REASONS = ['late_start'] as const;
 export type WatchHoldReason = (typeof WATCH_HOLD_REASONS)[number];
 
 /**
- * Unassigned reasons that are watched the same way: the chain is still working the job by itself.
+ * Unassigned reasons that are watched the same way, with nothing for Ben to decide.
  *
- *   awaiting_handyman_days   the job is held for a handyman until he opens working days; it goes to
- *                            him when he does, or moves on when the hold runs out
+ *   awaiting_handyman_days   an offer held unsent for a handyman with no working days; retired, so an
+ *                            open card is watched only until the system closes it
  */
 export const WATCH_UNASSIGNED_REASONS = ['awaiting_handyman_days'] as const;
 
@@ -185,6 +185,10 @@ export type HomeJudgement = z.infer<typeof HomeJudgement>;
  *   set_off         a handyman set off
  *   arrived         a handyman arrived
  *   finished        a handyman signed the job off
+ *   offer_card_closed   the system closed a card of the retired offers to one handyman at a time
+ *   notice_card_closed  the system closed a card for one undelivered notice to a handyman whose
+ *                       number is not on WhatsApp
+ *   call_card_closed  the system closed a call card the desk's rules would not raise
  */
 export const HOME_DONE_KINDS = [
   'scoped',
@@ -199,6 +203,9 @@ export const HOME_DONE_KINDS = [
   'set_off',
   'arrived',
   'finished',
+  'offer_card_closed',
+  'notice_card_closed',
+  'call_card_closed',
 ] as const;
 export type HomeDoneKind = (typeof HOME_DONE_KINDS)[number];
 
@@ -319,7 +326,7 @@ export const PIPELINE_PLACES = [
 export type PipelinePlace = (typeof PIPELINE_PLACES)[number];
 
 /**
- * Queue reasons that put nothing on hold. The first five are notes, which tell Ben something. The
+ * Queue reasons that put nothing on hold. The first seven are notes, which tell Ben something. The
  * rest ask him to ring the customer while the job carries on (`raiseCallTask`: the call never holds
  * the job up).
  */
@@ -329,6 +336,8 @@ export const PIPELINE_UNSTOPPING_REASONS: readonly string[] = [
   'lead_flag',
   'late_start',
   'commercial_acceptance_pullback',
+  'withheld_call',
+  'call_not_fit',
   'call_task',
   'call_back_now',
   'callback_booked',

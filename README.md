@@ -1118,8 +1118,8 @@ including its variables, retain their punctuation.
   only if one is still due under the call policy below. Scoping continues without a hold; the
   question becomes a draft for Ben under the [knowledge-base workflow](packages/desk/README.md#the-knowledge-base)
   (ruling 277).
-- A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
-  with its deadline, opening messages,
+- With `call.task_on_new_lead` on (off by default), a new lead also puts a callback task on Ben's
+  desk (out of hours, due the next working morning), with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
@@ -1130,33 +1130,23 @@ including its variables, retain their punctuation.
   [lead-agent guide](packages/agents/README.md#the-quote-agent-wp5). Several jobs on the brief make the offer due; for one job it is
   the agent's judgement. When offered, it comes once the customer has described every job they want
   done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A
-  customer request uses the existing call-offer and callback path; it does not bypass the
+  customer request uses the call-offer path and does not bypass the
   shared call-reply reader. It offers a call when the scoping question budget is spent.
   Text-only preference, a customer who has already spoken to a person (ruling 259), or an offer
   already made in the conversation, on any of its cases, suppresses another offer; a customer who
-  turned the offer down is offered it again only when they ask. Inside working hours the offer is
-  for now; outside them it names the next working morning truly, in the business's "we" ("Shall we
-  give you a ring tomorrow morning?"). A yes books the first free slot before midday on the named
-  morning and confirms it; if none is available, Ben asks when suits. Offer a call without a clock-slot menu. A ready quote
+  turned the offer down is offered it again only when they ask. A call is offered only inside working
+  hours, and only for now; outside them none is offered and the job carries on in the chat. No time
+  is booked for a call: a customer who names one, or puts the call off, is told so, may ask us to
+  ring when they are free, and the conversation carries on with no card. A ready quote
   proceeds without waiting for a call. Voice notes feed scoping like typed messages; the
   [media guide](docs/object-storage.md) owns transcription and failure handling.
   The untranscribed-voice-note and unreadable-attachment lines ask the
   customer to type it out, with no call offer.
-  Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
-  Times must match one availability-resolver candidate. A stated time that matches none they were
-  shown is looked up in Ben's diary: free, on the day they meant, it is booked; otherwise the two
-  nearest free times are offered for them to pick, and it reaches the human callback queue only when
-  the diary has no time to offer (the founder's instruction of 23 Nov 2026).
-  A time answering the next-working-morning offer is matched against that morning.
-  Otherwise, a time without a day can match only today; a future callback needs a customer-selected day.
-  A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
   The reply is read as ring now, later, at a stated time, declined, or not an answer. An agreement
   or request rings now within ordinary call hours unless the consenting sentence states a time or
-  defers the call; job updates beside it do not defer it, and job information alone never requests
-  a callback. A deferral without a bookable time asks when suits. Unsupported timing qualifiers
-  such as “before 3pm”, “Tuesday next week” or “this weekend” never book a guessed slot: the nearest
-  free times are offered instead. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
+  defers the call; job updates beside it do not defer it, and job information alone is never a call
+  request. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
   owns the reader and its failure policy.
   An offer is left when the next customer reply does not take it, so a later yes to a scoping
   question does not accept that offer; an emergency's too, now that scoping goes on after it.
@@ -1169,8 +1159,8 @@ including its variables, retain their punctuation.
   (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
   messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
   conversation carries on: the next message is scoped as any other. A web form's and an SMS's go by SMS,
-  and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the callback path: an immediate request rings the recorded Ben
-  bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
+  and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the call path: an immediate request rings the recorded Ben
+  bridge at any hour; a stated time is answered by carrying on in the chat. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
   new one after it is. [Ruling 283](docs/rulings.md) owns the danger-now boundary and the urgent
@@ -1183,12 +1173,12 @@ including its variables, retain their punctuation.
   for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
   option or follow-up. The job's urgency is recorded through the
   [customer timeframe](docs/customer-timeframe.md), whose display the [web guide](apps/web/README.md) owns;
-  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, a callback waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
-  business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's
-  call has the offer reopened, so the time they reply with is read as a callback time.
-  An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
-  even when no slots are available.
+  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, nothing is booked and the customer is asked to tell us what is happening in the chat.
+  A missed Ben bridge retries once after five minutes, then tells the customer we could not get to
+  the phone and carries on in the chat; a card goes up for Ben only when that could not be said to
+  them. A customer who misses Ben's call is asked to tell us about the job in the chat, and a reply
+  asking to be rung rings again.
+  An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry.
 - For a fresh enquiry handled by Ben, he can confirm the customer's name, postcode, work and fit
   during the call. After completion, the desk uses those confirmed facts or reads the transcript
   and checks fit. A clear fit sends one approved WhatsApp acknowledgement per bridge before
@@ -1208,12 +1198,14 @@ including its variables, retain their punctuation.
   Where WhatsApp refuses a mobile as not on it, at once or in a delivery report, the same words go
   by SMS.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
-  do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
-  remain visible in Ben's exceptions queue. A voicemail that answers the office handset on an
+  do not. No card goes up for a call the desk can follow up (the captain, 5 Dec 2026): an unclear
+  call, one whose words could not be read included, gets the generic media request and the chat
+  carries on, and Ben has a card only when that request cannot reach them. A call whose work is not
+  a fit is a line in Activity, and a recording with no words raises nothing; one the desk still
+  cannot copy or transcribe after its retries goes on Ben's queue. A voicemail that answers the office handset on an
   inbound call makes it a missed call: the greeting is hung up and is not read as the caller's
-  message. An eligible uncertain inbound call still gets a generic
-  media request; its evidenced facts remain available to the customer's next chat reply while
-  Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
+  message. An unclear call's evidenced facts remain available to the customer's next chat reply
+  while Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
   Ben's confirmed facts can resume the handoff without
   a transcript. Human control pauses automated follow-up, and handyman ownership prevents the
   acknowledgement and scoping handoff after takeover.
@@ -1343,7 +1335,8 @@ Phase 4 adds multi-trade jobs that depend on each other. A job with two lines, l
 still one visit in V1.
 
 Phase 5 adds landlords and property managers, one change at a time. Built so far:
-[homes and tenants](docs/personas.md#landlords-and-tenants). Finished work is recorded on the property,
+[homes and tenants, home visits, and a tenant's repair approved and paid by their landlord](docs/personas.md#landlords-and-tenants).
+Finished work is recorded on the property,
 and no screen assumes one person is always the asker, the approver, the payer and the person at home.
 
 ## 6. Open product questions

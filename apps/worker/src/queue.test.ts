@@ -53,6 +53,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'lead.nudges.start': note,
     'case.scoped': note,
     'case.released': note,
+    'call.missed_check': note,
     'case.model_retry': note,
     'case.draft_retry': note,
     'inbound.message.retry': note,
@@ -63,6 +64,9 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'desk.delivery_unknown_due': note,
     'desk.inbound_recovery_due': note,
     'quote.send_link': note,
+    'landlord.price_reminder': note,
+    'landlord.emergency_notice': note,
+    'landlord.finished_notice': note,
     'quote.follow_up': note,
     'booking.confirm_notice': note,
     'booking.reminder_run': note,
@@ -112,6 +116,9 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'call.summarise': note,
     'payout.weekly_run': note,
     'materials.import': note,
+    'home_visit.report': note,
+    'home_visit.called_off': note,
+    'home_visit.finding': note,
     ...on,
   };
   return { ran, handlers };

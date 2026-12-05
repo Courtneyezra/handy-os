@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
   PICKS_ALERT_KINDS,
@@ -162,6 +163,11 @@ export const QUEUE_REGISTRY = {
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   /**
+   * Two working hours after a call to the business went unanswered and a text could go to the caller:
+   * Ben's "Call back now." card only if they have neither written nor been connected since.
+   */
+  'call.missed_check': { payload: z.strictObject({ bridgeId: id }) },
+  /**
    * A call the office should know about now, told by a push alert to Ben and the founder in place of
    * a whisper (the founder, 23 Nov 2026): the office leg has started ringing, a handyman missed his
    * customer's call, or a caller rang while the office was on another call. Ids and a kind only; the
@@ -222,6 +228,14 @@ export const QUEUE_REGISTRY = {
   'extra.price': {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
     maxAttempts: 3,
+  },
+  /** A finished home visit found something that needs more than it includes: open the repair and price it. */
+  'home_visit.finding': { payload: z.strictObject({ checkId: id }), maxAttempts: 3 },
+  /** Text the landlord a finished home visit's report. */
+  'home_visit.report': { payload: z.strictObject({ visitId: id }) },
+  /** A tenant who was told of a visit's day is told it is off. */
+  'home_visit.called_off': {
+    payload: z.strictObject({ visitId: id, tenancyId: id, day: z.iso.date(), bookingNo: z.number().int() }),
   },
   /** `FOUND_WORK_PRICE_WAIT_MS` after Handy was asked to price it: with no price yet, the operator is. */
   'extra.chase': {
@@ -317,6 +331,25 @@ export const QUEUE_REGISTRY = {
       movedTo: z.iso.datetime().optional(),
     }),
   },
+  /**
+   * Remind a landlord who has not answered the price of a repair their tenant reported
+   * (apps/worker `landlord-reminder.ts`). Every check is made as it runs.
+   */
+  'landlord.price_reminder': {
+    payload: z.strictObject({
+      jobId: id,
+      versionId: id,
+      sentAt: z.iso.datetime(),
+      step: z.enum(LANDLORD_REMINDER_STEPS),
+    }),
+  },
+  /**
+   * Tell a landlord their tenant has reported an emergency (apps/worker `landlord-reminder.ts`).
+   * `turnId` is the message that reported it.
+   */
+  'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
+  /** Tell a landlord the repair their tenant reported is finished (orchestration `landlord-notice.ts`). */
+  'landlord.finished_notice': { payload: z.strictObject({ jobId: id }) },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does

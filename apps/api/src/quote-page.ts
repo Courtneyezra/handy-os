@@ -127,6 +127,7 @@ import {
   withBusiness,
   type BusinessScope,
   type Database,
+  isTenantsRepair,
 } from '@handy-os/db';
 import {
   clearPaymentFailed,
@@ -145,7 +146,7 @@ import {
   transitionJobStage,
   widenJobCustomerTimeframe,
 } from '@handy-os/desk';
-import { customerWindow, priceBand, widerUrgency, type CustomerWindow } from '@handy-os/domain';
+import { customerWindow, priceBand, widenTarget, type CustomerWindow } from '@handy-os/domain';
 import {
   confirmCustomerCompletion,
   objectStoreFromEnv,
@@ -201,6 +202,7 @@ import {
   openCheckout,
   assertCheckoutCustomer,
   CheckoutCustomerUnavailableError,
+  RepairHomeGoneError,
   paymentPlan,
   readMoneySetting,
   ServicePostcodeRequiredError,
@@ -248,6 +250,7 @@ import {
   recordDateRouteChoice,
   routeBanded,
   serviceOptionsOffered,
+  TENANT_REPAIR_INCLUDED,
   welcomeGiftOffer,
   WelcomeGiftUnavailableError,
   type QuoteMessaging,
@@ -257,7 +260,10 @@ import {
   isFixedPriceCoverLine,
   keptLinesPriced,
   loadPriceBandPercent,
+  landlordQuoteOf,
+  raiseRepairHomeGone,
 } from '@handy-os/quoting';
+import { repairLandlordStands } from '@handy-os/identity';
 import {
   dateChangePicker,
   extraVisitsOfJob,
@@ -267,6 +273,7 @@ import {
   BookingNotConfirmedError,
   BookingNotFoundError,
   addDays,
+  keptToTenantDays,
   quoteDiary,
   confirmBooking,
   holdSlot,
@@ -929,6 +936,15 @@ async function showcaseImageKey(
   );
 }
 
+async function repairHomeOnPage(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<Pick<QuotePageView, 'repairHome'>> {
+  if (!(await repairLandlordStands(scope, jobId))) return {};
+  const home = (await landlordQuoteOf(scope, jobId))?.home;
+  return home ? { repairHome: home } : {};
+}
+
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
 async function customerMediaOnPage(
   scope: BusinessScope,
@@ -1197,6 +1213,7 @@ async function pageBody(
         }
       : null,
     jobTitle: standing.jobTitle,
+    ...(await repairHomeOnPage(scope, standing.jobId)),
     priceLockedUntil: null,
     canRefresh: false,
     dates: [],
@@ -1323,9 +1340,13 @@ async function pageBody(
   const diary = !payable
     ? NO_DIARY
     : standing.handyman
-      ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id)
+      ? await keptToTenantDays(
+          scope,
+          standing.jobId,
+          await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id),
+        )
       : await picksDiary(scope, standing.jobId, minutes, now);
-  // The dates stay inside the customer's window; the page says which, and offers the next one out.
+  // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(diary, windowed);
   const quote = await quoteOnPage(
@@ -1357,15 +1378,17 @@ async function pageBody(
     : dates.length > 0;
   // Later dates outside the window are the customer's to widen to, and the page says so: not Ben's.
   const laterDates = !!windowed && diary.dates.some((date) => date.day > windowed.through);
-  if (payable && standing.handyman)
+  const tenantsRepair = await isTenantsRepair(scope, standing.jobId);
+  // On a tenant's repair none of their days may be bookable by anyone, which only Ben can sort out.
+  if (payable && (standing.handyman || tenantsRepair))
     await keepBen(scope, standing.jobId, version.id, offersDay || laterDates, now);
   return {
     ...base,
     state: 'open',
-    quote,
+    quote: tenantsRepair && quote ? { ...quote, included: [...TENANT_REPAIR_INCLUDED] } : quote,
     priceLockedUntil,
     dates,
-    ...(windowed && payable && standing.handyman ? { window: windowOnPage(windowed, diary) } : {}),
+    ...(windowed && payable ? { window: windowOnPage(windowed, diary) } : {}),
     ...(refreshing ? { datesRefreshing: true } : {}),
     ...gift,
     ...options,
@@ -1489,10 +1512,10 @@ async function windowOf(
   now: Date,
 ): Promise<(CustomerWindow & { byDate: string | null }) | null> {
   const [job] = await scope.tx
-    .select({ customerTimeframe: schema.jobs.customerTimeframe })
+    .select({ customerTimeframe: schema.jobs.customerTimeframe, tenantPartyId: schema.jobs.tenantPartyId })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-  const timeframe = job?.customerTimeframe ?? null;
+  const timeframe = job?.tenantPartyId ? null : (job?.customerTimeframe ?? null);
   const window = customerWindow(timeframe, ukDay(now));
   return window.whole ? null : { ...window, byDate: timeframe?.byDate ?? null };
 }
@@ -1511,7 +1534,10 @@ const windowOnPage = (window: CustomerWindow & { byDate: string | null }, diary:
   urgency: window.urgency,
   through: window.through,
   byDate: window.byDate,
-  wider: widerUrgency(window.urgency),
+  wider: widenTarget(
+    window,
+    diary.dates.map((date) => date.day),
+  ),
   laterDates: diary.dates.some((date) => date.day > window.through),
 });
 
@@ -1687,7 +1713,11 @@ async function startCheckout(
   const window = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(
     handyman && !instant
-      ? await quoteDiary(scope, handyman.partyId, minutes, now, own)
+      ? await keptToTenantDays(
+          scope,
+          standing.jobId,
+          await quoteDiary(scope, handyman.partyId, minutes, now, own),
+        )
       : await picksDiary(scope, standing.jobId, minutes, now),
     window,
   );
@@ -2104,7 +2134,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
-   * The customer widens the window the dates are looked for in, to the next one out, on an open
+   * The customer widens the window the dates are looked for in, to a wider one, on an open
    * quote. Answers the page, with the dates of the wider window.
    */
   async function widenWindow(token: string, request: Request): Promise<Response> {
@@ -2187,6 +2217,15 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     try {
       started = await inBusinessOf(token, start);
     } catch (error) {
+      if (error instanceof RepairHomeGoneError) {
+        // In a transaction of its own: the refused one has rolled back, and the page's words promise
+        // that somebody will be in touch.
+        await inBusinessOf(token, async (scope) => {
+          const standing = await standingOf(scope, token);
+          if (standing?.version) await raiseRepairHomeGone(scope, standing.version, clock());
+        });
+        return json(409, { error: 'needs_confirmation' }, cors);
+      }
       if (error instanceof CheckoutCustomerUnavailableError)
         return json(409, { error: 'quote_changed' }, cors);
       if (error instanceof CheckoutRefused) return json(409, { error: error.refusal }, cors);
@@ -3019,7 +3058,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         const { dates, nextWorkingDay } = insideWindow(
           standing.handyman
-            ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
+            ? await keptToTenantDays(
+                scope,
+                standing.jobId,
+                await quoteDiary(scope, standing.handyman.partyId, minutes, now, own),
+              )
             : await picksDiary(scope, standing.jobId, minutes, now),
           await windowOf(scope, standing.jobId, now),
         );

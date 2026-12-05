@@ -21,7 +21,7 @@ import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
 import { initAnalytics, trackPage } from './analytics/analytics';
-import { landlordTokenOf } from '@handy-os/contracts';
+import { landlordTokenOf, visitReportTokenOf } from '@handy-os/contracts';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
 
@@ -42,12 +42,19 @@ const root = createRoot(document.getElementById('root')!);
 watchForUpdates();
 initAnalytics();
 
-// A customer's quote and a landlord's form are read by whoever holds the link, and the web form and the
+// A customer's quote, a landlord's form and a home visit's report are read by whoever holds the link, and the web form and the
 // privacy notice by whoever opens them. None of them loads a login provider. The signed-in app is everything else.
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 const landlordToken = landlordTokenOf(window.location.pathname);
-if (quoteToken || enquiryBusinessId || landlordToken || isPrivacyPath(window.location.pathname))
+const reportToken = visitReportTokenOf(window.location.pathname);
+if (
+  quoteToken ||
+  enquiryBusinessId ||
+  landlordToken ||
+  reportToken ||
+  isPrivacyPath(window.location.pathname)
+)
   trackPage(window.location.pathname);
 if (quoteToken) {
   // The quote page loads on its own: its styles and animations never reach the signed-in app.
@@ -69,6 +76,14 @@ if (quoteToken) {
     root.render(
       <StrictMode>
         <LandlordApp token={landlordToken} api={api} />
+      </StrictMode>,
+    ),
+  );
+} else if (reportToken) {
+  void import('./visits/VisitReportApp').then(({ VisitReportApp }) =>
+    root.render(
+      <StrictMode>
+        <VisitReportApp token={reportToken} api={api} />
       </StrictMode>,
     ),
   );

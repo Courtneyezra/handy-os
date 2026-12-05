@@ -329,6 +329,33 @@ describe('the exceptions queue', () => {
     expect(card!).not.toHaveTextContent('no handyman to offer it to');
   });
 
+  // The ask: a paid job nobody claimed, or its handyman dropped, says so on its own page. The desk
+  // raises `dropped_claim` for its own move to another handyman too, so those words cover both.
+  it.each([
+    ['unclaimed', 'Paid, and no handyman has claimed it.', 'It came to you 10:30 with no handyman on it.'],
+    [
+      'dropped_claim',
+      'Its handyman dropped this paid job, or it was moved off them.',
+      'It went back up for grabs, and came to you 10:30.',
+    ],
+  ] as const)('says why a paid job raised as %s is with him', async (reason, happened, stopped) => {
+    renderApp({
+      answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(9, 30, [], reason)] }) },
+    });
+    const [card] = await findCards();
+    expect(part(card!, 'What happened')).toHaveTextContent(happened);
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(stopped);
+    expect(card!).not.toHaveTextContent('no handyman to offer it to');
+  });
+
+  // The ask: a card under a minute old reads "just now".
+  it('heads a card under a minute old in full as just now', async () => {
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 0, [])] }) } });
+    const [card] = await findCards();
+    expect(within(card!).getByText('Just now')).toBeVisible();
+    expect(card!).not.toHaveTextContent('Waiting just now');
+  });
+
   it('says there was nobody to offer a job to, when there was not', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unassigned(5, 180, [])] }) } });
     const [card] = await findCards();
@@ -1368,7 +1395,7 @@ it('labels the stall watch’s card as a customer waiting with no reply, and say
       outgoingMessage: null,
       outgoingStatus: null,
       reason: 'No reply was sent and no card raised within 2 minutes. Last known reason: router unattached.',
-      evidence: ['router_unattached'],
+      evidence: [],
       control: 'desk',
       contactStopped: false,
       notification: 'not_recorded',
@@ -1849,6 +1876,52 @@ it('approves a held reply with no note, and sends Ben’s changed words when he 
       body: { resolution: 'approved', editedBody: 'Thanks. Is it a mixer tap?' },
     }),
   );
+});
+
+// HAO-172: a held reply that goes by text says so before Ben presses, and a refused approval says why.
+it.each([
+  [
+    'text_not_allowed',
+    'Test has not written to us by text, so this reply cannot go by text. Nothing was sent.',
+  ],
+  [undefined, 'That cannot be sent from here. Nothing was sent.'],
+])('holds a texted reply as written and says why approving it failed: %s', async (reason, said) => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'source-text',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'My kitchen tap drips',
+      originalMessage: null,
+      outgoingMessage: 'Thanks. Is it a mixer tap with one lever?',
+      outgoingStatus: null,
+      reason: 'Ben approves it before it goes',
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      closureProposed: false,
+      sendProposed: true,
+      sendChannel: 'sms',
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      [pathOf('resolveException', { exceptionId: item.id })]: refusal(502, 'send_failed', reason),
+    },
+  });
+  const words = await screen.findByRole('region', { name: 'Reply to send by text, as written' });
+  expect(words).toHaveTextContent('Thanks. Is it a mixer tap with one lever?');
+  expect(screen.queryByRole('textbox', { name: /Reply to send/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Release reply to customer' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(said);
 });
 
 it.each([

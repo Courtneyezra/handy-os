@@ -20,6 +20,7 @@ import {
 
 export { bookedStart };
 import { daysNeeded, MULTI_DAY_SLACK_DAYS, openDays } from './capacity';
+import { keptToTenantDays } from './quote-diary';
 import { capacityOverDays, vouchedWeek } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, type DayWindow, type SlotType } from './slot-times';
 import { addDays, isDay, ukDay, ukInstant, weekdayOf } from './uk-time';
@@ -151,7 +152,7 @@ export async function dateChangePicker(scope: BusinessScope, jobId: string, now:
   const booking = await bookedJob(scope, jobId);
   const start = await bookingStart(scope, booking);
   if (startPassed(booking, start, now)) throw new BookingNotConfirmedError(booking.id);
-  const dates = openDays(
+  const open = openDays(
     await capacityOverDays(
       scope,
       {
@@ -164,6 +165,8 @@ export async function dateChangePicker(scope: BusinessScope, jobId: string, now:
     ),
     booking.minutes,
   );
+  // A tenant's repair moves only to another of the days the tenant gave.
+  const { dates } = await keptToTenantDays(scope, jobId, { dates: open, nextWorkingDay: null });
   return {
     bookingId: booking.id,
     feePence: feeFor(booking, start, now),
@@ -184,6 +187,9 @@ export async function holdDateChange(
   now: Date = new Date(),
 ) {
   if (!isDay(input.day) || input.day <= ukDay(now) || input.day > addDays(ukDay(now), 28))
+    throw new SlotUnavailableError(input.day, input.slot);
+  const asked = { dates: [{ day: input.day, slots: [input.slot] }], nextWorkingDay: null };
+  if (!(await keptToTenantDays(scope, input.jobId, asked)).dates.length)
     throw new SlotUnavailableError(input.day, input.slot);
   const standing = await bookedJob(scope, input.jobId);
   await lockDiary(scope, standing.contractorPartyId);

@@ -40,6 +40,7 @@ export {
   type ExtraWorkResult,
   type ProgressResult,
 } from './job-progress';
+export { landlordLinkMessage, sendLandlordFinishedNotice } from './landlord-notice';
 export {
   JobNotFoundError,
   jobNeeds,
@@ -80,7 +81,7 @@ export {
   foundWorkForOperator,
   foundWorkToPrice,
   priceFoundWork,
-  recordFoundGas,
+  recordFoundNeverPriced,
   recordFoundPrice,
   recordVideoWords,
   reportFoundWork,
@@ -220,6 +221,7 @@ export {
   type WorkGalleryRefusal,
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
+export { closeRetiredCards } from './retired-cards';
 export {
   approveUnsentQuote,
   closeUnsentQuote,
@@ -307,3 +309,14 @@ export {
   type TeamRefusal,
 } from './team';
 export { videoForReading } from './video-poster';
+export {
+  addVisitRoom,
+  confirmVisitPhoto,
+  finishHomeVisit,
+  handymanVisitView,
+  openFindingRepair,
+  prepareVisitPhoto,
+  saveVisitCheck,
+  startHomeVisit,
+  visitReport,
+} from './home-visits';

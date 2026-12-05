@@ -169,6 +169,13 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'transactional',
   },
+  /** A home visit's written notice to a tenant, its day to the landlord and its report. */
+  'system.home_visit': {
+    what: "the texts about a home visit: the tenant's notice, the landlord's day and the report",
+    actor: { is: 'system', name: 'home_visit' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
   /**
    * The balance invoice. A do-not-contact does not bar it (ruling 214(b)): the bill for work done
    * still goes. The delivery plan, not this flag, keeps it to one channel after a stop (ruling 227).

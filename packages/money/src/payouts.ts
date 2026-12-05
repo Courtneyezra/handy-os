@@ -84,28 +84,48 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
         eq(payouts.contractorPartyId, contractorPartyId),
       ),
     );
-  if (existing) {
-    return {
-      payoutId: existing.id,
-      statementNumber: existing.statementNumber,
-      cisInScope: existing.cisInScope,
-      cisDeductionBps: existing.cisDeductionBps,
-      cisDeductionPence: existing.cisDeductionPence,
-      selfBilled: existing.selfBilled,
-      vatPence: existing.vatPence,
-      reverseCharge: existing.reverseCharge,
-      reverseChargeVatPence: existing.reverseChargeVatPence,
-      netPence: existing.netPence,
-      vatRateBps: existing.vatRateBps,
-      approved: false,
-    };
-  }
+  if (existing) return approvedBefore(existing);
 
-  const { amounts, issuer, subcontractor, cisInScope, accounting, profile } = await preparePayout(
-    scope,
-    input,
-    invoice,
-  );
+  const terms = await preparePayout(scope, input, invoice);
+  return writePayout(scope, { ...input, labourPence, materialsPence, ...terms });
+}
+
+/** The answer for a payout approved before: its figures as they were fixed then. */
+export function approvedBefore(existing: typeof payouts.$inferSelect): ApprovedPayout {
+  return {
+    payoutId: existing.id,
+    statementNumber: existing.statementNumber,
+    cisInScope: existing.cisInScope,
+    cisDeductionBps: existing.cisDeductionBps,
+    cisDeductionPence: existing.cisDeductionPence,
+    selfBilled: existing.selfBilled,
+    vatPence: existing.vatPence,
+    reverseCharge: existing.reverseCharge,
+    reverseChargeVatPence: existing.reverseChargeVatPence,
+    netPence: existing.netPence,
+    vatRateBps: existing.vatRateBps,
+    approved: false,
+  };
+}
+
+/** What a payout is for: a job, or a home visit, which is not a job. */
+export type PayoutSubject = { jobId: string; homeVisitId?: never } | { homeVisitId: string; jobId?: never };
+
+/** The one writer of a payout that falls due: its ledger entry, its row and its event. */
+export async function writePayout(
+  scope: BusinessScope,
+  input: PayoutSubject & {
+    contractorPartyId: string;
+    labourPence: number;
+    materialsPence: number;
+    signedOffAt: Date;
+    by: Actor;
+  } & PayoutTerms,
+): Promise<ApprovedPayout> {
+  const { jobId, homeVisitId, contractorPartyId, labourPence, materialsPence } = input;
+  const { amounts, issuer, subcontractor, cisInScope, accounting, profile } = input;
+  const about = jobId ? { jobId } : { homeVisitId };
+  const key = jobId ? `${jobId}:${contractorPartyId}` : `visit:${homeVisitId}`;
 
   const payoutId = randomUUID();
   const { entryId } = await postEntry(scope, {
@@ -122,7 +142,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
       credit('contractor_payable', amounts.netPence, contractorPartyId),
     ],
     by: input.by,
-    idempotencyKey: `contractor_payout_due:${jobId}:${contractorPartyId}`,
+    idempotencyKey: `contractor_payout_due:${key}`,
   });
 
   const [last] = await scope.tx
@@ -133,7 +153,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
   await scope.tx.insert(payouts).values({
     id: payoutId,
     businessId: scope.businessId,
-    jobId,
+    ...about,
     contractorPartyId,
     statementNumber,
     labourPence,
@@ -151,7 +171,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
     actor: input.by,
     subjectId: payoutId,
     payload: {
-      jobId,
+      ...about,
       contractorPartyId,
       labourPence,
       materialsPence,
@@ -159,7 +179,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
       vatPence: amounts.vatPence,
       netPence: amounts.netPence,
     },
-    idempotencyKey: `payout.approved:${jobId}:${contractorPartyId}`,
+    idempotencyKey: `payout.approved:${key}`,
     occurredAt: input.signedOffAt,
     jobId,
     partyId: contractorPartyId,
@@ -221,6 +241,32 @@ async function preparePayout(
   });
   if (blockers.length || !invoice) throw new PayoutNotDueError(blockers);
 
+  return payoutTerms(scope, {
+    contractorPartyId,
+    labourPence,
+    materialsPence,
+    cisInScope: invoice.cisInScope,
+    signedOffAt: input.signedOffAt,
+  });
+}
+
+export type PayoutTerms = Awaited<ReturnType<typeof payoutTerms>>;
+
+/**
+ * What the handyman's own standing makes of an amount, whatever it is for: refused without his tax
+ * profile, his agreement, the facts his documents must show and his verification with HMRC.
+ */
+export async function payoutTerms(
+  scope: BusinessScope,
+  input: {
+    contractorPartyId: string;
+    labourPence: number;
+    materialsPence: number;
+    cisInScope: boolean;
+    signedOffAt: Date;
+  },
+) {
+  const { contractorPartyId, labourPence, materialsPence, cisInScope } = input;
   const profile = await getContractorTaxProfile(scope, contractorPartyId);
   if (!profile) throw new TaxProfileRequiredError(contractorPartyId);
   const agreement = await latestAcceptedAgreement(scope, contractorPartyId);
@@ -231,7 +277,7 @@ async function preparePayout(
   const amounts = payoutAmounts({
     labourPence,
     materialsPence,
-    cisInScope: invoice.cisInScope,
+    cisInScope,
     cisStatus: profile.cisStatus,
     contractorVatRegistered: profile.vatRegistered,
     businessVatRegistered: chargesVat(accounting),
@@ -247,18 +293,18 @@ async function preparePayout(
   const issuer = await loadIssuer(scope);
   const subcontractor = await loadSubcontractor(scope, contractorPartyId);
   requireDocumentFacts({
-    cisInScope: invoice.cisInScope,
+    cisInScope,
     cisStatus: profile.cisStatus,
     selfBilled: amounts.selfBilled,
     issuer,
     subcontractor,
   });
   // PRD requirement 24: every handyman is verified with HMRC before his first payment, whatever
-  // the job. The rate his payout is worked at is the one HMRC's answer set on his profile.
+  // the work. The rate his payout is worked at is the one HMRC's answer set on his profile.
   if (!(await latestCisVerification(scope, contractorPartyId)))
     throw new CisVerificationRequiredError(contractorPartyId);
 
-  return { amounts, issuer, subcontractor, cisInScope: invoice.cisInScope, accounting, profile };
+  return { amounts, issuer, subcontractor, cisInScope, accounting, profile };
 }
 
 export interface PayoutPaid {
@@ -317,7 +363,7 @@ export async function markPayoutPaid(
     input.settledFrom ?? (BANK_SETTLED_PROVIDERS.includes(input.provider) ? 'bank' : 'provider_clearing');
   const { entryId } = await postEntry(scope, {
     kind: 'contractor_payout_paid',
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     occurredAt: input.paidAt,
     postings: [
       debit('contractor_payable', payout.netPence, payout.contractorPartyId),
@@ -345,11 +391,12 @@ export async function markPayoutPaid(
     payload: { paidOn },
     idempotencyKey: `payout.paid:${payout.id}`,
     occurredAt: input.paidAt,
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     partyId: payout.contractorPartyId,
   });
   await clearSettledPayoutException(scope, input);
-  await checkJobMoney(scope, { jobId: payout.jobId, by: input.by, at: input.paidAt });
+  // The anomaly rules weigh a job's payouts against what its customer paid; a visit has neither.
+  if (payout.jobId) await checkJobMoney(scope, { jobId: payout.jobId, by: input.by, at: input.paidAt });
   return { paid: true, paidOn };
 }
 
@@ -390,7 +437,7 @@ export async function markPayoutSending(
         payload: { runId: input.runId, attempt: payout.sendAttempts },
         idempotencyKey: `payout.sending:${payout.id}:${payout.sendAttempts}:${input.runId}`,
         occurredAt: input.at,
-        jobId: payout.jobId,
+        jobId: payout.jobId ?? undefined,
         partyId: payout.contractorPartyId,
       });
     }
@@ -408,7 +455,7 @@ export async function markPayoutSending(
     payload: { runId: input.runId, attempt },
     idempotencyKey: `payout.sending:${payout.id}:${attempt}`,
     occurredAt: input.at,
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     partyId: payout.contractorPartyId,
   });
   return { attempt, alreadySending: false };
@@ -438,7 +485,7 @@ export async function markPayoutFailed(
     payload: { runId: input.runId, attempt: payout.sendAttempts, failure },
     idempotencyKey: `payout.failed:${payout.id}:${payout.sendAttempts}`,
     occurredAt: input.at,
-    jobId: payout.jobId,
+    jobId: payout.jobId ?? undefined,
     partyId: payout.contractorPartyId,
   });
   return { attempt: payout.sendAttempts };

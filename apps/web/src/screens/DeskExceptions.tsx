@@ -7,6 +7,8 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import {
+  HELD_REPLY_REFUSALS,
+  type HeldReplyRefusal,
   BEN_REFUND_LIMIT_PENCE,
   HANDYMAN_NOTICE_REFUSAL,
   isNoteItem,
@@ -26,8 +28,8 @@ import { Link } from 'wouter';
 import { useRing } from './CallButton';
 import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
-import { Decision, Facts, usePhoneWidth } from './deskPanels';
+import { aboutHandyman, faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
+import { Decision, Facts, Said, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
   CompletionCheckFacts,
@@ -35,7 +37,7 @@ import {
   isCompletionCheck,
 } from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts, FoundWorkPrice } from './FoundWorkCard';
-import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, reasonOf, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
@@ -109,6 +111,11 @@ export function exceptionLabel(item: { kind: ExceptionKind; reason?: string | nu
   return EXCEPTION_KIND_WORDS[item.kind].label;
 }
 
+function headWait(since: Date, now: Date): string {
+  const span = spanLabel(since, now);
+  return span === 'just now' ? 'Just now' : `Waiting ${span}`;
+}
+
 function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
@@ -149,6 +156,19 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: <p>Paid as Priority, and no handyman has claimed it.</p>,
           stopped: `Priority is due sooner than a standard job. It came to you ${timeLabel(item.since, now)}.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
+      if (item.reason === 'unclaimed')
+        return {
+          happened: <p>Paid, and no handyman has claimed it.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)} with no handyman on it.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
+      // The desk moving a booked job to another handyman raises this reason too, so the words allow both.
+      if (item.reason === 'dropped_claim')
+        return {
+          happened: <p>Its handyman dropped this paid job, or it was moved off them.</p>,
+          stopped: `It went back up for grabs, and came to you ${timeLabel(item.since, now)}.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
         };
       if (item.reason === 'ben_owns')
@@ -306,6 +326,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         options: ['Mark it checked'],
       };
     case 'message_unsent':
+      if (item.handymanPartyId)
+        return {
+          happened: (
+            <p>
+              Job notices to {item.customerName} cannot be delivered: their number is not on WhatsApp. This
+              card closes when a notice reaches them.
+            </p>
+          ),
+          stopped: 'They may not have seen job updates.',
+          options: ['Call them and tell them what is waiting in their app'],
+        };
       if (item.reason === 'photo_request_window_shut')
         return {
           happened: (
@@ -800,6 +831,20 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'It clears itself when the quote is sent',
           ],
         };
+      if (item.reason === 'no_bookable_dates' && item.tenantsRepair)
+        return {
+          happened: (
+            <p>
+              A landlord opened the price for a tenant’s repair, and none of the tenant’s days can be booked.
+            </p>
+          ),
+          stopped:
+            'The landlord cannot book until one can: the days have passed, are full, or are too short.',
+          options: [
+            'Ask the tenant for other days',
+            'Or open one of their days with a handyman who can do it',
+          ],
+        };
       if (item.reason === 'no_bookable_dates')
         return {
           happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
@@ -844,6 +889,7 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     month: 'long',
   });
   const sendable = SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state);
+  const sent = quote.state === 'sent_not_their_home';
   const stopped = {
     ready: quote.handymanName
       ? `${quote.handymanName} holds this job. The customer has not been sent this price. Sending approves it in your name.`
@@ -856,11 +902,19 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
     work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
     job_ended: 'The job is finished or closed, so it cannot be sent.',
+    not_their_home:
+      'This is a tenant’s repair, and the tenant no longer rents this home from the landlord who would pay. It cannot be sent.',
+    awaiting_days:
+      'This is a tenant’s repair, and the price waits until the tenant says when they are in. It cannot be sent yet.',
+    sent_not_their_home:
+      'This is a tenant’s repair. The tenant no longer rents this home from the landlord who was sent the price, so their page takes no payment. If they try to pay, it says our team will be in touch.',
   }[quote.state];
   return {
     happened: (
       <div className="hs-stack">
-        <p>This quote was drafted on {drafted} and has not been sent.</p>
+        <p>
+          This quote was drafted on {drafted} and {sent ? 'has been sent' : 'has not been sent'}.
+        </p>
         <ul>
           {quote.lines.map((line, index) => (
             <li key={index}>
@@ -886,7 +940,9 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     stopped,
     options: [
       ...(sendable ? ['Send the quote to the customer'] : []),
-      'Close it without sending: the job stays open and the customer hears nothing',
+      sent
+        ? 'Close this card once you have been in touch: nothing is sent from here'
+        : 'Close it without sending: the job stays open and the customer hears nothing',
     ],
   };
 }
@@ -1236,7 +1292,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
 function unsentQuoteChoices(quote: UnsentQuote | undefined): Action[] {
   if (!quote) return [];
   const close: Action = {
-    label: 'Close without sending',
+    label: quote.state === 'sent_not_their_home' ? 'Close, I have been in touch' : 'Close without sending',
     key: 'resolveException',
     body: { resolution: 'declined' },
   };
@@ -1284,16 +1340,37 @@ const GOT_IT: Action = {
 const carries = (next: Action, resolution: string) =>
   'resolution' in next.body && next.body.resolution === resolution;
 
+const NOT_SENT: Record<HeldReplyRefusal, (first: string) => string> = {
+  text_changed: () => 'A text cannot carry your own words, so nothing was sent.',
+  text_not_allowed: (first) =>
+    `${first} has not written to us by text, so this reply cannot go by text. Nothing was sent.`,
+  window_shut: () => 'WhatsApp only takes this reply within 24 hours of their message. Nothing was sent.',
+  opted_out: (first) => `${first} asked not to be contacted. Nothing was sent.`,
+  no_address: (first) => `There is no number or email for ${first}. Nothing was sent.`,
+  personal_contact: () =>
+    'The reply carries someone else’s phone number or email address, so nothing was sent.',
+  superseded: (first) => `${first} has written since, so this reply was not sent.`,
+  unconfirmed: () => 'We could not confirm that went. Check the chat before sending it again.',
+  not_delivered: () => 'That did not go through. It was not sent.',
+};
+
+/** Why approving a held reply sent nothing, as its card says it. */
+function notSentWords(why: string | null, first: string): string {
+  const known = HELD_REPLY_REFUSALS.find((word) => word === why);
+  return known ? NOT_SENT[known](first) : 'That cannot be sent from here. Nothing was sent.';
+}
+
 /** The one line a press is answered with. The card itself leaves the queue. */
 function saidOf(item: ExceptionItem, next: Action): string {
   const first = firstName(item.customerName);
+  const payer = firstName(item.payerName ?? item.customerName);
   if ('reply' in next.body || (next.sendsReply && carries(next, 'approved')))
     return `Reply sent to ${first}.`;
   if (carries(next, 'sent'))
-    return item.kind === 'held' ? `The quote is on its way to ${first}.` : 'Saved. It is off your list.';
-  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${first}.`;
+    return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
+  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
-    return `${poundsLabel(item.amountPence)} is on its way back to ${first}.`;
+    return `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';
@@ -1385,10 +1462,13 @@ export function ExceptionCard({
   const action = useExceptionAction();
   const [failed, setFailed] = useState<string | boolean>(false);
   const [nobodyNew, setNobodyNew] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
   const drafted = item.kind === 'held' ? (item.recovery?.outgoingMessage ?? '') : '';
   const [reply, setReply] = useState(drafted);
+  // A text carries a person's own words only as approved copy, so the desk's reply goes unchanged.
+  const byText = item.kind === 'held' && item.recovery?.sendChannel === 'sms';
   const [refundPounds, setRefundPounds] = useState('');
   const [refundReason, setRefundReason] = useState<RefundReason | ''>('');
   const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
@@ -1432,7 +1512,8 @@ export function ExceptionCard({
   const customer = firstName(item.customerName);
   const writable = !hasNoCustomer(item) && (!!item.job || !!threadId);
   const writeTo = writable ? { name: customer, asked } : undefined;
-  const thread = item.job ? (
+  // His own thread is not a customer's to take over or write on.
+  const thread = aboutHandyman(item) ? null : item.job ? (
     <ThreadControl jobId={item.job.jobId} writeTo={writeTo} />
   ) : threadId ? (
     <ThreadControl conversationId={threadId} writeTo={writeTo} />
@@ -1450,7 +1531,10 @@ export function ExceptionCard({
         if (answer.outcome === 'escalated') setNobodyNew(true);
         else onSaid?.(saidOf(item, next));
       })
-      .catch((error: unknown) => setFailed(refusalOf(error) ?? true));
+      .catch((error: unknown) => {
+        setWhy(next.sendsReply ? reasonOf(error) : null);
+        setFailed(refusalOf(error) ?? true);
+      });
   };
   const toFounder =
     item.kind === 'complaint' &&
@@ -1519,7 +1603,7 @@ export function ExceptionCard({
             onSaid?.(
               toFounder
                 ? 'Sent to the founder.'
-                : `${poundsLabel(refundPence)} is on its way back to ${firstName(item.customerName)}.`,
+                : `${poundsLabel(refundPence)} is on its way back to ${firstName(item.payerName ?? item.customerName)}.`,
             ),
           )
           .catch(() => setFailed(true));
@@ -1583,18 +1667,21 @@ export function ExceptionCard({
       {isCompletionCheck(item) && item.assignee !== 'founder' && (
         <CompletionCheckActions item={item} slim={slim} older={older} onSaid={onSaid} onWrite={write} />
       )}
-      {actions.some((next) => next.sendsReply) && (
-        <label className="hs-stack">
-          Reply to send (change the words if you want to)
-          <textarea
-            value={reply}
-            maxLength={1500}
-            rows={4}
-            onChange={(event) => setReply(event.target.value)}
-            className="hs-field"
-          />
-        </label>
-      )}
+      {actions.some((next) => next.sendsReply) &&
+        (byText ? (
+          <Said title="Reply to send by text, as written" words={drafted} />
+        ) : (
+          <label className="hs-stack">
+            Reply to send (change the words if you want to)
+            <textarea
+              value={reply}
+              maxLength={1500}
+              rows={4}
+              onChange={(event) => setReply(event.target.value)}
+              className="hs-field"
+            />
+          </label>
+        ))}
       {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
         <label className="hs-stack">
           {item.kind === 'complaint'
@@ -1657,9 +1744,13 @@ export function ExceptionCard({
     <>
       {failed && (
         <p role="alert" className="hs-alert">
-          {failed === 'send_failed' && item.kind === 'held' && item.reason === 'quote_not_sent'
-            ? 'The link has not reached the customer. The card stays here until it does.'
-            : 'It did not save.'}
+          {failed !== 'send_failed' || item.kind !== 'held'
+            ? 'It did not save.'
+            : item.reason === 'quote_not_sent'
+              ? 'The link has not reached the customer. The card stays here until it does.'
+              : item.recovery?.sendProposed
+                ? notSentWords(why, customer)
+                : 'It did not save.'}
         </p>
       )}
       {nobodyNew && (
@@ -1695,16 +1786,22 @@ export function ExceptionCard({
     <QueueCard
       kind={kind.edge}
       rank={rank}
-      waited={`Waiting ${spanLabel(new Date(item.since), now)}`}
+      waited={headWait(new Date(item.since), now)}
       label={label}
       title={
         <h2 className="hs-big">
-          {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
+          {item.job ? (
+            <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
+          ) : aboutHandyman(item) ? (
+            item.customerName
+          ) : (
+            'No job yet'
+          )}
         </h2>
       }
       detail={
         <>
-          For {item.customerName}
+          {aboutHandyman(item) ? 'Handyman' : `For ${item.customerName}`}
           {item.assignee === 'founder' ? <Chip tone="s">With the founder</Chip> : null}
         </>
       }

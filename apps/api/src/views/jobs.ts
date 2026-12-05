@@ -7,7 +7,7 @@
  */
 import { JOB_STAGES, type JobCard, type JobStage } from '@handy-os/contracts';
 import { loadCurrentQuoteVersions, onSiteMinutes } from '@handy-os/quoting';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
 const { documents, jobs, objectives, parties, properties, tasks } = schema;
@@ -109,7 +109,8 @@ export async function loadJobs(
       createdAt: jobs.createdAt,
       title: objectives.title,
       customerName: parties.displayName,
-      customerPartyId: jobs.customerPartyId,
+      // Who the work is arranged with: the tenant on a tenant's repair, who is also whom a handyman sees.
+      customerPartyId: jobContactPartyId,
       address: properties.address,
       postcode: properties.postcode,
       accessNotes: properties.accessNotes,
@@ -120,7 +121,7 @@ export async function loadJobs(
       objectives,
       and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
     )
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids)));
 

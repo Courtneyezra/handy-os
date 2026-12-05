@@ -100,11 +100,17 @@ export const OPEN_EXTRA_WORK_STATUSES = ['pricing', 'asking', 'checking', 'propo
 /**
  * Why extra work the handyman described is Ben's to price. `no_price`: Handy had none in time.
  * `checks`: a check every quote gets holds it. `margin`: it does not cover its costs. `corrected`:
- * the handyman said twice that Handy's reading was not right. `gas`: it names gas work, which Handy
- * never prices. Only `no_price` leaves Handy's later
- * price the handyman's to send.
+ * the handyman said twice that Handy's reading was not right. `gas` and `asbestos`: it names them, and
+ * Handy never prices either. Only `no_price` leaves Handy's later price the handyman's to send.
  */
-export const FOUND_WORK_BEN_REASONS = ['no_price', 'checks', 'margin', 'corrected', 'gas'] as const;
+export const FOUND_WORK_BEN_REASONS = [
+  'no_price',
+  'checks',
+  'margin',
+  'corrected',
+  'gas',
+  'asbestos',
+] as const;
 export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /** How long Handy has to price extra work before the operator is asked to. */
@@ -230,8 +236,26 @@ export const DOCUMENT_KINDS = [
    * off the team takes it off the page, and the file stays in the store.
    */
   'team_photo',
+  /** A photo the handyman took on a home visit: of a room or check, or before or after a small fix. */
+  'visit_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/** `planned`: it waits for a day. `booked`: it has a day in a handyman's diary. `done`: he finished it. */
+export const HOME_VISIT_STATUSES = ['planned', 'booked', 'done'] as const;
+export type HomeVisitStatus = (typeof HOME_VISIT_STATUSES)[number];
+
+/** The half day a home visit is booked in. */
+export const HOME_VISIT_SLOTS = ['am', 'pm'] as const;
+export type HomeVisitSlot = (typeof HOME_VISIT_SLOTS)[number];
+
+/** What a line of a visit's checklist is about. */
+export const HOME_CHECK_KINDS = ['room', 'smoke_alarm', 'co_alarm', 'damp'] as const;
+export type HomeCheckKind = (typeof HOME_CHECK_KINDS)[number];
+
+/** `not_here`: the home has no such room or alarm, which the handyman says rather than leaving it blank. */
+export const HOME_CHECK_STATES = ['good', 'fixed', 'needs_work', 'not_here'] as const;
+export type HomeCheckState = (typeof HOME_CHECK_STATES)[number];
 
 /** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
 export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;

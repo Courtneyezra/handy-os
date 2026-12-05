@@ -103,6 +103,10 @@ The customer-picks fixtures `picks-confident`, `picks-unclear` and `picks-claime
 whose scope is not, and a paid instant booking two days out that Dev holds, his time to hand it back over, each with the same invented cast of
 handymen described in the journeys' notes; `picks-flexible` is a confident job whose quote the quote agent drafted, so its price page
 can offer Let us pick; `apps/api/src/picks-journeys.test.ts` builds them.
+The fixture `tenant-repair` is a landlord on Handy's record with their home and its one tenant, and a
+vetted handyman who fits doors; `apps/worker/src/tenant-repair-journey.test.ts` builds it and plays
+`tenant-repair-landlord-approves` on it. That door plays only the tenant's WhatsApp messages and
+refuses a checkpoint on anything but what the tenant was sent.
 The fixtures `offer-chain`, `offer-sequence`, `draft-quote`, `cold-offer-approved`, `cold-offer-held`,
 `accepted-contact` and `scoped-job` have no journey left and go with the chain's code.
 V1 attachment fixtures resolve from `v1/media/` first, then `journeys/media/`; the signed catalogue
@@ -455,7 +459,7 @@ checking what can still be read of the customer and that the event record is unc
 ([packages/compliance](../compliance/README.md)).
 
 The synthetic `ben-call-facts-to-scoping` and `ben-call-missing-transcript` journeys cover the
-V1 call handoff and its missing-transcript exception. `call-first-lead-reaches-chat-scoping` is
+V1 call handoff and a call whose recording has no words, which raises no card. `call-first-lead-reaches-chat-scoping` is
 WP2's done-when journey. It plays a WhatsApp lead, Ben's call task, his operative-first call from
 the recorded Twilio and Deepgram exchange, the seeded brief and the follow-up within two minutes of
 `call.ended`, and the next message scoped in chat (`apps/worker/src/v1-call-first-lead.test.ts`). The

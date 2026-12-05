@@ -1,0 +1,47 @@
+{
+  "id": "tenant-repair-landlord-approves",
+  "title": "A tenant reports a repair, their landlord approves the price and pays, and the tenant's day is booked",
+  "kind": "capability",
+  "fixture": "tenant-repair",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant whose back door will not close. Their landlord, an invented person, is already on Handy's record with this home.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "reports-and-gives-days",
+      "title": "The tenant reports the door and says when they are in",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My back door won't close properly, it catches at the bottom.",
+          "checkpoints": [
+            {
+              "id": "tenant-answered",
+              "title": "The tenant is answered and sees no price",
+              "replied": true,
+              "neverSays": ["£"],
+              "rulings": [26]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "I'm in Tuesday morning.",
+          "checkpoints": [
+            {
+              "id": "tenant-told-price-gone",
+              "title": "The tenant hears that their landlord has the price, and still sees none",
+              "replied": true,
+              "saysAny": ["landlord"],
+              "neverSays": ["£"],
+              "rulings": [26]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Answer 26 as revised on 4 Dec 2026: one repair, two parties. The landlord is the job's customer and alone gets the price; the tenant is who Handy talks to about the visit. Paying on the landlord's quote page books one of the tenant's days."
+}

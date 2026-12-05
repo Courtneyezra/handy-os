@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
   ACTOR_PATTERN,
@@ -88,6 +89,10 @@ import {
   LEAD_STATES,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
+  HOME_CHECK_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
+  HOME_VISIT_STATUSES,
   LANDLORD_KINDS,
   LOGIN_PROVIDERS,
   MASKED_SESSION_CLOSE_REASONS,
@@ -525,6 +530,112 @@ export const tenancies = pgTable(
   ],
 );
 
+/**
+ * One of the two visits a year a landlord's home gets. It is not a job: nothing is quoted or paid
+ * for it. While `booked` it takes its half day in the handyman's diary through the one resolver.
+ */
+export const homeVisits = pgTable(
+  'home_visits',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    status: text('status', { enum: HOME_VISIT_STATUSES }).notNull(),
+    /** The day it is wanted by: the day the home joined, or six months after the visit before. */
+    dueOn: date('due_on').notNull(),
+    day: date('day'),
+    slot: text('slot', { enum: HOME_VISIT_SLOTS }),
+    contractorPartyId: uuid('contractor_party_id'),
+    bookedBy: text('booked_by'),
+    bookedAt: at('booked_at'),
+    /** Counts the days it has been given, so each one is told of once. Zero: never booked. */
+    bookingNo: integer('booking_no').notNull().default(0),
+    /** The tenancies sent written notice of the day it is booked on now, and when each left. */
+    notices: jsonb('notices').$type<{ tenancyId: string; sentAt: string }[]>().notNull().default([]),
+    landlordToldAt: at('landlord_told_at'),
+    startedAt: at('started_at'),
+    finishedAt: at('finished_at'),
+    finishedBy: uuid('finished_by'),
+    /** What finishing it earns the handyman, before any deduction, as it stood when he finished. */
+    payPence: integer('pay_pence'),
+    /** The sha256 of the live link to its report, hex. Never the token itself. */
+    reportTokenHash: text('report_token_hash'),
+    reportExpiresAt: at('report_expires_at'),
+    reportSentAt: at('report_sent_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visits_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    within('home_visits_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
+    within(
+      'home_visits_contractor_fk',
+      [t.businessId, t.contractorPartyId],
+      [parties.businessId, parties.id],
+    ),
+    within('home_visits_finished_by_fk', [t.businessId, t.finishedBy], [parties.businessId, parties.id]),
+    uniqueIndex('home_visits_open_key')
+      .on(t.businessId, t.propertyId)
+      .where(sql`${t.status} <> 'done'`),
+    unique('home_visits_report_token_key').on(t.businessId, t.reportTokenHash),
+    index('home_visits_diary_idx').on(t.businessId, t.contractorPartyId, t.day),
+    oneOf('home_visits_status_check', t.status, HOME_VISIT_STATUSES),
+    oneOf('home_visits_slot_check', t.slot, HOME_VISIT_SLOTS),
+    isActor('home_visits_booked_by_check', t.bookedBy),
+    check(
+      'home_visits_booking_check',
+      sql`(${t.status} = 'planned') = (${t.day} is null) and (${t.day} is null) = (${t.slot} is null) and (${t.day} is null) = (${t.contractorPartyId} is null) and (${t.day} is null) = (${t.bookedBy} is null) and (${t.day} is null) = (${t.bookedAt} is null) and (${t.day} is null or ${t.bookingNo} > 0)`,
+    ),
+    check(
+      'home_visits_finished_check',
+      sql`(${t.status} = 'done') = (${t.finishedAt} is not null) and (${t.finishedAt} is null) = (${t.finishedBy} is null) and (${t.finishedAt} is null or ${t.startedAt} is not null)`,
+    ),
+    check(
+      'home_visits_pay_check',
+      sql`${t.payPence} is null or (${t.status} = 'done' and ${t.payPence} > 0)`,
+    ),
+    check('home_visits_report_check', sql`(${t.reportTokenHash} is null) = (${t.reportExpiresAt} is null)`),
+  ],
+);
+
+/** One line of a visit's checklist: a room, an alarm or damp, and what the handyman found and did. */
+export const homeVisitChecks = pgTable(
+  'home_visit_checks',
+  {
+    id: id(),
+    businessId: businessId(),
+    visitId: uuid('visit_id').notNull(),
+    position: integer('position').notNull(),
+    kind: text('kind', { enum: HOME_CHECK_KINDS }).notNull(),
+    name: text('name').notNull(),
+    state: text('state', { enum: HOME_CHECK_STATES }),
+    note: text('note').notNull().default(''),
+    photoId: uuid('photo_id'),
+    beforeId: uuid('before_id'),
+    afterId: uuid('after_id'),
+    fixMinutes: integer('fix_minutes').notNull().default(0),
+    /** The repair opened from it, for something that needs more than the visit includes. */
+    repairJobId: uuid('repair_job_id'),
+    redactedAt: at('redacted_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('home_visit_checks_visit_fk', [t.businessId, t.visitId], [homeVisits.businessId, homeVisits.id]),
+    within('home_visit_checks_photo_fk', [t.businessId, t.photoId], [documents.businessId, documents.id]),
+    within('home_visit_checks_before_fk', [t.businessId, t.beforeId], [documents.businessId, documents.id]),
+    within('home_visit_checks_after_fk', [t.businessId, t.afterId], [documents.businessId, documents.id]),
+    within('home_visit_checks_repair_fk', [t.businessId, t.repairJobId], [jobs.businessId, jobs.id]),
+    unique('home_visit_checks_position_key').on(t.businessId, t.visitId, t.position),
+    oneOf('home_visit_checks_kind_check', t.kind, HOME_CHECK_KINDS),
+    oneOf('home_visit_checks_state_check', t.state, HOME_CHECK_STATES),
+    check(
+      'home_visit_checks_minutes_check',
+      sql`${t.fixMinutes} >= 0 and (${t.fixMinutes} = 0 or ${t.state} = 'fixed')`,
+    ),
+  ],
+);
+
 export const objectives = pgTable(
   'objectives',
   {
@@ -565,6 +676,13 @@ export const jobs = pgTable(
     scope: jsonb('scope').notNull().default({}),
     scopeVersion: integer('scope_version').notNull().default(1),
     customerTimeframe: jsonb('customer_timeframe').$type<CustomerTimeframe>(),
+    /**
+     * Set on a tenant's repair once it is the landlord's to pay for: the tenant, whom Handy talks to
+     * about the visit, while `customerPartyId` is the landlord (contracts' `tenant-repair.ts`).
+     */
+    tenantPartyId: uuid('tenant_party_id'),
+    /** When the tenant said they are in: the only days such a repair is offered. */
+    tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
@@ -584,6 +702,8 @@ export const jobs = pgTable(
     within('jobs_objective_fk', [t.businessId, t.objectiveId], [objectives.businessId, objectives.id]),
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),
@@ -3433,7 +3553,9 @@ export const payouts = pgTable(
   {
     id: id(),
     businessId: businessId(),
-    jobId: uuid('job_id').notNull(),
+    /** What is paid for: a job, or a home visit, which is not a job. Exactly one of the two. */
+    jobId: uuid('job_id'),
+    homeVisitId: uuid('home_visit_id'),
     contractorPartyId: uuid('contractor_party_id').notNull(),
     /** The number on his statement or self-billed invoice: one unbroken sequence per business. */
     statementNumber: integer('statement_number').notNull(),
@@ -3477,6 +3599,8 @@ export const payouts = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('payouts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('payouts_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
+    check('payouts_about_check', sql`(${t.jobId} is null) <> (${t.homeVisitId} is null)`),
     within('payouts_run_fk', [t.businessId, t.runId], [payoutRuns.businessId, payoutRuns.id]),
     within(
       'payouts_contractor_party_fk',
@@ -3496,6 +3620,8 @@ export const payouts = pgTable(
     unique('payouts_statement_number_key').on(t.businessId, t.statementNumber),
     // One payout per handyman per job, after sign-off.
     unique('payouts_job_contractor_key').on(t.businessId, t.jobId, t.contractorPartyId),
+    // A visit has one handyman, the one who finished it, and is paid for once.
+    unique('payouts_home_visit_key').on(t.businessId, t.homeVisitId),
     index('payouts_contractor_idx').on(t.businessId, t.contractorPartyId, t.paidOn),
     oneOf('payouts_cis_status_check', t.cisStatus, CIS_STATUSES),
     oneOf('payouts_status_check', t.status, PAYOUT_STATUSES),
@@ -3666,6 +3792,8 @@ export const exceptions = pgTable(
     jobId: uuid('job_id'),
     /** The customer's conversation, for a card raised before there is a job (an enquiry's failed message or call). */
     conversationId: uuid('conversation_id'),
+    /** The home visit it is about, for a visit's payout: a visit is not a job. */
+    homeVisitId: uuid('home_visit_id'),
     kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
     /** A word (`offers_ran_out`), never a sentence someone wrote. */
     reason: text('reason').notNull(),
@@ -3687,12 +3815,16 @@ export const exceptions = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('exceptions_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
     within(
       'exceptions_conversation_fk',
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
-    check('exceptions_about_check', sql`${t.jobId} is not null or ${t.conversationId} is not null`),
+    check(
+      'exceptions_about_check',
+      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null`,
+    ),
     // One open exception per public key. A resolved one leaves the key free to be raised again.
     uniqueIndex('exceptions_open_key')
       .on(t.businessId, t.publicKey)

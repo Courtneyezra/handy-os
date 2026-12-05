@@ -14,6 +14,7 @@ import {
   confirmBooking,
   holdSlot,
   jobNeeds,
+  keptToTenantDays,
   loadJobBooking,
   quoteDiary,
   SlotUnavailableError,
@@ -126,7 +127,7 @@ async function waiting(scope: BusinessScope, jobId: string, now: Date) {
   const lead = await leadOf(scope, jobId);
   if (!lead && !terms.claim) return null;
   const diary = lead
-    ? await quoteDiary(scope, lead, terms.minutes, now)
+    ? await keptToTenantDays(scope, jobId, await quoteDiary(scope, lead, terms.minutes, now))
     : await picksDiary(scope, jobId, terms.minutes, now);
   return { ...terms, lead, dates: diary.dates as Array<{ day: string; slots: DiarySlot[] }> };
 }

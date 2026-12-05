@@ -54,7 +54,7 @@ import {
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
-import { raiseException, turnWords, approvedScopeJobIds } from '@handy-os/desk';
+import { approvedScopeJobIds, clearCallCardsOnReply, raiseException, turnWords } from '@handy-os/desk';
 import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
@@ -255,6 +255,12 @@ export async function recordInboundTurn(scope: BusinessScope, turn: NewInboundTu
     channel: turn.channel,
     ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
+  if (turn.channel !== 'call')
+    await clearCallCardsOnReply(scope, {
+      conversationId: conversation.conversationId,
+      by: INTAKE,
+      at: turn.at,
+    });
   return {
     turnId,
     conversationId: conversation.conversationId,

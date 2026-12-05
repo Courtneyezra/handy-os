@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { QuoteApp, quoteTokenOf } from './QuoteApp';
@@ -249,6 +249,69 @@ describe('the address', () => {
     expect(quoteTokenOf('/quote/')).toBeNull();
     expect(quoteTokenOf('/quote/abc/extra')).toBeNull();
     expect(quoteTokenOf('/work')).toBeNull();
+  });
+});
+
+/** As long as the quote agent may write one, nearly: three paragraphs. */
+const LONG_PARAGRAPHS = [
+  'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+  'For the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.',
+  'The back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
+];
+const SHORT = 'The dripping tap, three shelves and the sticking back door.';
+
+/**
+ * jsdom lays nothing out. These are the heights a 390px-wide browser gave the hero's paragraphs, and
+ * the three lines it allows them. The real layout is the iPhone journey's.
+ */
+const HEIGHTS = new Map([
+  [LONG_PARAGRAPHS[0]!, 98],
+  [LONG_PARAGRAPHS[1]!, 146],
+  [LONG_PARAGRAPHS[2]!, 171],
+  [SHORT, 49],
+]);
+const THREE_LINES = 73;
+
+// HAO-391, the approved plan's piece 1: the hero cuts a long "What we will do" short.
+describe('a long explanation in the hero', () => {
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset.testid === 'explanation-allowance') return THREE_LINES;
+        return HEIGHTS.get(this.textContent ?? '') ?? 0;
+      },
+    });
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+  });
+
+  const explained = async (explanation: string) => {
+    renderQuote([view({ quote: { ...OPEN.quote!, explanation } })]);
+    return screen.findByRole('region', { name: 'What we will do' });
+  };
+
+  it('offers Read more, which opens every word in place and closes again', async () => {
+    const user = userEvent.setup();
+    const region = await explained(LONG_PARAGRAPHS.join('\n\n'));
+    const more = within(region).getByRole('button', { name: 'Read more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await user.click(more);
+    const less = within(region).getByRole('button', { name: 'Read less' });
+    expect(less).toHaveAttribute('aria-expanded', 'true');
+    for (const paragraph of LONG_PARAGRAPHS) expect(within(region).getByText(paragraph)).toBeVisible();
+    await user.click(less);
+    expect(within(region).getByRole('button', { name: 'Read more' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('offers nothing to open when the words fit', async () => {
+    const region = await explained(SHORT);
+    expect(region).toHaveTextContent(SHORT);
+    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
   });
 });
 

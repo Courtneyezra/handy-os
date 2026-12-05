@@ -1,22 +1,26 @@
 /**
  * The form behind a landlord's link, apart from the routes: no session, because the link's token is
  * the credential. It says which business, and its hash which landlord; one replaced or run out
- * answers as one never made. It adds homes and tenants to that landlord and reads nobody else's.
+ * answers as one never made. It adds homes and tenants to that landlord and picks the days of their
+ * homes' visits, and reads nobody else's.
  */
 import {
   AddHomeListRequest,
   AddHomeRequest,
   HomeAddedView,
   HomeListView,
+  LandlordBookVisitRequest,
   LandlordFormView,
   LANDLORD_FORM_API_PATH,
   partyActor,
+  VisitDoneView,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import { businessOfLandlordLink, LandlordRefusedError, landlordOfLink } from '@handy-os/identity';
+import { HomeVisitNotFoundError, HomeVisitRefused } from '@handy-os/scheduling';
 import type { Env, Hono } from 'hono';
 import type { z } from 'zod';
-import { newHome, newHomeList, type LandlordDeps, type LandlordWriter } from './landlords';
+import { bookOwnVisit, newHome, newHomeList, type LandlordDeps, type LandlordWriter } from './landlords';
 import { landlordForm } from './views/landlords';
 
 /** The largest body the form takes: the longest pasted list, with room for its encoding. */
@@ -48,7 +52,9 @@ export function mountLandlordForm<E extends Env>(app: Hono<E>, db: Database, dep
   app.get(`${LANDLORD_FORM_API_PATH}/:token`, async (c) => {
     const link = await opened(c.req.param('token'));
     if (!link) return notFound();
-    const view = await withBusiness(db, link.writer.context, (scope) => landlordForm(scope, link.landlord));
+    const view = await withBusiness(db, link.writer.context, (scope) =>
+      landlordForm(scope, link.landlord, deps.now?.() ?? new Date()),
+    );
     return answer(200, LandlordFormView.parse(view));
   });
 
@@ -77,12 +83,17 @@ export function mountLandlordForm<E extends Env>(app: Hono<E>, db: Database, dep
       try {
         return answer(200, response.parse(await run(link.writer, link.landlord.id, parsed.data)));
       } catch (error) {
-        if (error instanceof LandlordRefusedError) return answer(422, { error: error.refusal });
+        if (error instanceof LandlordRefusedError || error instanceof HomeVisitRefused)
+          return answer(422, { error: error.refusal });
+        if (error instanceof HomeVisitNotFoundError) return notFound();
         throw error;
       }
     });
   post('homes', AddHomeRequest, HomeAddedView, (writer, id, request) =>
     newHome(db, writer, id, request, deps),
+  );
+  post('visits', LandlordBookVisitRequest, VisitDoneView, (writer, id, request) =>
+    bookOwnVisit(db, writer, id, request, deps),
   );
   post('list', AddHomeListRequest, HomeListView, (writer, id, request) =>
     newHomeList(db, writer, id, request, deps),

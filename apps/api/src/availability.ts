@@ -37,6 +37,7 @@ import {
   weekdayOf,
   workOnClosingDays,
   heldExtraVisits,
+  homeVisitsOnClosingDays,
   type WorkOnClosingDay,
 } from '@handy-os/scheduling';
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
@@ -51,7 +52,7 @@ export const DIARY_DAYS_SHOWN = 14;
 /** Why a diary change was refused, as the route words it. */
 export class AvailabilityRefused extends Error {
   constructor(
-    readonly code: 'not_found' | 'invalid' | 'past_day',
+    readonly code: 'not_found' | 'invalid' | 'past_day' | 'home_visit',
     message: string,
   ) {
     super(message);
@@ -481,7 +482,11 @@ async function clashesOf(
   const weekdays = (change.week ?? [])
     .filter((row) => !row.isActive && wasActive.has(row.dayOfWeek))
     .map((row) => row.dayOfWeek);
-  return workOnClosingDays(scope, { contractorPartyId: partyId, from: today, days, weekdays, keepOpen }, now);
+  const shutting = { contractorPartyId: partyId, from: today, days, weekdays, keepOpen };
+  // A home visit has no customer to send a date picker: it is handed back on the visit itself first.
+  if ((await homeVisitsOnClosingDays(scope, shutting)).length)
+    throw new AvailabilityRefused('home_visit', 'a home visit is booked that day: hand it back first');
+  return workOnClosingDays(scope, shutting, now);
 }
 
 /**

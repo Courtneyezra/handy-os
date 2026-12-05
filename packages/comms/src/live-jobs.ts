@@ -23,7 +23,7 @@ import { inboundDocumentIds } from './inbound-media';
  * reads it as a new enquiry.
  */
 import { type Actor, type Channel, type JobStage } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   turnWords,
   closeFile,
@@ -150,7 +150,7 @@ export async function liveJobsOf(
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, customerPartyId),
+        eq(jobContactPartyId, customerPartyId),
         inArray(jobs.stage, [...LIVE_JOB_STAGES]),
         or(
           inArray(jobs.stage, ['accepted', 'scheduled', 'in_progress', 'verifying']),
@@ -729,7 +729,7 @@ export async function routeHeldTurn(
   input: { turnId: string; jobId: string; by: Actor },
 ): Promise<RouteHeldTurnResult> {
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId })
+    .select({ customerPartyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('no key update');

@@ -19,7 +19,7 @@ import {
 } from '@handy-os/contracts';
 import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
-import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
+import { agoLabel, dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
 import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
@@ -145,6 +145,9 @@ const QUOTE_UNSENT_WHY = {
   sent_back: 'Sent back to redraft',
   work_changed: 'The work changed',
   job_ended: 'The job has ended',
+  awaiting_days: 'Waiting for the tenant’s days',
+  not_their_home: 'Not a home they rent now',
+  sent_not_their_home: 'Not a home they rent now',
 } as const;
 
 const FOLLOW_UP_WHY: Record<string, string> = {
@@ -265,8 +268,16 @@ export function faceLabel(item: ExceptionItem): string {
   }
 }
 
-/** A card about money with no customer, or a fault of the desk itself, has nobody to chat to or ring. */
+/** The card for a handyman whose number is not on WhatsApp: it is named for him, and has no job. */
+export const aboutHandyman = (item: ExceptionItem): boolean =>
+  item.kind === 'message_unsent' && !!item.handymanPartyId;
+
+/**
+ * A card about money with no customer, a fault of the desk itself, or a handyman, has no customer to
+ * chat to or ring.
+ */
 export const hasNoCustomer = (item: ExceptionItem): boolean =>
+  aboutHandyman(item) ||
   (item.kind === 'unallocated_payment' && !item.job) ||
   (item.kind === 'held' &&
     ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
@@ -279,6 +290,7 @@ const done = (words: string) => (next: FaceAction) =>
 export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode): Face {
   const { sheet, now } = data;
   const first = firstName(item.customerName);
+  const payer = firstName(item.payerName ?? item.customerName);
   const lead = sheet?.lead ?? null;
   const handyman = lead ? firstName(lead.name) : 'The handyman';
   const waiting: Fact = { label: 'Waiting', value: spanLabel(new Date(item.since), now) };
@@ -308,6 +320,8 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     />
   );
   const callThem: Way = { kind: 'call', label: `Call ${first}` };
+  // On a tenant's repair the card's chat and calls reach the tenant: nothing about the money goes there.
+  const aboutMoney = (way: Way): Way | undefined => (item.payerName ? undefined : way);
   const callHandyman: Way | undefined = lead
     ? { kind: 'handyman', label: `Call ${handyman}`, partyId: lead.partyId }
     : undefined;
@@ -373,14 +387,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       };
     case 'found_work': {
       const changes = item.removeLineKeys.length > 0 || item.estimate.some((line) => line.replaces);
+      const neverPriced = item.reason === 'gas' ? 'Gas work' : item.reason === 'asbestos' ? 'Asbestos' : null;
       return {
         ...base,
-        decision:
-          item.reason === 'gas'
-            ? 'Gas work: what happens now?'
-            : changes
-              ? 'What should this change cost?'
-              : 'What should the extra cost?',
+        decision: neverPriced
+          ? `${neverPriced}: what happens now?`
+          : changes
+            ? 'What should this change cost?'
+            : 'What should the extra cost?',
         facts: [
           { label: 'Found by', value: item.handymanName },
           {
@@ -395,9 +409,9 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: (
           <Panel title="What was found">
-            {item.reason === 'gas' && (
+            {neverPriced && (
               <p>
-                <b>{FOUND_WORK_REASON_WORDS.gas}</b>
+                <b>{FOUND_WORK_REASON_WORDS[item.reason]}</b>
               </p>
             )}
             <FoundWorkFacts item={item} />
@@ -430,7 +444,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'refund':
       return {
         ...base,
-        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${first}?`,
+        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
         facts: [
           { label: 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
@@ -458,10 +472,10 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'paid_without_date':
       return {
         ...base,
-        decision: `${first} needs a day`,
+        decision: `${payer} needs a day`,
         facts: [paid, waiting, holder],
         panels: job,
-        way: { kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' },
+        way: aboutMoney({ kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' }),
         also: callThem,
       };
     case 'receipt_to_check':
@@ -487,6 +501,20 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           'resolution' in next.body && next.body.resolution === 'checked' ? 'It matches' : undefined,
       };
     case 'message_unsent': {
+      if (item.handymanPartyId)
+        return {
+          ...base,
+          decision: `${first} is not getting job notices`,
+          facts: [
+            { label: 'Handyman', value: item.customerName },
+            { label: 'Since', value: dayTimeLabel(item.since) },
+            { label: 'Why', value: 'Not on WhatsApp' },
+          ],
+          panels: <Panel title="What it was">{happened}</Panel>,
+          way: { kind: 'handyman', label: `Call ${first}`, partyId: item.handymanPartyId },
+          rename: (next) =>
+            'resolution' in next.body && next.body.resolution === 'sent' ? `Done, ${first} knows` : undefined,
+        };
       const toHandyman = item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
       const who = toHandyman ? handyman : first;
       return {
@@ -518,14 +546,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'below_paid':
       return {
         ...base,
-        decision: `Settle the new total with ${first}`,
+        decision: `Settle the new total with ${payer}`,
         facts: [
           { label: 'New total', value: poundsLabel(item.proposedTotalPence) },
           { label: 'Paid', value: poundsLabel(item.paidPence) },
           { label: 'Accepted', value: 'No' },
         ],
-        panels: <Said title={`${first} was told`} words="Handy will be in touch." />,
-        way: callThem,
+        panels: <Said title={`${payer} was told`} words="Handy will be in touch." />,
+        way: aboutMoney(callThem),
         rename: done('Close, it is settled'),
       };
     case 'payout_failed':
@@ -546,18 +574,20 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           },
         ],
         panels: <Panel title="What happened">{happened}</Panel>,
-        way: page(
-          `Open ${firstName(item.handymanName)}’s details`,
-          data.team.flatMap((one) =>
-            one.name === item.handymanName ? [`/desk/handymen/${one.partyId}`] : [],
-          )[0],
-        ),
+        way: item.homeVisitId
+          ? page('Open the visit’s payment', `/desk/visits/${item.homeVisitId}`)
+          : page(
+              `Open ${firstName(item.handymanName)}’s details`,
+              data.team.flatMap((one) =>
+                one.name === item.handymanName ? [`/desk/handymen/${one.partyId}`] : [],
+              )[0],
+            ),
         rename: done('Close, I paid by hand'),
       };
     case 'payment_failed':
       return {
         ...base,
-        decision: `${first}’s payment failed`,
+        decision: `${payer}’s payment failed`,
         facts: [
           { label: item.stage === 'deposit' ? 'Deposit' : 'Balance', value: poundsLabel(item.amountPence) },
           booked,
@@ -570,7 +600,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             }
           />
         ),
-        way: { kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' },
+        way: aboutMoney({ kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' }),
       };
     case 'anomaly':
       return {
@@ -657,7 +687,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       decision: 'Does this change the work?',
       facts: [
         { label: 'Quote', value: quote ? poundsLabel(quote.totalPence) : 'Hidden' },
-        { label: `${first} can pay`, value: 'Not until you decide' },
+        { label: `${payer} can pay`, value: 'Not until you decide' },
       ],
       panels: (
         <>
@@ -727,7 +757,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       ...base,
       decision: `Ring ${first} back`,
       facts: [
-        { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Rang', value: agoLabel(new Date(item.since), now) },
         { label: 'Ring by', value: due ? dayTimeLabel(due) : 'Now' },
         { label: 'Job', value: item.job?.title ?? 'New enquiry' },
       ],
@@ -775,7 +805,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       ...base,
       decision: `${first} has heard nothing since the call`,
       facts: [
-        { label: 'Call', value: `${spanLabel(new Date(item.since), now)} ago` },
+        { label: 'Call', value: agoLabel(new Date(item.since), now) },
         { label: 'Why', value: FOLLOW_UP_WHY[item.reason]! },
       ],
       panels: heard,
@@ -817,7 +847,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       const unsent = item.unsentQuote;
       return {
         ...base,
-        decision: unsent ? 'This quote never went' : 'This quote is dealt with',
+        decision: !unsent
+          ? 'This quote is dealt with'
+          : unsent.state === 'sent_not_their_home'
+            ? 'This price cannot be paid'
+            : 'This quote never went',
         facts: unsent
           ? [
               { label: 'Total', value: poundsLabel(unsent.totalPence) },
@@ -851,13 +885,13 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         facts: [
           {
             label: 'Told it was coming',
-            value: `${spanLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now)} ago`,
+            value: agoLabel(new Date(item.quoteWait?.waitingSince ?? item.since), now),
           },
           withWhom,
         ],
         panels: job,
         way: page('Make the quote', fullJob),
-        also: { kind: 'write', label: `Write to ${first}`, purpose: 'price_late' },
+        also: aboutMoney({ kind: 'write', label: `Write to ${first}`, purpose: 'price_late' }),
       };
     case 'quote_economics':
       return {
@@ -931,7 +965,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: 'Do you know who this is?',
         facts: [
-          { label: 'Rang', value: `${spanLabel(new Date(item.since), now)} ago` },
+          { label: 'Rang', value: agoLabel(new Date(item.since), now) },
           { label: 'Number', value: 'Withheld' },
         ],
         panels: heard,

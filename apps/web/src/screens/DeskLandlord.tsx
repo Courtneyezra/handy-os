@@ -1,5 +1,5 @@
 /**
- * One landlord: their homes and who rents each, the repairs there, Ben's notes, and the link to
+ * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and the link to
  * their own form. A tenant moving out is recorded here; they are then an ordinary customer.
  */
 import type { LandlordHome, LandlordLinkView, LandlordView } from '@handy-os/contracts';
@@ -11,6 +11,7 @@ import { AddHomeForm, PasteHomesForm, PersonFields, refusalWords } from '../land
 import { STAGE_LABELS } from '../lib/format';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { DeskHomeVisits } from './DeskHomeVisits';
 import { DeskTabs } from './DeskTabs';
 import { phoneWords } from './DeskHandymen';
 import { dayOf, lastSpokeWords, ringWords } from './landlordWords';
@@ -115,6 +116,7 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
         </details>
       )}
       {canManage && <AddTenant landlordId={view.landlordId} home={home} />}
+      <DeskHomeVisits visits={home.visits} address={home.address} canManage={canManage} />
     </li>
   );
 }

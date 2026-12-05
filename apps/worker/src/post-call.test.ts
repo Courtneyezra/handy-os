@@ -42,7 +42,7 @@ import {
   stateConfigFor,
   takeThread,
 } from '@handy-os/desk';
-import { recordOptOut } from '@handy-os/identity';
+import { addHome, addLandlord, handRepairToLandlord, recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
@@ -120,8 +120,8 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
       deps,
     ),
   ).toContain('+441632960811');
-  const [bridge] = await t.admin<{ id: string; customer_party_id: string }>(
-    'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+  const [bridge] = await t.admin<{ id: string; customer_party_id: string; conversation_id: string }>(
+    'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
     [seeded.first.businessId, callSid],
   );
   return { ...bridge!, phone, callSid, deps };
@@ -379,12 +379,12 @@ describe('Ben call handoff', () => {
     await work();
     expect(await file(call)).toBeNull();
     expect(sent(call)).toEqual([]);
-    // Missing transcript is visible even while the original inbound queue row is settled.
+    // A call with no words yet asks nothing of Ben (the approved call-card rules, 5 Dec 2026).
     expect(
-      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-        (e) => e.kind === 'call_to_reconcile',
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+        (e) => e.kind === 'call_to_reconcile' && e.conversationId === call.conversation_id,
       ),
-    ).toBe(true);
+    ).toEqual([]);
     await noteBridgeRecording(t.db, seeded.first, call.callSid, {
       ...call.deps,
       transcriber: createFakeTranscriber(transcript),
@@ -1265,6 +1265,67 @@ describe('an answered call whose words never arrive, and the reminders after the
       },
     );
 
+    // Intent: change 2 of the approved landlord plan (tenant repairs): a tenant never sees a price,
+    // and the quote asked about after their call is their landlord's.
+    it('asks a tenant who rings about more work to update the quote for their landlord', async () => {
+      const { phone, jobId } = await quotedCaller();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const writing = { by: actor, createdFrom: 'staff' as const };
+        const landlord = await addLandlord(scope, {
+          ...writing,
+          name: 'Priya Shah',
+          phone: '+447700900995',
+          kind: 'landlord',
+        });
+        const { propertyId } = await addHome(scope, {
+          ...writing,
+          landlordId: landlord.landlordId,
+          address: '14 Elm Road, Beeston, NG9 2AB',
+          tenants: [{ name: 'Alex', phone }],
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor,
+          subjectId: jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `post-call:moved:${jobId}`,
+          jobId,
+        });
+        expect(await handRepairToLandlord(scope, { jobId, by: actor })).toBe(true);
+        const { versionId } = await draftTestQuote(scope, jobId, [
+          { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
+        ]);
+        await approveForPicks(scope, versionId, at);
+      });
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      const call = await inbound(phone);
+      const before = sent(call).length;
+      await finish(call, asksForMore);
+      await workAt(replied, changing());
+      expect(sent(call).slice(before)).toMatchObject([
+        {
+          body: "Hi Alex, thanks for calling. The change you asked about isn't in the quote for your landlord yet. Shall we update the quote for your landlord?",
+        },
+      ]);
+    });
+
     it('keeps the quote closed when the customer writes again before the call is read', async () => {
       const { phone, link } = await approvedQuote();
       const call = await inbound(phone);
@@ -1423,8 +1484,6 @@ describe('an answered call whose words never arrive, and the reminders after the
   }
 
   const textReminder = APPROVED_TEMPLATES.call_request!.body.replace('{{1}}', 'there');
-  /** A wordless call leaves one card of its own, whatever its reminders do. */
-  const ownCard = [expect.objectContaining({ kind: 'call_to_reconcile' })];
 
   // The project's limit on any ask for a photo or video: the ask, then at most one reminder.
   it('reminds a caller who never writes back once, with the approved request and no model', async () => {
@@ -1453,7 +1512,7 @@ describe('an answered call whose words never arrive, and the reminders after the
       expect(await nudge(2)).toBe('skipped');
       expect(sent(call).slice(before)).toMatchObject([{ channel: 'sms', body: textReminder }]);
       expect(model.calls).toEqual([]);
-      expect(await cards()).toEqual(ownCard);
+      expect(await cards()).toEqual([]);
     },
   );
 
@@ -1468,7 +1527,7 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await nudge(1)).toBe('skipped');
     expect(sent(call)).toHaveLength(1);
     expect(model.calls).toEqual([]);
-    expect(await cards()).toEqual(ownCard);
+    expect(await cards()).toEqual([]);
   });
 
   // Intent: words Meta classes as marketing are treated as marketing, and an opt-out blocks them
@@ -1554,6 +1613,6 @@ describe('an answered call whose words never arrive, and the reminders after the
     expect(await texted.nudge(2, resumed.fromTurnId)).toBe('skipped');
     expect(sent(texted.call)).toHaveLength(2);
     expect(texted.model.calls).toEqual([]);
-    expect(await texted.cards()).toEqual(ownCard);
+    expect(await texted.cards()).toEqual([]);
   });
 });

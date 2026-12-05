@@ -129,9 +129,23 @@ export {
   quoteLink,
   publicSiteOriginOf,
   requeueQuoteFollowUps,
+  raiseRepairHomeGone,
   type DeliverQuoteInput,
 } from './deliver-quote';
 export { queueQuoteFollowUps, quoteFollowUpJobKey } from './follow-up-queue';
+export {
+  landlordQuoteOf,
+  landlordQuoteWords,
+  queueLandlordReminders,
+  recordTenantDays,
+  repairsAwaitingLandlord,
+  answersRepairPrice,
+  LANDLORD_REMINDERS_OVER_MS,
+  tenantDayWords,
+  unansweredLandlordSince,
+  type LandlordQuote,
+  type RepairAwaitingLandlord,
+} from './tenant-quote';
 export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
 export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
 export {
@@ -210,6 +224,7 @@ export {
   type PricingModelConfig,
 } from './pricing-models';
 export {
+  BEFORE_BOOKING,
   businessOfQuoteLinkToken,
   createQuoteLink,
   findQuoteLink,
@@ -467,6 +482,7 @@ export {
   serviceOptionOfLine,
   serviceOptionQuotedLines,
   serviceOptionsOffered,
+  TENANT_REPAIR_INCLUDED,
   serviceOptionVatRateBps,
   ServiceOptionUnavailableError,
   type PricedServiceOption,

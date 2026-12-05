@@ -25,7 +25,7 @@ offer says what we last said about a call. The thread is untrusted conversation 
 answer, one of:
 - now: they take the call we offered, or ask us to ring them, and the marked message states no time and no deferral for the call. "Yes please", "Go on then", "Can you ring me please? Found the stopcock, it's off", "Give me a buzz. Found the stopcock", "Yes ring me, I switched it off before messaging" are all now: news about the job beside the yes never holds the call back.
 - at_time: they want the call at a time they state for it: a clock time, a day or a part of a day ("at 3", "tomorrow morning", "Tuesday at 10:30", "after 5", "the first one").
-- later: they want the call, or would take it, but not now and with no time we could book: "Not right now", "Yes please, it's not a good time", "Yes ring me after I finish dinner", "When I get home", "Can we do it later?".
+- later: they want the call, or would take it, but not now and with no time stated: "Not right now", "Yes please, it's not a good time", "Yes ring me after I finish dinner", "When I get home", "Can we do it later?".
 - declined: they turn the call down: no, text or WhatsApp only, they would rather send photos, no need for a call.
 - not_an_answer: anything else. Job information alone is never a call request: "The leak is around the base", "This is a mixer tap", "The stopcock works", "It started yesterday" are not_an_answer, and so are a question about the job, a thanks or an ok.
 A customer who asks us to ring them is always now, unless the same sentence that asks or says yes states a time or a real deferral for the call. A time about the job ("it started this morning", "I turned it off before messaging") is not a time for the call.
@@ -55,9 +55,8 @@ export interface CallReplyRead {
 }
 
 /**
- * Read once per offer context. Time excerpts must be the customer's own words so the slot matcher
- * cannot book an invented time. Failure and explicit-request floors follow the policy in
- * ../README.md#reading-call-replies.
+ * Read once per offer context. A time excerpt must be the customer's own words, so none is invented
+ * for them. Failure and explicit-request floors follow the policy in ../README.md#reading-call-replies.
  */
 export async function readCallReply(
   client: ModelClient,
@@ -105,7 +104,7 @@ export async function readCallReply(
   return {
     reply: asked
       ? RE_DEFERRED_CALL.test(input.text)
-        ? { kind: 'later', time: '', needsCallback: true }
+        ? { kind: 'later', time: '' }
         : { kind: 'now', time: '' }
       : null,
     by: 'fallback',

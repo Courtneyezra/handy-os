@@ -27,6 +27,7 @@ import {
   greetingFirstName,
   launchAutonomy,
   QUOTE_WAIT_REVIEW_LINE,
+  TENANT_DAYS_NOTE,
   type Escalation,
   type LeadState,
   type StateConfigEntry,
@@ -51,7 +52,6 @@ import {
   render,
   sentencesOf,
   stressMatch,
-  nextCallMorning,
   readCaseContext,
   recordOffer,
   recordSaidContext,
@@ -94,6 +94,7 @@ import type {
 } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+import { repairPriceReply } from './next-step';
 import { confirmSameAddress } from '../scoping-tools';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
@@ -491,14 +492,14 @@ export function withoutQuoteTiming(text: string): string {
  * later one is dropped. What else the reply says about the quote (how it arrives, what it covers)
  * stays, and the reply has no more bubbles than it had. A reply that never said when ends on the line.
  */
-export function withQuoteWait(text: string, line: string): string {
+export function withQuoteWait(text: string, line: string, promise = RE_QUOTE_PROMISE): string {
   let said = false;
   const bubbles = text
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
         .flatMap((sentence) => {
-          if (!RE_QUOTE_PROMISE.test(sentence)) return [sentence];
+          if (!promise.test(sentence)) return [sentence];
           if (said) return [];
           said = true;
           return [line];
@@ -511,6 +512,76 @@ export function withQuoteWait(text: string, line: string): string {
   if (bubbles.length < BUBBLE_CEILING) return [...bubbles, line].join('\n\n');
   return [...bubbles.slice(0, -1), `${bubbles.at(-1)} ${line}`].join('\n\n');
 }
+
+export const TENANT_DAYS_ASK_LINE =
+  'Which days are you in over the next couple of weeks? The price goes to your landlord once we know.';
+export const TENANT_PRICE_SENDING_LINE =
+  "We're sending the price to your landlord and will tell you when it's booked.";
+export const TENANT_PRICE_SENT_LINE = "The price is with your landlord and we'll tell you when it's booked.";
+export const TENANT_PHOTO_ASK_LINE = 'A photo of it would help too, if you can send one.';
+
+const RE_PRICE_SENDING =
+  /\b(?:we['’](?:re|ll)|we (?:are|will))\s+(?:now\s+)?(?:be\s+)?send(?:ing)?\s+(?:the |your |a )?(?:price|quote)\b/i;
+
+interface TenantStands {
+  priceSent: boolean;
+  daysKnown: boolean;
+  /** The price is held while Ben has the job to place, so it is not on its way to anybody. */
+  nobodyFree: boolean;
+  readied: boolean;
+  photoWanted: boolean;
+}
+
+/**
+ * A tenant is never sent a price, so words that promise them one say where their repair stands
+ * instead. Without their days nothing goes to the landlord, so saying it is going is untrue too.
+ *
+ * The turn that readies the job asks for the days whatever the reply says: the send tool refuses a
+ * question on that turn, and without the days the landlord never gets the price. A photo still
+ * missing is asked for there too, in words that are no second question.
+ *
+ * A reply the channel cannot carry is held whole, so what was added must fit: the photo line is
+ * given up first, then the reply's own trailing sentences.
+ */
+function tenantRepairWords(text: string, stands: TenantStands, fits: (said: string) => boolean): string {
+  const daysDue = !stands.priceSent && !stands.daysKnown;
+  const held = !stands.priceSent && stands.daysKnown && stands.nobodyFree;
+  const line = stands.priceSent
+    ? TENANT_PRICE_SENT_LINE
+    : daysDue
+      ? TENANT_DAYS_ASK_LINE
+      : held
+        ? QUOTE_WAIT_NO_HANDYMAN_LINE
+        : TENANT_PRICE_SENDING_LINE;
+  const untrue =
+    daysDue || held
+      ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
+      : RE_QUOTE_PROMISE;
+  if (!untrue.test(text) && !(daysDue && stands.readied)) return text;
+  const said = withQuoteWait(text, line, untrue);
+  if (daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)) {
+    const withPhoto = withQuoteWait(said, TENANT_PHOTO_ASK_LINE, RE_NOTHING);
+    if (fits(withPhoto)) return withPhoto;
+  }
+  if (fits(said)) return said;
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((paragraph) => sentencesOf(paragraph).filter((sentence) => !untrue.test(sentence)));
+  for (;;) {
+    const rest = paragraphs
+      .map((sentences) => sentences.join(' '))
+      .filter(Boolean)
+      .join('\n\n');
+    const shorter = rest ? withQuoteWait(rest, line, RE_NOTHING) : line;
+    if (!rest || fits(shorter)) return shorter;
+    paragraphs.findLast((sentences) => sentences.length)?.pop();
+  }
+}
+
+const RE_NOTHING = /(?!)/;
+
+const hasTenantDays = (notes: Readonly<Record<string, unknown>> | undefined): boolean =>
+  Object.keys(notes ?? {}).some((key) => key.split('__')[0] === TENANT_DAYS_NOTE);
 
 const briefWords = (leadCase: LeadCase, key: string): string | null => {
   const value = leadCase.brief.fields[key]?.value;
@@ -792,10 +863,7 @@ function recordReplyWent(
     recordOffer(file, {
       at: hooks.now,
       turnId: sent.turnId,
-      nowOffered: offer.when === 'now',
-      slots: [],
-      // The morning the invitation named: a yes books its first free slot.
-      ...(offer.when === 'next_working_morning' ? { morningOf: nextCallMorning(hooks.now).day } : {}),
+      nowOffered: true,
     });
     party.callOffered = true;
   }
@@ -1011,7 +1079,11 @@ async function leadTurn(
                 { link: enriched.quote.link === 'frozen' ? ('frozen' as const) : ('repricing' as const) }
               : hooks.repriced === 'confirm'
                 ? { change: 'confirm' as const }
-                : { link: 'open' as const, change: hooks.repriced }),
+                : {
+                    // A tenant's repair has no link of theirs to open.
+                    ...(enriched.tenantRepair ? {} : { link: 'open' as const }),
+                    change: hooks.repriced,
+                  }),
           },
         }
       : enriched;
@@ -1074,7 +1146,18 @@ async function leadTurn(
       note: 'released question: reopening template sent',
     };
   }
-  const config = hooks.redraft ? null : await lead.config(leadCase.state);
+  // A landlord with a repair price waiting reads it back in any state.
+  const configFor = async (c: LeadCase) => {
+    const entry = await lead.config(c.state);
+    return entry && c.landlordRepairs && !c.quote
+      ? {
+          ...entry,
+          tools: [...new Set([...entry.tools, 'read_quote' as const])],
+          nudges: repairPriceReply(c) ? [] : entry.nudges,
+        }
+      : entry;
+  };
+  const config = hooks.redraft ? null : await configFor(leadCase);
   if (!config && !hooks.redraft) {
     await lead.recordDecisions(
       file,
@@ -1441,7 +1524,7 @@ async function leadTurn(
       callFirst: hooks.callFirst,
     });
     const reopened = lead.enrich ? await lead.enrich(file, read) : read;
-    const entry = await lead.config(reopened.state);
+    const entry = await configFor(reopened);
     if (!entry) {
       hooks.hold(
         'lead_turn_failed',
@@ -1527,9 +1610,23 @@ async function leadTurn(
         : quoted;
     }
   }
+  // The draft is what hands a repair to the landlord, so it is read once the draft has run; a repair
+  // nobody can be offered yet is handed over all the same.
+  const drafted = !unstarted && (!undrafted || uncovered);
+  const tenant =
+    leadCase.tenantRepair ??
+    (readied && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+      ? { priceSentToLandlord: false }
+      : undefined);
+  const daysKnown =
+    hasTenantDays(leadCase.brief.notes) ||
+    !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
+  const daysOwed = !!tenant && drafted && !tenant.priceSentToLandlord && !daysKnown;
+  // Read on later turns too: the price stays held for as long as Ben's card is open.
+  const nobodyFree = uncovered || (!!tenant && (await lead.ports(file, leadCase).coverage?.()) === false);
   // A draft run again has no reply of its own: the host's wait line goes when the quote could not,
-  // so its clocks still start.
-  if (hooks.redraft && !result.reply && wait && !uncovered && !undrafted)
+  // so its clocks still start, and a tenant who still owes their days is asked for them.
+  if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
     result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
@@ -1573,14 +1670,33 @@ async function leadTurn(
   const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
   // The turn that made the held price keeps nothing about the quote but the line; a later turn may
   // still answer about it, with no time in it.
-  const staged =
+  const timed =
     wait?.promise === 'review'
       ? withoutQuotePromise(result.reply.text)
       : checking
         ? withoutQuoteTiming(result.reply.text)
         : result.reply.text;
+  const forTenant = drafted && !unbacked && !(checking && daysKnown) ? tenant : undefined;
+  const staged = !forTenant
+    ? timed
+    : tenantRepairWords(
+        timed,
+        {
+          priceSent: forTenant.priceSentToLandlord,
+          daysKnown,
+          nobodyFree,
+          readied,
+          photoWanted: !leadCase.thread.some((m) =>
+            m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
+          ),
+        },
+        (said) => render(channel, said, { name: party.name }).ok,
+      );
+  // The tenant's own lines name the price going to their landlord, which is no promise to strip.
   const corrected =
-    undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
+    (undrafted && !forTenant) || unbacked
+      ? withoutQuotePromise(staged)
+      : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
   // A held price keeps its line when nobody can be offered the job either.
   let withWait =
     wait &&
@@ -1602,11 +1718,12 @@ async function leadTurn(
       withWait = [...rest, wait.line].join('\n\n');
     }
   }
-  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
+  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269). A
+  // tenant's own lines have already replaced it, and were fitted to the channel as the last words.
   const text =
     waited?.promise === 'review' && withWait !== null
       ? withWait
-      : uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
+      : uncovered && !forTenant && RE_QUOTE_PROMISE.test(result.reply.text)
         ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
         : waited && withWait !== null
           ? withWait
@@ -1723,7 +1840,7 @@ async function leadTurn(
     jobId: hooks.jobId,
     callFirst: hooks.callFirst,
   });
-  const nextConfig = await lead.config((lead.enrich ? await lead.enrich(file, current) : current).state);
+  const nextConfig = await configFor(lead.enrich ? await lead.enrich(file, current) : current);
   if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
     await lead.nudges
       ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })

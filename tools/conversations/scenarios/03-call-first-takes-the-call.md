@@ -23,25 +23,26 @@ Checks: Ben's leg of the recorded bridge is placed this turn (operative first, P
 
 The replies below are ones word rules kept misreading: the model reads a reply about a call (the
 captain, 26 Oct 2026). Only a stated time or a real deferral in the consenting sentence holds the ring
-back, and job information alone is no answer to the offer.
+back, and job information alone is no answer to the offer. The captain, 5 Dec 2026, unticked callbacks: a
+deferred call books no time, and the chat carries on.
 
 ## Branch: Yes, but not now
 
 _After turn 2 above._
 
 **Customer:** Yes please, it's not a good time
-> When would suit you for a quick call?
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: `no_call_placed`; `asks_question`.
+Checks: `no_call_placed`; `says_any:"book times for calls"`.
 
 ## Branch: Yes, after dinner
 
 _After turn 2 above._
 
 **Customer:** Yes ring me after I finish dinner
-> When would suit you for a quick call?
+> We don't book times for calls. Ask us to ring when you're free, or tell us what needs doing here and send a few photos.
 
-Checks: `no_call_placed`; `asks_question`.
+Checks: `no_call_placed`; `says_any:"book times for calls"`.
 
 ## Branch: Job information only
 

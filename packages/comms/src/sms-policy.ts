@@ -4,7 +4,16 @@ import {
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
+  HOME_VISIT_BOOKED_WORDS,
+  HOME_VISIT_NOTICE_WORDS,
+  HOME_VISIT_OFF_WORDS,
+  HOME_VISIT_REPORT_WORDS,
+  LANDLORD_EMERGENCY_WORDS,
+  LANDLORD_FINISHED_WORDS,
   LANDLORD_LINK_WORDS,
+  LANDLORD_REMINDER_WORDS,
+  LANDLORD_VISIT_WORDS,
+  TENANT_BOOKED_WORDS,
   TENANT_WELCOME_TEMPLATE,
   HANDYMAN_MISSED_CALL_TEMPLATE,
   PROPOSED_TEMPLATES,
@@ -22,7 +31,8 @@ import {
   SAFETY_LINES,
   emergencyDelivery,
   whichJobLine,
-  bookedLineText,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
@@ -111,6 +121,31 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.notification',
     /^.+ is free earlier and can do your job on [^\n]+, arriving [^\n]+\. To take that time, say yes here by [\d.]+[ap]m today: https?:\/\/\S+\n\nIf you do not, nothing changes\. Your price stays the same\.$/,
   ),
+  /** A tenant's repair: its booking, the question once it is done, and what its landlord is told. */
+  tenant_booked: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(TENANT_BOOKED_WORDS, body),
+  },
+  tenant_finished: fixedSms(
+    'system.notification',
+    /^.+ has finished\. Is everything working properly now\?$/,
+  ),
+  landlord_visit: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_VISIT_WORDS, body),
+  },
+  landlord_emergency: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_EMERGENCY_WORDS, body),
+  },
+  landlord_finished: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_FINISHED_WORDS, body),
+  },
+  landlord_price_reminder: {
+    sender: 'system.quote_followup',
+    matches: (body: string) => renderedFrom(LANDLORD_REMINDER_WORDS, body),
+  },
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
    * them. The gate also asks a reason to text (a refused number, or one that has texted us).
@@ -172,6 +207,13 @@ export const APPROVED_SMS_TEMPLATES = {
     'system.credit_alarm',
     /^Handy's OpenRouter credit is down to \$[\d.]+\. When it runs out, Handy's AI stops\. Top up: https:\/\/openrouter\.ai\/settings\/credits$/,
   ),
+  home_visit: {
+    sender: 'system.home_visit',
+    matches: (body: string) =>
+      [HOME_VISIT_NOTICE_WORDS, HOME_VISIT_OFF_WORDS, HOME_VISIT_BOOKED_WORDS, HOME_VISIT_REPORT_WORDS].some(
+        (words) => renderedFrom(words, body),
+      ),
+  },
   ben_missed_you: {
     sender: 'system.call_bridge',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),
@@ -250,7 +292,7 @@ export async function emergencyFollowupSms(
       and(
         eq(schema.exceptions.businessId, scope.businessId),
         eq(schema.exceptions.conversationId, conversationId),
-        inArray(schema.exceptions.reason, ['urgent', 'safety', 'callback_booked']),
+        inArray(schema.exceptions.reason, ['urgent', 'safety']),
       ),
     );
   const normalize = (text: string) =>
@@ -292,37 +334,13 @@ export async function emergencyFollowupSms(
     }
   }
 
-  if (
-    [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE, EMERGENCY_UNBRIDGED_LINE].some(
-      (line) => normalize(line) === said,
-    )
-  )
-    return true;
-  return cards.some((card) => {
-    if (
-      card.reason !== 'callback_booked' ||
-      !emergencies.some((emergency) => emergency.conversationId === card.conversationId)
-    )
-      return false;
-    const callback = (card.context as { callback: { startsAt: string; endsAt: string } }).callback;
-    const start = new Date(callback.startsAt);
-    const day = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(start);
-    const time = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    })
-      .format(start)
-      .replace(/\s/g, '')
-      .toLowerCase();
-    return normalize(bookedLineText({ ...callback, label: `${day}, ${time}` })) === said;
-  });
+  return [
+    CALL_HOLDING_LINE,
+    EMERGENCY_HOLDING_LINE,
+    EMERGENCY_UNBRIDGED_LINE,
+    CALL_IN_CHAT_LINE,
+    CALL_UNCONNECTED_LINE,
+  ].some((line) => normalize(line) === said);
 }
 
 /**

@@ -53,12 +53,11 @@ import {
   BUBBLE_CEILING,
   BUBBLE_MAX_CHARS,
   CALL_HOLDING_LINE,
-  CALL_NOW_FALLBACK_LEAD_MS,
-  callNowBookedLineText,
   EMERGENCY_HOLDING_LINE,
-  morningSlot,
   EMERGENCY_OFFER_LINE,
   EMERGENCY_UNBRIDGED_LINE,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
   FIXED_LINE_ONLY,
@@ -91,7 +90,6 @@ import {
   isQuestion,
   isUnsureStopReply,
   asksProposed,
-  bookedLineText,
   callOfferLine,
   asksIfRealPerson,
   callOfferableParty,
@@ -145,7 +143,6 @@ import {
   nudgeNeverDue,
   nudgeNotDue,
   offerLineText,
-  offerTimes,
   offersCall,
   priceBeforeCall,
   opensWithWaitAck,
@@ -155,15 +152,9 @@ import {
   partHeldBy,
   partyOf,
   photosWaitForOffer,
-  pickLineText,
-  nearLineText,
-  recordSlotsShown,
-  slotsNear,
   offerAnswerOf,
-  pickedSlot,
   callOfferedAs,
   recordAskedAfterDecline,
-  recordCallNowFailed,
   recordDeclined,
   recordFact,
   RECORD_READ_FIELD_PREFIX,
@@ -172,9 +163,7 @@ import {
   recordRun,
   recordRungNow,
   recordSend,
-  recordSlotBooked,
   releaseItem,
-  recordTimesAgain,
   regulatedLineFor,
   regulatedMatch,
   refundMatch,
@@ -204,7 +193,6 @@ import {
   withoutSentences,
   writtenWords,
   type CallOfferDeps,
-  type CallSlot,
   type CaseFile,
   type CaseFileDeps,
   type DeskLike,
@@ -324,21 +312,8 @@ export interface TurnHealthReport {
   onTop: boolean;
 }
 
-/**
- * What the call offer needs done once a customer answers it. Booking a slot is the availability
- * resolver's (@handy-os/scheduling) and ringing is the call bridge's; neither is built here, so
- * both are handed in. Absent, an answer that would book or ring is asked which time suits instead.
- */
+/** What the call offer needs done once a customer answers it. Ringing is the call bridge's, so it is handed in. */
 export interface CallOfferActs {
-  /** Books the slot the customer picked for a call. */
-  bookSlot(
-    file: CaseFile,
-    slot: CallSlot,
-    sourceTurnId?: string,
-  ): Promise<
-    | { ok: true; exceptionId?: string; slot?: CallSlot }
-    | { ok: false; reason: 'taken' | 'conflict'; message: string }
-  >;
   /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
   ringNow(
     file: CaseFile,
@@ -761,10 +736,9 @@ export class Desk implements DeskLike {
 
   /**
    * A customer who asks us to ring them, with no offer standing, is rung (ruling 270: "a customer who
-   * asks for a call is always rung"; golden conversation 129): now where a call can ring, at the time
-   * they state by booking its free slot, and asked when suits where they put it off. Null when the turn
-   * asks for no call, or asks for one now outside call hours, which the lead answers by offering the
-   * next working morning (golden conversation 130).
+   * asks for a call is always rung"; golden conversation 129) where a call can ring now. A time they
+   * state, or a deferral, is answered by carrying on in the chat, since no call time is booked. Null
+   * when the turn asks for no call, or asks for one now when none can ring, which the lead answers.
    */
   private async askedCallTurn(
     file: CaseFile,
@@ -787,18 +761,10 @@ export class Desk implements DeskLike {
     const at = this.now();
     const canRing = await deps.times.nowCanRing(at);
     if (reply.kind === 'now' && !canRing) return null;
-    // No times were shown them, so a time with no day named is today's ("ring me at 3").
-    const candidates = await deps.times.nextSlots(at, true);
-    const read = offerAnswerOf(
-      reply,
-      turn.body,
-      { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: false },
-      at,
-    );
+    const read = offerAnswerOf(reply, turn.body);
     if (!read || read.kind === 'declined') return null;
     const answer: OfferAnswer = read.kind === 'yes' ? { kind: 'now' } : read;
-    const offer =
-      file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: canRing, slots: [] });
+    const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: canRing });
     offer.state = 'offered';
     offer.nowOffered = canRing;
     const taken = await this.callOfferTurn(file, turn, party, deps, {
@@ -813,12 +779,10 @@ export class Desk implements DeskLike {
 
   /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
-   * acted on: a requested clock time matching a resolver candidate is booked; consent rings
-   * where a call can ring. Hidden future slots require a customer-selected day. A stated time that
-   * names none of them is booked when Ben's diary has it free, else the nearest free times are
-   * offered. Otherwise ask when suits; a callback is held for Ben only when there is no time to offer.
-   * With no offer yet, the offer is made where
-   * the moment is right (`notTheMoment`). Nothing is recorded as offered until the reply carrying it has gone.
+   * acted on: consent rings where a call can ring; anything else that takes the call, and a ring that
+   * cannot be placed, is answered by carrying on in the chat, with no call time booked and no card.
+   * With no offer yet, the offer is made where the moment is right (`notTheMoment`) and a call can
+   * ring. Nothing is recorded as offered until the reply carrying it has gone.
    */
   private async callOfferTurn(
     file: CaseFile,
@@ -834,7 +798,7 @@ export class Desk implements DeskLike {
     },
   ): Promise<{
     line: FixedLine | null;
-    pending: { nowOffered: boolean; slots: CallSlot[] } | null;
+    pending: { nowOffered: boolean } | null;
     note: string | null;
   }> {
     const at = this.now();
@@ -843,130 +807,39 @@ export class Desk implements DeskLike {
       if (offer?.state === 'offered') recordDeclined(offer, at, 'explicit text preference', turn.id);
       return { line: null, pending: null, note: null };
     }
-    let a = opts.answer;
-    // A call-now nobody took booked the next free callback and named it: a plain yes takes that time.
+    const a = opts.answer;
+    // A time booked before the desk stopped booking them still rings: a plain yes takes it.
     if (offer?.state === 'offered' && offer.slotStartsAt && a?.kind === 'yes') {
       offer.state = 'taken';
       offer.takenAs = 'slot';
       return { line: null, pending: null, note: 'the booked callback time is confirmed' };
     }
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const holdCallback = (why: string) => {
-        const open = file.held.find((item) => item.exception === 'callback');
-        if (open) noteOnItem(file, open.id, { note: `call requested: ${turn.body}` });
-        else this.holdFor(file, 'callback', `callback: ${why}`, { turn, asked: turn.body });
+      const inChat = (text: string, why: string) => {
+        recordDeclined(offer, at, `carried on in the chat: ${why}`, turn.id);
+        return { line: callOfferLine('call_offer_pick', text), pending: null, note: why };
       };
-      const humanCallback = async (why: string) => {
-        holdCallback(why);
-        recordDeclined(offer, at, 'callback handed to a person', turn.id);
-        return { line: await this.line('callback_to_ben'), pending: null, note: why };
-      };
-      // A time named in answer to the out-of-hours offer ("About 9?") is read against the morning
-      // it named: no slots were shown, so the offer holds none (golden conversation 130, ruling 252).
-      if (
-        (a.kind === 'another_time' || a.kind === 'later') &&
-        !offer.nowOffered &&
-        offer.morningOf &&
-        deps.acts
-      ) {
-        const t = await offerTimes(at, deps);
-        const morning = t.slots.filter((s) => morningSlot([s], offer.morningOf!));
-        const slot = pickedSlot(turn.body, morning, at);
-        if (slot) a = { kind: 'slot', slot };
-      }
-      // A stated time that names no slot they were shown: free in Ben's diary on the day they meant,
-      // it is booked; otherwise the nearest free times are offered. Ben has it only when the diary
-      // has no time to offer at all (the founder's instruction of 23 Nov 2026).
-      if (a.kind === 'another_time') {
-        const diary = await deps.times.nextSlots(at, true);
-        const near = slotsNear(turn.body, diary.ok ? diary.slots : [], at);
-        if (near.exact && deps.acts) a = { kind: 'slot', slot: near.exact };
-        else if (!near.slots.length)
-          return humanCallback('the requested call time is not free, and no free call time could be offered');
-        else {
-          const why = 'the requested call time is not free: the nearest free times were offered';
-          recordSlotsShown(offer, at, near.slots, why, turn.id);
-          return {
-            line: callOfferLine('call_offer_pick', nearLineText(near.slots, near.timed)),
-            pending: null,
-            note: why,
-          };
-        }
-      }
-      const timesAgain = async (why: string) => {
-        const t = await offerTimes(at, deps);
-        if (!t.slots.length && a?.kind !== 'later')
-          return humanCallback(`${why}; no free call time could be confirmed`);
-        recordTimesAgain(offer, at, t.slots, why, turn.id);
-        return {
-          line: callOfferLine('call_offer_pick', pickLineText(t.slots, false)),
-          pending: null,
-          note: `${why}: which time suits, from the slots free now`,
-        };
-      };
-      // A plain yes to an out-of-hours offer books the morning it named: its first free slot
-      // (the captain, 23 Oct 2026, "a for out of hours"). No free slot then: ask when suits.
-      if (a.kind === 'yes' && !offer.nowOffered && offer.morningOf && deps.acts) {
-        const t = await offerTimes(at, deps);
-        const slot = morningSlot(t.slots, offer.morningOf);
-        if (!slot) return timesAgain('a yes to the morning offer with no free slot that morning');
-        a = { kind: 'slot', slot };
-      }
-      if (a.kind === 'slot') {
-        if (!deps.acts) return humanCallback('nothing to book the slot with');
-        const booked = await deps.acts.bookSlot(file, a.slot, turn.id).catch((error: unknown) => {
-          rethrowObsoleteWork(error);
-          return {
-            ok: false as const,
-            reason: 'conflict' as const,
-            message: `the booking could not be written (${messageOf(error)})`,
-          };
-        });
-        if (booked.ok) {
-          const reserved = booked.slot ?? a.slot;
-          recordSlotBooked(offer, at, reserved, turn.id);
-          if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
-          return {
-            line: callOfferLine('call_offer_booked', bookedLineText(reserved)),
-            pending: null,
-            note: `slot booked for ${reserved.label}`,
-          };
-        }
-        return humanCallback(`the requested call time could not be booked (${booked.message})`);
-      }
+      if (a.kind === 'later') return inChat(CALL_IN_CHAT_LINE, 'the call was asked for at another time');
       const canRing = await deps.times.nowCanRing(at);
-      if ((a.kind === 'now' || (a.kind === 'yes' && offer.nowOffered)) && canRing) {
-        if (!deps.acts) return timesAgain('nothing to ring now with');
-        const rung = await deps.acts
-          .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
-          .catch((error: unknown) => {
-            rethrowObsoleteWork(error);
-            return { ok: false as const, detail: messageOf(error) };
-          });
-        if (rung.ok) {
-          recordRungNow(offer, at, rung.bridgeId, turn.id);
-          this.recordCallAction(file, turn, rung.bridgeId);
-          // No "now" until a person has accepted the leg (the founder, 19 Nov 2026): their phone
-          // ringing is the confirmation, and a leg nobody takes becomes a booked callback.
-          return {
-            line: callOfferLine('call_offer_now', CALL_HOLDING_LINE),
-            pending: null,
-            note: `ringing Ben for a call now: bridge ${rung.bridgeId}`,
-          };
-        }
-        // Ben's leg could not even be placed: the next free callback is booked in its place.
-        const fallback = await this.bookCallNowFallback(file, turn, deps, at, rung.detail);
-        return fallback ?? timesAgain(`a call now could not ring (${rung.detail})`);
-      }
-      if (a.kind === 'later') {
-        if (a.needsCallback) holdCallback('the customer requested a call time to arrange');
-        return timesAgain(`the customer requested a call time to arrange: ${turn.body.trim()}`);
-      }
-      return timesAgain(
-        !canRing
-          ? 'a yes to the call when no call can ring now'
-          : 'a yes to the call with no call now offered',
-      );
+      if ((a.kind !== 'now' && !offer.nowOffered) || !canRing)
+        return inChat(CALL_IN_CHAT_LINE, 'a yes to the call when no call can ring now');
+      if (!deps.acts) return inChat(CALL_UNCONNECTED_LINE, 'nothing to ring now with');
+      const rung = await deps.acts
+        .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
+        .catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          return { ok: false as const, detail: messageOf(error) };
+        });
+      if (!rung.ok) return inChat(CALL_UNCONNECTED_LINE, `a call now could not ring (${rung.detail})`);
+      recordRungNow(offer, at, rung.bridgeId, turn.id);
+      this.recordCallAction(file, turn, rung.bridgeId);
+      // No "now" until a person has accepted the leg (the founder, 19 Nov 2026): their phone
+      // ringing is the confirmation.
+      return {
+        line: callOfferLine('call_offer_now', CALL_HOLDING_LINE),
+        pending: null,
+        note: `ringing Ben for a call now: bridge ${rung.bridgeId}`,
+      };
     }
     if (offer) return { line: null, pending: null, note: null };
     const why = notTheMoment(file, party, turn, {
@@ -978,55 +851,12 @@ export class Desk implements DeskLike {
       busy: opts.busy,
     });
     if (why) return { line: null, pending: null, note: null };
-    const t = await offerTimes(at, deps);
-    if (!t.nowOk && !t.slots.length)
-      return {
-        line: null,
-        pending: null,
-        note: `the offer waits: neither now nor a free slot can be offered (${t.slotsUnread ?? 'no slot is free'})`,
-      };
+    if (!(await deps.times.nowCanRing(at)))
+      return { line: null, pending: null, note: 'the offer waits: no call can ring now' };
     return {
-      line: callOfferLine('call_offer', offerLineText(t.nowOk, t.slots)),
-      pending: { nowOffered: t.nowOk, slots: t.slots },
-      note: `offered: ${t.nowOk ? 'now, ' : ''}${t.slots.length} slots, or photos`,
-    };
-  }
-
-  /**
-   * A call-now whose leg to Ben could not be placed at all (the founder, 19 Nov 2026): the next free
-   * callback, a quarter of an hour on at the soonest, is booked and named in the reply. Null when no
-   * slot could be booked, so the caller asks when suits.
-   */
-  private async bookCallNowFallback(
-    file: CaseFile,
-    turn: Turn,
-    deps: CallOfferDeps & { acts?: CallOfferActs },
-    at: Date,
-    detail: string,
-  ): Promise<{ line: FixedLine; pending: null; note: string } | null> {
-    const offer = file.callOffer;
-    if (!offer || !deps.acts) return null;
-    const read = await deps.times.nextSlots(new Date(at.getTime() + CALL_NOW_FALLBACK_LEAD_MS));
-    const slot = read.ok ? read.slots[0] : undefined;
-    if (!slot) return null;
-    const booked = await deps.acts.bookSlot(file, slot, turn.id).catch((error: unknown) => {
-      rethrowObsoleteWork(error);
-      return { ok: false as const, reason: 'conflict' as const, message: messageOf(error) };
-    });
-    if (!booked.ok) return null;
-    const reserved = booked.slot ?? slot;
-    recordCallNowFailed(offer, at, {
-      bridgeId: 'not placed',
-      why: `Ben's leg could not be placed (${detail})`,
-      slot: reserved,
-      slots: read.ok ? read.slots : [],
-      turnId: turn.id,
-    });
-    if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
-    return {
-      line: callOfferLine('call_offer_booked', callNowBookedLineText(reserved)),
-      pending: null,
-      note: `a call now could not ring (${detail}): callback booked for ${reserved.label}`,
+      line: callOfferLine('call_offer', offerLineText()),
+      pending: { nowOffered: true },
+      note: 'offered: a call now',
     };
   }
 
@@ -2071,8 +1901,6 @@ export class Desk implements DeskLike {
         offerAnswerOf(
           await this.callReply(file, turn, client, calls, ctx, callOfferedAs(file.callOffer)),
           turn.body,
-          file.callOffer,
-          this.now(),
         )
       );
     // A turn that answers an offer Ben wrote himself is his, never the discount line's: the line would
@@ -2216,8 +2044,6 @@ export class Desk implements DeskLike {
         const answer = offerAnswerOf(
           await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer)),
           turn.body,
-          offer,
-          this.now(),
         );
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
         // An offer is answered by the reply that follows it: a reply that does not take it leaves it
@@ -2387,9 +2213,10 @@ export class Desk implements DeskLike {
 
     const answerIdentity = async (): Promise<DeskResult> => {
       const offerDeps = (await this.callOfferSwitch()).deps;
-      const t =
-        offerDeps && callOfferableParty(file, party, turn) ? await offerTimes(this.now(), offerDeps) : null;
-      const offering = t && (t.nowOk || t.slots.length) ? t : null;
+      const offering =
+        !!offerDeps &&
+        callOfferableParty(file, party, turn) &&
+        (await offerDeps.times.nowCanRing(this.now()));
       this.holdFor(
         file,
         'callback',
@@ -2412,16 +2239,11 @@ export class Desk implements DeskLike {
         party,
         turn,
         ctx,
-        callOfferLine('call_offer', realPersonLineText(offering.nowOk, offering.slots)),
+        callOfferLine('call_offer', realPersonLineText()),
         held,
       );
       if (result.delivered)
-        recordOffer(file, {
-          at: this.now(),
-          turnId: result.landedTurnId ?? null,
-          nowOffered: offering.nowOk,
-          slots: offering.slots,
-        });
+        recordOffer(file, { at: this.now(), turnId: result.landedTurnId ?? null, nowOffered: true });
       return result;
     };
     if (!file.job.quoteRef && asksIfRealPerson(turn.body)) return answerIdentity();
@@ -2617,22 +2439,20 @@ export class Desk implements DeskLike {
       !file.callOffer &&
       asksForCall(turn.body)
     ) {
-      const times = await offerTimes(this.now(), offerDeps);
-      if (times.nowOk || times.slots.length) {
+      if (await offerDeps.times.nowCanRing(this.now())) {
         const result = await this.offerLineAlone(
           file,
           party,
           turn,
           ctx,
-          callOfferLine('call_offer', offerLineText(times.nowOk, times.slots)),
+          callOfferLine('call_offer', offerLineText()),
           this.nothing(file, party.personId, runId, calls, 'call requested before detailed scope'),
         );
         if (result.delivered)
           recordOffer(file, {
             at: this.now(),
             turnId: result.landedTurnId ?? null,
-            nowOffered: times.nowOk,
-            slots: times.slots,
+            nowOffered: true,
           });
         return result;
       }
@@ -2645,8 +2465,6 @@ export class Desk implements DeskLike {
         : offerAnswerOf(
             await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer)),
             turn.body,
-            standingOffer,
-            this.now(),
           )
       : null;
     if (standingOffer && offerAnswer?.kind === 'declined')
@@ -2659,7 +2477,7 @@ export class Desk implements DeskLike {
       recordAskedAfterDecline(file.callOffer, this.now(), turn.id);
 
     // An offer this turn makes, recorded once the reply carrying it has gone.
-    let pendingOffer: { nowOffered: boolean; slots: CallSlot[] } | null = null;
+    let pendingOffer: { nowOffered: boolean } | null = null;
     // Whether this turn held an item, so a question the reply puts off is held only where the turn put nothing on a person's card.
     let heldThisTurn = false;
     const requestsForException = (kind: HeldKind) =>
@@ -2940,7 +2758,11 @@ export class Desk implements DeskLike {
       }
       // No photo is asked for ahead of a call offer still to come or standing unanswered: the
       // offer's own "or photos" is that ask (ruling 250). Declined, they are scoped from photos.
-      if (offerDeps && photosWaitForOffer(file, party, turn)) {
+      if (
+        offerDeps &&
+        photosWaitForOffer(file, party, turn) &&
+        (file.callOffer?.state === 'offered' || (await offerDeps.times.nowCanRing(this.now())))
+      ) {
         s.proposal.mentionPhotos = false;
         if (s.proposal.nextQuestion?.subject === 'media') s.proposal.nextQuestion = null;
       } else if (
@@ -5448,8 +5270,6 @@ export class Desk implements DeskLike {
       ? offerAnswerOf(
           await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standing)),
           turn.body,
-          standing,
-          this.now(),
         )
       : null;
     const accepted = !!answer && answer.kind !== 'declined';
@@ -5472,7 +5292,6 @@ export class Desk implements DeskLike {
           [],
           fresh ? 'emergency_callback' : undefined,
         );
-      const candidates = await offerDeps.times.nextSlots(at, true);
       const read = await this.callReplyRead(
         file,
         turn,
@@ -5481,15 +5300,9 @@ export class Desk implements DeskLike {
         ctx,
         standing ? callOfferedAs(standing) : 'none',
       );
-      const requested = offerAnswerOf(
-        read.reply,
-        turn.body,
-        { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: true },
-        at,
-      );
-      if (requested && requested.kind !== 'yes' && requested.kind !== 'now') {
-        const offer =
-          file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+      const requested = offerAnswerOf(read.reply, turn.body);
+      if (requested?.kind === 'later') {
+        const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true });
         offer.state = 'offered';
         const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
           answer: requested,
@@ -5518,16 +5331,19 @@ export class Desk implements DeskLike {
               return { ok: false as const, detail: messageOf(error) };
             })
         : { ok: false as const, detail: 'No call bridge' };
-      if (!rung.ok) {
-        this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
-          turn,
-        });
+      // A call that does not connect books nothing and raises no card: the chat carries on.
+      if (!rung.ok)
         return finish(
           callOfferLine('call_offer_now', EMERGENCY_UNBRIDGED_LINE),
-          this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
+          this.nothing(
+            file,
+            party.personId,
+            runId,
+            calls,
+            `emergency: Ben could not be rung (${rung.detail})`,
+          ),
         );
-      }
-      const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+      const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true });
       recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
       return finish(
@@ -5594,8 +5410,7 @@ export class Desk implements DeskLike {
     if (result.delivered && offerDeps && (offered || number) && turn.channel !== 'form') {
       // An offer already standing is made again for the emergency, its history kept.
       const offer =
-        file.callOffer ??
-        recordOffer(file, { at, turnId: result.landedTurnId ?? null, nowOffered: true, slots: [] });
+        file.callOffer ?? recordOffer(file, { at, turnId: result.landedTurnId ?? null, nowOffered: true });
       offer.state = 'offered';
       offer.offeredAt = at.toISOString();
       offer.offeredTurnId = result.landedTurnId ?? offer.offeredTurnId;

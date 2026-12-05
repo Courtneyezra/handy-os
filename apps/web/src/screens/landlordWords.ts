@@ -5,6 +5,7 @@ import { dateWords, ukDay } from './handymanWords';
 export const dayOf = (iso: string): string => dateWords(ukDay(new Date(iso)));
 
 const WHY_WORDS: Readonly<Record<LandlordRing['why'], string>> = {
+  unanswered_price: 'repair price not answered',
   joined: 'just joined',
   first_repair: 'first repair finished',
   quarterly: 'three months on',

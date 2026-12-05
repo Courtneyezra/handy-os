@@ -62,7 +62,7 @@ summary. The [worker](../../apps/worker/README.md#call-summaries) owns when it r
 ## Reading call replies
 
 `src/call-reply.ts` owns the shared reading for ordinary offers, direct requests and emergencies;
-`offerAnswerOf` in `@handy-os/desk` maps that reading to an action and resolver slot. Customer-facing
+`offerAnswerOf` in `@handy-os/desk` maps that reading to an action. Customer-facing
 rules belong to the [product guide](../../README.md#notification-and-message-tone).
 
 Plain yes/no replies are read in code. Other replies go to a structured router-model call with the
@@ -72,10 +72,10 @@ call words skip the model. A model time excerpt must occur in the customer's mes
 recognized time or deferral words occur, otherwise `now`.
 
 On provider failure, refusal or unparseable output, an explicit call request with recognized time
-or deferral words asks when suits and raises Ben's callback card; without those words it becomes
-`now`. Other failed readings return no answer. The recognized fallback vocabulary lives in
-`RE_DEFERRED_CALL` in `src/call-reply.ts`. An ordinary model-read `later` asks when suits without
-raising that fallback card. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
+or deferral words reads as `later`; without those words it becomes `now`. Other failed readings
+return no answer. The recognized fallback vocabulary lives in `RE_DEFERRED_CALL` in
+`src/call-reply.ts`. No time for a call is booked: a `later` answer is told so and the job carries
+on in the chat. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
 `src/turn/desk-turn.test.ts` and the worker's `src/call-first.test.ts`.
 
 ## The quote agent (WP5)
@@ -139,7 +139,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   customer's. Where the words name both, the model's marking stands. Proved by
   `src/quoting/quote-agent.test.ts`.
 - **Gas work on found work is flagged, never drafted.** The model sets `gas_work`, which
-  [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced.
+  [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced. It
+  holds asbestos too, which is read from every word of the model's answer, before questions are
+  dropped from it.
 - **The same work asked two ways is an either-or pair.** The second way is a line naming the line it
   stands in place of (`instead_of`), the customer keeps one on the quote page, and the draft's days
   fit the longer of the two. An `instead_of` that names no single line asks the handyman as an open
@@ -491,8 +493,9 @@ below names the test or journey that proves it.
   and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
   The trouble a connected call already covered (`coveredByCall`) is the job, not an emergency, on
-  the desk and in the loop (`LeadCase.coveredEmergencies`). A call that cannot be placed goes on a
-  callback card.
+  the desk and in the loop (`LeadCase.coveredEmergencies`). A call that does not connect books
+  nothing and raises no card: the customer is asked to tell us what is happening in the chat. Where
+  the desk cannot place calls at all, a requested one goes on a callback card.
   Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
@@ -625,6 +628,30 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts); the golden check `no_commitment`
   (`tools/conversations/checks.ts`, critical in every scenario) reads sent replies with the same
   rules, and golden 204 pushes for all three.
+
+- **What a tenant is told about their repair's price.** A tenant is sent none, so on their repair a
+  reply that says their price is coming says instead which days are still needed, that the price is
+  going to their landlord, or that the landlord has it (`tenantRepairWords`); with no day recorded,
+  "we're sending the price" is replaced too. The turn that readies the repair asks for the missing
+  days whatever the reply says, and for a photo when none was sent or asked for; when the price
+  draft only starts on a retry, the retry asks, and a repair nobody can be offered yet asks too. Once
+  that repair's days are in, its price waits for Ben to place the job, so no reply says it is going:
+  the tenant is told we will come back to them. The photo line, then the reply's trailing
+  sentences, give way when the channel cannot carry them. The case carries the date of their latest
+  message, so a day they name ("Tuesday next week") can be recorded. Proved by
+  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
+
+- **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
+  priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
+  quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and
+  `flag_human` takes a change to the work, another day and anything about the tenant. The reply may
+  name the home by its address and the days the tenant gave, and no other date or time. While a price
+  is chased (its reminders not over, its price lock not lapsed) and the landlord gives no other
+  place's postcode, code names no scoping step and sends no nudge (`answersRepairPrice`). A tenant's
+  own case never reads the figure or the link. Proved by
+  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts),
+  [`tools.test.ts`](src/tools/lead/tools.test.ts) and
+  [`next-step.test.ts`](src/turn/next-step.test.ts).
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;

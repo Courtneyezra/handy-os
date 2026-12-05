@@ -39,9 +39,15 @@ import {
   stagingVoice,
   type BridgeDeps,
   sendTenantWelcomes,
+  closeCallCards,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
+import {
+  closeRetiredCards,
+  configuredVroom,
+  videoForReading,
+  watchUnsentQuotes,
+} from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -70,6 +76,7 @@ import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './ha
 import { createWorker } from './queue';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
+import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { postcodeDirectory } from './postcode-locations';
@@ -80,6 +87,7 @@ const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
+const HOME_VISIT_INTERVAL_MS = 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -314,6 +322,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     TENANT_WELCOME_INTERVAL_MS,
   );
+  // Landlords' home visits: planned, given their days and told of.
+  const homeVisits = startDeskLoop(
+    () =>
+      runHomeVisitClock(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'home visits' }, error),
+      ),
+    HOME_VISIT_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -341,12 +358,29 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
+  // Open call cards the rules would not raise are closed, and Activity lists them.
+  const callCards = startDeskLoop(
+    () =>
+      closeCallCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'call cards' }, error),
+      ),
+    STALL_WATCH_INTERVAL_MS,
+  );
   // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
   const unsentQuotes = startDeskLoop(
     () =>
       watchUnsentQuotes(handle.db, context).then(
         () => undefined,
         (error: unknown) => reportFailure({ about: 'unsent quotes' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
+  const retiredCards = startDeskLoop(
+    () =>
+      closeRetiredCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retired cards' }, error),
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
@@ -376,9 +410,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
+    const homeVisitsStopped = homeVisits.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
+    const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const retiredCardsStopped = retiredCards.stop();
     const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
@@ -386,9 +423,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         deskStopped,
         retentionStopped,
         tenantWelcomesStopped,
+        homeVisitsStopped,
         stallWatchStopped,
         waitingNoticesStopped,
+        callCardsStopped,
         unsentQuotesStopped,
+        retiredCardsStopped,
         creditWatchStopped,
         lostRetriesStopped,
       ])

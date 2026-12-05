@@ -75,8 +75,9 @@ const chooser = await seedFixtureHandyman(database.db, business, 'Alex Example',
 const choice = await seedQuoteFixture(database.db, business, {
   handyman: chooser,
   choice: {
+    // As long as the quote agent may write one (600 characters), so the hero has to cut it short.
     explanation:
-      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.',
+      'Three small jobs in one visit: the dripping tap, three shelves and the sticking back door. Approve the ones you want done now.\n\nFor the tap we turn the water off under the sink, change the worn cartridge and check for drips. The shelves go up level, fixed with plugs that suit your wall, once we have checked for pipes and cables.\n\nThe back door is eased where it catches, then opened and closed until it shuts cleanly. We lay a dust sheet where we work and clear away afterwards. If we find anything else, we tell you first, and nothing extra starts without your yes.',
     now: now(),
     // The tap line's "What we'll do", as the quote agent drafts it. The engine-drafted quotes have none.
     steps: [
@@ -535,6 +536,8 @@ const server = serve({
           noDays: { token: customerPage.tokens.noDays },
           // Handy's price on a quote with date tiers: Pick a Day carries its day to the booking.
           tiered: { token: customerPage.tokens.tiered },
+          // The same quote wanted urgently: only Priority has a day inside her window.
+          tieredUrgent: { token: customerPage.tokens.tieredUrgent },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.

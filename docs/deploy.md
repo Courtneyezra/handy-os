@@ -209,12 +209,26 @@ utility template, configured the same way
 (`{ "visit_running_late_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
 approves it the same words go by SMS.
 
+A paid customer with no day, whose WhatsApp window has shut and who has no email, can be sent the
+pick-a-day link from their chat on Ben's desk with the `pick_day_ask_v1` utility template
+(`PICK_DAY_TEMPLATE`), with a **Pick your day** button to the quote link, which Meta approved on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the desk says why nothing can be sent and offers no message.
+
 When extra or changed work waits for the customer's answer, they are asked on WhatsApp: inside their
 window as free text naming the change, the new total and the quote link. Once it has shut the ask uses
 the `extra_work_ask_v1` utility template, with a **See the change** button to the same link, which Meta
 approved on 4 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
 [soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
 entry the longer words go by SMS.
+
+A tenant's repair price goes to the landlord. Outside the landlord's window it uses the
+`landlord_repair_price_v1` utility template (`LANDLORD_PRICE_TEMPLATE`): the tenant's home, the job and
+the days the tenant is in, with a **See the price** button to the landlord's link. Meta approved it on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the landlord gets `quote_ready_picks_v3`, naming the home as the job.
 
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
@@ -358,7 +372,7 @@ Railway's health check only gates a deploy: a new deployment that does not answe
 
 So set up a check outside Railway, with any uptime service: request both addresses every minute, treat anything but a 200 as down, and alert the captain and Ben by text. Prove it once before real traffic: stop the worker in Railway for a minute and see the alert arrive.
 
-Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
+Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The [error sweep](error-sweep.md) reads those logs and files a fix task for each new error. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
 
 ## The operator program
 

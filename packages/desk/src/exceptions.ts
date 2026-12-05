@@ -25,6 +25,7 @@ import {
   REFUND_REASONS,
   ESCALATIONS,
   EXCEPTION_URGENCY,
+  HANDYMAN_NOT_ON_WHATSAPP,
   HANDYMAN_NOTICE_REFUSAL,
   NOTE_HOLD_REASONS,
   exceptionKey,
@@ -117,6 +118,7 @@ interface OpenExceptionOf<K extends ExceptionKind> {
   /** Null before there is a job: then `conversationId` says what it is about. */
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -132,10 +134,11 @@ export type OpenException<K extends ExceptionKind = ExceptionKind> = K extends u
   ? OpenExceptionOf<K>
   : never;
 
-/** What a card is about: its job or, before there is one, the customer's conversation. */
+/** What a card is about: its job, before there is one the customer's conversation, or a home visit. */
 export interface ExceptionAbout {
-  jobId: string | null;
+  jobId?: string | null;
   conversationId?: string | null;
+  homeVisitId?: string | null;
 }
 
 export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> extends ExceptionAbout {
@@ -178,6 +181,7 @@ const toOpen = <K extends ExceptionKind>(row: {
   id: string;
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -190,6 +194,7 @@ const toOpen = <K extends ExceptionKind>(row: {
     id: row.id,
     jobId: row.jobId,
     conversationId: row.conversationId,
+    homeVisitId: row.homeVisitId,
     kind: row.kind,
     reason: row.reason,
     urgency: row.urgency,
@@ -212,7 +217,9 @@ export async function raiseException<K extends ExceptionKind>(
   if (!input.key.trim()) throw new TypeError('an exception needs a key');
   const jobId = input.jobId ?? null;
   const conversationId = input.conversationId ?? null;
-  if (!jobId && !conversationId) throw new TypeError('an exception is about a job or a conversation');
+  const homeVisitId = input.homeVisitId ?? null;
+  if (!jobId && !conversationId && !homeVisitId)
+    throw new TypeError('an exception is about a job, a conversation or a home visit');
   const context = EXCEPTION_CONTEXT[input.kind].parse(input.context) as ExceptionContext<K>;
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
@@ -221,8 +228,10 @@ export async function raiseException<K extends ExceptionKind>(
     if (
       // Why a job is unassigned moves on: held for a handyman's days, then nobody to offer it to.
       (input.kind === 'unassigned' && open.reason !== input.reason) ||
-      // Gas read in a find after its card went up is what the operator must see on it.
-      (input.kind === 'found_work' && input.reason === 'gas' && open.reason !== input.reason) ||
+      // Gas or asbestos read in a find after its card went up is what the operator must see on it.
+      (input.kind === 'found_work' &&
+        (input.reason === 'gas' || input.reason === 'asbestos') &&
+        open.reason !== input.reason) ||
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&
@@ -289,6 +298,7 @@ export async function raiseException<K extends ExceptionKind>(
       businessId: scope.businessId,
       jobId,
       conversationId,
+      homeVisitId,
       kind: input.kind,
       reason: input.reason,
       urgency,
@@ -315,6 +325,7 @@ export async function raiseException<K extends ExceptionKind>(
     payload: {
       ...(jobId ? { jobId } : {}),
       ...(conversationId ? { conversationId } : {}),
+      ...(homeVisitId ? { homeVisitId } : {}),
       kind: input.kind,
       reason: input.reason,
       ...(input.kind === 'escalation'
@@ -332,6 +343,7 @@ export async function raiseException<K extends ExceptionKind>(
     id,
     jobId,
     conversationId,
+    homeVisitId,
     kind: input.kind,
     reason: input.reason,
     urgency,
@@ -1126,8 +1138,8 @@ const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
     );
 
 /**
- * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
- * out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so once a
+ * A customer has a quote to book and the diary offers no day for it, which on a tenant's repair is
+ * none of the days the tenant gave: Ben sorts the diary out or moves the job (`held`, reason `no_bookable_dates`). The page asks on every read, so once a
  * person has closed the version's card it is not raised again (null) until days have come back.
  */
 export async function raiseNoBookableDates(
@@ -1398,6 +1410,22 @@ export const raiseMessageUnsent = (
     reason: 'message_unsent',
     context: { refusal: input.refusal },
     key: exceptionKey.messageUnsent(input.key),
+    by: input.by,
+    at: input.at,
+  });
+
+/** The one card for a handyman whose number is not on WhatsApp, however many notices it stops. */
+export const raiseHandymanNotOnWhatsApp = (
+  scope: BusinessScope,
+  input: { partyId: string; conversationId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: null,
+    conversationId: input.conversationId,
+    kind: 'message_unsent',
+    reason: 'message_unsent',
+    context: { refusal: HANDYMAN_NOT_ON_WHATSAPP, handymanPartyId: input.partyId },
+    key: exceptionKey.handymanNotOnWhatsApp(input.partyId),
     by: input.by,
     at: input.at,
   });
