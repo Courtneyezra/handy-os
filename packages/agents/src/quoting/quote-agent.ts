@@ -197,6 +197,12 @@ export interface QuoteAgentInput {
    * it copies back a line it is shown; their keys stay taken.
    */
   withdrawnKeys?: readonly string[];
+  /**
+   * Lines of the prior attempt that the work described still lists under their own titles. Each is
+   * answered as a line of its own: a model has folded one into another's, which loses what was kept
+   * for it.
+   */
+  standingKeys?: readonly string[];
   /** What the photos and videos showed, in words. */
   mediaAnalysis?: string[];
   /**
@@ -916,8 +922,9 @@ export async function runQuoteAgent(
         ].join('\n')
       : '';
     const allOurs = onlyHandymanSupplies(hisWords);
-    const generate = () =>
-      client.structured<QuoteAgentOutput>({
+    const generate = (correction?: string) => {
+      const user = userPrompt(input, catalogue, past, prior);
+      return client.structured<QuoteAgentOutput>({
         role: 'specialist',
         model: QUOTE_MODEL,
         effort: 'medium',
@@ -925,21 +932,24 @@ export async function runQuoteAgent(
         system: input.knowledge?.length
           ? `${QUOTE_AGENT_SYSTEM}\n\n${knowledgeReference(input.knowledge)}`
           : QUOTE_AGENT_SYSTEM,
-        user: userPrompt(input, catalogue, past, prior),
+        user: correction ? `${user}\n\n${correction}` : user,
         schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
         // The cap holds the model's thinking as well as its answer: over the gateway, medium effort
         // gives Claude half of it to think in. An answer cut off at the cap is unreadable and drafts
         // nothing, and a re-price writes every job on the standing quote again.
         maxTokens: 8000,
       });
-    const ask = async () => {
-      const answer = await generate();
+    };
+    const ask = async (correction?: string) => {
+      const answer = await generate(correction);
       return allOurs && answer.output ? { ...answer, output: chargeHisParts(answer.output) } : answer;
     };
     // Read from the whole answer: settling it lowers questions, cuts words short and drops either-or
     // options. A line break in JSON is \n, which would join the n to the word after it.
     const raisesAsbestos = (answer: QuoteAgentOutput) =>
       !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
+    const unanswered = (output: QuoteAgentOutput) =>
+      (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
@@ -956,6 +966,24 @@ export async function runQuoteAgent(
         // A second answer that failed leaves the first standing: its allowances are still a priced draft.
         if (again.output?.lines.length) res = again;
       }
+    }
+    const left = res.output ? unanswered(res.output) : [];
+    if (left.length) {
+      const named = prior?.lines
+        .filter((line) => left.includes(line.lineKey))
+        .map((line) => `${line.lineKey} "${line.description}"`)
+        .join('; ');
+      res = await ask(
+        `Your last answer gave no line under: ${named}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
+      );
+      // Stored without it, the job would be charged inside another line or not at all.
+      if (res.output && unanswered(res.output).length)
+        return {
+          draft: null,
+          toolCalls,
+          record: res.record,
+          error: 'the answer left a job on the standing quote without its own line',
+        };
     }
     if (!res.output)
       return {

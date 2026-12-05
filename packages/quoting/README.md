@@ -613,7 +613,9 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
   quote, since a job Ben added may be nowhere on the thread: each stays a line unless she took it
   off, and one the reading leaves out without saying so is asked for again, then added as titled.
   A job the reading names as taken off, by its title on the quote, is also kept from the drafter's
-  sight of the earlier quote, so it cannot be copied back.
+  sight of the earlier quote, so it cannot be copied back. A job the reading lists under its title on
+  the quote must come back as a line of its own: a drafter that leaves one out, or folds it into
+  another, is asked once more by name, and the re-price fails if it does so again.
 - **Ben's typed price stays on a job the change did not touch** (the founder, 4 Dec 2026). His own
   quote goes out as Handy's, so a change re-prices it too. Where the drafter says a line kept from
   the quote is `unchanged` and Ben typed its price, the writer carries the job over as he quoted it,

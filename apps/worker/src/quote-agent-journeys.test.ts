@@ -1180,24 +1180,47 @@ describe('the WP5 journeys on the quote agent door', () => {
       no_catalogue_match: [],
       explanation: 'The tap, a floorboard and the TV.',
     };
-    const reprice = async (sourceVersionId: string, title: string, answer: QuoteAgentOutput) => {
+    const reprice = async (sourceVersionId: string, titles: string[], ...answers: QuoteAgentOutput[]) => {
+      let asks = 0;
       const drafted = await draftScopedQuote(
         t.db,
         business,
         {
           jobId,
-          lines: [{ lineId: 'line_1', title, category: 'plumbing_minor', assumptions: [], notIncluded: [] }],
+          lines: titles.map((title, i) => ({
+            lineId: `line_${i + 1}`,
+            title,
+            category: 'plumbing_minor' as const,
+            assumptions: [],
+            notIncluded: [],
+          })),
           reprice: { sourceVersionId },
         },
         {
           llm: createFakeModel(),
           runner: createFakeRunner(async () => {}),
-          quoteAgent: { client: new FakeModelClient({ specialist: () => answer }), now: () => NOW },
+          quoteAgent: {
+            client: new FakeModelClient({
+              specialist: () => answers[Math.min(asks++, answers.length - 1)]!,
+            }),
+            now: () => NOW,
+          },
         },
       );
       return withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, drafted.versionId));
     };
-    const version = await reprice(sent.versionId, 'Replace the tap too', redraft);
+    // As a real drafter answered on 5 Dec 2026: the untouched cable work folded into the mount.
+    const folded: QuoteAgentOutput = {
+      ...redraft,
+      lines: redraft.lines
+        .filter((line) => line.line_key !== 'cables')
+        .map((line) => ({ ...line, ...(line.line_key === 'tv' ? { hours: 1.5, unchanged: false } : {}) })),
+    };
+    const read = ['Replace the tap too', ...added.slice(1).map(([, title]) => title)];
+    // Answering so twice stores nothing: the quote she has stands.
+    await expect(reprice(sent.versionId, read, folded)).rejects.toThrow('without its own line');
+    // Asked once more by name, it answers the cables apart.
+    const version = await reprice(sent.versionId, read, folded, redraft);
     expect(version!.lines).toMatchObject([
       { lineKey: 'tap', minutes: 120 },
       ...added.slice(1).map(([lineKey, , , minutes], i) => ({
@@ -1208,7 +1231,7 @@ describe('the WP5 journeys on the quote agent door', () => {
       })),
     ]);
     // A second TV: the mount's count moves, its cable work is still as Ben quoted it.
-    const twoTvs = await reprice(version!.id, 'Mount two TVs', {
+    const twoTvs = await reprice(version!.id, ['Mount two TVs'], {
       ...redraft,
       lines: redraft.lines.map((line) => ({
         ...line,

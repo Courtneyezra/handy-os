@@ -417,6 +417,18 @@ export async function draftWithQuoteAgent(
   const read = input.intakeLines ?? scopeLines;
   const withdrawn = withdrawnKeys(read, job.sourceLines, input.withdrawn ?? []);
   const intakeLines = input.keepIfUnchanged ? underStandingKeys(read, job.sourceLines, withdrawn) : read;
+  const standingKeys = input.keepIfUnchanged
+    ? intakeLines
+        .filter((line) =>
+          job.sourceLines.some(
+            (held) =>
+              !held.insteadOf &&
+              held.lineKey === line.lineKey &&
+              jobName(held.description) === jobName(line.title),
+          ),
+        )
+        .map((line) => line.lineKey!)
+    : [];
   const run = await runQuoteAgent(
     {
       brief: {
@@ -435,6 +447,7 @@ export async function draftWithQuoteAgent(
         quantity: line.quantity,
       })),
       ...(withdrawn.length ? { withdrawnKeys: withdrawn } : {}),
+      ...(standingKeys.length ? { standingKeys } : {}),
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,
