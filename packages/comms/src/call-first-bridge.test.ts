@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { exceptionKey, systemActor } from '@handy-os/contracts';
+import { BEN_MISSED_YOU_TEMPLATE, exceptionKey, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -100,7 +100,7 @@ beforeAll(async () => {
     'comms.approved_templates',
     {
       missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
-      ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+      [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: `HX${'b'.repeat(32)}` },
     },
     now,
   );
@@ -816,7 +816,7 @@ describe('a missed inbound call', () => {
     } finally {
       await setTestSetting(t.db, business, 'comms.approved_templates', {
         missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
-        ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+        [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: `HX${'b'.repeat(32)}` },
       });
     }
   });

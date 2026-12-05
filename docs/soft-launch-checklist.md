@@ -97,15 +97,15 @@ Verified approved in the business's Twilio account: the first six on 14 Nov 2026
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
 (approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
 `quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
-`landlord_repair_price_v1` and `pick_day_ask_v1` on 5 Dec 2026. They are "proposed" purposes in code
-(`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
-only with `"approved": true`.
+`landlord_repair_price_v1`, `pick_day_ask_v1` and `ben_missed_you_v3` on 5 Dec 2026. They are
+"proposed" purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default
+id, and the setter takes one only with `"approved": true`.
 
 ```json
 {
   "handy_handyman_notice": { "id": "HX867b04d0acf9df71140baa377e8a0fbe", "approved": true },
   "missed_call_utility_v2": { "id": "HX53362f23472ab3972dd242076bb1ffb7", "approved": true },
-  "ben_missed_you_v2": { "id": "HXabb1376348faea78ec76afbf1d2f27ea", "approved": true },
+  "ben_missed_you_v3": { "id": "HXd3ec65e5b722e1f3164bcb5a4a056544", "approved": true },
   "quote_photos_request_v1": { "id": "HX35d1874ba07d78debdd2026204de40d5", "approved": true },
   "handyman_assigned_v1": { "id": "HXcda4dc439646dc1f79aaff9283e74a06", "approved": true },
   "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true },
@@ -146,6 +146,12 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it only once the
   release that knows the purpose is live; a map without it sends a landlord outside their window
   `quote_ready_picks_v3`, with the home as its job.
+- `ben_missed_you_v3` (a customer who did not answer Ben's call is asked to reply or send photos,
+  never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026). Production's
+  setting takes it only once the release that knows the purpose is live; until then a customer
+  outside their window who misses Ben's call gets no message, and Ben gets a held item instead.
+  It replaces `ben_missed_you_v2` (`HXabb1376348faea78ec76afbf1d2f27ea`), which asked them to name a
+  time: that one is retired, nothing sends it, and the map may keep it.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as

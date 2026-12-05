@@ -1,6 +1,7 @@
 import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
+  BEN_MISSED_YOU_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
@@ -216,7 +217,7 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   ben_missed_you: {
     sender: 'system.call_bridge',
-    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[BEN_MISSED_YOU_TEMPLATE]!.body, body),
   },
   /**
    * The approved follow-up after an answered call, as the SMS it falls back to when a UK mobile is

@@ -1,4 +1,8 @@
-import { greetingFirstName, HANDYMAN_MISSED_CALL_TEMPLATE } from '@handy-os/contracts';
+import {
+  BEN_MISSED_YOU_TEMPLATE,
+  greetingFirstName,
+  HANDYMAN_MISSED_CALL_TEMPLATE,
+} from '@handy-os/contracts';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -2316,7 +2320,7 @@ async function ensureMissedText(
     // call from the office, which holds no card for it.
     const handymans = row.direction === 'inbound' && !!row.contractorPartyId;
     const purpose = isBen(row)
-      ? 'ben_missed_you_v2'
+      ? BEN_MISSED_YOU_TEMPLATE
       : handymans
         ? HANDYMAN_MISSED_CALL_TEMPLATE
         : row.direction === 'inbound'
@@ -2366,7 +2370,7 @@ async function ensureMissedText(
   if (cue.purpose && !cue.windowOpen && !cue.utility) {
     // A missed inbound call has its one card ("Call back now."): the template not yet configured is
     // noted on the bridge, not raised as a second card.
-    if (cue.purpose !== 'ben_missed_you_v2') {
+    if (cue.purpose !== BEN_MISSED_YOU_TEMPLATE) {
       await noteError('template_unconfigured');
       await unreached();
       return false;
@@ -2390,7 +2394,7 @@ async function ensureMissedText(
         channel: 'whatsapp' as const,
         body:
           cue.handymanLine ??
-          (cue.purpose === 'ben_missed_you_v2' ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE),
+          (cue.purpose === BEN_MISSED_YOU_TEMPLATE ? CUSTOMER_MISSED_LINE : INBOUND_MISSED_LINE),
       }
     : cue.utility
       ? {
@@ -2437,7 +2441,7 @@ async function ensureMissedText(
 
 /**
  * What tells a customer that Ben missed their call-first call and its retry: his own words while
- * their WhatsApp window is open, else the approved `ben_missed_you_v2` template (the captain,
+ * their WhatsApp window is open, else the approved `ben_missed_you_v3` template (the captain,
  * 23 Oct 2026). With the window shut and the template not yet approved and configured, nothing can
  * go: a held item is raised for Ben and null returned.
  */
@@ -2473,12 +2477,12 @@ export async function benMissedMessage(
     '1': greetingFirstName(name) ?? '',
     '2': job?.title.trim().slice(0, 60) ?? '',
   };
-  const utility = await resolveApprovedTemplate(scope, { id: 'ben_missed_you_v2', variables });
+  const utility = await resolveApprovedTemplate(scope, { id: BEN_MISSED_YOU_TEMPLATE, variables });
   if (utility)
     return {
       channel: 'whatsapp',
       body: utility.body ?? '',
-      template: { id: 'ben_missed_you_v2', variables },
+      template: { id: BEN_MISSED_YOU_TEMPLATE, variables },
     };
   await raiseException(scope, {
     kind: 'held',

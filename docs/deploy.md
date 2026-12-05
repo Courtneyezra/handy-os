@@ -230,6 +230,13 @@ the days the tenant is in, with a **See the price** button to the landlord's lin
 [soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
 entry the landlord gets `quote_ready_picks_v3`, naming the home as the job.
 
+A customer who does not answer Ben's call, or whose call now could not be connected, is told outside
+their window by the `ben_missed_you_v3` utility template (`BEN_MISSED_YOU_TEMPLATE`), which asks them
+to reply or send photos and names no time for a call. Meta approved it on 5 Dec 2026. It is
+configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry nothing goes outside the window and Ben gets a held item.
+
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`), or the office

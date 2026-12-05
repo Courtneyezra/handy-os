@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { systemActor, type BridgeStatus } from '@handy-os/contracts';
+import { BEN_MISSED_YOU_TEMPLATE, systemActor, type BridgeStatus } from '@handy-os/contracts';
 import {
   appendEvent,
   schema,
@@ -97,7 +97,7 @@ beforeAll(async () => {
   for (const business of [seeded.first, seeded.second])
     await setSetting(business, 'comms.approved_templates', {
       missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
-      ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+      [BEN_MISSED_YOU_TEMPLATE]: { approved: true, id: `HX${'b'.repeat(32)}` },
       handyman_missed_call_v1: { approved: true, id: `HX${'c'.repeat(32)}` },
     });
   for (const business of [seeded.first, seeded.second]) {
