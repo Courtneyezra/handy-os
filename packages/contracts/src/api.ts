@@ -2156,8 +2156,9 @@ export const QuotePageView = z.object({
       adjustments: z.array(QuotePriceAdjustment).default([]),
       /**
        * How this version is set out for this customer: what leads, how much detail, the tone, the
-       * proof to show (its words are `proof`), the concerns to answer, and whether to say who
-       * approves or pays. They are the directives kept when the version was drafted, never chosen
+       * proof to show (its words are `proof`), the concerns to answer, whether to say who approves
+       * or pays, and the Handy Guarantee's promises, their order and the worried questions above
+       * them. They are the directives kept when the version was drafted, never chosen
        * again from what was learned since; a version made from it by an edit or a reissue keeps
        * them. Standard throughout where none were kept. They change no price, line or date.
        */

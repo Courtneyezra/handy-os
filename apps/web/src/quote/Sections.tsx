@@ -5,11 +5,12 @@
  *
  * The page carries the skin of the handyman who accepted the job (ruling 45): his first name, his
  * photo and introduction where the business has set them, and his trades. With no handyman yet, it
- * is the business's own. Every claim is one Handy OS records: the cover is the insurance the
- * business set, the guarantee is the 12-month put-right, said in the same words wherever it
- * appears, and the rating and reviews are the business's own Google ones, never his. A handyman
+ * is the business's own. Every claim is one Handy OS records or a promise of the Handy Guarantee:
+ * the cover is the insurance the business set, the put-right runs for 12 months wherever it is
+ * named, and the rating and reviews are the business's own Google ones, never his. A handyman
  * carries no rating, no job count and no check that is not on record for him. The work gallery is
- * the business's pictures, with their captions and no label, never tied to him. Each of reviews, videos and gallery is hidden while the business has set none.
+ * the business's pictures, with their captions and no label, never tied to him. Each of reviews,
+ * videos and gallery is hidden while the business has set none.
  */
 import {
   QUOTE_GUARANTEE_MONTHS,
@@ -463,21 +464,24 @@ function GuaranteeBadge() {
     section.querySelector('h2')?.focus({ preventScroll: true });
   };
   return (
-    <button
-      type="button"
-      onClick={open}
-      className="mb-4 inline-flex min-h-11 items-center gap-2.5 rounded-full border-[1.5px] border-[#7DB00E] bg-[#7DB00E]/15 py-1.5 pl-2 pr-4 text-left backdrop-blur-sm transition-colors hover:bg-[#7DB00E]/25"
-    >
-      <ShieldCheck className="h-7 w-7 shrink-0 text-[#7DB00E]" aria-hidden="true" />
-      <span className="leading-tight">
-        <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-[#a3d65f]">
-          Handy Guarantee
-        </span>{' '}
-        <span className="block text-[12px] text-slate-200">
-          Put right free for {QUOTE_GUARANTEE_MONTHS} months
+    // Its own row: the rating after it is inline too, and a wide hero would set them side by side.
+    <div className="mb-4">
+      <button
+        type="button"
+        onClick={open}
+        className="inline-flex min-h-11 items-center gap-2.5 rounded-full border-[1.5px] border-[#7DB00E] bg-[#7DB00E]/15 py-1.5 pl-2 pr-4 text-left backdrop-blur-sm transition-colors hover:bg-[#7DB00E]/25"
+      >
+        <ShieldCheck className="h-7 w-7 shrink-0 text-[#7DB00E]" aria-hidden="true" />
+        <span className="leading-tight">
+          <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-[#a3d65f]">
+            Handy Guarantee
+          </span>{' '}
+          <span className="block text-[12px] text-slate-200">
+            Put right free for {QUOTE_GUARANTEE_MONTHS} months
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 

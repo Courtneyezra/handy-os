@@ -151,6 +151,17 @@ const KEPT = {
   showProof: ['invoice_records'],
   concernAnswers: ['invoice_records'],
   payerNote: 'confirm_payer',
+  // HAO-391: the guarantee as set out for a landlord.
+  guaranteeOrder: [
+    'put_right',
+    'pay_after',
+    'invoice_record',
+    'fixed_price',
+    'vetted',
+    'tidy_up',
+    'refund_if_we_cancel',
+  ],
+  fears: 'landlord',
 };
 
 describe("the quote page's presentation", () => {
