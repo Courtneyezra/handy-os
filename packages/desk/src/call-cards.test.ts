@@ -124,12 +124,15 @@ describe('clearCallCardsOnConnect', () => {
       }),
     );
     expect(closed.sort()).toEqual(
-      [`call_back_now:${mine.tag}`, `callback_booked:${mine.tag}`, `call_to_reconcile:${mine.failed}`].sort(),
+      [
+        `call_back_now:${mine.tag}`,
+        `call_fit_uncertain:${mine.tag}`,
+        `callback_booked:${mine.tag}`,
+        `call_to_reconcile:${mine.failed}`,
+      ].sort(),
     );
-    // The fit card and the recording nobody could transcribe are not this call's to close.
-    expect(await openKeys(seeded.first, mine)).toEqual(
-      [`call_fit_uncertain:${mine.tag}`, `call_to_reconcile:${mine.untranscribed}`].sort(),
-    );
+    // The recording nobody could transcribe is not this call's to close.
+    expect(await openKeys(seeded.first, mine)).toEqual([`call_to_reconcile:${mine.untranscribed}`]);
     expect(await openKeys(seeded.second, theirs)).toEqual(before);
     const rows = await t.admin<{ resolution: string; resolved_by: string; events: number }>(
       `select e.resolution, e.resolved_by,
@@ -138,7 +141,7 @@ describe('clearCallCardsOnConnect', () => {
          from exceptions e where e.business_id = $1 and e.public_key = any($2::text[])`,
       [seeded.first.businessId, closed],
     );
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     for (const row of rows)
       expect(row).toEqual({ resolution: 'cleared', resolved_by: 'system:call_bridge', events: 1 });
     // A second connect finds nothing left to close.
@@ -313,8 +316,10 @@ describe('a call the router sent to Ben first (the founder, 23 Nov 2026)', () =>
       );
     expect(await connect('handyman')).toEqual([]);
     expect(await open(seeded.first, mine)).toEqual(['call_fit_uncertain', 'router_escalation']);
-    expect(await connect('office')).toEqual([`held:router_escalation:${mine.tag}`]);
-    expect(await open(seeded.first, mine)).toEqual(['call_fit_uncertain']);
+    expect((await connect('office')).sort()).toEqual(
+      [`held:call_fit_uncertain:${mine.tag}`, `held:router_escalation:${mine.tag}`].sort(),
+    );
+    expect(await open(seeded.first, mine)).toEqual([]);
   });
 
   it('closes when someone at the desk writes to the customer, and leaves every other card and business', async () => {

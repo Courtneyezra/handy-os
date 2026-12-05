@@ -31,7 +31,8 @@ import {
   SAFETY_LINES,
   emergencyDelivery,
   whichJobLine,
-  bookedLineText,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
@@ -291,7 +292,7 @@ export async function emergencyFollowupSms(
       and(
         eq(schema.exceptions.businessId, scope.businessId),
         eq(schema.exceptions.conversationId, conversationId),
-        inArray(schema.exceptions.reason, ['urgent', 'safety', 'callback_booked']),
+        inArray(schema.exceptions.reason, ['urgent', 'safety']),
       ),
     );
   const normalize = (text: string) =>
@@ -333,37 +334,13 @@ export async function emergencyFollowupSms(
     }
   }
 
-  if (
-    [CALL_HOLDING_LINE, EMERGENCY_HOLDING_LINE, EMERGENCY_UNBRIDGED_LINE].some(
-      (line) => normalize(line) === said,
-    )
-  )
-    return true;
-  return cards.some((card) => {
-    if (
-      card.reason !== 'callback_booked' ||
-      !emergencies.some((emergency) => emergency.conversationId === card.conversationId)
-    )
-      return false;
-    const callback = (card.context as { callback: { startsAt: string; endsAt: string } }).callback;
-    const start = new Date(callback.startsAt);
-    const day = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-    }).format(start);
-    const time = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/London',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    })
-      .format(start)
-      .replace(/\s/g, '')
-      .toLowerCase();
-    return normalize(bookedLineText({ ...callback, label: `${day}, ${time}` })) === said;
-  });
+  return [
+    CALL_HOLDING_LINE,
+    EMERGENCY_HOLDING_LINE,
+    EMERGENCY_UNBRIDGED_LINE,
+    CALL_IN_CHAT_LINE,
+    CALL_UNCONNECTED_LINE,
+  ].some((line) => normalize(line) === said);
 }
 
 /**

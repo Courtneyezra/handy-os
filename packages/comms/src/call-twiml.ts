@@ -200,11 +200,25 @@ export function bridgeScreen(input: {
  * the day named truly when it is not the next morning (the captain, 26 Oct 2026: "We're closed now,
  * we'll ring you back from 8am").
  */
-export function closedLine(opening: { hour: number; weekday: number | null }): string {
+export function closedLine(opening: CallOpening): string {
+  return `We're closed now, we'll ring you back${openingWords(opening)}.`;
+}
+
+/**
+ * The same once the missed-call message has gone: the ring back is for a caller who does not answer
+ * it (the captain's "text first", 5 Dec 2026), so it is promised only as that.
+ */
+export function closedAndTextedLine(opening: CallOpening): string {
+  return `We're closed now. ${TEXTED_LINE} If we don't hear from you, we'll ring you back${openingWords(opening)}.`;
+}
+
+type CallOpening = { hour: number; weekday: number | null };
+
+function openingWords(opening: CallOpening): string {
   const hour = opening.hour % 12 || 12;
   const clock = `${hour}${opening.hour < 12 ? 'am' : 'pm'}`;
   const day = opening.weekday === null ? '' : ` on ${WEEKDAYS[opening.weekday]}`;
-  return `We're closed now, we'll ring you back${day} from ${clock}.`;
+  return `${day} from ${clock}`;
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

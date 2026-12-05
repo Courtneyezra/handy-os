@@ -530,7 +530,7 @@ export interface SendProposal {
   /** A nudge's reply: the agent's message it follows up. */
   unansweredSince?: string;
   nudge?: number;
-  /** The call offer the reply carries. */
+  /** The call offer the reply carries. An older held reply may name the next working morning. */
   offer?: 'now' | 'next_working_morning';
   /** The reply answers what the customer asked: approved and gone, the quote's follow-ups run from it. */
   answers?: boolean;

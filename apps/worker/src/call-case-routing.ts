@@ -10,6 +10,9 @@
  *   several, and nothing says which  the call is held for Ben with the candidate jobs
  *   an escalation                    a complaint, safety, legal or urgent call is Ben's first
  *
+ * A withheld number's call is nobody's case, so it is read only for an escalation: that has the same
+ * card, beside the line Activity holds for the call.
+ *
  * Ben's card for an escalated call (`held:router_escalation:<turn>`; the founder's instruction of
  * 23 Nov 2026: a card only while the system has no next step of its own):
  *
@@ -113,7 +116,7 @@ export async function routeCallTurn(
       partyId: partyIdentifiers.partyId,
     })
     .from(turns)
-    .innerJoin(
+    .leftJoin(
       partyIdentifiers,
       and(
         eq(partyIdentifiers.businessId, turns.businessId),
@@ -129,7 +132,27 @@ export async function routeCallTurn(
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)))
     .for('update');
   if (!bridge || bridge.direction !== 'inbound') return { kind: 'unrouted' };
-  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) {
+  if (!row.partyId) {
+    const read = await classifyBurst(
+      scope,
+      {
+        channel: 'call',
+        text: row.body,
+        mediaCount: 0,
+        contact: { known: false, kind: 'unknown' },
+        openCases: [],
+        at: now,
+      },
+      turnId,
+      router,
+      now,
+    );
+    if (!read.prefiltered && forBen(read.escalations).length && !(await officeAnswered(scope, bridge.id)))
+      await raiseRouterCard(scope, row, row.jobId, now);
+    return { kind: 'unrouted' };
+  }
+  const partyId = row.partyId;
+  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(partyId))) {
     await reconcileInboundCallCard(scope, turnId, null, now);
     return { kind: 'skipped' };
   }
@@ -154,12 +177,11 @@ export async function routeCallTurn(
       });
     }
     await reconcileInboundCallCard(scope, turnId, row.jobId, now);
-    if (forBen(decided.escalations).length)
-      return { kind: 'held', partyId: row.partyId, jobIds: [row.jobId], ask: false };
+    if (forBen(decided.escalations).length) return { kind: 'held', partyId, jobIds: [row.jobId], ask: false };
     return { kind: 'case', jobId: row.jobId, fresh: false };
   }
-  const files = await openCaseFilesOf(scope, row.partyId, true);
-  const live = await liveJobsOf(scope, row.partyId);
+  const files = await openCaseFilesOf(scope, partyId, true);
+  const live = await liveJobsOf(scope, partyId);
   const openCases = await openCasesOf(scope, files, live);
   const routed = await classifyBurst(
     scope,
@@ -217,20 +239,11 @@ export async function routeCallTurn(
     }
     // A call the office answered is one Ben heard himself: the card would tell him nothing.
     if (escalated && !(await officeAnswered(scope, bridge.id)))
-      await raiseException(scope, {
-        kind: 'held',
-        key: `held:router_escalation:${turnId}`,
-        reason: 'router_escalation',
-        conversationId: row.conversationId,
-        jobId: routed.caseId ? jobOfRef(routed.caseId, files) : null,
-        context: {},
-        by: CASE_ROUTER,
-        at: now,
-      });
+      await raiseRouterCard(scope, row, routed.caseId ? jobOfRef(routed.caseId, files) : null, now);
     // Ben was on an answered call: he knows which job it was, so the customer is not asked again.
     return {
       kind: 'held',
-      partyId: row.partyId,
+      partyId,
       jobIds: candidates,
       ask: routed.ask && bridge.status !== 'completed',
     };
@@ -252,8 +265,6 @@ export async function routeCallTurn(
         mediaCount: 0,
         at: bridge.occurredAt,
         by: CASE_ROUTER,
-        // A missed call was told "we will call you back": that call is Ben's whatever the default.
-        mustRing: true,
       });
   }
   if (!decided && jobId !== bridge.jobId) {
@@ -276,6 +287,23 @@ export async function routeCallTurn(
   }
   return { kind: 'case', jobId, fresh };
 }
+
+const raiseRouterCard = (
+  scope: BusinessScope,
+  turn: { id: string; conversationId: string },
+  jobId: string | null,
+  at: Date,
+) =>
+  raiseException(scope, {
+    kind: 'held',
+    key: `held:router_escalation:${turn.id}`,
+    reason: 'router_escalation',
+    conversationId: turn.conversationId,
+    jobId,
+    context: {},
+    by: CASE_ROUTER,
+    at,
+  });
 
 /** The job a router case ref stands for: the conversation's job, else the live job it names. */
 function jobOfRef(

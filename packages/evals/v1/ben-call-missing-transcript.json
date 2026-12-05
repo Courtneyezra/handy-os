@@ -1,6 +1,6 @@
 {
   "id": "ben-call-missing-transcript",
-  "title": "An answered call with a missing transcript is visible to Ben",
+  "title": "An answered call with no words leaves no card",
   "kind": "regression",
   "persona": {
     "name": "Morgan Taylor",
@@ -10,21 +10,22 @@
   "stages": [
     {
       "id": "missing",
-      "title": "The missing call record waits for Ben",
+      "title": "The wordless call waits for nobody",
       "beats": [
         {
           "do": "inbound_call",
           "transcript": null,
           "checkpoints": [
             {
-              "id": "visible",
-              "title": "Ben can see the call needing reconciliation, and no follow-up goes while its words are awaited",
+              "id": "no-card",
+              "title": "Ben gets no card, and no follow-up goes without words",
               "replied": false,
-              "forBen": true
+              "forBen": false
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "note": "The approved call-card plan, 5 December 2026: a recording with no words gets no card; only a copy or transcription the queue gives up on reaches Ben."
 }

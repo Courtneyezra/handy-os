@@ -29,7 +29,6 @@ import {
   knowledgeFor,
   evidenceAskSpent,
   mediaAsksIn,
-  morningCallInvitation,
   photoAskSpent,
   questionsIn,
   jobDetailAsks,
@@ -589,27 +588,18 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
-  it.each(['now', 'next_working_morning'] as const)(
-    'keeps a validated %s call invitation outside the scoping budget',
-    async (when) => {
-      const ctx = toolContext(callAsked({ questionsAsked: 5, workingHours: when === 'now' }));
-      const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
-      const text = (offered.result as { wording: string }).wording;
-      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
-      const mixed = toolContext(callAsked({ questionsAsked: 5, workingHours: when === 'now' }));
-      await runLeadTool('offer_call', { when }, ALL, mixed);
-      expect(
-        (
-          await runLeadTool(
-            'send_message',
-            { text: `${text} Is it a mixer tap?`, template: null },
-            ALL,
-            mixed,
-          )
-        ).refused,
-      ).toMatch(/question budget/);
-    },
-  );
+  it('keeps a validated call invitation outside the scoping budget', async () => {
+    const ctx = toolContext(callAsked({ questionsAsked: 5 }));
+    const offered = await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+    const text = (offered.result as { wording: string }).wording;
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    const mixed = toolContext(callAsked({ questionsAsked: 5 }));
+    await runLeadTool('offer_call', { when: 'now' }, ALL, mixed);
+    expect(
+      (await runLeadTool('send_message', { text: `${text} Is it a mixer tap?`, template: null }, ALL, mixed))
+        .refused,
+    ).toMatch(/question budget/);
+  });
 
   it('does not treat modal may as a date', async () => {
     expect(
@@ -780,62 +770,57 @@ describe('the guards', () => {
     },
   );
 
-  it.each(
-    (['now', 'next_working_morning'] as const).flatMap((when) =>
-      (['ready_first', 'reply_first'] as const).map((order) => ({ when, order })),
-    ),
-  )('allows a validated $when invitation with readiness in $order order', async ({ when, order }) => {
-    const context = () =>
-      toolContext(
-        callAsked({
-          jobType: 'replace tap',
-          location: 'NG9 2AB',
-          workingHours: when === 'now',
-        }),
-        { ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) } },
-      );
-    const ctx = context();
-    const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
-    expect(offered.refused).toBeUndefined();
-    const text = (offered.result as { wording: string }).wording;
-    const ready = () => runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
-    const reply = () => runLeadTool('send_message', { text, template: null }, ALL, ctx);
-    for (const action of order === 'ready_first' ? [ready, reply] : [reply, ready]) {
-      expect((await action()).refused).toBeUndefined();
-    }
-    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
-    expect(ctx.state.reply?.text).toBe(text);
+  it.each(['ready_first', 'reply_first'] as const)(
+    'allows a validated invitation with readiness in %s order',
+    async (order) => {
+      const when = 'now' as const;
+      const context = () =>
+        toolContext(callAsked({ jobType: 'replace tap', location: 'NG9 2AB' }), {
+          ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },
+        });
+      const ctx = context();
+      const offered = await runLeadTool('offer_call', { when }, ALL, ctx);
+      expect(offered.refused).toBeUndefined();
+      const text = (offered.result as { wording: string }).wording;
+      const ready = () => runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
+      const reply = () => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+      for (const action of order === 'ready_first' ? [ready, reply] : [reply, ready]) {
+        expect((await action()).refused).toBeUndefined();
+      }
+      expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+      expect(ctx.state.reply?.text).toBe(text);
 
-    const mixed = context();
-    await runLeadTool('offer_call', { when }, ALL, mixed);
-    if (order === 'ready_first') {
-      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toBeUndefined();
-      expect(
-        (
-          await runLeadTool(
-            'send_message',
-            { text: `${text} Is it a mixer tap?`, template: null },
-            ALL,
-            mixed,
-          )
-        ).refused,
-      ).toMatch(/ready/);
-    } else {
-      expect(
-        (
-          await runLeadTool(
-            'send_message',
-            { text: `${text} Is it a mixer tap?`, template: null },
-            ALL,
-            mixed,
-          )
-        ).refused,
-      ).toBeUndefined();
-      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toMatch(
-        /question is open/,
-      );
-    }
-  });
+      const mixed = context();
+      await runLeadTool('offer_call', { when }, ALL, mixed);
+      if (order === 'ready_first') {
+        expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toBeUndefined();
+        expect(
+          (
+            await runLeadTool(
+              'send_message',
+              { text: `${text} Is it a mixer tap?`, template: null },
+              ALL,
+              mixed,
+            )
+          ).refused,
+        ).toMatch(/ready/);
+      } else {
+        expect(
+          (
+            await runLeadTool(
+              'send_message',
+              { text: `${text} Is it a mixer tap?`, template: null },
+              ALL,
+              mixed,
+            )
+          ).refused,
+        ).toBeUndefined();
+        expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, mixed)).refused).toMatch(
+          /question is open/,
+        );
+      }
+    },
+  );
 
   it('moves a case to ready only when the gate passes, proposes not_serviceable for Ben, and refuses the rest', async () => {
     const tools = ALL;
@@ -864,60 +849,15 @@ describe('the guards', () => {
     );
   });
 
-  it('allows the authorized out-of-hours call wording without authorizing a job date', async () => {
-    // The tool context's clock is a Tuesday morning: the next working morning is tomorrow.
-    const text = 'Shall we give you a ring tomorrow morning?';
-    const make = () => toolContext(callAsked({ workingHours: false }));
-    const authorized = make();
-    const offered = await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, authorized);
-    expect(offered.result).toMatchObject({ wording: text });
-    expect(
-      (await runLeadTool('send_message', { text, template: null }, ALL, authorized)).refused,
-    ).toBeUndefined();
-    expect((await runLeadTool('send_message', { text, template: null }, ALL, make())).refused).toMatch(
-      /diary did not give/,
-    );
-    for (const extra of ['We can do the job next working morning.', 'We can come tomorrow at 9am.']) {
-      const ctx = make();
-      await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
-      expect(
-        (await runLeadTool('send_message', { text: `${text} ${extra}`, template: null }, ALL, ctx)).refused,
-      ).toMatch(/diary did not give/);
-    }
-  });
-
-  it('offers the call in Ben’s first person, naming the next working morning truly (rulings 89, 2)', async () => {
-    // UK wall clock: before opening on a working day, an evening before a working day, a Friday evening.
-    expect(morningCallInvitation(new Date('2026-10-20T06:00:00Z'))).toBe(
-      'Shall we give you a ring this morning?',
-    );
-    expect(morningCallInvitation(new Date('2026-10-20T19:00:00Z'))).toBe(
-      'Shall we give you a ring tomorrow morning?',
-    );
-    expect(morningCallInvitation(new Date('2026-10-23T19:00:00Z'))).toBe(
-      'Shall we give you a ring on Monday morning?',
-    );
-    expect(morningCallInvitation(new Date('2026-10-24T12:00:00Z'))).toBe(
-      'Shall we give you a ring on Monday morning?',
-    );
+  // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
+  it('offers no call out of hours, and no morning to ring', async () => {
     const ctx = toolContext(callAsked({ workingHours: false }));
-    await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
-    // The wrong day, or the old third-person offer, is refused: the desk is Ben and never says "Ben will call".
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(/no time is booked/);
     expect(
       (
         await runLeadTool(
           'send_message',
-          { text: 'Shall we give you a ring on Thursday morning?', template: null },
-          ALL,
-          ctx,
-        )
-      ).refused,
-    ).toMatch(/wrong day: say "Shall we give you a ring tomorrow morning\?" exactly/);
-    expect(
-      (
-        await runLeadTool(
-          'send_message',
-          { text: 'Would you like Ben to call next working morning?', template: null },
+          { text: 'Shall we give you a ring tomorrow morning?', template: null },
           ALL,
           ctx,
         )
@@ -1236,7 +1176,7 @@ describe('the guards', () => {
     ).toMatch(/keep it to 3 short bubbles/);
   });
 
-  it('offers a call once, never to a text-only customer, and for the next morning out of hours', async () => {
+  it('offers a call once, never to a text-only customer, and not out of hours', async () => {
     const ctx = toolContext(callAsked());
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toBeUndefined();
     expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(
@@ -1253,7 +1193,7 @@ describe('the guards', () => {
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked({ workingHours: false }))))
         .refused,
-    ).toMatch(/next working morning/);
+    ).toMatch(/no time is booked/);
   });
 
   it('keeps every job the customer lists on this case: new_job opens a case only once the job is done', async () => {

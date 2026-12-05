@@ -605,6 +605,11 @@ describe('the cards that need Ben, one layout each', () => {
     open([
       held('withheld_call', { job: null, conversationId: uuid(61), callWords: 'Call me about the shed.' }),
     ]);
+    // Intent: a withheld-number call is a line to know, not a card that needs Ben (the approved
+    // call-card plan, 5 Dec 2026).
+    await userEvent.click(
+      within(await screen.findByRole('list', { name: 'Good to know' })).getByRole('button'),
+    );
     const card = await settled(['Rang: 1h ago', 'Number: Withheld']);
     expect(buttons(card)).toEqual(['Done']);
     expect(bar(card)).toEqual([]);

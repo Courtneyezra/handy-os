@@ -49,15 +49,14 @@ import {
   threadHoldOfParty,
   asksForCall,
   offerAnswerOf,
-  raiseException,
+  CALL_IN_CHAT_LINE,
+  CALL_UNCONNECTED_LINE,
   raiseRegulatedWork,
   raiseLeadFlag,
   DEFAULT_FIXED_LINES,
   whichJobLine,
   emergencyDelivery,
-  bookedLineText,
   type EnquiryLocation,
-  pickLineText,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
@@ -65,7 +64,6 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
-import { nextCallbackSlots, bookCallback } from '@handy-os/scheduling';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
@@ -522,60 +520,13 @@ export async function workDeskQueue(
     );
     if (!source) throw new Error('the emergency turn is missing');
     if (!asksForCall(source.body)) return;
-    const at = deps.now?.() ?? new Date();
-    const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
     const read = await readCallReply(client, {
       text: source.body,
       thread: `>> customer: ${source.body}`,
       offered: 'none',
     });
-    const answer = offerAnswerOf(
-      read.reply,
-      source.body,
-      { slots, nowOffered: true, slotMenuShown: true },
-      at,
-    );
-    if (answer?.kind === 'slot') {
-      const booked = await withBusiness(db, context, async (scope) => {
-        await claim?.assertCurrent(scope);
-        return bookCallback(scope, source.conversationId, answer.slot, at, null, turnId);
-      });
-      if (booked.ok) {
-        const [conversation] = await withBusiness(db, context, (scope) =>
-          scope.tx
-            .select({ partyId: schema.conversations.partyId })
-            .from(schema.conversations)
-            .where(
-              and(
-                eq(schema.conversations.businessId, scope.businessId),
-                eq(schema.conversations.id, source.conversationId),
-              ),
-            ),
-        );
-        if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
-        await sendMessage(
-          db,
-          context,
-          {
-            sender: 'system.case_router',
-            approver: systemActor('case_router'),
-            toPartyId: conversation.partyId,
-            preparedThrough: await withBusiness(db, context, (scope) =>
-              customerInputSequence(scope, conversation.partyId!),
-            ),
-            channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
-            body: bookedLineText(booked.slot),
-            idempotencyKey: `emergency_callback:${turnId}:booked`,
-          },
-          {
-            providers: deps.providers,
-            now: deps.now,
-            ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
-          },
-        );
-        return;
-      }
-    }
+    const answer = offerAnswerOf(read.reply, source.body);
+    if (answer?.kind === 'declined') return;
     const immediate = answer?.kind === 'now' || answer?.kind === 'yes';
     const called =
       immediate && deps.bridge?.voice
@@ -591,54 +542,40 @@ export async function workDeskQueue(
             },
           )
         : { ok: false };
-    if (!called.ok && (answer?.kind !== 'later' || answer.needsCallback))
-      await withBusiness(db, context, async (scope) => {
-        await claim?.assertCurrent(scope);
-        await raiseException(scope, {
-          kind: 'held',
-          reason: 'callback',
-          key: `held:emergency_callback:${turnId}`,
-          conversationId: source.conversationId,
-          jobId: null,
-          context: {},
-          by: systemActor('case_router'),
-          at: deps.now?.() ?? new Date(),
-        });
-      });
-    if (answer?.kind === 'later') {
-      const [conversation] = await withBusiness(db, context, (scope) =>
-        scope.tx
-          .select({ partyId: schema.conversations.partyId })
-          .from(schema.conversations)
-          .where(
-            and(
-              eq(schema.conversations.businessId, scope.businessId),
-              eq(schema.conversations.id, source.conversationId),
-            ),
+    if (called.ok) return;
+    // No call time is booked and a call that cannot be placed raises no card: the chat carries on.
+    const [conversation] = await withBusiness(db, context, (scope) =>
+      scope.tx
+        .select({ partyId: schema.conversations.partyId })
+        .from(schema.conversations)
+        .where(
+          and(
+            eq(schema.conversations.businessId, scope.businessId),
+            eq(schema.conversations.id, source.conversationId),
           ),
-      );
-      if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
-      await sendMessage(
-        db,
-        context,
-        {
-          sender: 'system.case_router',
-          approver: systemActor('case_router'),
-          toPartyId: conversation.partyId,
-          preparedThrough: await withBusiness(db, context, (scope) =>
-            customerInputSequence(scope, conversation.partyId!),
-          ),
-          channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
-          body: pickLineText([], false),
-          idempotencyKey: `emergency_callback:${turnId}:pick`,
-        },
-        {
-          providers: deps.providers,
-          now: deps.now,
-          ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
-        },
-      );
-    }
+        ),
+    );
+    if (!conversation?.partyId) throw new Error('the call request conversation has no customer');
+    await sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.case_router',
+        approver: systemActor('case_router'),
+        toPartyId: conversation.partyId,
+        preparedThrough: await withBusiness(db, context, (scope) =>
+          customerInputSequence(scope, conversation.partyId!),
+        ),
+        channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
+        body: answer?.kind === 'later' ? CALL_IN_CHAT_LINE : CALL_UNCONNECTED_LINE,
+        idempotencyKey: `emergency_callback:${turnId}:chat`,
+      },
+      {
+        providers: deps.providers,
+        now: deps.now,
+        ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+      },
+    );
   };
   const queueDeps: QueueDeps = {
     classifyCommunication: (turnId, claim) =>
