@@ -61,6 +61,7 @@ import {
   EXTRA_WORK_ASK_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  LANDLORD_PRICE_TEMPLATE,
   VIDEO_REQUEST_JOB_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
@@ -457,7 +458,7 @@ const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
   'system.handyman_notice': ['handy_handyman_notice', PICKS_JOB_ALERT_TEMPLATE],
   'system.handyman_invitation': [HANDYMAN_INVITATION_TEMPLATE],
   'system.tenant_welcome': [TENANT_WELCOME_TEMPLATE],
-  'system.quote': [QUOTE_READY_TEMPLATE],
+  'system.quote': [QUOTE_READY_TEMPLATE, LANDLORD_PRICE_TEMPLATE],
   'system.notification': [
     PRICE_ARRIVED_TEMPLATE,
     BOOKING_CONFIRMATION_TEMPLATE,
