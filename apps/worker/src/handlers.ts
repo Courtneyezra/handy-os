@@ -48,7 +48,7 @@ import {
   sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
-  sendNoHandymanNotice,
+  sendAvailabilityNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
   alertUnclaimed,
@@ -432,16 +432,19 @@ export function queueHandlers({
         ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
       });
     },
-    'quote.tell_no_handyman': (work, now) => {
+    'quote.tell_availability': async (work, now) => {
       const transport = providers ?? comms?.providers;
-      if (!transport) throw new Error("the no-handyman notice's transport is not configured");
+      if (!transport) throw new Error("the availability notice's transport is not configured");
       const claim = work.claim;
-      return sendNoHandymanNotice(db, { businessId: work.businessId }, work.payload, {
+      const result = await sendAvailabilityNotice(db, { businessId: work.businessId }, work.payload, {
         ...comms,
         providers: transport,
         now: () => now,
         ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
       });
+      if (result.outcome === 'retry' || result.outcome === 'exhausted')
+        throw new Error(`the availability notice has not gone (${result.outcome})`);
+      return result;
     },
     'quote.wait_alert': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, async (scope) => {

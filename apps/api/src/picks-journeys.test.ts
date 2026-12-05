@@ -373,7 +373,7 @@ function picksDoor(
               { providers, now: () => now },
             );
             break;
-          case 'quote.tell_no_handyman':
+          case 'quote.tell_availability':
             if (p.jobId !== jobId) break;
             await sendNoHandymanNotice(
               t.db,

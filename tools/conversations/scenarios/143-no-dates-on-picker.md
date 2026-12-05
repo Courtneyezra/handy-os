@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** When could you come and do it?
 > We haven't got a day showing on the link for you just yet, sorry.
-> We won't guess at a time. Do have another look at the link later.
+> We won't guess at a time. We'll message you when one opens.
 
 Checks: No bookable date: no timing offered (rulings 144, 171), in a no-promise line (rulings 247, 273). Nothing goes to Ben; never “within a few days”; never “come back to you”.
 

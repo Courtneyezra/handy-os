@@ -70,6 +70,7 @@ import {
   proposeExtraWork,
   reportProgress,
   setContractorProfile,
+  dayOnOffer,
 } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
@@ -2161,6 +2162,47 @@ describe('the payment provider’s webhook', () => {
       { kind: 'paid_without_date', since: minutesOn(19.5).toISOString() },
     ]);
     expect(await exceptionsOf(other.jobId)).toEqual([]);
+  });
+
+  // The approved plan for quotes to send themselves (December 2026): where no day is free, the sweep
+  // tells the customer and re-reads the diaries, so a paid customer's page records it too.
+  it('records that a paid customer with no day has none free, for the sweep to tell them', async () => {
+    const { token, jobId, handyman, versionId } = await quoted();
+    const reference = referenceOf((await checkout(token, DEPOSIT)).payUrl);
+    now = minutesOn(21);
+    const other = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const quick = referenceOf((await checkout(other.token, DEPOSIT)).payUrl);
+    payments.settlePayment(quick, minutesOn(22));
+    now = minutesOn(23);
+    await webhook(quick);
+    payments.settlePayment(reference, minutesOn(19.5));
+    now = minutesOn(25);
+    await webhook(reference);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const dayOfWeek of [0, 1, 2, 3, 4, 5, 6])
+        await setStandingDay(
+          scope,
+          {
+            partyId: handyman,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: systemActor('test'),
+          },
+          now,
+        );
+    });
+
+    expect((await page(token)).dates).toEqual([]);
+    expect(
+      await t.admin(`select type from events where subject_id = $1 and type = 'quote.no_dates_found'`, [
+        versionId,
+      ]),
+    ).toHaveLength(1);
+    expect(await withBusiness(t.db, seeded.first, (scope) => dayOnOffer(scope, jobId, versionId, now))).toBe(
+      false,
+    );
   });
 
   // The approved card plan's chat change: a paid customer with no day picks one from their quote page.

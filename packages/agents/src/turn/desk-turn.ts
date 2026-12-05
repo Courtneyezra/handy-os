@@ -1801,8 +1801,8 @@ async function leadTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
-  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
-  // nobody was promised a time for (`no_handyman`, `review`) is already Ben's, so nothing is timed.
+  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). Where it
+  // promised no time (`no_handyman`, `review`), there is nothing to time.
   if (
     waited &&
     waited.promise !== 'no_handyman' &&

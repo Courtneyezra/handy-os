@@ -553,7 +553,10 @@ export const EXCEPTION_CONTEXT = {
       })
       .optional(),
     reviewDueAt: z.iso.datetime().optional(),
-    /** On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed it. */
+    /**
+     * On a closed `no_bookable_dates` card: the version has had a day to offer since a person closed
+     * it. Nothing writes it now; this object is strict, so it stays for the rows that carry it.
+     */
     daysReturned: z.literal(true).optional(),
     /** A big or complex price waiting for Ben before it goes (`quote_review`): the draft, and why. */
     review: z

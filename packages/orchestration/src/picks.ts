@@ -512,7 +512,12 @@ export async function instantDays(
  */
 async function instantPageDiary(scope: BusinessScope, jobId: string, version: QuoteVersionView, now: Date) {
   const kept = version.lines.filter((line) => line.status !== 'declined');
-  const diary = await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
+  const minutes = await diaryMinutes(scope, onSiteMinutes(kept), kept);
+  // A job a handyman holds offers their diary, as the page does.
+  const lead = await leadOf(scope, jobId);
+  const diary = lead
+    ? await quoteDiary(scope, lead, minutes, now)
+    : await picksDiary(scope, jobId, minutes, now);
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
@@ -521,6 +526,7 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const window = customerWindow(job?.tenantPartyId ? null : (job?.timeframe ?? null), ukDay(now));
   const inside = (day: string | null) => day !== null && (window.whole || day <= window.through);
   const dates = diary.dates.filter((date) => inside(date.day));
+  const laterDates = diary.dates.length > dates.length;
   // Each tier as the page reads it (apps/api's `recordedQuoteChoices.tiersOf`): Pick a Day's bands
   // count only once the version has priced one.
   const tiers = (job?.tenantPartyId ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
@@ -539,11 +545,34 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   );
   return {
     dates,
+    laterDates,
     tiers,
     firstDay: addDays(ukDay(now), 1),
     nextWorkingDay: inside(diary.nextWorkingDay) ? diary.nextWorkingDay : null,
     windowEnds: window.whole ? null : window.through,
   };
+}
+
+/**
+ * Whether a sent quote's page has a day to offer now: a tier's, the diary's where there are no
+ * tiers, or one past the customer's window, which the page lets them widen to.
+ */
+export async function pageOffersDay(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<boolean> {
+  const { dates, laterDates, tiers, firstDay, nextWorkingDay } = await instantPageDiary(
+    scope,
+    jobId,
+    version,
+    now,
+  );
+  if (laterDates) return true;
+  if (!tiers.length) return dates.length > 0;
+  const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);
+  return tiers.some((tier) => tierDays(tier, dates, firstDay, priorityEnds).length > 0);
 }
 
 /** Whether Handy's price's page offers Priority now (apps/api's view): what the desk may say of it. */

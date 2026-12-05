@@ -165,6 +165,9 @@ person's own, which an SMS carries only as approved copy; the card shows the wor
 and, when a send does not go, says why (`HELD_REPLY_REFUSALS` in `@handy-os/contracts`). Proved by
 `apps/api/src/send-approval.test.ts` and `apps/web/src/screens/DeskExceptions.test.tsx`.
 
+The quote watch's lines to a customer waiting for a handyman or a day (`system.quote_wait`) are
+approved copy too: the business's own no-handyman line, or the fixed day-opened line.
+
 Every other outbound SMS uses the approved-copy registry in `src/sms-policy.ts`. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
 SMS delivery path, with copy checked against their registered sender. Outside the emergency exception below and the desk's
 reply to an SMS, direct desk SMS requires approved copy and a recorded WhatsApp recipient rejection

@@ -73,6 +73,7 @@ import {
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
+  noteBookableDates,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -246,6 +247,15 @@ async function readQuote(
           own,
         )
       : { dates: [] };
+    // The quote sweep re-reads the diaries for this version and tells them once a day opens.
+    if (assigned && !diary.dates.length && version.status === 'approved')
+      await noteBookableDates(scope, {
+        jobId: quote.jobId,
+        versionId: version.id,
+        hasDates: false,
+        by: systemActor('quote'),
+        at: now,
+      });
     return {
       // Customer picks: before anyone holds the job its days are the price page's (eligible handymen's
       // diaries), and Ben is alerted by picks' own clock when nobody claims it. Only

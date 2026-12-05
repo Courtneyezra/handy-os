@@ -333,7 +333,7 @@ const linkKeys = (versionId: string, slot: number) => {
 };
 
 /** The channel her link starts on, and whether an email address or a possible mobile stands behind it. */
-async function quoteReach(scope: BusinessScope, customerPartyId: string) {
+export async function quoteSendReach(scope: BusinessScope, customerPartyId: string) {
   const addresses = await addressesOfParty(scope, customerPartyId);
   const phone = addresses.find((a) => a.kind === 'phone_e164');
   const email = addresses.some((a) => a.kind === 'email');
@@ -827,7 +827,7 @@ async function tryQuoteLink(
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
-      reach: await quoteReach(scope, job.customerPartyId),
+      reach: await quoteSendReach(scope, job.customerPartyId),
     };
   });
   if (!prepared) return 'not_sendable';

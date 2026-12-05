@@ -2428,7 +2428,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         paymentSentence,
         ...(cover ? { twoPricesSentence } : {}),
         ...(pageSentences ? { pageSentences } : {}),
-        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet, ask them to look at the link again later, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
+        note: `the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we'll message them when one opens, and name no day, date or time frame (not even a usual lead time); this alone needs nothing from Ben.${pricedNote}`,
       });
     if (leftOut)
       return ok({

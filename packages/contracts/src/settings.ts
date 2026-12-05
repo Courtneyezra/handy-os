@@ -670,6 +670,8 @@ export const QUOTE_GUARANTEE_MONTHS = 12;
 export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
 export const QUOTE_WAIT_CLOSED_LINE = 'Your price is on its way.';
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
+/** What a customer told no day was free hears once one opens. */
+export const QUOTE_DAY_OPEN_WORDS = 'A day has opened for your job. You can pick it on your quote: {{1}}';
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
 export const QUOTE_WAIT_REVIEW_LINE = 'Let us have a look at it.';
 

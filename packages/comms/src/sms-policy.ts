@@ -27,6 +27,8 @@ import {
   VIDEO_REQUEST_JOB_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
+  QUOTE_DAY_OPEN_WORDS,
+  quoteWaitFrom,
   STOP_LINES,
   QUOTE_FOLLOW_UP_LINES,
   inboundHoldingBody,
@@ -413,6 +415,25 @@ export function quoteLinkSms(body: string, sender?: string, quoteVersionId?: str
   return (sender === 'system.quote' || own) && APPROVED_SMS_TEMPLATES.quote_ready.matches(body);
 }
 
+/**
+ * The lines a customer waiting for a handyman or a day is texted. One is the business's own setting,
+ * so these are no `APPROVED_SMS_TEMPLATES` entry, whose copy is fixed.
+ */
+async function quoteNoticeSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+  if (sender !== 'system.quote_wait') return false;
+  if (renderedFrom(QUOTE_DAY_OPEN_WORDS, body)) return true;
+  const [set] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, 'quote_wait.no_handyman_line'),
+      ),
+    );
+  return body === quoteWaitFrom({ 'quote_wait.no_handyman_line': set?.value }).noHandymanLine;
+}
+
 export async function approvedSms(
   scope: BusinessScope,
   body: string,
@@ -427,6 +448,7 @@ export async function approvedSms(
     (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     callReminderSms(body, sender) ||
     quoteLinkSms(body, sender, quoteVersionId) ||
+    (await quoteNoticeSms(scope, body, sender)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) => template.sender === sender && template.matches(body),
     )
@@ -438,7 +460,10 @@ export async function approvedSms(
  * them: they go by SMS only from the job's masked pool number (the gate's `masked`).
  */
 export function systemSms(sender: SenderKey): boolean {
-  return Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender);
+  return (
+    sender === 'system.quote_wait' ||
+    Object.values(APPROVED_SMS_TEMPLATES).some((template) => template.sender === sender)
+  );
 }
 
 /**

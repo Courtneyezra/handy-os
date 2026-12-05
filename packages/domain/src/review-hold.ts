@@ -1,11 +1,11 @@
 /**
- * Which of Handy's own prices a person checks before the customer gets it (the founder's ruling 159:
- * complex is 5+ lines, 2+ days, a survey needed or 5+ separate jobs; the £500 price check it also
- * named was removed on the captain's word, so no price is held for its size alone). Work
- * priced by area with no measurements counts as complex too: the size decides the price.
+ * Which of Handy's own prices are complex (the founder's ruling 159: complex is 5+ lines, 2+ days,
+ * a survey needed or 5+ separate jobs; the £500 price check it also named was removed on the
+ * captain's word, so no price is read for its size alone). Work priced by area with no
+ * measurements counts as complex too: the size decides the price.
  *
- * It reads what the job is, never what the customer said they would pay. The one thing about who they
- * are that holds a price is that they rent the home: a tenant never pays.
+ * It reads what the job is, never what the customer said they would pay. A tenant's home is the one
+ * reason read from who the customer is.
  */
 
 export type ReviewReason =

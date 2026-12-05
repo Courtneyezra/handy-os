@@ -1348,6 +1348,14 @@ async function pageBody(
     const address = (ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)
       ? null
       : await serviceAddressNeed(scope, standing.jobId);
+    if (choosing && !(await isTenantsRepair(scope, standing.jobId)))
+      await noteBookableDates(scope, {
+        jobId: standing.jobId,
+        versionId: paid.quoteVersionId,
+        hasDates: choosing.dates.length > 0,
+        by: QUOTE_PAGE,
+        at: now,
+      });
     return {
       ...base,
       state: 'accepted',
@@ -1503,7 +1511,7 @@ async function pageBody(
   // On a tenant's repair none of their days may be bookable by anyone, which only Ben can sort out.
   if (payable && tenantsRepair)
     await keepBen(scope, standing.jobId, version.id, offersDay || laterDates, now);
-  else if (payable && standing.handyman)
+  else if (payable)
     await noteBookableDates(scope, {
       jobId: standing.jobId,
       versionId: version.id,

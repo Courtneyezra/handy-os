@@ -1084,7 +1084,7 @@ it('gives the empty picker an independent playable diary', () => {
     const empty = scenario.id === '143-no-dates-on-picker';
     const observation = seen(
       empty
-        ? ["We haven't got a day showing just yet. Do have another look later."]
+        ? ["We haven't got a day showing just yet. We'll message you when one opens."]
         : [
             "Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days.",
           ],

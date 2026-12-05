@@ -26,7 +26,17 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openException, raiseException } from '@handy-os/desk';
+import {
+  createCaseFile,
+  holdItem,
+  listOpenExceptions,
+  missingFor,
+  noteBookableDates,
+  openException,
+  raiseException,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, liftOptOut, recordOptOut } from '@handy-os/identity';
 import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
@@ -39,6 +49,7 @@ import {
   reviewOf,
 } from '@handy-os/quoting';
 import { holdAsBefore } from '@handy-os/quoting/testing';
+import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { resolveDeskException } from './actions/exceptions';
 import { seedFixtureCustomer } from './quote-fixtures';
@@ -53,13 +64,14 @@ const HOUR = 60 * 60_000;
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
+let shelver: string;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
   // Ben has vetted a shelver, so the shelves these drafts price have someone to book.
-  const shelver = await addTestHandyman(t.db, business, { skills: ['shelving'], now: DRAFTED });
+  shelver = await addTestHandyman(t.db, business, { skills: ['shelving'], now: DRAFTED });
   await at((scope) =>
     vetHandyman(scope, { partyId: shelver, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
   );
@@ -216,6 +228,28 @@ async function stuckDraft(
 
 const watch = (now = NOW) => watchUnsentQuotes(t.db, business, { now });
 
+let weekChanges = 0;
+/** The one shelver's working week, on or off: off, a shelving job has no day to book. */
+const shelverWorks = (isActive: boolean) => {
+  // Each change is its own event, keyed by when it was made.
+  const when = new Date(NOW.getTime() - HOUR + ++weekChanges * 1000);
+  return at(async (scope) => {
+    for (const dayOfWeek of [1, 2, 3, 4, 5, 6, 0])
+      await setStandingDay(
+        scope,
+        {
+          partyId: shelver,
+          dayOfWeek,
+          startTime: '09:00',
+          endTime: '18:00',
+          isActive: isActive && dayOfWeek >= 1 && dayOfWeek <= 5,
+          by: BY,
+        },
+        when,
+      );
+  });
+};
+
 /** The unsent-quote cards Ben's queue shows for a job. */
 const cardsFor = async (jobId: string) =>
   (await at((scope) => exceptionsQueue(scope, NOW))).items.flatMap((item) =>
@@ -313,7 +347,7 @@ describe('a standing draft', () => {
     await watch();
     expect(await openCardsOf(job.jobId)).toEqual([{ reason: 'offers_ran_out' }]);
     expect((await versionRow(job.versionId)).status).toBe('draft');
-    expect(await queued('quote.tell_no_handyman', job.versionId)).toHaveLength(1);
+    expect(await queued('quote.tell_availability', job.versionId)).toHaveLength(1);
 
     const tiler = await addTestHandyman(t.db, business, { skills: ['tiling'], now: DRAFTED });
     await at((scope) =>
@@ -333,6 +367,7 @@ describe('a card the rules no longer raise', () => {
   it('is closed by the sweep, listed in Activity, and what it told moves to the founder’s week', async () => {
     const job = await stuckDraft('Ines Sample', '+447700900849');
     await watch();
+    await shelverWorks(false);
     await at(async (scope) => {
       const raise = (reason: 'check_first' | 'no_bookable_dates' | 'quote_economics', key: string) =>
         raiseException(scope, {
@@ -367,6 +402,87 @@ describe('a card the rules no longer raise', () => {
     expect(
       founder.waitingForHandyman.filter((row) => row.job.jobId === job.jobId).map((row) => row.why),
     ).toEqual(['no_days']);
+    await shelverWorks(true);
+  });
+});
+
+/** A desk turn held for Ben, saved so the file raises its card. */
+async function heldForBen(reason: string) {
+  const { file } = openConversation(
+    { personId: business.parties.customer, text: 'Can someone put up some shelves?' },
+    { newId: () => randomUUID() },
+  );
+  return at(async (scope) => {
+    const stored = await createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      partyId: business.parties.customer,
+      jobId: null,
+      by: BY,
+    });
+    const held = holdItem(file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can someone put up some shelves?',
+      reason,
+      missing: missingFor('lead_turn_failed'),
+    });
+    if (!held.ok) throw new Error(held.reason);
+    await saveCaseFile(scope, stored, { by: BY, now: NOW });
+    const card = (await listOpenExceptions(scope)).find(
+      (row) => row.kind === 'held' && row.context.recovery?.itemId === held.value.id,
+    );
+    return card!.key;
+  });
+}
+
+describe('a card for the hold on a draft that waited for answers', () => {
+  // The approved plan for quotes to send themselves (December 2026): the draft goes to AI approval, so
+  // the sweep releases that hold; any other held turn stays Ben's.
+  it('is closed by the sweep, which leaves every other held turn on Ben’s queue', async () => {
+    const waited = await heldForBen('the draft waits on questions the gate does not reopen');
+    const other = await heldForBen('the ready draft is uncovered; come back to the customer');
+
+    expect(await watch()).toMatchObject({ retired: 1 });
+
+    expect(await at((scope) => openException(scope, waited))).toBeNull();
+    expect(await at((scope) => openException(scope, other))).not.toBeNull();
+  });
+});
+
+describe('a sent quote with no day to book', () => {
+  // The approved plan for quotes to send themselves (December 2026): "When no handyman fits, or no day
+  // is free, the desk tells the customer and re-checks as handymen join."
+  it('is re-read by the sweep: the customer is told, and told once more when a day opens', async () => {
+    const job = await stuckDraft('Noor Sample', '+447700900852');
+    await watch();
+    await shelverWorks(false);
+    // As the customer's page records it.
+    await at((scope) =>
+      noteBookableDates(scope, {
+        jobId: job.jobId,
+        versionId: job.versionId,
+        hasDates: false,
+        by: BY,
+        at: NOW,
+      }),
+    );
+    const told = async () =>
+      (await queued('quote.tell_availability', job.versionId)).map((row) => row.dedupe_key.split(':')[1]);
+    const waiting = async () =>
+      (await at((scope) => founderView(scope, NOW))).waitingForHandyman
+        .filter((row) => row.job.jobId === job.jobId)
+        .map((row) => row.why);
+
+    await watch();
+    await watch();
+    expect(await told()).toEqual(['no_day']);
+    expect(await waiting()).toEqual(['no_days']);
+
+    await shelverWorks(true);
+    await watch();
+    await watch();
+    expect((await told()).sort()).toEqual(['day_open', 'no_day']);
+    expect(await waiting()).toEqual([]);
   });
 });
 

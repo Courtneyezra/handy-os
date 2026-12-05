@@ -18,8 +18,9 @@
  *   review           a price still held for Ben's check from when big or complex ones were (his
  *                    `quote_review` card): a no-promise line, whatever the hour (rulings 159 and 273).
  *
- * A desk reply carries the no_handyman line itself; where none did, `sendNoHandymanNotice` says it
- * once, for the unsent-quote sweep that found nobody fits.
+ * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says it
+ * once, for the unsent-quote sweep that found nobody fits. It also tells a customer whose sent quote
+ * has no free day, and tells them once when one opens.
  *
  * `quoteWaitFor` makes that decision in code; no model chooses the line or writes it. Each line is a
  * setting read over its default (`QUOTE_WAIT_SETTINGS` in @handy-os/contracts).
@@ -46,11 +47,13 @@
 import {
   exceptionKey,
   isRegisteredSettingKey,
+  QUOTE_DAY_OPEN_WORDS,
   QUOTE_WAIT_SETTINGS,
   QUOTE_WAIT_UPDATE_TEMPLATE,
   quoteWaitFrom,
   systemActor,
   type Actor,
+  type QuoteAvailabilityNotice,
   type QuoteWaitSettingKey,
   type QuoteWaitSettings,
   type UnsentQuoteState,
@@ -62,7 +65,10 @@ import {
   ENDED_JOB_STAGES,
   sendMessage,
   sendStatusesByKey,
+  sendInSlots,
+  slotKey,
   type GateDeps,
+  type SendRefusal,
   type SendResult,
 } from '@handy-os/comms';
 import {
@@ -85,15 +91,20 @@ import {
 import { optOutsOfParty } from '@handy-os/identity';
 import {
   awaitsRelease,
+  createQuoteLink,
   jobAwaitsReview,
   lastSentQuote,
   loadQuoteVersion,
   PICKS_APPROVER,
+  publicSiteOriginOf,
+  quoteLink,
   quoteLinkWasSent,
+  quoteSendReach,
 } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
+import { dayOnOffer } from './paid-day';
 import { nobodyEligible } from './picks';
 import { readUnsentQuote } from './unsent-quotes';
 
@@ -523,42 +534,60 @@ export async function raiseQuoteWaitAlert(
   return { outcome: 'raised', exceptionId: raised.id, waitingSince: wait.waitingSince };
 }
 
-export type NoHandymanNoticeResult =
-  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' }
-  | { outcome: 'sent' | 'not_sent'; result: SendResult };
+export type AvailabilityNoticeResult =
+  | { outcome: 'skipped'; reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out' | 'no_site' }
+  | { outcome: 'sent' | 'refused' | 'retry' | 'exhausted' };
+
+/** How many keyed tries one notice can take. */
+const NOTICE_SLOTS = 4;
+
+/** WhatsApp or SMS refusals that another channel to the same customer may still get past. */
+const GOES_ANOTHER_WAY: ReadonlySet<SendRefusal> = new Set([
+  'window_shut',
+  'no_sender_identity',
+  'not_permitted',
+]);
 
 /**
- * Tells a customer whose standing draft no handyman fits that we will come back to them, in the
- * business's `noHandymanLine`, once for the version. Free text only: with their WhatsApp window shut
- * nothing is sent, and the founder's week still lists the job.
+ * Tells a customer, once for the version, what the quote sweep found: no handyman fits their
+ * standing draft yet or their sent quote has no free day (both in the business's `noHandymanLine`),
+ * or a day has opened since (`QUOTE_DAY_OPEN_WORDS`, with their link).
+ *
+ * It goes by the channel their quote link goes by. No WhatsApp template carries these lines, so with
+ * the window shut they go by email, or else by text.
  */
-export async function sendNoHandymanNotice(
+export async function sendAvailabilityNotice(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; versionId: string },
-  deps: GateDeps,
-): Promise<NoHandymanNoticeResult> {
+  input: { jobId: string; versionId: string; about: QuoteAvailabilityNotice },
+  deps: GateDeps & { publicSiteOrigin?: string },
+): Promise<AvailabilityNoticeResult> {
   const now = deps.now ?? (() => new Date());
+  const { jobId, versionId, about } = input;
   const prepared = await withBusiness(db, context, async (scope) => {
     await deps.assertCurrent?.(scope);
-    const skipped = (reason: 'not_waiting' | 'already_told' | 'held_for_ben' | 'opted_out') => ({
+    const skipped = (reason: Extract<AvailabilityNoticeResult, { outcome: 'skipped' }>['reason']) => ({
       skipped: reason,
     });
-    const version = await loadQuoteVersion(scope, input.versionId);
-    if (!version || version.jobId !== input.jobId || version.status !== 'draft')
-      return skipped('not_waiting');
-    if (!(await nobodyEligible(scope, input.jobId, now()))) return skipped('not_waiting');
+    const version = await loadQuoteVersion(scope, versionId);
+    if (!version || version.jobId !== jobId) return skipped('not_waiting');
+    const stands =
+      about === 'no_handyman'
+        ? version.status === 'draft' && (await nobodyEligible(scope, jobId, now()))
+        : (await dayOnOffer(scope, jobId, versionId, now())) === (about === 'day_open');
+    if (!stands) return skipped('not_waiting');
     const [job] = await scope.tx
       .select({ customerPartyId: jobs.customerPartyId })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
     const customerPartyId = job!.customerPartyId;
     const conversation = await conversationOf(scope, customerPartyId);
     if (conversation?.control === 'human' || conversation?.humanHoldsThread) return skipped('held_for_ben');
     if ((await optOutsOfParty(scope, customerPartyId)).some((optOut) => optOut.scope === 'all'))
       return skipped('opted_out');
-    const line = (await readQuoteWaitSettings(scope)).noHandymanLine;
-    if (conversation) {
+    let body = (await readQuoteWaitSettings(scope)).noHandymanLine;
+    if (about === 'no_handyman' && conversation) {
+      // A desk reply may have carried the line already.
       const said = await scope.tx
         .select({ body: turns.body })
         .from(turns)
@@ -571,25 +600,46 @@ export async function sendNoHandymanNotice(
             gte(turns.occurredAt, version.createdAt),
           ),
         );
-      if (said.some((turn) => turn.body.includes(line))) return skipped('already_told');
+      if (said.some((turn) => turn.body.includes(body))) return skipped('already_told');
     }
-    return { customerPartyId, line, preparedThrough: await customerInputSequence(scope, customerPartyId) };
+    if (about === 'day_open') {
+      const origin = await publicSiteOriginOf(scope, deps.publicSiteOrigin);
+      if (!origin) return skipped('no_site');
+      const link = await createQuoteLink(scope, { quoteId: version.quoteId, by: QUOTE_WAIT });
+      body = QUOTE_DAY_OPEN_WORDS.replace('{{1}}', quoteLink(link.token, origin));
+    }
+    return {
+      customerPartyId,
+      body,
+      reach: await quoteSendReach(scope, customerPartyId),
+      preparedThrough: await customerInputSequence(scope, customerPartyId),
+    };
   });
   if ('skipped' in prepared) return { outcome: 'skipped', reason: prepared.skipped! };
-  const result = await sendMessage(
-    db,
-    context,
-    {
-      sender: 'system.quote_wait',
-      preparedThrough: prepared.preparedThrough,
-      approver: QUOTE_WAIT,
-      toPartyId: prepared.customerPartyId,
-      channel: 'whatsapp',
-      body: prepared.line,
-      jobId: input.jobId,
-      idempotencyKey: `quote_no_handyman:${input.versionId}`,
-    },
-    deps,
-  );
-  return { outcome: result.outcome === 'sent' ? 'sent' : 'not_sent', result };
+  const { reach } = prepared;
+  const send = (channel: 'whatsapp' | 'sms' | 'email', key: string) =>
+    sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.quote_wait',
+        preparedThrough: prepared.preparedThrough,
+        approver: QUOTE_WAIT,
+        toPartyId: prepared.customerPartyId,
+        channel,
+        ...(channel === 'email' ? { subject: 'Your quote' } : {}),
+        body: prepared.body,
+        jobId,
+        idempotencyKey: `${key}:${channel}`,
+      },
+      deps,
+    );
+  const outcome = await sendInSlots(NOTICE_SLOTS, async (slot) => {
+    const key = slotKey(`quote_notice:${about}:${versionId}`, slot);
+    const first = await send(reach.channel, key);
+    if (first.outcome !== 'refused' || !GOES_ANOTHER_WAY.has(first.reason)) return first;
+    if (reach.channel !== 'email' && reach.email) return send('email', key);
+    return reach.channel === 'whatsapp' && reach.mobile ? send('sms', key) : first;
+  });
+  return { outcome };
 }

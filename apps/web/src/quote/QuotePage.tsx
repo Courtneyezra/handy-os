@@ -720,7 +720,7 @@ function PickDay({
     <section id="pick-day" aria-label="Pick your day" className="hs-stack">
       <h2>Pick your day</h2>
       {view.dates.length === 0 ? (
-        <p>No days are free just now. New days open as handymen add them, so please check back.</p>
+        <p>No days are free just now. We will message you when one opens.</p>
       ) : confirming ? (
         <>
           <p>Book {bookingLabel([day], slot)}?</p>

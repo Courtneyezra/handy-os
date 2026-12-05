@@ -205,9 +205,9 @@ export {
   quoteWaitFor,
   raiseQuoteWaitAlert,
   readQuoteWaitSettings,
-  sendNoHandymanNotice,
+  sendAvailabilityNotice,
   sendQuoteWaitUpdate,
-  type NoHandymanNoticeResult,
+  type AvailabilityNoticeResult,
   setQuoteWaitSetting,
   startQuoteWait,
   type QuoteWaitAlertResult,
@@ -316,7 +316,7 @@ export {
   type PicksAlertInput,
   type PicksHandyman,
 } from './picks';
-export { paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
+export { dayOnOffer, paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
 export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
   arrangeTeam,

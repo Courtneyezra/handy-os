@@ -19,6 +19,9 @@ import {
  * A payload carries ids and state, never contact details or words a person wrote: the handler reads
  * the rows the ids point at, inside the business the job belongs to.
  */
+export const QUOTE_AVAILABILITY_NOTICES = ['no_handyman', 'no_day', 'day_open'] as const;
+export type QuoteAvailabilityNotice = (typeof QUOTE_AVAILABILITY_NOTICES)[number];
+
 export interface QueueJobDefinition {
   readonly payload: z.ZodType;
   /**
@@ -189,8 +192,13 @@ export const QUEUE_REGISTRY = {
   'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
   'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
-  /** No handyman fits the job of this standing draft: the customer is told so, once for the version. */
-  'quote.tell_no_handyman': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /**
+   * The customer is told once for the version: that no handyman fits its standing draft yet, that
+   * its sent quote has no free day, or that a day has opened since.
+   */
+  'quote.tell_availability': {
+    payload: z.strictObject({ jobId: id, versionId: id, about: z.enum(QUOTE_AVAILABILITY_NOTICES) }),
+  },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */

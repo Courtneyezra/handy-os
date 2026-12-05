@@ -24,6 +24,7 @@ import {
   exceptionKey,
   partyActor,
   PROPOSED_TEMPLATES,
+  QUOTE_DAY_OPEN_WORDS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
@@ -53,7 +54,7 @@ import {
   quoteWaitFor,
   sendQuoteWaitUpdate,
   raiseQuoteWaitAlert,
-  sendNoHandymanNotice,
+  sendAvailabilityNotice,
   QuoteWaitSettingError,
   readQuoteWaitSettings,
   setQuoteWaitSetting,
@@ -63,6 +64,7 @@ import {
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
 import { createFakeModel, draftEstimateUnsent, holdAsBefore } from '@handy-os/quoting/testing';
+import { setStandingDay } from '@handy-os/scheduling';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -108,14 +110,14 @@ async function queuePass() {
 
 const sentTo = (to: string) => providers.messaging.sent.filter((m) => m.to === to).map((m) => m.body);
 
-async function writesIn(from: string, body: string) {
+async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
   const arrived = await receiveMessage(
     t.db,
     business,
     {
-      channel: 'whatsapp',
-      from: `whatsapp:${from}`,
-      to: `whatsapp:${business.businessPhone}`,
+      channel,
+      from: channel === 'sms' ? from : `whatsapp:${from}`,
+      to: channel === 'sms' ? business.businessPhone : `whatsapp:${business.businessPhone}`,
       body,
       providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
     },
@@ -141,11 +143,16 @@ async function scoped(
     unsent?: boolean;
     heldFromBefore?: boolean;
     category?: 'door_fitting' | 'electrical_minor';
+    texts?: boolean;
   } = {},
 ) {
   const minutes = options.minutes ?? 60;
   const phone = mobile();
-  const arrived = await writesIn(phone, 'The back door sticks, can you ease it? NG7 4DU');
+  const arrived = await writesIn(
+    phone,
+    'The back door sticks, can you ease it? NG7 4DU',
+    options.texts ? 'sms' : 'whatsapp',
+  );
   const jobId = await within(async (scope) => {
     const { jobId } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by });
     const { file } = openConversation(
@@ -260,13 +267,20 @@ const waitCard = (jobId: string) => within((scope) => openException(scope, excep
 // The approved plan for quotes to send themselves (December 2026): when no handyman fits, the desk
 // tells the customer, once.
 describe('the notice that no handyman fits yet', () => {
+  const tell = (job: Scoped, about: 'no_handyman' | 'no_day' | 'day_open') =>
+    sendAvailabilityNotice(
+      t.db,
+      business,
+      { jobId: job.jobId, versionId: job.versionId, about },
+      { providers, now, publicSiteOrigin: 'https://quotes.invalid' },
+    );
   /** Tomorrow at 10:00 UTC: after the draft, which the database dates by its own clock. */
   const tomorrowMorning = () => new Date(Date.now() + 24 * 60 * MINUTE).setUTCHours(10, 0, 0, 0);
   const noticed = async (saidBefore: string) => {
     clock = tomorrowMorning();
     const job = await scoped({ unsent: true, category: 'electrical_minor' });
     await told(job, saidBefore);
-    const result = await sendNoHandymanNotice(t.db, business, job, { providers, now });
+    const result = await tell(job, 'no_handyman');
     return {
       result,
       said: sentTo(job.phone).filter((body) => body.includes(QUOTE_WAIT_NO_HANDYMAN_LINE)).length,
@@ -283,6 +297,76 @@ describe('the notice that no handyman fits yet', () => {
     const { result, said } = await noticed('We have your photos.');
     expect(result.outcome).toBe('sent');
     expect(said).toBe(1);
+  });
+
+  // The approved plan for quotes to send themselves (December 2026): "the desk tells the customer".
+  it('goes by text once their WhatsApp window has shut', async () => {
+    clock = tomorrowMorning();
+    const job = await scoped({ unsent: true, category: 'electrical_minor' });
+    pass(48 * 60 * MINUTE);
+    expect(await tell(job, 'no_handyman')).toEqual({ outcome: 'sent' });
+    expect(providers.messaging.sent.filter((m) => m.to === job.phone)).toMatchObject([
+      { channel: 'sms', body: QUOTE_WAIT_NO_HANDYMAN_LINE },
+    ]);
+    expect(await tell(job, 'no_handyman')).toMatchObject({ reason: 'already_told' });
+  });
+
+  // The same plan: the customer who texts is told by text, where WhatsApp free text never reached them.
+  it('goes by text to a customer who texts', async () => {
+    clock = tomorrowMorning();
+    const job = await scoped({ unsent: true, category: 'electrical_minor', texts: true });
+    expect(await tell(job, 'no_handyman')).toEqual({ outcome: 'sent' });
+    expect(providers.messaging.sent.filter((m) => m.to === job.phone)).toMatchObject([
+      { channel: 'sms', body: QUOTE_WAIT_NO_HANDYMAN_LINE },
+    ]);
+  });
+
+  // The same plan: no day free is told too, and once a day opens the message carries their link.
+  it('says there is no day while their handyman has none, then sends the link once one opens', async () => {
+    clock = tomorrowMorning();
+    const job = await scoped({ assigned: true });
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        ...job,
+        providers,
+        publicSiteOrigin: 'https://quotes.invalid',
+        now: now(),
+      }),
+    ).toBe(true);
+    const workingWeek = (isActive: boolean) =>
+      within(async (scope) => {
+        // Each change to a week is its own event, keyed by when it was made.
+        pass(MINUTE);
+        for (const dayOfWeek of [1, 2, 3, 4, 5])
+          await setStandingDay(
+            scope,
+            {
+              partyId: business.parties.contractor,
+              dayOfWeek,
+              startTime: '09:00',
+              endTime: '18:00',
+              isActive,
+              by,
+            },
+            now(),
+          );
+      });
+    expect(await tell(job, 'day_open')).toEqual({ outcome: 'skipped', reason: 'not_waiting' });
+    expect(await tell(job, 'no_day')).toEqual({ outcome: 'sent' });
+    await workingWeek(true);
+    try {
+      expect(await tell(job, 'no_day')).toEqual({ outcome: 'skipped', reason: 'not_waiting' });
+      expect(await tell(job, 'day_open')).toEqual({ outcome: 'sent' });
+      expect(await tell(job, 'day_open')).toEqual({ outcome: 'sent' });
+    } finally {
+      await workingWeek(false);
+    }
+    const [opened] = QUOTE_DAY_OPEN_WORDS.split('{{1}}');
+    const said = sentTo(job.phone);
+    expect(said.filter((body) => body === QUOTE_WAIT_NO_HANDYMAN_LINE)).toHaveLength(1);
+    expect(said.filter((body) => body.startsWith(opened!))).toEqual([
+      expect.stringMatching(/https:\/\/quotes\.invalid\/\S+$/),
+    ]);
   });
 });
 

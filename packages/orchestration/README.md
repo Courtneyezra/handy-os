@@ -32,8 +32,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **Nobody to take it.** With no handyman eligible for the job (nobody vetted, or nobody vetted who
   covers its trades, accreditations and area), a drafted price stands unsent and no card goes up.
   The customer is told once that we will come back to them, by the desk's reply or else by the
-  [quote watch](#a-quote-never-sent) (`quote.tell_no_handyman`, free text only: a shut WhatsApp
-  window sends nothing). The watch asks again each minute and sends the price once somebody fits, and
+  [quote watch](#a-quote-never-sent) (`quote.tell_availability`, on the channel their quote link
+  takes; where that refuses, such as a shut WhatsApp window, by email or else text). The watch asks again each minute and sends the price once somebody fits, and
   the founder's week lists the job meanwhile. Proved by `apps/api/src/picks-journeys.test.ts`
   (nobody vetted, nobody fits) and `apps/api/src/unsent-quotes.test.ts`.
 - **An unsure scope is its handyman's to check.** A job sold at once on a scope the quote agent was
@@ -309,6 +309,9 @@ held for a check (the hold ends and the draft is priced), a paid job to check, a
 price page with no free day, a price honoured below the floor (it becomes a line in the founder's
 week), and a hold the desk put on a draft whose questions reopen nothing. Activity lists each as
 closed by the system.
+
+It re-reads the diaries for each sent quote whose page found no day to book (`dayOnOffer`). The
+customer is told there is none, and told once more, with their quote link, when one opens.
 
 The card shows the quote as it stands: its lines, its total and any questions the draft left open.
 Ben's two choices, through the exceptions resolve route:
