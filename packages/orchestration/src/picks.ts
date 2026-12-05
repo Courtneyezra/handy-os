@@ -1192,7 +1192,8 @@ export async function instantBookingPaid(
 
 /**
  * What a booked handyman's notice is about beyond the day: a job sold on a scope the quote agent was
- * unsure of is theirs to check against the customer's photos. Nobody else checks it first.
+ * unsure of is theirs to check, against the customer's photos where there are any. Nobody else
+ * checks it first.
  */
 export async function bookedAbout(scope: BusinessScope, jobId: string) {
   return (await instantPriceOf(scope, jobId)).checkFirst ? { about: 'check_photos' as const } : {};

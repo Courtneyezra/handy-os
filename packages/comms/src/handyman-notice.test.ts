@@ -254,6 +254,28 @@ describe('notifyHandyman', () => {
     expect(providers.messaging.sent).toHaveLength(sent);
   });
 
+  // The approved plan for quotes to send themselves (December 2026): a job paid on an unsure scope is
+  // its handyman's to check against the photos.
+  it('asks him to check the photos of an unsure job that has them', async () => {
+    const [booking] = await t.admin<{ job_id: string; contractor_party_id: string }>(
+      `select b.job_id, b.contractor_party_id from bookings b where b.business_id = $1 and b.status = 'confirmed'
+       and exists (select 1 from documents d where d.business_id = b.business_id and d.job_id = b.job_id
+       and d.kind = 'customer_photo') limit 1`,
+      [seeded.first.businessId],
+    );
+    const notice = {
+      jobId: booking!.job_id,
+      contractorPartyId: booking!.contractor_party_id,
+      kind: 'booked' as const,
+      about: 'check_photos' as const,
+      idempotencyKey: 'test:check-photos',
+    };
+    expect((await notifyHandyman(t.db, seeded.first, notice, { providers, now })).outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)!.body).toContain(
+      'Check the photos before you go. If the job is bigger, record the extra work on video.',
+    );
+  });
+
   // The captain, 3 Dec 2026: only Handy's AI or Ben prices.
   it.each(['quote_to_approve', 'quote_waiting'] as const)(
     'sends nothing for a %s notice still on the queue',

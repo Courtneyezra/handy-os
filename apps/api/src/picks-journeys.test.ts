@@ -1259,8 +1259,9 @@ describe('check first', () => {
       [business.businessId, jobId],
     );
     expect(cards).toEqual([]);
+    // This journey's customer sent no photos, so he is not told to look at any.
     expect(
-      toHandyman('Joel').filter((body) => body.includes('Check the photos before you go.')),
+      toHandyman('Joel').filter((body) => body.includes('There are no photos, so check the work')),
     ).toHaveLength(1);
 
     // The guarantee is Handy's fee: his labour, and so his pay, is the base price's.

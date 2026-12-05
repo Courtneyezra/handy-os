@@ -58,7 +58,7 @@ const SHEET_KINDS = [
   'extra_work_video',
 ] as const;
 
-/** A job sold on an unsure scope is checked against its photos from payment until it is signed off. */
+/** A job sold on an unsure scope is its handyman's to check from payment until it is signed off. */
 const CHECK_FIRST_STAGES = new Set<JobStage>(['accepted', 'scheduled', 'in_progress']);
 
 /** The most events a sheet's timeline carries: the newest are kept. */

@@ -686,8 +686,8 @@ export const JobSheet = z.object({
     }),
   ),
   /**
-   * A booked job sold on a scope the quote agent was unsure of: its handyman checks the photos before
-   * going. Absent for anybody the job has only been offered to.
+   * A booked job sold on a scope the quote agent was unsure of: its handyman checks it, against the
+   * customer's photos where there are any. Absent for anybody the job has only been offered to.
    */
   checkFirst: z.literal(true).optional(),
   /**

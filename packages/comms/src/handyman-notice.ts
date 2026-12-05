@@ -18,7 +18,7 @@
  */
 import { HANDYMAN_NOTICE_REFUSAL, systemActor, type HandymanNotifyKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { raiseMessageUnsent } from '@handy-os/desk';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 
@@ -293,6 +293,22 @@ async function leads(
   return Boolean(lead);
 }
 
+async function hasCustomerMedia(scope: BusinessScope, jobId: string) {
+  const { documents } = schema;
+  const [found] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        inArray(documents.kind, ['customer_photo', 'customer_video']),
+      ),
+    )
+    .limit(1);
+  return found !== undefined;
+}
+
 /**
  * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
  * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
@@ -384,8 +400,12 @@ export async function notifyHandyman(
       if (notice.kind === 'booked') {
         const until = await openHandBack(scope, notice, (deps.now ?? (() => new Date()))());
         if (until) lead += ` Cannot do it? Hand it back in the app by ${handBackWords(until)}.`;
-        if (notice.about === 'check_photos')
-          lead += ' Check the photos before you go. If the job is bigger, record the extra work on video.';
+        if (notice.about === 'check_photos') {
+          const check = (await hasCustomerMedia(scope, notice.jobId))
+            ? 'Check the photos before you go.'
+            : 'There are no photos, so check the work before you start.';
+          lead += ` ${check} If the job is bigger, record the extra work on video.`;
+        }
       }
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;

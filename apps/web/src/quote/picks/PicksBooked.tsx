@@ -27,7 +27,7 @@ export function PicksBooked({
   client: QuoteClient;
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
-  /** Booked on an unsure scope: her photos are checked against the price before the work. */
+  /** Booked on an unsure scope: the work is checked against the price before it starts. */
   checkFirst?: boolean;
   addressStep?: ReactNode;
 }) {
