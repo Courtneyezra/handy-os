@@ -365,8 +365,8 @@ export function ExpressPage({
     setProblem(null);
     pay.mutate();
   };
-  // A job with no full service address on record takes it on Review and pay, before any way to pay:
-  // Handy's own sheet and a named handyman's alike.
+  // A job paying cannot go ahead without (no full postcode) takes the address on Review and pay,
+  // before any way to pay: Handy's own sheet and a named handyman's alike.
   const addressNeeded =
     Boolean(client.serviceAddress) && !addressSaved && (view.serviceAddress?.needed === true || addressAsked);
   const addressForm = (on: QuotePageView, next?: string) => (
@@ -415,7 +415,7 @@ export function ExpressPage({
         ? {
             publishableKey: wallet.publishableKey,
             amountPence: walletAmount,
-            // The wallet charges exactly what the sheet shows, and asks for no address of its own:
+            // The wallet charges exactly what the sheet shows, and is not asked where the job is:
             // its visit-day options would need its shipping address, so they stay off.
             visitDays: false,
             theme: variation.barTheme,
@@ -532,11 +532,11 @@ export function ExpressPage({
         return { kind: 'unhandled' };
       }
     },
-    onPaid: () => {
+    onPaid: (billing) => {
       const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
       endWallet();
       setReview(false);
-      onWalletPaid(chosen);
+      onWalletPaid(billing ? { ...chosen, billing } : chosen);
     },
     onFailed: () => {
       track({ name: 'page_error', at: 'wallet', reason: 'wallet_failed' });

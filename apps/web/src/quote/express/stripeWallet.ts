@@ -8,11 +8,29 @@
  * charged here. The element collects the wallet's approval; the API creates the payment for the
  * amount it holds; and Stripe refuses to confirm one whose amount is not the element's.
  */
-import type { StripeExpressCheckoutElement } from '@stripe/stripe-js';
-import type { WalletKind, WalletLoader } from './wallet';
+import type {
+  StripeExpressCheckoutElement,
+  StripeExpressCheckoutElementConfirmEvent,
+} from '@stripe/stripe-js';
+import type { WalletBillingAddress, WalletKind, WalletLoader } from './wallet';
+
+type BillingDetails = NonNullable<StripeExpressCheckoutElementConfirmEvent['billingDetails']>;
 
 const kindOf = (type: string): WalletKind | null =>
   type === 'apple_pay' ? 'apple' : type === 'google_pay' ? 'google' : null;
+
+/** Null unless the wallet gave a whole UK address: half of one suggests nothing. */
+function billingOf(type: string, details: BillingDetails | undefined): WalletBillingAddress | null {
+  const wallet = kindOf(type);
+  const address = details?.address;
+  if (!wallet || !address || address.country !== 'GB') return null;
+  const line1 = address.line1?.trim();
+  const line2 = address.line2?.trim();
+  const town = address.city?.trim();
+  const postcode = address.postal_code?.trim();
+  if (!line1 || !town || !postcode) return null;
+  return { wallet, line1, ...(line2 ? { line2 } : {}), town, postcode };
+}
 
 export const loadStripeWallet: WalletLoader = async (start) => {
   const { loadStripe } = await import('@stripe/stripe-js');
@@ -33,6 +51,8 @@ export const loadStripeWallet: WalletLoader = async (start) => {
         buttonType: { applePay: 'book', googlePay: 'book' },
         buttonTheme: { applePay: button, googlePay: button },
         buttonHeight: 52,
+        // Offered back on the booked page as a suggestion for the job's address, never saved unasked.
+        billingAddressRequired: true,
         layout: { maxColumns: 1, maxRows: 1, overflow: 'never' },
         paymentMethods: {
           applePay: 'auto',
@@ -42,8 +62,8 @@ export const loadStripeWallet: WalletLoader = async (start) => {
           amazonPay: 'never',
           klarna: 'never',
         },
-        // The service address is already on the job: the wallet is asked for one only when the
-        // visit day is offered as its delivery options, and what it gives is never read.
+        // The job's address is not the wallet's to give: a shipping address is asked for only when
+        // the visit day is offered as its delivery options, and what it gives is never read.
         ...(start.visitDays ? { shippingAddressRequired: true, allowedShippingCountries: ['GB'] } : {}),
       });
       element.on('ready', (event) => {
@@ -105,7 +125,7 @@ export const loadStripeWallet: WalletLoader = async (start) => {
         } catch (error) {
           failure = error instanceof Error ? error.message : null;
         }
-        if (paid) return handlers.onPaid();
+        if (paid) return handlers.onPaid(billingOf(event.expressPaymentType, event.billingDetails));
         try {
           if (!confirmationReturned) event.paymentFailed({ reason: 'fail' });
         } finally {

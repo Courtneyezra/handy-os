@@ -223,6 +223,13 @@ export {
 export { runDayMove, type DayMoveOutcome } from './day-move';
 export { closeRetiredCards } from './retired-cards';
 export {
+  addressAskWords,
+  runAddressAsk,
+  runAddressCheck,
+  type AddressAskOutcome,
+  type AddressCheckOutcome,
+} from './service-address';
+export {
   approveUnsentQuote,
   closeUnsentQuote,
   noteUndeliverable,

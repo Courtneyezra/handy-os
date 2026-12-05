@@ -12,6 +12,7 @@ import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { QuoteClient } from '../api';
 import { QuotePage, type QuotePageProps } from '../QuotePage';
+import { AddressStep } from './AddressStep';
 import { BookedSheet, type PaidFor } from './BookedSheet';
 import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
 import { ExpressSkeleton } from './Skeleton';
@@ -166,6 +167,17 @@ export function QuoteRouter({
     view?.state === 'accepted' &&
     Boolean(view.booking?.slot && view.booking.days.length > 0) &&
     (view.visit ?? 'booked') === 'booked';
+  // Shown first on whichever booked page this is, and only once: the overlay's while it is up.
+  const addressStep =
+    view?.state === 'accepted' ? (
+      <AddressStep
+        view={view}
+        client={client}
+        track={track}
+        suggestion={paidFor?.billing}
+        onSaved={changed}
+      />
+    ) : null;
   const booked =
     express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet
@@ -173,6 +185,7 @@ export function QuoteRouter({
         paidFor={paidFor}
         waitedTooLong={waitedTooLong}
         onClose={() => setBookedShown(false)}
+        addressStep={addressStep}
       />
     ) : null;
   // Handy's price paid for and no handyman has taken the job yet: booked, with the first available handyman.
@@ -185,6 +198,7 @@ export function QuoteRouter({
           view={view}
           booked={picks.booked}
           checkFirst={Boolean(picks.instant?.checkFirst) || (view.quote?.fixedPriceCoverPence ?? 0) > 0}
+          addressStep={addressStep}
         />
       </>
     );
@@ -199,6 +213,7 @@ export function QuoteRouter({
           onPay={onPay}
           {...(express ? {} : live)}
           track={track}
+          addressStep={booked ? null : addressStep}
         />
         {booked}
       </>

@@ -1,18 +1,17 @@
 /**
- * Where the job is: the full service address, asked on Review and pay
- * when the API says the job does not have one yet
- * (`serviceAddress.needed`), or a booking was refused for want of it. The customer types the door,
- * the town and the full postcode, the postcode filled in from what we already hold. Saving records
- * it through the API; only then are the ways to pay offered, so the wallet never opens before it is
- * on record and never asks for an address of its own. The page never reads back a street address it
- * holds.
+ * Where the job is: the full service address. The booked page asks for it once she has paid
+ * (`AddressStep.tsx`). Review and pay asks first only where the API says paying still needs it
+ * (`serviceAddress.needed`: no full postcode), or a booking was refused for want of it; the ways to
+ * pay are offered once it is saved. The postcode is filled in from what we already hold, and the page
+ * never reads back a street address it holds.
  *
  * The page checks only what a person can fix as they type. Whether the postcode is in the area the
- * quote was priced for is the API's to say. The form's submit button is the sheet's own, in its
- * foot (`ADDRESS_FORM`), so the sheet keeps one yellow button.
+ * quote was priced for is the API's to say. On the sheet the form's submit button is the sheet's own,
+ * in its foot (`ADDRESS_FORM`), so the sheet keeps one yellow button.
  */
 import type { QuotePageView, QuoteServiceAddressRequest } from '@handy-os/contracts';
 import { parsePostcode } from '@handy-os/domain';
+import { ChevronRight } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { REFUSALS } from '../QuoteCard';
@@ -42,12 +41,17 @@ export function AddressForm({
   onSaved,
   track,
   next = 'Then choose how to pay.',
+  heading = 'Where’s the job?',
+  ownButton = false,
 }: {
   view: QuotePageView;
   client: QuoteClient;
   track: Track;
   /** What comes once it is saved, as the lead's last sentence. */
   next?: string;
+  heading?: string;
+  /** The form draws its own submit button, where there is no sheet foot to hold one. */
+  ownButton?: boolean;
   onBusy: (busy: boolean) => void;
   /** The address is on record: the ways to pay can be offered. */
   onSaved: () => void;
@@ -145,13 +149,13 @@ export function AddressForm({
   const who = view.handymanName;
   return (
     <form
-      id={ADDRESS_FORM}
+      id={ownButton ? undefined : ADDRESS_FORM}
       className="ex-address"
       noValidate
       aria-labelledby={`${ids}-title`}
       onSubmit={(event) => void save(event)}
     >
-      <h2 id={`${ids}-title`}>Where’s the job?</h2>
+      <h2 id={`${ids}-title`}>{heading}</h2>
       <p className="ex-address-lead">
         The full address of the job, so {who ?? 'we'} can find you on the day. {next}
       </p>
@@ -163,6 +167,12 @@ export function AddressForm({
         <p className="ex-bar-alert" role="alert">
           {problem}
         </p>
+      )}
+      {ownButton && (
+        <button type="submit" className="ex-book" disabled={busy}>
+          {busy ? 'Saving…' : 'Save address'}
+          <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
+        </button>
       )}
     </form>
   );

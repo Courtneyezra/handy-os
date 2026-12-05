@@ -50,9 +50,9 @@ export function WalletButton({
         }
         return result;
       },
-      onPaid: () => {
+      onPaid: (billing) => {
         sheetOpen.current = false;
-        latest.current.onPaid();
+        latest.current.onPaid(billing);
       },
       onFailed: (message) => {
         sheetOpen.current = false;

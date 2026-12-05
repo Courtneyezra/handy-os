@@ -1,14 +1,13 @@
 /**
- * Handy's price on a job whose property holds only its postcode, under customer picks (nobody leads
- * the job): the page says the full address is needed before paying, as it does on a job a handyman
- * leads, and once she gives it the booking starts the payment. Invented people; the fake payment
+ * Handy's price on a job with no full postcode, under customer picks (nobody leads the job): the page
+ * says the address is needed before paying, as it does on a job a handyman leads, and once she gives
+ * it the booking starts the payment. Invented people; the fake payment
  * provider; no model.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { randomUUID } from 'node:crypto';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { QUOTE_PAGE_ROUTES, QuoteCheckoutStarted, QuotePageView, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -19,8 +18,7 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { judgeInstantPrice } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
-import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { givePostcodeOnly, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes } from './quote-page';
 
 const API = 'https://api.handy.example.invalid';
@@ -34,9 +32,9 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-// Intent: a customer who books Handy's price on a job with only a postcode is asked for the address
+// Intent: a customer who books Handy's price on a job with no full postcode is asked for the address
 // and can pay.
-it('asks for the address on an unled job with only a postcode, then takes the booking', async () => {
+it('asks for the address on an unled job with no full postcode, then takes the booking', async () => {
   const sam = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
   const [seededProperty] = await t.admin<{ latitude: number; longitude: number }>(
     `select latitude, longitude from properties where business_id = $1 and id = $2`,
@@ -72,36 +70,8 @@ it('asks for the address on an unled job with only a postcode, then takes the bo
       now: NOW,
     }),
   );
-  // The enquiry gave only the postcode: the job's property has no door or town.
-  await withBusiness(t.db, business, async (scope) => {
-    const propertyId = randomUUID();
-    await scope.tx.insert(schema.properties).values({
-      id: propertyId,
-      businessId: scope.businessId,
-      dedupeKey: `enquiry:${fixture.jobId}:postcode-only`,
-      postcode: 'NG1 1AA',
-      ...near,
-    });
-    await appendEvent(scope, {
-      type: 'property.created',
-      actor: BY,
-      subjectId: propertyId,
-      payload: {},
-      idempotencyKey: `picks-address:property:${propertyId}`,
-    });
-    await scope.tx
-      .update(schema.jobs)
-      .set({ propertyId })
-      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixture.jobId)));
-    await appendEvent(scope, {
-      type: 'job.enquiry_projected',
-      actor: BY,
-      subjectId: fixture.jobId,
-      payload: { scopeVersion: 1 },
-      idempotencyKey: `picks-address:projected:${fixture.jobId}`,
-      jobId: fixture.jobId,
-    });
-  });
+  // The enquiry gave only the postcode's first half: no door, no town.
+  await givePostcodeOnly(t.db, business, fixture.jobId, 'NG1', near);
   const routes = createQuotePageRoutes({
     db: t.db,
     payments: createFakePaymentProvider({ now: () => NOW }),
@@ -122,9 +92,9 @@ it('asks for the address on an unled job with only a postcode, then takes the bo
         body: JSON.stringify(body),
       }),
     );
-  // The page says the address is needed and fills in the postcode it holds, as on a led job.
+  // The page says the address is needed, as on a led job.
   const view = QuotePageView.parse(await (await routes(new Request(`${API}${path('view')}`))).json());
-  expect(view.serviceAddress).toEqual({ needed: true, postcode: 'NG1 1AA' });
+  expect(view.serviceAddress).toEqual({ needed: true, postcode: null });
   const bookIt = () =>
     post(path('bookInstant'), {
       day: addDays(ukDay(NOW), 2),

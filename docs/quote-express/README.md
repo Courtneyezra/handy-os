@@ -33,7 +33,7 @@ The numbers follow the handover's own screens; 08 to 10 and 12 there are the wal
 | From the link to the wallet sheet in one tap with defaults; three taps or fewer with a different day. **Changed by the founder:** Book, then the wallet on Review and pay (two taps); with a different day, the strip, Book, the wallet (three) | `ExpressPage.test.tsx`, "two taps to pay" and "reaches the wallet sheet in three taps with a different day: strip, Book, wallet". The card path in the iPhone lane's first-time customer journey                              |
 | Only one yellow button visible at any scroll position                                                                                                                                                                                           | `ExpressPage.test.tsx`, "only one yellow button": one on the quote, in the grown bar and on the review sheet; on the sheet with a wallet the card is the quieter outline button beneath it. The iPhone lane checks its colour |
 | The grown bar scrolls to "How would you like to pay?" at 390×844                                                                                                                                                                                | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits between the top of the bar and the Book button                                                                 |
-| A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no address, so no visit day is offered in it                    | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                 |
+| A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no shipping address, so no visit day is offered in it                    | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                 |
 | No paid item is ever pre-selected                                                                                                                                                                                                               | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) and `ExpressPage.test.tsx`, "pre-selects no paid item"                                                   |
 | `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `tools/e2e/iphone.spec.ts`, "Express respects reduced motion across loading, choices and waiting for booking", which also holds Review and pay's short fade                                                                   |
 | Every variation preset completes loading → Book → paid with no errors                                                                                                                                                                           | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                       |
@@ -134,14 +134,15 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   top, while the page behind it shrinks, rounds its corners and dims; closing it, by its ×, Escape,
   Change or a tap on the page above it, plays the same way back. With reduced motion it fades in and
   out briefly and nothing slides or shrinks.
-- **The service address on Review and pay.** When the API says the job has no full service
-  address (`serviceAddress.needed`), the sheet asks for it (line 1, optional line 2, town, full
-  postcode, the postcode filled in from what is held) and the foot's one button saves it before any
-  way to pay is offered, so the wallet never opens without it. A named handyman's Review and pay
-  under customer picks asks for it the same way, before its deposit button.
+- **The service address comes after payment.** A full postcode is enough to pay. The booked page
+  then asks for the address first (`AddressStep.tsx`): line 1, optional line 2, town and postcode,
+  with a wallet payment's billing address offered as one suggestion, saved only on a tap and only
+  when it is in the quoted area. Only a job with no full postcode (`serviceAddress.needed` on an open
+  quote) is still asked on Review and pay, where the foot's one button saves it before any way to pay.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
-  no address: its visit-day options need its shipping address, so they are off whatever
-  `walletVisitDays` says, and `wallet_day_changed` is not sent.
+  no shipping address: its visit-day options need one, so they are off whatever `walletVisitDays`
+  says, and `wallet_day_changed` is not sent. It does ask for the card's billing address, for the
+  suggestion above.
 - **Accepted-payment marks.** Under the price, the cards taken are shown as marks, flat and
   untappable, from `CardBrands.tsx` (Visa, Mastercard, American Express and Apple Pay, the drawings
   the old page used). Not yet to each brand's rules: the Apple Pay and card drawings are Simple

@@ -132,8 +132,12 @@ export class NoCompletionPhotoError extends MoneyRuleError {
 
 /** Closing records the job on its property, so a job with no property cannot be closed. */
 export class ServiceAddressRequiredError extends MoneyRuleError {
-  constructor(jobId: string) {
-    super(`job ${jobId} needs a full service address before billing`);
+  constructor(jobId: string, need: 'postcode' | 'address' = 'address') {
+    super(
+      need === 'postcode'
+        ? `job ${jobId} needs a full postcode before it is paid for`
+        : `job ${jobId} needs a full service address before the final invoice`,
+    );
   }
 }
 

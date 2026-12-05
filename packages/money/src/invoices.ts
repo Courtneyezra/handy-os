@@ -1,4 +1,4 @@
-import { serviceAddressOf } from '@handy-os/desk';
+import { jobPostcodeOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   DATE_CHANGE_FEE_PENCE,
@@ -78,7 +78,8 @@ export async function issueInvoice(scope: BusinessScope, input: IssueInvoice): P
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
     .for('update');
   if (!job) throw new NotFoundError('job', input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  if (!(await jobPostcodeOf(scope, input.jobId)))
+    throw new ServiceAddressRequiredError(input.jobId, 'postcode');
   const [live] = await scope.tx
     .select({ id: invoices.id })
     .from(invoices)

@@ -1538,6 +1538,70 @@ a.ex-book {
   color: var(--slate-400);
 }
 
+/* On a booked page, dark or light: the card carries its own colour, and its heading is not the
+   booked screen's own. */
+.ex-address-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  color: var(--white);
+}
+.ex-address-step .ex-address h2 {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0;
+  color: var(--white);
+}
+.ex-address-step .ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
+}
+.ex-address-offer,
+.ex-address-saved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--ex-card);
+}
+.ex-address-saved {
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-address-saved svg {
+  color: var(--ex-green);
+}
+.ex-address-offer > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ex-address-offer b {
+  font-size: 14px;
+}
+.ex-address-offer > span > span {
+  font-size: 13px;
+  color: var(--slate-300);
+  overflow-wrap: anywhere;
+}
+.ex-address-offer button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1.5px solid var(--slate-300);
+  background: var(--white);
+  color: var(--ex-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
 /* ---------------------------------------------------------------- the service address step */
 .ex-address {
   display: flex;

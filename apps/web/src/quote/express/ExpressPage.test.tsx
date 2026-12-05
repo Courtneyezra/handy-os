@@ -1499,7 +1499,7 @@ describe('two taps to pay: Book, then the wallet on Review and pay (section 9, w
 });
 
 describe('the visit day in the wallet sheet', () => {
-  it('is never offered, even switched on: the wallet charges what the sheet shows and asks no address', async () => {
+  it('is never offered, even switched on: the wallet charges what the sheet shows', async () => {
     const wallet = fakeWallet('apple');
     show(expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } }), { wallet });
     await ready('£54');
@@ -1711,10 +1711,11 @@ describe('how Review and pay comes and goes', () => {
   });
 });
 
+// Intent: a job with no full postcode is still asked for the address before paying.
 describe('the service address on Review and pay', () => {
   const NEEDS_ADDRESS = expressView({
     welcomeGift: undefined,
-    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    serviceAddress: { needed: true, postcode: null },
   });
   const reviewSheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
   const addressForm = () => within(reviewSheet()).getByRole('form', { name: 'Where’s the job?' });
@@ -1734,8 +1735,7 @@ describe('the service address on Review and pay', () => {
     expect(line2).toHaveAttribute('autocomplete', 'address-line2');
     expect(town).toHaveAttribute('autocomplete', 'address-level2');
     expect(postcode).toHaveAttribute('autocomplete', 'postal-code');
-    // The postcode we hold is filled in; the street never is.
-    expect(postcode).toHaveValue('NG1 1AA');
+    expect(postcode).toHaveValue('');
     expect(line1).toHaveValue('');
 
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
@@ -1747,6 +1747,7 @@ describe('the service address on Review and pay', () => {
 
     await user.type(line1, '7 Fiction Row');
     await user.type(town, 'Nottingham');
+    await user.type(postcode, 'NG1 1AA');
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(within(reviewSheet()).queryByRole('form')).toBeNull());
     expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
@@ -1779,7 +1780,7 @@ describe('the service address on Review and pay', () => {
     expect(within(reviewSheet()).queryByRole('button', { name: /by card/ })).toBeNull();
   });
 
-  it('shows the wallet on the sheet only once the address is on record, and never asks it for one', async () => {
+  it('shows the wallet on the sheet only once the address is on record', async () => {
     const wallet = fakeWallet('apple');
     const { user, api } = show(NEEDS_ADDRESS, { wallet });
     await ready();
@@ -1789,9 +1790,10 @@ describe('the service address on Review and pay', () => {
     expect(wallet.starts).toEqual([]);
     await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
     await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.type(within(form).getByLabelText('Postcode'), 'NG1 1AA');
     await user.click(within(reviewSheet()).getByRole('button', { name: 'Save address' }));
     await waitFor(() => expect(wallet.handlers).not.toBeNull());
-    // The wallet is offered for the sheet's own amount, with no visit days and so no address of its own.
+    // The wallet is offered for the sheet's own amount, with no visit days.
     expect(wallet.starts[0]).toMatchObject({ visitDays: false });
     expect(api.interactions).toContainEqual(
       expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
@@ -2313,6 +2315,87 @@ describe('booked', () => {
     show(ACCEPTED);
     expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// Intent: payment needs only a full postcode, so the booked page asks for the address first. A
+// wallet's billing address is one suggestion, saved only on a tap.
+describe('the address on the booked page', () => {
+  const NEEDS_ADDRESS = expressView({
+    state: 'accepted',
+    dates: [],
+    priceLockedUntil: null,
+    welcomeGift: undefined,
+    serviceOptions: undefined,
+    serviceAddress: { needed: true, postcode: 'NG1 1AA' },
+    booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+  });
+  const ASKS = 'One thing left: where’s the job?';
+  const BILLING = {
+    wallet: 'apple',
+    line1: '7 Fiction Row',
+    town: 'Nottingham',
+    postcode: 'NG1 1AA',
+  } as const;
+
+  async function paidByWallet(billing: Parameters<NonNullable<FakeWallet['handlers']>['onPaid']>[0]) {
+    const wallet = fakeWallet('apple');
+    const shown = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await onSheet(wallet);
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    shown.api.page = NEEDS_ADDRESS;
+    await act(async () => wallet.handlers!.onPaid(billing));
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    return { ...shown, booked };
+  }
+
+  it('asks on the booked screen, once, and thanks her when it is saved', async () => {
+    const { user, api } = show(NEEDS_ADDRESS, { returned: true });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    const form = within(booked).getByRole('form', { name: ASKS });
+    expect(screen.getAllByRole('form', { name: ASKS, hidden: true })).toHaveLength(1);
+    expect(within(form).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    expect(within(form).getByLabelText('Address line 1')).toHaveValue('');
+
+    await user.type(within(form).getByLabelText('Address line 1'), '7 Fiction Row');
+    await user.type(within(form).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form).getByRole('button', { name: 'Save address' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: ASKS, hidden: true })).toBeNull();
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+    expect(api.interactions.map((i) => i.name)).toEqual(
+      expect.arrayContaining(['address_asked', 'address_saved']),
+    );
+  });
+
+  it('still asks on the booking page behind the booked screen', async () => {
+    const { user } = show(NEEDS_ADDRESS, { returned: true });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    await user.click(within(booked).getByRole('button', { name: 'See my booking' }));
+    expect(await screen.findByRole('form', { name: ASKS })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('offers the wallet’s billing address as a suggestion and saves it only on a tap', async () => {
+    const { user, api, booked } = await paidByWallet(BILLING);
+    expect(booked).toHaveTextContent('Use the address from Apple Pay');
+    expect(booked).toHaveTextContent('7 Fiction Row, Nottingham, NG1 1AA');
+    expect(within(booked).getByLabelText('Address line 1')).toHaveValue('');
+    expect(api.addresses).toEqual([]);
+    await user.click(within(booked).getByRole('button', { name: 'Use' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+  });
+
+  it('offers no billing address from outside the quoted area', async () => {
+    const { api, booked } = await paidByWallet({ ...BILLING, postcode: 'NG7 2RD' });
+    expect(within(booked).getByRole('form', { name: ASKS })).toBeInTheDocument();
+    expect(booked).not.toHaveTextContent('Use the address from');
+    expect(api.addresses).toEqual([]);
   });
 });
 

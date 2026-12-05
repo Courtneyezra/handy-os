@@ -110,7 +110,7 @@ import {
   wistiaSwatchUrl,
   cancellationWords,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import { customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
 import {
   enqueueJob,
@@ -128,6 +128,9 @@ import {
   noteBookableDates,
   raiseNoBookableDates,
   raisePaidWithoutDate,
+  raiseAddressOutsideQuote,
+  clearAddressCards,
+  jobPostcodeOf,
   raisePaymentFailed,
   recordServiceAddress,
   resolveException,
@@ -1237,9 +1240,13 @@ async function pageBody(
           })
         : null;
     const choosing = kept ? null : await paidDayPicker(scope, standing.jobId, now);
+    const address = (ENDED_JOB_STAGES as readonly string[]).includes(standing.stage)
+      ? null
+      : await serviceAddressNeed(scope, standing.jobId);
     return {
       ...base,
       state: 'accepted',
+      ...(address?.needed ? { serviceAddress: address } : {}),
       dates: picker?.dates ?? choosing?.dates ?? [],
       ...(choosing ? { pickDay: true as const } : {}),
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
@@ -1344,10 +1351,10 @@ async function pageBody(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  // Whether the customer gives the full service address before paying, and the postcode to fill in.
-  // Every checkout refuses without it, so it is asked whoever is booked: Handy's price under
-  // customer picks as much as a job a handyman already leads.
-  const serviceAddress = payable ? await serviceAddressNeed(scope, standing.jobId) : null;
+  // Paying needs a full postcode, whoever is booked: only a job without one gives its address first.
+  // The street address is otherwise asked for once she has paid.
+  const heldPostcode = payable ? await jobPostcodeOf(scope, standing.jobId) : null;
+  const serviceAddress = payable ? { needed: !heldPostcode, postcode: heldPostcode } : null;
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
     payable && standing.handyman
@@ -3005,9 +3012,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
    * often they tap. Only a job they have paid for: before that, the quote page has its own ways to ask.
    */
   /**
-   * The customer gives the job's full service address before paying: only on an open quote whose
-   * price is still held and that is not yet paid. It is recorded on the job's property and nowhere
-   * else; the answer is the page, which never carries the street address back.
+   * The customer gives the job's full service address: once they have paid, until the job ends, or
+   * before paying on an open quote whose price is still held. It is recorded on the job's property
+   * and nowhere else; the answer is the page, which never carries the street address back. One
+   * outside the area quoted is refused and put in front of Ben.
    */
   async function serviceAddress(token: string, request: Request): Promise<Response> {
     if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
@@ -3029,24 +3037,29 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       async (scope): Promise<{ refused: QuoteServiceAddressRefusal } | { page: QuotePageView } | null> => {
         const standing = await standingOf(scope, token);
         if (!standing) return null;
-        if (await loadPaidCheckout(scope, standing.jobId)) return { refused: 'already_accepted' };
-        if (!standing.version) return { refused: 'quote_changed' };
-        if ((await loadPriceLock(scope, standing.version.id, now)).state === 'lapsed')
-          return { refused: 'quote_expired' };
-        const recorded = await recordServiceAddress(scope, {
-          jobId: standing.jobId,
-          address,
-          by: partyActor(standing.customerPartyId),
-        });
-        if ('refused' in recorded)
+        const paid = Boolean(await loadPaidCheckout(scope, standing.jobId));
+        if (!paid) {
+          if (!standing.version) return { refused: 'quote_changed' };
+          if ((await loadPriceLock(scope, standing.version.id, now)).state === 'lapsed')
+            return { refused: 'quote_expired' };
+        }
+        const by = partyActor(standing.customerPartyId);
+        const recorded = await recordServiceAddress(scope, { jobId: standing.jobId, address, by, paid });
+        if ('refused' in recorded) {
+          if (recorded.refused === 'address_outside_quote')
+            await raiseAddressOutsideQuote(scope, { jobId: standing.jobId, by, at: now });
           return {
             refused:
               recorded.refused === 'not_open'
-                ? 'quote_changed'
+                ? paid
+                  ? 'already_accepted'
+                  : 'quote_changed'
                 : recorded.refused === 'postcode_invalid'
                   ? 'invalid'
                   : recorded.refused,
           };
+        }
+        await clearAddressCards(scope, { jobId: standing.jobId, by, at: now });
         return { page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)) };
       },
     );
