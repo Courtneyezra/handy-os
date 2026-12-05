@@ -116,6 +116,12 @@ conversation; the desk's renderer keeps an SMS to two segments. Email has no win
 business mailbox on the customer's thread. Proved by `apps/worker/src/case-routing.test.ts`,
 `src/sms-policy.test.ts` and the V1 journey `web-form-lead`.
 
+A reply the desk held for approval goes to such a number by SMS when a person approves it as written
+(`sendProposedReply`, `src/proposed-send.ts`): the words are still the desk's. Changed words are the
+person's own, which an SMS carries only as approved copy; the card shows the words with no box to change them
+and, when a send does not go, says why (`HELD_REPLY_REFUSALS` in `@handy-os/contracts`). Proved by
+`apps/api/src/send-approval.test.ts` and `apps/web/src/screens/DeskExceptions.test.tsx`.
+
 Every other outbound SMS uses the approved-copy registry in `src/sms-policy.ts`. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
 SMS delivery path, with copy checked against their registered sender. Outside the emergency exception below and the desk's
 reply to an SMS, direct desk SMS requires approved copy and a recorded WhatsApp recipient rejection

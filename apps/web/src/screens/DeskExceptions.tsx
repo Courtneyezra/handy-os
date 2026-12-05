@@ -7,6 +7,8 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import {
+  HELD_REPLY_REFUSALS,
+  type HeldReplyRefusal,
   BEN_REFUND_LIMIT_PENCE,
   HANDYMAN_NOTICE_REFUSAL,
   isNoteItem,
@@ -27,7 +29,7 @@ import { useRing } from './CallButton';
 import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
 import { faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
-import { Decision, Facts, usePhoneWidth } from './deskPanels';
+import { Decision, Facts, Said, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
   CompletionCheckFacts,
@@ -35,7 +37,7 @@ import {
   isCompletionCheck,
 } from './CompletionCheck';
 import { FOUND_WORK_REASON_WORDS, FoundWorkFacts, FoundWorkPrice } from './FoundWorkCard';
-import { LIVE_REFRESH_MS, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, reasonOf, refusalOf, useExceptionAction, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural, poundsToPence, spanLabel, timeLabel, wordsOf } from '../lib/format';
 import { Eyebrow } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
@@ -1282,6 +1284,27 @@ const GOT_IT: Action = {
 const carries = (next: Action, resolution: string) =>
   'resolution' in next.body && next.body.resolution === resolution;
 
+const NOT_SENT: Record<HeldReplyRefusal, (first: string) => string> = {
+  text_changed: () => 'A text cannot carry your own words, so nothing was sent.',
+  text_not_allowed: (first) =>
+    `${first} has not written to us by text, so this reply cannot go by text. Nothing was sent.`,
+  window_shut: () => 'WhatsApp only takes this reply within 24 hours of their message. Nothing was sent.',
+  opted_out: (first) => `${first} asked not to be contacted. Nothing was sent.`,
+  no_address: (first) => `There is no number or email for ${first}. Nothing was sent.`,
+  personal_contact: () =>
+    'The reply carries someone else’s phone number or email address, so nothing was sent.',
+  superseded: (first) => `${first} has written since, so this reply was not sent.`,
+  already_refused: () => 'This reply was refused before and cannot be sent from this card. Nothing was sent.',
+  unconfirmed: () => 'We could not confirm that went. Check the chat before sending it again.',
+  not_delivered: () => 'That did not go through. It was not sent.',
+};
+
+/** Why approving a held reply sent nothing, as its card says it. */
+function notSentWords(why: string | null, first: string): string {
+  const known = HELD_REPLY_REFUSALS.find((word) => word === why);
+  return known ? NOT_SENT[known](first) : 'That cannot be sent from here. Nothing was sent.';
+}
+
 /** The one line a press is answered with. The card itself leaves the queue. */
 function saidOf(item: ExceptionItem, next: Action): string {
   const first = firstName(item.customerName);
@@ -1383,10 +1406,13 @@ export function ExceptionCard({
   const action = useExceptionAction();
   const [failed, setFailed] = useState<string | boolean>(false);
   const [nobodyNew, setNobodyNew] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
   const drafted = item.kind === 'held' ? (item.recovery?.outgoingMessage ?? '') : '';
   const [reply, setReply] = useState(drafted);
+  // A text carries a person's own words only as approved copy, so the desk's reply goes unchanged.
+  const byText = item.kind === 'held' && item.recovery?.sendChannel === 'sms';
   const [refundPounds, setRefundPounds] = useState('');
   const [refundReason, setRefundReason] = useState<RefundReason | ''>('');
   const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
@@ -1448,7 +1474,10 @@ export function ExceptionCard({
         if (answer.outcome === 'escalated') setNobodyNew(true);
         else onSaid?.(saidOf(item, next));
       })
-      .catch((error: unknown) => setFailed(refusalOf(error) ?? true));
+      .catch((error: unknown) => {
+        setWhy(next.sendsReply ? reasonOf(error) : null);
+        setFailed(refusalOf(error) ?? true);
+      });
   };
   const toFounder =
     item.kind === 'complaint' &&
@@ -1581,18 +1610,21 @@ export function ExceptionCard({
       {isCompletionCheck(item) && item.assignee !== 'founder' && (
         <CompletionCheckActions item={item} slim={slim} older={older} onSaid={onSaid} onWrite={write} />
       )}
-      {actions.some((next) => next.sendsReply) && (
-        <label className="hs-stack">
-          Reply to send (change the words if you want to)
-          <textarea
-            value={reply}
-            maxLength={1500}
-            rows={4}
-            onChange={(event) => setReply(event.target.value)}
-            className="hs-field"
-          />
-        </label>
-      )}
+      {actions.some((next) => next.sendsReply) &&
+        (byText ? (
+          <Said title="Reply to send by text, as written" words={drafted} />
+        ) : (
+          <label className="hs-stack">
+            Reply to send (change the words if you want to)
+            <textarea
+              value={reply}
+              maxLength={1500}
+              rows={4}
+              onChange={(event) => setReply(event.target.value)}
+              className="hs-field"
+            />
+          </label>
+        ))}
       {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
         <label className="hs-stack">
           {item.kind === 'complaint'
@@ -1655,9 +1687,13 @@ export function ExceptionCard({
     <>
       {failed && (
         <p role="alert" className="hs-alert">
-          {failed === 'send_failed' && item.kind === 'held' && item.reason === 'quote_not_sent'
-            ? 'The link has not reached the customer. The card stays here until it does.'
-            : 'It did not save.'}
+          {failed !== 'send_failed' || item.kind !== 'held'
+            ? 'It did not save.'
+            : item.reason === 'quote_not_sent'
+              ? 'The link has not reached the customer. The card stays here until it does.'
+              : item.recovery?.sendProposed
+                ? notSentWords(why, customer)
+                : 'It did not save.'}
         </p>
       )}
       {nobodyNew && (

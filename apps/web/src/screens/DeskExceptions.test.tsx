@@ -1878,6 +1878,53 @@ it('approves a held reply with no note, and sends Ben’s changed words when he 
   );
 });
 
+// HAO-172: a held reply that goes by text says so before Ben presses, and a refused approval says why.
+it.each([
+  [
+    'text_not_allowed',
+    'Test has not written to us by text, so this reply cannot go by text. Nothing was sent.',
+  ],
+  ['already_refused', 'This reply was refused before and cannot be sent from this card. Nothing was sent.'],
+  [undefined, 'That cannot be sent from here. Nothing was sent.'],
+])('holds a texted reply as written and says why approving it failed: %s', async (reason, said) => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'source-text',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'My kitchen tap drips',
+      originalMessage: null,
+      outgoingMessage: 'Thanks. Is it a mixer tap with one lever?',
+      outgoingStatus: null,
+      reason: 'Ben approves it before it goes',
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      closureProposed: false,
+      sendProposed: true,
+      sendChannel: 'sms',
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      [pathOf('resolveException', { exceptionId: item.id })]: refusal(502, 'send_failed', reason),
+    },
+  });
+  const words = await screen.findByRole('region', { name: 'Reply to send by text, as written' });
+  expect(words).toHaveTextContent('Thanks. Is it a mixer tap with one lever?');
+  expect(screen.queryByRole('textbox', { name: /Reply to send/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Release reply to customer' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(said);
+});
+
 it.each([
   ['Confirm no calls', 'confirm_opt_out'],
   ['Decline opt-out', 'decline_opt_out'],
