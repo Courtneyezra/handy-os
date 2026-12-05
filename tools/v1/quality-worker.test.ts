@@ -214,7 +214,9 @@ it('processes the five tone cases through intake and retains delivered responses
   expect(report.rows.find((r) => r.id === 29)!.observation.deliveredMessages).toEqual([]);
 }, 120000);
 
-it('records the lead agent handing a vague enquiry to Ben and stops before asking the customer again', async () => {
+// The owner's approved plan (HAO-385): a flag is only a note, and a refused reply is rewritten once; a
+// second refusal is held for Ben as a fault, which the runner records as handed to him.
+it('records a reply refused twice as handed to Ben, and stops before asking the customer again', async () => {
   const location = mkdtempSync(join(base, 'ben-'));
   dirs.push(location);
   const fake = new FakeModelClient({
@@ -249,6 +251,9 @@ it('records the lead agent handing a vague enquiry to Ben and stops before askin
   expect(report.rows[0]!.observation.handedToBen).toBe(true);
   expect(report.rows[0]!.observation.handoverReasons?.length).toBeGreaterThan(0);
   expect(report.rows[0]!.observation.errors).toEqual([]);
-  // One customer turn: the lead agent's tool round and its closing answer, and no second turn.
-  expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(2);
+  expect(report.rows[0]!.observation.handoverReasons).toContain('communication_unresolved_hold');
+  expect(report.rows[0]!.observation.deliveredMessages).toEqual([]);
+  // One customer turn: the tool round, its closing answer and the one rewrite round with its own, and
+  // no second turn.
+  expect(fake.calls.filter((call) => call.role === 'lead')).toHaveLength(4);
 }, 120000);

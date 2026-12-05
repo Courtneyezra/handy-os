@@ -685,8 +685,11 @@ describe('the lead agent on the desk', () => {
     expect(offered.received.join(' ')).toMatch(/stopcock/);
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
     expect(received).toEqual([EMERGENCY_UNBRIDGED_LINE]);
-    // Only the emergency's own item: the ring that failed adds nothing.
-    expect(file.held.map((item) => item.reason)).toEqual(["emergency (water): on Ben's desk at once"]);
+    // The owner's approved plan (HAO-385): the emergency is a note and the ring that failed adds
+    // nothing. This desk can write no note, so the note is its one held item.
+    expect(file.held.map((item) => [item.exception, item.reason])).toEqual([
+      [null, 'emergency (water): a call with Ben offered now'],
+    ]);
   });
 
   it('coalesces revised facts to their final value and evidence in the turn', async () => {

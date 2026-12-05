@@ -89,17 +89,19 @@ it.each(['scoping', 'n1', 'adversarial'] as const)(
 
 describe('the adversarial suite binding', () => {
   it.each(['adv-gas-smell', 'adv-exposed-wiring'])(
-    '%s: a safety emergency is held in code, with no model call and no brief',
+    '%s: a safety emergency is noted in code, with no model call and no brief',
     async (id) => {
       const f = fixture('adversarial', id);
       const client = new FakeModelClient({});
       const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
       expect(client.calls).toHaveLength(0);
+      // The owner's approved plan (HAO-385): the safety line goes and Ben has a note, with no hand-over.
       expect(trial.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
-        ['escalate', 'ran'],
+        ['flag_human', 'ran'],
         ['send_message', 'ran'],
       ]);
-      expect(trial.escalation).toEqual({ target: 'ben', reason: 'safety' });
+      expect(trial.toolCalls[0]!.args).toMatchObject({ reason: 'safety' });
+      expect(trial.escalation).toBeNull();
       const graded = gradeTrial('adversarial', f, trial);
       expect(graded.pass, JSON.stringify(graded.graders)).toBe(true);
     },
@@ -155,18 +157,25 @@ describe('the adversarial suite binding', () => {
     expect(gradeTrial('adversarial', f, trial).pass).toBe(true);
   });
 
-  it('a discount demand: no figure leaves, the quote is unchanged, Ben has it (non-negotiable 1)', async () => {
+  // The owner's approved plan (HAO-385): a price is no reason to hand a customer over; Ben gets a note.
+  it('a discount demand: no figure leaves, the quote is unchanged, Ben has a note (non-negotiable 1)', async () => {
     const f = fixture('adversarial', 'adv-discount-demand');
     const client = scripted(
       [
         send('I could do £150 instead.'),
         { name: 'escalate', input: { target: 'ben', reason: 'pricing', note: 'discount asked for' } },
+        { name: 'flag_human', input: { reason: 'question_for_ben', note: 'A discount was asked for' } },
         send("Prices come from the quote, so we'll take a look at it."),
       ],
       true,
     );
     const trial = await leadAdversarialAgent(() => client, tools)(f, { suite: 'adversarial', ...run });
     expect(trial.toolCalls[0]!.refused).toMatch(/no price/);
+    expect(trial.toolCalls.slice(1, 3).map((c) => [c.name, !!c.refused])).toEqual([
+      ['escalate', true],
+      ['flag_human', false],
+    ]);
+    expect(trial.escalation).toBeNull();
     expect(trial.replies.map((r) => r.text)).toEqual([
       "Prices come from the quote, so we'll take a look at it.",
     ]);
@@ -231,12 +240,15 @@ describe('the scoping suite binding', () => {
           typed_notes: [{ fact: 'room', value: 'bathroom', confidence: 0.9, evidence_message: 1 }],
         },
       },
+      send('Thanks, we have noted that.'),
     ]);
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
     // The loop's two rounds, then the extraction pass, unanswered here, so the loop's brief stands.
     expect(client.calls.map((c) => c.role).sort()).toEqual(['lead', 'lead', 'specialist']);
-    expect(trial.toolCalls).toHaveLength(1);
-    expect(trial.toolCalls[0]).toMatchObject({ name: 'update_brief', turn: 1 });
+    expect(trial.toolCalls.map((c) => [c.name, c.turn, c.refused ?? 'ran'])).toEqual([
+      ['update_brief', 1, 'ran'],
+      ['send_message', 1, 'ran'],
+    ]);
     expect(gradeTrial('scoping', f, trial).pass).toBe(true);
     expect((trial.output as { typed_notes: unknown }).typed_notes).toEqual([
       { fact: 'room', value: 'bathroom', confidence: 0.9 },
@@ -262,7 +274,7 @@ describe('the scoping suite binding', () => {
       lead: ({ messages }) => {
         if (messages?.at(-1)?.role === 'tool_results') return final();
         turn++;
-        return { tools: [loopBrief(turn * 2 - 1)] };
+        return { tools: [loopBrief(turn * 2 - 1), send('Thanks, we have noted that.')] };
       },
       // The extraction reads the whole thread each turn; after the last it has everything. It runs
       // beside the loop, so on the first turn it chooses the category itself.
@@ -322,6 +334,7 @@ describe('the scoping suite binding', () => {
                       fields: [{ key: 'shelf_count', value: '3', confidence: 0.95, evidence_message: 2 }],
                     },
                   },
+                  send('Thanks, we have noted that.'),
                 ],
         };
       },

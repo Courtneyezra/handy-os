@@ -654,17 +654,21 @@ describe('the stall watch', () => {
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
   });
 
-  it('leaves a STOP alone: it already has its own card', async () => {
+  // The owner's approved plan (HAO-385): a stop is honoured at once, with no card for anybody.
+  it('leaves a STOP alone: it is honoured with no card, and its silence is allowed', async () => {
     nextDay();
     const customer = await openCase();
     const stop = await writesIn(customer.phone, 'STOP');
     await workDeskQueue(t.db, business, worker(models()));
-    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
-      (row) => row.conversationId === customer.conversationId,
+    expect(await t.admin('select scope from consents where recorded_from_turn_id=$1', [stop.turnId])).toEqual(
+      [{ scope: 'all' }],
     );
-    expect(cards.length).toBeGreaterThan(0);
-    expect(stop.turnId).toBeTruthy();
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (row) => row.conversationId === customer.conversationId,
+      ),
+    ).toEqual([]);
   });
 
   it('cards a turn the desk read and said nothing to, while a person holds the conversation', async () => {

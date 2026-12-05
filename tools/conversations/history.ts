@@ -18,6 +18,7 @@ import {
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import { PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { setConversationControl } from '@handy-os/comms';
+import { BEN, holdItem, loadCaseFile, missingFor, saveCaseFile } from '@handy-os/desk';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
@@ -291,6 +292,36 @@ async function ok(res: Response, what: string): Promise<unknown> {
   return res.json();
 }
 
+/**
+ * A question still waiting for Ben from before a flag became only a note (HAO-385). No turn raises
+ * this hold now, and the sweep keeps one whose customer is still unanswered for Ben to answer, so the
+ * history writes it as the earlier desk did.
+ */
+async function holdAsBefore(kit: SeedKit, asked: string): Promise<void> {
+  const { business } = kit;
+  const [row] = await kit.admin<{ id: string }>(
+    'select id from case_files where business_id=$1 and party_id=$2 order by created_at desc limit 1',
+    [business.businessId, kit.partyId()],
+  );
+  if (!row) throw new Error('seeding: the question opened no case file');
+  await withBusiness(kit.db, business, async (scope) => {
+    const stored = (await loadCaseFile(scope, row.id))!;
+    const held = holdItem(
+      stored.file,
+      {
+        asked,
+        reason: 'question_for_ben: A question for Ben to answer',
+        approver: BEN,
+        missing: missingFor('lead_flag'),
+        turnId: stored.file.turns.find((turn) => turn.direction === 'inbound')!.id,
+      },
+      { now: kit.now },
+    );
+    if (!held.ok) throw new Error(`seeding: the question was not held: ${held.reason}`);
+    await saveCaseFile(scope, stored, { by: SEED, now: kit.now() });
+  });
+}
+
 /** Build everything the scenario's setup puts on record, ending at the scenario's own clock. */
 export async function seedHistory(kit: SeedKit): Promise<void> {
   const { scenario: s, business } = kit;
@@ -428,6 +459,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
       ),
     );
     await kit.customerSays(enquiry);
+    if (c.unanswered) await holdAsBefore(kit, c.unanswered);
     kit.note(
       c.unanswered
         ? `an unanswered question held for Ben since ${new Date(kit.now()).toISOString()}`
