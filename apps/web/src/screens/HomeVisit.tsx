@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { useNow } from '../lib/clock';
 import { uploadVisitPhoto } from '../lib/files';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
@@ -395,6 +396,7 @@ function VisitRunningLate({ visitId }: { visitId: string }) {
 }
 
 export function HomeVisit({ visitId }: { visitId: string }) {
+  const now = useNow();
   const read = useRoute('handymanVisit', { visitId });
   if (read.isPending) return <Loading label="Loading the visit" />;
   if (read.isError) return <Failed what="this visit" onRetry={() => void read.refetch()} />;
@@ -417,7 +419,7 @@ export function HomeVisit({ visitId }: { visitId: string }) {
       ) : (
         <BeforeStart view={view} />
       )}
-      {!view.finished && view.day === ukDay(new Date()) && <VisitRunningLate visitId={visitId} />}
+      {!view.finished && view.day === ukDay(now) && <VisitRunningLate visitId={visitId} />}
     </div>
   );
 }

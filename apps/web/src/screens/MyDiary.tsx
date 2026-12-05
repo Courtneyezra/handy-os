@@ -84,7 +84,7 @@ function rangeWords(first: string, last: string): string {
 }
 
 /** Which halves of a day have Handy work in them. */
-function workHalves(work: readonly Booking[]) {
+function workHalves(work: ReadonlyArray<Pick<Booking, 'startTime' | 'minutes'>>) {
   return {
     am: work.some((job) => minuteOf(job.startTime) < MIDDAY),
     pm: work.some((job) => minuteOf(job.startTime) + job.minutes > MIDDAY),
