@@ -44,6 +44,7 @@ import {
   runAddressAsk,
   runAddressCheck,
   runDayMove,
+  sendHomeVisitLateNotice,
   sendLateNotice,
   revalidateCustomerCompletion,
   raiseQuoteWaitAlert,
@@ -74,7 +75,12 @@ import { inboundRecoveryDue, sendHoldingLine } from './failure-holding';
 import { startApprovedReplyNudges } from './lead-agent';
 import { sendLandlordEmergencyNotice, sendLandlordReminder } from './landlord-reminder';
 import { sendQuoteFollowUp } from './quote-follow-up';
-import { raiseDeadRetryRecovery, releaseForDraftRetry, releaseForModelRetry } from '@handy-os/desk';
+import {
+  raiseDeadRetryRecovery,
+  raiseLateVisit,
+  releaseForDraftRetry,
+  releaseForModelRetry,
+} from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   retryApprovedQuoteLink,
@@ -88,7 +94,7 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
-import { priceVisitFinding } from './home-visit-findings';
+import { escalateUnpricedFinding, priceVisitFinding } from './home-visit-findings';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -262,6 +268,17 @@ export function queueHandlers({
         providers: transport,
         now: () => now,
       });
+    },
+    'home_visit.late_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the running-late notice's transport is not configured");
+      const outcome = await sendHomeVisitLateNotice(db, { businessId: work.businessId }, work.payload, {
+        gate,
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the running-late notice has not gone (${outcome})`);
+      return outcome;
     },
     'home_visit.finding': (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
@@ -681,5 +698,12 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
       }),
     'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
+    'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
+    'home_visit.late_notice': async (work, scope, at) => {
+      const { visitId, day, fits } = work.payload;
+      const by = systemActor('running_late');
+      if (!fits) await raiseLateVisit(scope, { visitId, day, why: 'no_fit', by, at });
+      await raiseLateVisit(scope, { visitId, day, why: 'untold', by, at });
+    },
   };
 }

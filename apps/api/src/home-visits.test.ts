@@ -6,6 +6,9 @@
  * with a room or alarm missed; before and after photos for each fix; the first visit is offered at
  * joining and later ones are planned by themselves". An embedded Postgres, a stub login and fake
  * providers; every person and address here is invented, on Ofcom's drama numbers.
+ *
+ * A second intent covers where a booked visit shows besides its own list: "home visits appear in the
+ * handyman's Today tab, running-late messages, and Ben's brief and calendar labels".
  */
 import { createHash } from 'node:crypto';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -18,6 +21,7 @@ import {
   VISIT_REPORT_API_PATH,
   type ApiResponse,
   type LandlordFormView,
+  type QueueJobPayload,
   type SaveVisitCheckRequest,
   type VisitReportView,
 } from '@handy-os/contracts';
@@ -25,13 +29,14 @@ import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
-import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import { sendHomeVisitLateNotice, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   bookDueHomeVisits,
   sendHomeVisitNotices,
   sendHomeVisitReport,
   setStandingDay,
+  setTypedDay,
 } from '@handy-os/scheduling';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
@@ -73,6 +78,7 @@ beforeAll(async () => {
     photos,
     providers,
     delivery: { providers, publicSiteOrigin: APP_ORIGIN },
+    notices: { providers, now: () => clock },
     auth: {
       db: t.db,
       now: () => clock,
@@ -448,6 +454,90 @@ const notesOn = async (visitId: string) =>
   (
     await t.admin<{ note: string }>('select note from home_visit_checks where visit_id = $1', [visitId])
   ).filter((row) => row.note.includes('Seen by the handyman'));
+
+describe('a booked visit beside the jobs', () => {
+  /** A home's first visit, booked by Ben for `day` while the week is vouched for. */
+  async function bookedVisit(line: string, day: string, slot: 'am' | 'pm') {
+    const home = await aLetHome(line);
+    const { visitId } = (await homeOf(home.landlordId)).visits.open!;
+    await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day, slot }));
+    return { ...home, visitId };
+  }
+
+  it('is on the handyman’s Today tab and calendar, in Ben’s brief, and in what running late tells', async () => {
+    clock = new Date('2027-01-04T10:00:00Z');
+    await keepWeek(clock);
+    // A short Monday, 9am to 4pm: three hours' delay leaves no room for the afternoon's visit.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: handyman(),
+          day: '2027-01-11',
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '16:00',
+          by: systemActor('home-visits-test'),
+        },
+        clock,
+      ),
+    );
+    const morning = await bookedVisit('71', '2027-01-11', 'am');
+    const afternoon = await bookedVisit('72', '2027-01-11', 'pm');
+    const tomorrow = await bookedVisit('73', '2027-01-12', 'am');
+    clock = new Date('2027-01-11T08:30:00Z');
+
+    const day = await ok<ApiResponse<'handymanDay'>>(call('handyman', 'GET', path('handymanDay')));
+    expect(day.stops.filter((stop) => stop.visitId)).toMatchObject(
+      [morning.visitId, afternoon.visitId].map((visitId) => ({
+        jobId: null,
+        visitId,
+        title: 'Home visit',
+        state: 'accepted',
+        durationMinutes: 120,
+        payPence: 0,
+      })),
+    );
+
+    const diary = await ok<ApiResponse<'handymanAvailability'>>(
+      call('handyman', 'GET', path('handymanAvailability', { partyId: handyman() })),
+    );
+    expect(diary.homeVisits!.filter((each) => each.day === '2027-01-11')).toMatchObject([
+      { visitId: morning.visitId, landlordId: morning.landlordId, startTime: '09:00', minutes: 120 },
+      { visitId: afternoon.visitId, landlordId: afternoon.landlordId, startTime: '13:00', minutes: 120 },
+    ]);
+
+    const brief = await ok<ApiResponse<'deskBrief'>>(call('ben', 'GET', path('deskBrief')));
+    expect(brief.today.homeVisits).toBe(2);
+    expect(brief.lines.join(' ')).toContain('2 home visits are booked today.');
+
+    const late = (visitId: string) => post('handymanVisitRunningLate', { visitId }, { minutes: 180 });
+    expect(await refused(late(tomorrow.visitId))).toEqual([422, 'not_the_day']);
+    expect(await ok(late(morning.visitId))).toEqual({ told: 1, toMove: 1 });
+
+    const queued = await t.admin<{ payload: QueueJobPayload<'home_visit.late_notice'> }>(
+      `select payload from queue.jobs where type = 'home_visit.late_notice'`,
+    );
+    for (const { payload } of queued)
+      await sendHomeVisitLateNotice(t.db, seeded.first, payload, { gate: { providers }, now: clock });
+    expect(textsTo(morning.tenantPhone)).toContain(
+      'Hi Sam, Test is running about 3 hours late today. Your new arrival time for the home check is between 12pm and 4pm. Sorry for the wait.',
+    );
+
+    const { items } = await ok<ApiResponse<'deskExceptions'>>(call('ben', 'GET', path('deskExceptions')));
+    expect(items.flatMap((item) => (item.kind === 'held' && item.homeVisit ? [item] : []))).toMatchObject([
+      {
+        reason: 'late_visit',
+        homeVisit: {
+          visitId: afternoon.visitId,
+          landlordId: afternoon.landlordId,
+          address: expect.stringContaining('72 Test Road'),
+          day: '2027-01-11',
+        },
+      },
+    ]);
+  });
+});
 
 /** Under the standing erasure rule: a verified request removes what identifies the person. */
 describe('erasing someone whose home was visited', () => {

@@ -6,6 +6,8 @@ import {
   BOOKING_REMINDER_TEMPLATE,
   HANDYMAN_INVITATION_TEMPLATE,
   HOME_VISIT_BOOKED_WORDS,
+  HOME_VISIT_LATE_NO_FIT_WORDS,
+  HOME_VISIT_LATE_WORDS,
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
@@ -216,9 +218,14 @@ export const APPROVED_SMS_TEMPLATES = {
   home_visit: {
     sender: 'system.home_visit',
     matches: (body: string) =>
-      [HOME_VISIT_NOTICE_WORDS, HOME_VISIT_OFF_WORDS, HOME_VISIT_BOOKED_WORDS, HOME_VISIT_REPORT_WORDS].some(
-        (words) => renderedFrom(words, body),
-      ),
+      [
+        HOME_VISIT_NOTICE_WORDS,
+        HOME_VISIT_OFF_WORDS,
+        HOME_VISIT_BOOKED_WORDS,
+        HOME_VISIT_REPORT_WORDS,
+        HOME_VISIT_LATE_WORDS,
+        HOME_VISIT_LATE_NO_FIT_WORDS,
+      ].some((words) => renderedFrom(words, body)),
   },
   ben_missed_you: {
     sender: 'system.call_bridge',

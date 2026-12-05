@@ -4,8 +4,11 @@
  * photo. The price writer approves and sends it as it does any other quote.
  */
 import type { DescribeCall, DescribeResult } from '@handy-os/agents';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { systemActor } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { raiseFindingUnpriced } from '@handy-os/desk';
 import { openFindingRepair } from '@handy-os/orchestration';
+import { and, eq } from 'drizzle-orm';
 import { draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 
 export interface FindingDeps {
@@ -56,4 +59,30 @@ export async function priceVisitFinding(
   if (!result.drafted)
     throw new Error(`Handy could not price the finding: ${result.run.error ?? 'no draft'}`);
   return 'drafted';
+}
+
+/**
+ * Handy has given up pricing a finding: its repair is opened, if no try got that far, and Ben has a
+ * card to price it. A repair that already has a quote needs nobody.
+ */
+export async function escalateUnpricedFinding(
+  scope: BusinessScope,
+  input: { checkId: string },
+  at: Date,
+): Promise<void> {
+  const repair = await openFindingRepair(scope, input.checkId);
+  if (!repair) return;
+  const { quotes } = schema;
+  const [quoted] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, repair.jobId)))
+    .limit(1);
+  if (quoted) return;
+  await raiseFindingUnpriced(scope, {
+    jobId: repair.jobId,
+    checkId: input.checkId,
+    by: systemActor('home_visit'),
+    at,
+  });
 }

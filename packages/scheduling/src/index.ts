@@ -98,6 +98,7 @@ export {
 } from './capacity';
 export {
   sendHomeVisitCalledOff,
+  sendHomeVisitLate,
   sendHomeVisitNotices,
   sendHomeVisitReport,
   visitHours,
@@ -199,6 +200,7 @@ export {
   JOB_NOTICE_CHANNEL,
   lateMoveWords,
   lateNoDayWords,
+  lateWords,
   retryBookingConfirmation,
   sendBookingConfirmation,
   sendJobAsk,
@@ -208,7 +210,7 @@ export {
   type JobNotice,
   type Visit,
 } from './notices';
-export { lastLateReport, lateDay, type LateReport, type LateVisit } from './running-late';
+export { lastLateReport, lateDay, type LateFrom, type LateReport, type LateVisit } from './running-late';
 export {
   BOOKING_REMINDER_UK_TIME,
   runBookingReminders,

@@ -1,7 +1,7 @@
 /**
  * The texts about a home visit, each through the one outbound gate: every tenant's written notice of
- * the booked day, the landlord's confirmation of it, a tenant's word that it is off, and the report's
- * link. A visit can be started only once each tenant's notice left a day ahead, so a notice counts
+ * the booked day, the landlord's confirmation of it, a tenant's word that it is off or running late,
+ * and the report's link. A visit can be started only once each tenant's notice left a day ahead, so a notice counts
  * only when the provider took it.
  */
 import {
@@ -14,6 +14,8 @@ import {
 import {
   greetingFirstName,
   HOME_VISIT_BOOKED_WORDS,
+  HOME_VISIT_LATE_NO_FIT_WORDS,
+  HOME_VISIT_LATE_WORDS,
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
@@ -33,6 +35,7 @@ import { addressLine } from '@handy-os/identity';
 import { and, asc, eq, gte, isNull } from 'drizzle-orm';
 import { issueVisitReportLink } from './home-visit-report-link';
 import { lockHomeVisit } from './home-visits';
+import { arrivalWords, lateWords } from './notices';
 import { SLOT_TIMES } from './slot-times';
 import { ukDateWords, ukDay } from './uk-time';
 
@@ -236,6 +239,35 @@ export async function sendHomeVisitCalledOff(
   });
   if (result.outcome !== 'sent') throw new Error(`the tenant has not been told the visit is off`);
   return 'sent';
+}
+
+/** Tell one tenant of a visit today how late he is running, and when to expect him if it still fits. */
+export function sendHomeVisitLate(
+  db: Database,
+  context: BusinessContext,
+  late: {
+    toPartyId: string;
+    givenName: string | null;
+    handymanName: string;
+    slot: HomeVisitSlot;
+    lateMinutes: number;
+    shiftMinutes: number;
+    fits: boolean;
+    key: string;
+  },
+  deps: GateDeps,
+): Promise<SendResult> {
+  return text(db, context, deps, {
+    toPartyId: late.toPartyId,
+    words: late.fits ? HOME_VISIT_LATE_WORDS : HOME_VISIT_LATE_NO_FIT_WORDS,
+    values: [
+      first(late.givenName),
+      late.handymanName,
+      lateWords(late.lateMinutes),
+      arrivalWords(late.slot, late.shiftMinutes),
+    ],
+    key: late.key,
+  });
 }
 
 /**

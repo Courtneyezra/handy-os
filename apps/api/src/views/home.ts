@@ -53,6 +53,7 @@ import {
   type HomeQuietQuote,
   type JobStage,
   type ProgressStep,
+  exceptionTitle,
 } from '@handy-os/contracts';
 import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
@@ -1076,7 +1077,7 @@ export async function deskHome(
     kind: item.kind,
     reason: reasonOf(item),
     jobId: item.job?.jobId ?? null,
-    title: item.job?.title ?? 'No job yet',
+    title: exceptionTitle(item) ?? 'No job yet',
     district: districtOfJob(item.job?.jobId),
     since: item.since,
     assignee: item.assignee,

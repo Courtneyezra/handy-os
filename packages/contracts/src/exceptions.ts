@@ -477,6 +477,8 @@ export const EXCEPTION_CONTEXT = {
     actualPence: pence,
   }),
   held: z.strictObject({
+    /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
+    homeVisitId: id.optional(),
     economics: z
       .strictObject({
         grandfathered: z.boolean().optional(),
@@ -642,6 +644,11 @@ export const exceptionKey = {
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,
   /** A visit a late handyman cannot fit and no picker can move: one card per booking and day. */
   lateNoDay: (bookingId: string, day: string) => `late_no_day:${bookingId}:${day}`,
+  /** A home visit a late handyman cannot fit, or whose tenant could not be told: one card of each a day. */
+  lateVisit: (visitId: string, day: string, why: 'no_fit' | 'untold') =>
+    `late_visit:${visitId}:${day}:${why}`,
+  /** A home visit's finding Handy gave up pricing: one card per finding. */
+  findingUnpriced: (checkId: string) => `finding_unpriced:${checkId}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */

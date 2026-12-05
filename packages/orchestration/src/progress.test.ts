@@ -18,7 +18,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { formatPence } from '@handy-os/domain';
-import { assignRole, PermissionDeniedError } from '@handy-os/identity';
+import { addHome, addLandlord, assignRole, PermissionDeniedError } from '@handy-os/identity';
 import {
   approveOrEditQuote,
   DEFAULT_REVIEW_LINE_PENCE,
@@ -30,8 +30,10 @@ import {
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import {
+  bookHomeVisit,
   confirmBooking,
   holdSlot,
+  planHomeVisits,
   sendBookingReminder,
   SlotUnavailableError,
   type SlotType,
@@ -61,7 +63,10 @@ import {
   reportFoundWork,
   sendFoundWork,
 } from './found-work';
-import { reportRunningLate, sendLateNotice } from './running-late';
+import { reportRunningLate, sendHomeVisitLateNotice, sendLateNotice } from './running-late';
+import { vetHandyman } from './picks';
+import { setContractorProfile } from './profiles';
+import { TEST_CENTRE } from './testing';
 import { confirmJobFile, prepareJobFile, type JobFileKind } from './job-files';
 import { documentStorageKey, memoryObjectStore, type MemoryObjectStore } from './storage';
 
@@ -1706,6 +1711,67 @@ describe('running late', () => {
       expect(await late(morning, minutes)).toEqual(told);
     },
   );
+
+  // The intent: home visits appear in running-late messages.
+  it('tells the tenant of a home visit later in the day, which a late job reaches', async () => {
+    const day = '2027-05-17';
+    const lastWeek = new Date('2027-05-11T09:30:00Z');
+    vi.setSystemTime(lastWeek);
+    await confirmMonday('2027-05-11');
+    const landlordId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const by = TEST;
+      await setContractorProfile(
+        scope,
+        { partyId: handyman(), skills: [], base: TEST_CENTRE, radiusMiles: 20, by },
+        lastWeek,
+      );
+      await vetHandyman(
+        scope,
+        { partyId: handyman(), approved: true, insuredUntil: '2029-12-31', by },
+        lastWeek,
+      );
+      const landlord = await addLandlord(scope, {
+        by,
+        createdFrom: 'staff',
+        name: 'Robin Example',
+        phone: '+441632960869',
+        kind: 'landlord',
+      });
+      await addHome(scope, {
+        by,
+        createdFrom: 'staff',
+        landlordId: landlord.landlordId,
+        address: '13 Test Road, Beeston, NG9 2AB',
+        tenants: [{ name: 'Sam Example', phone: '+441632960870' }],
+      });
+      await planHomeVisits(scope, TEST, lastWeek);
+      return landlord.landlordId;
+    });
+    // The seed's own landlords have visits planned too.
+    const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
+      landlordId,
+    ]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      bookHomeVisit(scope, { visitId: visit!.id, day, slot: 'pm', by: TEST }, lastWeek),
+    );
+    vi.setSystemTime(halfNine(day));
+    const morning = await newJob();
+    await book(morning, day, 'am', 240);
+
+    expect(await late(morning, 120)).toEqual({ told: 2, toMove: 0 });
+    const [queued] = await t.admin<{ payload: QueueJobPayload<'home_visit.late_notice'> }>(
+      `select payload from queue.jobs where type = 'home_visit.late_notice'`,
+    );
+    await sendHomeVisitLateNotice(t.db, seeded.first, queued!.payload, {
+      gate: { providers },
+      now: new Date(),
+    });
+    expect(
+      heard(
+        'Hi Sam, Test is running about 2 hours late today. Your new arrival time for the home check is between 3.15pm and 7.15pm. Sorry for the wait.',
+      ),
+    ).toBe(1);
+  });
 
   it('tells nobody he has already reached, and refuses a job with no visit today', async () => {
     const { morning } = await twoVisits('2027-03-22');
