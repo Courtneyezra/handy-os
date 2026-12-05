@@ -550,6 +550,16 @@ describe('a finished visit’s pay', () => {
     ).toEqual([422, 'money_not_ready']);
     expect((await call('handyman', 'POST', path('signOffVisit', { visitId }), {})).status).toBe(403);
 
+    const teamPay = () =>
+      ok<ApiResponse<'deskTeamPay'>>(call('ben', 'GET', path('deskTeamPay', { partyId: handyman() })));
+    expect((await teamPay()).toCome).toContainEqual({
+      jobId: null,
+      homeVisitId: visitId,
+      title: 'Home visit, 71 Test Road, Beeston, NG9 2AB',
+      amountPence: 6000,
+      blockers: [],
+    });
+
     // Registered at the 20% rate: £12 of the £60 goes to HMRC.
     const approved = await ok<ApiResponse<'signOffVisit'>>(
       call('ben', 'POST', path('signOffVisit', { visitId }), {}),
@@ -571,6 +581,14 @@ describe('a finished visit’s pay', () => {
       transferReference: 'TEST-VISIT-71',
     });
     expect(await listed()).toBeUndefined();
+    expect((await teamPay()).statements.rows).toContainEqual(
+      expect.objectContaining({
+        jobId: null,
+        title: 'Home visit, 71 Test Road, Beeston, NG9 2AB',
+        netPence: 4800,
+        status: 'paid',
+      }),
+    );
     expect((await visit(visitId)).pay).toMatchObject({ status: 'paid', paidPence: 4800 });
 
     const statements = await ok<ApiResponse<'handymanStatements'>>(

@@ -44,6 +44,7 @@ import { capacityOverDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { deskPayouts, jobPays } from '../job-money';
+import { visitTitles } from '../visit-money';
 import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
 import { calendar, districtOf, jobFacts, liveJobs, waitingOnHandymen, weeks, type LiveJob } from './home';
 import { reasonOf } from './pipeline';
@@ -821,14 +822,15 @@ export async function deskTeamPay(
     .where(and(eq(payouts.businessId, scope.businessId), eq(payouts.contractorPartyId, partyId)));
   const titles = await jobFacts(
     scope,
-    rows.map((row) => row.jobId),
+    rows.flatMap((row) => row.jobId ?? []),
   );
+  const visits = await visitTitles(scope, partyId);
   const statements = rows.map((row) => {
     const day = row.paidOn ?? ukDay(row.createdAt);
     const payout: TeamPayout = {
       payoutId: row.id,
       jobId: row.jobId,
-      title: titles.get(row.jobId)?.title ?? 'Job',
+      title: row.jobId ? (titles.get(row.jobId)?.title ?? 'Job') : visits.get(row.homeVisitId!)!,
       statementNumber: row.statementNumber,
       netPence: row.netPence,
       status: row.status,
@@ -843,14 +845,25 @@ export async function deskTeamPay(
     after,
   );
   return {
-    toCome: finished.jobs
-      .filter((job) => job.money.payoutId === null)
-      .map((job) => ({
-        jobId: job.jobId,
-        title: job.title,
-        amountPence: job.money.approvedPayPence,
-        blockers: job.money.blockers,
-      })),
+    toCome: [
+      ...finished.jobs
+        .filter((job) => job.money.payoutId === null)
+        .map((job) => ({
+          jobId: job.jobId,
+          title: job.title,
+          amountPence: job.money.approvedPayPence,
+          blockers: job.money.blockers,
+        })),
+      ...finished.visits
+        .filter((visit) => visit.money.payoutId === null)
+        .map((visit) => ({
+          jobId: null,
+          homeVisitId: visit.visitId,
+          title: `Home visit, ${visit.address}`,
+          amountPence: visit.money.approvedPayPence,
+          blockers: visit.money.blockers,
+        })),
+    ],
     goingOut: statements
       .filter((entry) => unpaid(entry.payout.status))
       .sort((a, b) => a.payout.statementNumber - b.payout.statementNumber)

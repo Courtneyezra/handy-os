@@ -152,7 +152,9 @@ it('shows his pay week by week: each run that paid him, line by line, and what w
     'Week ending 2026-10-02',
     'Week ending 2026-09-25',
   ]);
-  expect(screen.getByText('Handy pays you by bank transfer once a job is signed off.')).toBeInTheDocument();
+  expect(
+    screen.getByText('Handy pays you by bank transfer once a job or home visit is signed off.'),
+  ).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent(/Next run|goes with/i);
 });
 

@@ -119,13 +119,18 @@ export async function deskVisitMoney(
   return deskView(scope, await finishedVisit(scope, visitId), now);
 }
 
-/** The finished visits still to be paid, oldest first. */
-export async function owedVisitPay(scope: BusinessScope, now: Date): Promise<DeskVisitPayView[]> {
+/** The finished visits still to be paid, oldest first: everyone's, or one handyman's. */
+export async function owedVisitPay(
+  scope: BusinessScope,
+  now: Date,
+  partyId?: string,
+): Promise<DeskVisitPayView[]> {
   const rows = await finishedVisits(scope)
     .where(
       and(
         eq(homeVisits.businessId, scope.businessId),
         eq(homeVisits.status, 'done'),
+        partyId ? eq(homeVisits.finishedBy, partyId) : undefined,
         or(isNull(payouts.id), notInArray(payouts.status, ['paid', 'reversed'])),
       ),
     )
@@ -133,6 +138,14 @@ export async function owedVisitPay(scope: BusinessScope, now: Date): Promise<Des
   const views: DeskVisitPayView[] = [];
   for (const row of rows) views.push(await deskView(scope, row, now));
   return views;
+}
+
+/** What each of one handyman's visits is called on a list of his statements, by visit. */
+export async function visitTitles(scope: BusinessScope, partyId: string): Promise<Map<string, string>> {
+  const rows = await finishedVisits(scope).where(
+    and(eq(homeVisits.businessId, scope.businessId), eq(homeVisits.finishedBy, partyId)),
+  );
+  return new Map(rows.map((row) => [row.visit.id, `Home visit, ${addressLine(row.address, row.postcode)}`]));
 }
 
 export async function signOffVisitFromDesk(

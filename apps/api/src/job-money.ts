@@ -486,7 +486,7 @@ export async function recordTransfer(
 export async function deskPayouts(
   scope: BusinessScope,
   now: Date,
-  /** One handyman's jobs alone. */
+  /** One handyman's jobs and visits alone. */
   partyId?: string,
 ): Promise<DeskPayoutsView> {
   const candidates = await scope.tx
@@ -543,7 +543,7 @@ export async function deskPayouts(
       },
     });
   }
-  return { jobs: rows, visits: await owedVisitPay(scope, now) };
+  return { jobs: rows, visits: await owedVisitPay(scope, now, partyId) };
 }
 
 // ---------------------------------------------------------------- WP8: statements, runs, verification
