@@ -20,7 +20,7 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
-import { Check, ChevronRight, Lock, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Lock, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import type { QuoteClient } from '../api';
@@ -505,6 +505,14 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
               </button>
             )}
             {hint('day', 'Pick a day to book.')}
+            {/* With only Priority free, the way to later dates is not left behind Change. */}
+            {allPriority && laterToShow && !daysOpen && !view.checkout && (
+              <SharedWindowNote
+                window={view.window}
+                datesEmpty={view.dates.length === 0}
+                widening={widening}
+              />
+            )}
             <div
               ref={fold}
               id={`${ids}-days`}
@@ -638,7 +646,10 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
           {!awaitingPriority && (
             <details className="ex-price-fold">
-              <summary>What you are paying for</summary>
+              <summary>
+                What you are paying for
+                <ChevronDown size={16} strokeWidth={2.4} aria-hidden="true" />
+              </summary>
               <div className="ex-visit">
                 <VisitJobs quote={quote} declined={props.declined} giftLabel={props.giftLabel} />
               </div>

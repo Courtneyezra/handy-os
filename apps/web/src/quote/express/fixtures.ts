@@ -18,9 +18,10 @@ import {
   type QuotePagePresentation,
   type QuotePageVariation,
   type QuoteServiceAddressRequest,
+  type QuoteSheetSettings,
 } from '@handy-os/contracts';
 import type { QuoteClient } from '../api';
-import type { WalletHandlers, WalletLoader, WalletStart } from './wallet';
+import type { CardLoader, WalletHandlers, WalletLoader, WalletStart } from './wallet';
 
 export const GIFT_BATH = '11111111-1111-4111-8111-111111111111';
 export const GIFT_PICTURES = '22222222-2222-4222-8222-222222222222';
@@ -204,13 +205,24 @@ export const EXPRESS_VIEW = QuotePageView.parse({
 });
 export type View = QuotePageView;
 
-/** The open quote with fields replaced, a variation set, or its presentation changed. Parsed. */
+/** The ready-to-pay sheet's settings as the approved checkout plan sends them out. */
+export const SHEET: QuoteSheetSettings = {
+  extrasOffered: 'one_then_after',
+  dayPreset: 'soonest_cheaper',
+  priorityRow: true,
+};
+
+/**
+ * The open quote with fields replaced, a variation set, or its presentation changed. Parsed. With no
+ * `sheet`, Book opens the two panels.
+ */
 export function expressView(
   over: Partial<View> = {},
   set: {
     variation?: Partial<QuotePageVariation>;
     presentation?: Partial<QuotePagePresentation>;
     wallet?: { visitDays?: boolean } | null;
+    sheet?: Partial<QuoteSheetSettings>;
   } = {},
 ): View {
   const base = { ...EXPRESS_VIEW, ...over };
@@ -225,6 +237,7 @@ export function expressView(
     express: {
       variation: { ...QUOTE_PAGE_BASELINE, ...set.variation },
       ...(set.wallet === null ? {} : { wallet: { ...EXPRESS_VIEW.express!.wallet!, ...(set.wallet ?? {}) } }),
+      ...(set.sheet ? { sheet: { ...SHEET, ...set.sheet } } : {}),
     },
   });
 }
@@ -458,4 +471,48 @@ export function fakeWallet(kind: 'apple' | 'google' | null | 'broken' = 'apple')
     },
   };
   return wallet;
+}
+
+export interface FakeCard {
+  load: CardLoader;
+  /** What the next check answers: the provider's words for what is unfinished, or null when whole. */
+  unfinished: string | null;
+  /** What the next confirmation answers. */
+  result: { paid: true } | { paid: false; message: string | null };
+  confirmed: { clientSecret: string; returnUrl: string }[];
+  amounts: number[];
+  focused: number;
+}
+
+/** Card fields that are there as soon as they are asked for, or that cannot load (`'broken'`). */
+export function fakeCard(state: 'ready' | 'broken' = 'ready'): FakeCard {
+  const card: FakeCard = {
+    unfinished: null,
+    result: { paid: true },
+    confirmed: [],
+    amounts: [],
+    focused: 0,
+    load: async () => {
+      if (state === 'broken') return null;
+      return {
+        mount: (node, handlers) => {
+          node.textContent = 'card fields';
+          handlers.onReady();
+        },
+        setAmount: (amount) => {
+          card.amounts.push(amount);
+        },
+        check: async () => card.unfinished,
+        focus: () => {
+          card.focused += 1;
+        },
+        confirm: async (clientSecret, returnUrl) => {
+          card.confirmed.push({ clientSecret, returnUrl });
+          return card.result;
+        },
+        destroy: () => undefined,
+      };
+    },
+  };
+  return card;
 }

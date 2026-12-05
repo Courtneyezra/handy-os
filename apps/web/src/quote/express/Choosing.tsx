@@ -7,7 +7,6 @@ import {
   EARLY_START_REQUEST,
   FLEXIBLE_DAY_NOTICE_HOURS,
   type DiarySlot,
-  type QuotePageView,
   type QuotePicksView,
 } from '@handy-os/contracts';
 import { ArrowDown, Check, Gift, Lock, ShieldCheck, Tag, Zap } from 'lucide-react';
@@ -479,7 +478,7 @@ export function TrustRow() {
       </div>
       <div>
         <ShieldCheck size={20} strokeWidth={2} aria-hidden="true" />
-        12-month guarantee
+        Handy Guarantee
       </div>
       <div>
         <Lock size={20} strokeWidth={2} aria-hidden="true" />
