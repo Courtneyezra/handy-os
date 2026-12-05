@@ -1187,9 +1187,12 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
  * refused it is gone (approving a held reply). `sendMessage` answers every later send under a key
  * from its record, a refusal included, so a refused try passes to the next numbered key
  * (`<key>:try:2`, `<key>:try:3`, ...). A try that went, may have gone, failed at the provider or is
- * still going keeps its key, and the record answers it: nothing is ever sent twice. A try is passed
- * over only when no provider took a message under it, so a message recorded under its key and then
- * refused (new input superseded it, or two sends raced under one key) holds the try where it is.
+ * still going keeps its key, and the record answers it: nothing is ever sent twice. A refused try is
+ * passed over only while every message recorded under its key failed with no delivery id, so no
+ * provider took it (a reply new input superseded before it went is one). A recorded message that is
+ * not failed, or has a delivery id, holds the try where it is, even with a refusal after it, as when
+ * two sends race under one key. Bubble receipts are not read, so a caller's sends must never go as
+ * bubbles: only the desk's own sender and the call bridge split a reply into them.
  */
 export async function nextTryKey(scope: BusinessScope, key: string): Promise<string> {
   const first = key.trim();
