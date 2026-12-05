@@ -2,9 +2,10 @@
  * Home visits: the handyman's checklist, Ben's and the landlord's choice of day, and the report a
  * link opens with no sign-in.
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./pay, ./vocabulary and zod.
  */
 import { z } from 'zod';
+import { DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import {
   DOCUMENT_DURABILITIES,
   HOME_CHECK_KINDS,
@@ -101,6 +102,8 @@ export const HandymanVisitCard = z.object({
   day,
   slot,
   finished: z.boolean(),
+  /** What the visit earns him, before any deduction. */
+  payPence: z.number().int().positive(),
 });
 export type HandymanVisitCard = z.infer<typeof HandymanVisitCard>;
 
@@ -138,6 +141,7 @@ export const HandymanVisitView = z.object({
   fixMinutesIncluded: z.number().int().positive(),
   checks: z.array(VisitCheck),
   missing: z.array(z.object({ checkId: id, name: z.string(), needs: z.array(z.enum(VISIT_GAPS)) })),
+  pay: JobPayView,
 });
 export type HandymanVisitView = z.infer<typeof HandymanVisitView>;
 
@@ -269,6 +273,26 @@ export const HOME_VISIT_ROUTES = {
     method: 'POST',
     anyOf: ['landlords.manage'],
     response: VisitDoneView,
+  },
+  deskVisitMoney: {
+    path: '/v1/desk/visits/:visitId/money',
+    anyOf: ['desk.view_all'],
+    response: DeskVisitPayView,
+  },
+  /** Approve the handyman's payout for a finished visit. */
+  signOffVisit: {
+    path: '/v1/desk/visits/:visitId/sign-off',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.object({}),
+    response: DeskVisitPayView,
+  },
+  recordManualVisitPayout: {
+    path: '/v1/desk/visits/:visitId/manual-payout',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: ManualPayoutRequest,
+    response: DeskVisitPayView,
   },
   deskVisitReportLink: {
     path: '/v1/desk/visits/:visitId/report-link',

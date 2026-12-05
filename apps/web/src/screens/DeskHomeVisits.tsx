@@ -102,6 +102,9 @@ function Done({ visit, canManage }: { visit: Visits['done'][number]; canManage: 
           )}
         </p>
       ))}
+      <Link className="hs-tap" href={`/desk/visits/${visit.visitId}`}>
+        Handyman payment
+      </Link>
       {canManage && (
         <>
           <Button variant="ghost" busy={make.isPending} onClick={() => make.mutate({})}>

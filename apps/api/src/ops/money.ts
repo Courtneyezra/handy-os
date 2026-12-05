@@ -38,7 +38,8 @@ export function mountMoneyActions(ctx: OpsContext): void {
     for (const card of await listOpenExceptions(scope))
       if (
         card.kind === 'anomaly' &&
-        card.jobId === payout?.jobId &&
+        !!payout?.jobId &&
+        card.jobId === payout.jobId &&
         ANSWERED_BY_REVERSAL.includes(card.context.check)
       )
         await resolveException(scope, { key: card.key, resolution: 'reversed', by, at: now });

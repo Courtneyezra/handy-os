@@ -1,6 +1,7 @@
 /** A home's visits as Ben and the landlord see them, and the visits in a handyman's work. */
 import type { DeskHomeVisits, HandymanVisitCard, OpenVisit } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { HOME_VISIT_PAY_PENCE } from '@handy-os/domain';
 import { addressLine } from '@handy-os/identity';
 import { homeVisitDays, ukDay, type HomeVisitRow } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, ne, or } from 'drizzle-orm';
@@ -154,6 +155,7 @@ export async function handymanVisitCards(
       day: visit.day!,
       slot: visit.slot!,
       finished: visit.status === 'done',
+      payPence: visit.payPence ?? HOME_VISIT_PAY_PENCE,
     }))
     .sort((a, b) => Number(a.finished) - Number(b.finished));
 }

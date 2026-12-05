@@ -117,6 +117,7 @@ describe('the handyman’s work', () => {
               slot: 'am',
               address: '14 Test Road, Beeston, NG9 2AB',
               finished: false,
+              payPence: 6000,
             },
           ],
         }),

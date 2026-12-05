@@ -25,6 +25,7 @@ import {
 } from '@handy-os/db';
 import {
   HOME_VISIT_FIX_MINUTES,
+  HOME_VISIT_PAY_PENCE,
   HOME_VISIT_ROOMS,
   HOME_VISIT_SAFETY_CHECKS,
   mayBeNotHere,
@@ -298,13 +299,13 @@ export async function finishHomeVisit(
   const by = partyActor(input.partyId);
   await scope.tx
     .update(homeVisits)
-    .set({ status: 'done', finishedAt: now, finishedBy: input.partyId })
+    .set({ status: 'done', finishedAt: now, finishedBy: input.partyId, payPence: HOME_VISIT_PAY_PENCE })
     .where(and(eq(homeVisits.businessId, scope.businessId), eq(homeVisits.id, visit.id)));
   await appendEvent(scope, {
     type: 'home_visit.finished',
     actor: by,
     subjectId: visit.id,
-    payload: {},
+    payload: { payPence: HOME_VISIT_PAY_PENCE },
     idempotencyKey: `home_visit.finished:${visit.id}`,
     occurredAt: now,
   });
@@ -363,7 +364,7 @@ export async function handymanVisitView(
   input: { visitId: string; partyId: string },
   store: ObjectStore,
   now: Date = new Date(),
-): Promise<HandymanVisitView> {
+): Promise<Omit<HandymanVisitView, 'pay'>> {
   const visit = await handymanVisit(scope, input.visitId, input.partyId);
   const checks = await checksOf(scope, visit.id);
   const photo = await photoLinks(scope, checks, store);

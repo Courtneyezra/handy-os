@@ -72,6 +72,7 @@ it('lists ready and blocked payments with the handyman, amounts and a route to r
             },
           },
         ],
+        visits: [],
       }),
     },
   });
@@ -104,7 +105,7 @@ it('shows an empty queue when all payments have been recorded', async () => {
     answers: {
       ...answer('me', meAs('operator')),
       ...answer('deskPayoutRuns', { ...runs, runs: [], waiting: 0 }),
-      ...answer('deskPayouts', { jobs: [] }),
+      ...answer('deskPayouts', { jobs: [], visits: [] }),
     },
   });
   expect(await screen.findByText('No handyman payments outstanding')).toBeInTheDocument();

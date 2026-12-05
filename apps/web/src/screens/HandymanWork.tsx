@@ -187,6 +187,7 @@ function VisitList({ title, visits }: { title: string; visits: readonly Handyman
                   <p className="hs-tiny hs-mut hs-balance">
                     {visit.slot === 'am' ? 'Morning' : 'Afternoon'} · {visit.address}
                   </p>
+                  <p className="hs-tiny">Pays {formatPence(visit.payPence)}</p>
                 </div>
                 <OutlineIcon>
                   <path d="M9 6l6 6-6 6" />
