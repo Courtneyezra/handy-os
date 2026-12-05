@@ -241,6 +241,24 @@ describe('extra work on the day', () => {
     expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
   });
 
+  // The goal: "the handyman is told not to disturb it".
+  it('tells him not to disturb asbestos', async () => {
+    const held = extraWork({
+      status: 'held',
+      withBen: true,
+      canCorrect: false,
+      priced: undefined,
+      asbestos: true,
+    });
+    renderApp({ at, answers: answersWith(held) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    expect(day).toHaveTextContent('Do not disturb the asbestos');
+    expect(day).toHaveTextContent('Handy does not price asbestos work. Ben has been told.');
+    expect(day).not.toHaveTextContent('until she says yes');
+    expect(day).not.toHaveTextContent('Gas Safe');
+    expect(within(day).queryByRole('button', { name: 'Send to customer' })).toBeNull();
+  });
+
   it.each([
     [{ status: 'pricing', withBen: false }, 'Handy is pricing it'],
     [{ status: 'pricing', withBen: true }, 'Ben is pricing it'],

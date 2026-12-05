@@ -373,14 +373,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       };
     case 'found_work': {
       const changes = item.removeLineKeys.length > 0 || item.estimate.some((line) => line.replaces);
+      const neverPriced = item.reason === 'gas' ? 'Gas work' : item.reason === 'asbestos' ? 'Asbestos' : null;
       return {
         ...base,
-        decision:
-          item.reason === 'gas'
-            ? 'Gas work: what happens now?'
-            : changes
-              ? 'What should this change cost?'
-              : 'What should the extra cost?',
+        decision: neverPriced
+          ? `${neverPriced}: what happens now?`
+          : changes
+            ? 'What should this change cost?'
+            : 'What should the extra cost?',
         facts: [
           { label: 'Found by', value: item.handymanName },
           {
@@ -395,9 +395,9 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: (
           <Panel title="What was found">
-            {item.reason === 'gas' && (
+            {neverPriced && (
               <p>
-                <b>{FOUND_WORK_REASON_WORDS.gas}</b>
+                <b>{FOUND_WORK_REASON_WORDS[item.reason]}</b>
               </p>
             )}
             <FoundWorkFacts item={item} />

@@ -3,9 +3,8 @@
  * on it and what it shows, and kept with the find; his photos are described; and the quote agent
  * drafts what is new, what agreed work changes and what comes off, or asks him what it cannot price
  * without. `recordFoundPrice` (@handy-os/orchestration) takes the questions or has the price writer
- * price the changes. Gas work stops here, as soon as it is read, and goes to the operator. The
- * handyman gives no time estimate. The models are called outside every
- * transaction.
+ * price the changes. Gas work and asbestos stop here, as soon as they are read, and go to the
+ * operator. The handyman gives no time estimate. The models are called outside every transaction.
  *
  * The operator is asked after `FOUND_WORK_PRICE_WAIT_MS` without a price. `extra.chase` does that,
  * and so does the clock here: the queue runs one job at a time, so while Handy is still pricing,
@@ -15,11 +14,11 @@ import { runQuoteAgent, type DescribeCall, type DescribeResult } from '@handy-os
 import { alertApprover, type GateDeps } from '@handy-os/comms';
 import { FOUND_WORK_PRICE_WAIT_MS } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
-import { approvedKnowledge } from '@handy-os/desk';
+import { approvedKnowledge, namesAsbestos } from '@handy-os/desk';
 import {
   chaseFoundWork,
   foundWorkToPrice,
-  recordFoundGas,
+  recordFoundNeverPriced,
   recordFoundPrice,
   recordVideoWords,
 } from '@handy-os/orchestration';
@@ -42,13 +41,19 @@ export async function priceFoundWorkJob(
   input: { extraWorkId: string; round: number },
   now: Date,
   deps: FoundWorkDeps,
-): Promise<'skipped' | 'priced' | 'gas'> {
+): Promise<'skipped' | 'priced' | 'held'> {
   const waitMs = deps.waitMs ?? FOUND_WORK_PRICE_WAIT_MS;
   const find = await withBusiness(db, context, (scope) => foundWorkToPrice(scope, input));
   if (!find) return 'skipped';
   // The queue runs one job at a time, so the operator is messaged from here rather than behind it.
   const tellOperator = async (exceptionId: string, at: Date) => {
     if (deps.gate) await alertApprover(db, context, { exceptionId }, { ...deps.gate, now: () => at });
+  };
+  const neverPriced = async (reason: 'gas' | 'asbestos') => {
+    const at = deps.quoteAgent.now?.() ?? now;
+    const held = await recordFoundNeverPriced(db, context, { ...input, reason }, at);
+    if (held) await tellOperator(held, at);
+    return 'held' as const;
   };
   let chasing: Promise<unknown> = Promise.resolve();
   const clock = setTimeout(() => {
@@ -74,10 +79,10 @@ export async function priceFoundWorkJob(
       // The video is what he showed: without it there is nothing to price from.
       if (!read.ok) throw new Error(`Handy could not read the video of the work: ${read.reason}`);
       said = read.description;
-      const gas = await recordVideoWords(db, context, { ...input, words: said }, now);
-      if (gas) {
-        await tellOperator(gas, now);
-        return 'gas';
+      const held = await recordVideoWords(db, context, { ...input, words: said }, now);
+      if (held) {
+        await tellOperator(held, now);
+        return 'held';
       }
     }
     const words = [find.description, said].filter(Boolean).join('\n');
@@ -93,6 +98,8 @@ export async function priceFoundWorkJob(
         }),
       ),
     );
+    const mediaAnalysis = described.flatMap((result) => (result?.ok ? [`Photo: ${result.description}`] : []));
+    if (mediaAnalysis.some(namesAsbestos)) return await neverPriced('asbestos');
     const [job] = await withBusiness(db, context, (scope) =>
       scope.tx
         .select({
@@ -115,7 +122,6 @@ export async function priceFoundWorkJob(
       latitude: job?.latitude ?? null,
       longitude: job?.longitude ?? null,
     };
-    const mediaAnalysis = described.flatMap((result) => (result?.ok ? [`Photo: ${result.description}`] : []));
     const agreed = find.standing.lines.filter((line) => line.status !== 'declined');
     const run = await runQuoteAgent(
       {
@@ -136,16 +142,13 @@ export async function priceFoundWorkJob(
       deps.quoteAgent.client,
     );
     if (!run.draft) throw new Error(`Handy could not price the extra work: ${run.error ?? 'no draft'}`);
-    if (run.draft.gasWork) {
-      const gas = await recordFoundGas(db, context, input, deps.quoteAgent.now?.() ?? now);
-      if (gas) await tellOperator(gas, now);
-      return 'gas';
-    }
+    if (run.draft.gasWork) return await neverPriced('gas');
     await recordFoundPrice(
       db,
       context,
       {
         ...input,
+        asbestos: run.draft.asbestos,
         surveyNeeded: run.draft.surveyNeeded,
         removeLineKeys: run.draft.removedLines ?? [],
         // Only what could change the lines or the time a lot is worth keeping the customer waiting for.

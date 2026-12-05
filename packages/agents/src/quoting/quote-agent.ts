@@ -71,7 +71,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { QUOTE_MODEL, type ModelClient } from '../models/clients';
-import type { ApprovedKnowledge, ModelCallRecord } from '@handy-os/desk';
+import { namesAsbestos, type ApprovedKnowledge, type ModelCallRecord } from '@handy-os/desk';
 import { knowledgeReference } from '../tools/lead/business-facts';
 
 // ---------------------------------------------------------------- what the tools answer
@@ -283,6 +283,8 @@ export interface QuoteAgentDraft {
   surveyNeeded: boolean;
   /** On found work: the model read gas work in it. */
   gasWork?: boolean;
+  /** On found work: the model's answer names asbestos, in a question nobody is asked or anywhere else. */
+  asbestos?: boolean;
   flexDates: Partial<Record<FlexTier, SuggestedDay[]>>;
   /** Materials the model named that the catalogue does not hold: taken off their lines, now open questions. */
   removedItems: string[];
@@ -914,13 +916,18 @@ export async function runQuoteAgent(
       const answer = await generate();
       return allOurs && answer.output ? { ...answer, output: chargeHisParts(answer.output) } : answer;
     };
+    // Read from the whole answer: settling it lowers questions, cuts words short and drops either-or
+    // options. A line break in JSON is \n, which would join the n to the word after it.
+    const raisesAsbestos = (answer: QuoteAgentOutput) =>
+      !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
     const gaps = searchTermsOf(
       (res.output?.no_catalogue_match ?? []).filter((g) => !g.customer_supplies).map((g) => g.material),
     );
-    if (res.output && gaps.length) {
+    // An answer that raises asbestos is never priced: a second one could leave it out.
+    if (res.output && gaps.length && !raisesAsbestos(res.output)) {
       const found = await call('materials_search', { terms: gaps }, () => tools.materials_search(gaps));
       const wider = mergeCatalogue(catalogue, found);
       if (wider.length > catalogue.length) {
@@ -937,11 +944,13 @@ export async function runQuoteAgent(
         record: res.record,
         error: res.error ?? (res.refused ? 'the model declined' : 'no draft came back'),
       };
+    const asbestos = raisesAsbestos(res.output);
     // Found work may draft no line: it only takes agreed work off, or nothing can be priced until
     // he answers. Once he has, there is no second asking.
     const mayDraftNothing =
       input.foundWork &&
       (res.output.gas_work ||
+        asbestos ||
         res.output.removed_lines?.length ||
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
     if (!res.output.lines.length && !mayDraftNothing)
@@ -965,7 +974,10 @@ export async function runQuoteAgent(
       flexDates[tier] = slots.days.map((d) => ({ ...d }));
     }
     return {
-      draft: presentQuoteDraft({ ...settled, flexDates, rateCard, catalogue }, input.presentation),
+      draft: presentQuoteDraft(
+        { ...settled, ...(asbestos ? { asbestos } : {}), flexDates, rateCard, catalogue },
+        input.presentation,
+      ),
       toolCalls,
       record: res.record,
     };

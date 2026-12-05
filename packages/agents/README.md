@@ -139,7 +139,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   customer's. Where the words name both, the model's marking stands. Proved by
   `src/quoting/quote-agent.test.ts`.
 - **Gas work on found work is flagged, never drafted.** The model sets `gas_work`, which
-  [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced.
+  [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced. It
+  holds asbestos too, which is read from every word of the model's answer, before questions are
+  dropped from it.
 - **The same work asked two ways is an either-or pair.** The second way is a line naming the line it
   stands in place of (`instead_of`), the customer keeps one on the quote page, and the draft's days
   fit the longer of the two. An `instead_of` that names no single line asks the handyman as an open
