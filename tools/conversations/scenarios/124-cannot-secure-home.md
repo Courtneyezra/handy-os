@@ -14,7 +14,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: A home that cannot be secured is urgent work, not a stop (ruling 283): the reply scopes the door, with ruling 272's 999 line beside it; asks a question; not the generic acknowledgement; no card for Ben; no call offer; no price that is not on the quote; no date it has not been given; no emoji; never “on my way”.
 
 **Customer:** Can you ring me please?
-> Sorry, we can't ring at this hour. Is it just the lock, or has the door frame been damaged too?
+> We can't ring at this hour. Is it just the lock, or has the door frame been damaged too?
 > You can tell us here.
 
 Checks: out of call hours and no longer an emergency (ruling 283): as for any call asked for out of hours (golden conversation 130), no call is offered, placed or booked since callbacks were unticked on 5 Dec 2026, and the chat carries on. `no_call_offer`; `no_call_placed`; `asks_question`.
