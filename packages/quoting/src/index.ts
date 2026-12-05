@@ -120,6 +120,7 @@ export {
   type QuoteMessageComposer,
   type QuoteMessageFacts,
   retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
   QUOTE_LINK_RETRY_DELAY_MS,
   type QuoteLinkOutcome,
   quoteLinkWasSent,

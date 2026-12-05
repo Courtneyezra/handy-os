@@ -80,7 +80,7 @@ import {
   releaseHeldPrice,
   reviseHeldPrice,
   QuoteVersionNotFoundError,
-  retryApprovedQuoteLink,
+  sendQuoteLinkAgain,
   StaleQuoteScopeError,
   StaleQuoteVersionError,
 } from '@handy-os/quoting';
@@ -558,8 +558,8 @@ export async function actOnCompletionCard(
 
 /**
  * Ben sends or closes a quote that was never sent. Sent: the version is approved and its link goes at
- * once. A link that does not go leaves the card open: to be tried again, or, once the gate will not
- * carry it, only to be closed.
+ * once. A link that does not go leaves the card open to be pressed again, until every keyed try a
+ * press can make has been used; then it can only be closed.
  */
 async function decideUnsentQuote(
   db: Database,
@@ -589,11 +589,12 @@ async function decideUnsentQuote(
     ...(delivery.compose ? { compose: delivery.compose } : {}),
     pageStart: instantPageStart,
   };
-  // The first try's key answers from the record, so a later press needs the next one.
+  // A used key answers from the record, refusals included, so a later press makes a fresh try: what
+  // refused the last one (an opt-out, a person holding the conversation) may have gone since.
   const outcome = approved.retry
-    ? await retryApprovedQuoteLink(db, principal, link)
+    ? (await sendQuoteLinkAgain(db, principal, link)).outcome
     : (await deliverQuoteNow(db, principal, link)).outcome;
-  if (outcome === 'refused' || outcome === 'exhausted') await noteUndeliverable(db, principal, input, now);
+  if (outcome === 'exhausted') await noteUndeliverable(db, principal, input, now);
   if (outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
   await withBusiness(db, principal, (scope) =>
     resolveException(scope, { key, resolution: 'sent', by: partyActor(principal.partyId), at: now }),

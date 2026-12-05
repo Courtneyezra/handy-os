@@ -16,7 +16,7 @@
  *   readUnsentQuote      where a card's quote stands now (`UNSENT_QUOTE_STATES`)
  *   readUnsentQuotes     the same for a screen's cards at once, locking nothing
  *   approveUnsentQuote   Ben's Send, up to the approved version; the caller delivers its link
- *   noteUndeliverable    the card then offers only Close: the gate answers a refused key from record
+ *   noteUndeliverable    the card then offers only Close: every keyed try a press can make is used
  *   closeUnsentQuote     Ben's Close: the quote is declined and nothing is sent. A price already sent
  *                        stands; only its card closes
  */
@@ -420,7 +420,7 @@ async function sendAsHandysPrice(
   await openSentJob(scope, jobId, now);
 }
 
-/** Record on the card that this version's link will not be carried, whoever presses Send again. */
+/** Record on the card that this version's link has no keyed try left, whoever presses Send again. */
 export async function noteUndeliverable(
   db: Database,
   context: BusinessContext,
