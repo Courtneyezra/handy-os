@@ -488,7 +488,7 @@ const GUARANTEE_FOR: Record<
 > = {
   own_home: { fears: 'home', guaranteeOrder: [...STANDARD_GUARANTEE_ORDER] },
   landlord: {
-    fears: 'landlord',
+    fears: 'letting',
     guaranteeOrder: [
       'put_right',
       'pay_after',

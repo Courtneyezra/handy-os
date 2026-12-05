@@ -161,7 +161,7 @@ const KEPT = {
     'tidy_up',
     'refund_if_we_cancel',
   ],
-  fears: 'landlord',
+  fears: 'letting',
 };
 
 describe("the quote page's presentation", () => {

@@ -504,7 +504,7 @@ const FEARS: Record<GuaranteeFears, Record<GuaranteePromise, string>> = (() => {
     home,
     // The homeowner's questions, without assuming the work is at their home.
     neutral: { ...home, vetted: 'Who’s coming to do the work?' },
-    landlord: {
+    letting: {
       ...shared,
       put_right: 'A bodge means another call-out?',
       fixed_price: 'Worried the bill will grow?',
@@ -536,7 +536,7 @@ const FEARS: Record<GuaranteeFears, Record<GuaranteePromise, string>> = (() => {
 
 const LEDES: Record<GuaranteeFears, string> = {
   home: 'In your home: what every Handy job comes with.',
-  landlord: 'For the homes you let: what every Handy job comes with.',
+  letting: 'For the homes you let: what every Handy job comes with.',
   agent: 'For the properties you manage: what every Handy job comes with.',
   business: 'For your premises: what every Handy job comes with.',
   neutral: 'What every Handy job comes with.',

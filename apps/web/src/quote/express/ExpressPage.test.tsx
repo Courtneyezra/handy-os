@@ -238,7 +238,7 @@ describe('the Handy Guarantee', () => {
   it.each([
     ['home', 'vetted', 'Who’s coming into your home?'],
     ['neutral', 'vetted', 'Who’s coming to do the work?'],
-    ['landlord', 'vetted', 'Who’s going into your tenant’s home?'],
+    ['letting', 'vetted', 'Who’s going into your tenant’s home?'],
     ['agent', 'vetted', 'Chasing contractors for their papers?'],
     ['business', 'vetted', 'Liability on your premises?'],
   ] as const)('asks the %s questions in the order the quote sets', async (fears, first, fear) => {

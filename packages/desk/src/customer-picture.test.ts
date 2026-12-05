@@ -1118,7 +1118,7 @@ describe('the Handy Guarantee set out by whose property it is', () => {
     ['own_home', 'home', standard],
     [
       'landlord',
-      'landlord',
+      'letting',
       ['put_right', 'pay_after', 'invoice_record', 'fixed_price', 'vetted', 'tidy_up', 'refund_if_we_cancel'],
     ],
     [

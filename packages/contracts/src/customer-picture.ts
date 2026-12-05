@@ -106,8 +106,11 @@ export const GUARANTEE_PROMISES = [
 ] as const;
 export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
 export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
-/** Which set of worried questions the page puts above the promises. */
-export const GUARANTEE_FEARS = ['home', 'landlord', 'agent', 'business', 'neutral'] as const;
+/**
+ * Which set of worried questions the page puts above the promises. The page is sent this name, so no
+ * name may be one of the picture's own property values.
+ */
+export const GUARANTEE_FEARS = ['home', 'letting', 'agent', 'business', 'neutral'] as const;
 export type GuaranteeFears = (typeof GUARANTEE_FEARS)[number];
 /** The guarantee as set out for a customer nothing is known about. */
 export const STANDARD_GUARANTEE_ORDER: readonly GuaranteePromise[] = [
