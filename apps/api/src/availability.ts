@@ -37,7 +37,7 @@ import {
   weekdayOf,
   workOnClosingDays,
   heldExtraVisits,
-  heldHomeVisits,
+  diaryHomeVisits,
   homeVisitsOnClosingDays,
   type WorkOnClosingDay,
 } from '@handy-os/scheduling';
@@ -251,7 +251,7 @@ const halvesOf =
     );
   };
 
-/** His booked home visits on those days, each at the opening of its half. */
+/** His home visits on those days, booked or finished, each at the opening of its half. */
 async function visitDays(
   scope: BusinessScope,
   partyId: string,
@@ -259,7 +259,7 @@ async function visitDays(
   halvesOn: ReturnType<typeof halvesOf>,
 ): Promise<NonNullable<HandymanAvailabilityView['homeVisits']>> {
   const { monday, last } = daysShown(today);
-  const held = (await heldHomeVisits(scope, partyId)).filter(
+  const held = (await diaryHomeVisits(scope, partyId)).filter(
     (visit) => visit.day >= monday && visit.day <= last,
   );
   if (!held.length) return [];

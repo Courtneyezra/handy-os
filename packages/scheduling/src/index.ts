@@ -129,6 +129,7 @@ export {
   capacityOverDays,
   heldExtraVisits,
   heldHomeVisits,
+  diaryHomeVisits,
   dayCapacity,
   isEngaged,
   MAX_CAPACITY_DAYS,

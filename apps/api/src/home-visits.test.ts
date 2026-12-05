@@ -464,6 +464,20 @@ describe('a booked visit beside the jobs', () => {
     return { ...home, visitId };
   }
 
+  // The first mate's ask: a finished visit's half day was shown as free on the handyman's diary.
+  it('stays marked on the handyman’s diary and Ben’s Team tab once it is finished', async () => {
+    const done = await aFinishedVisit('74', '2026-11-24');
+
+    const diary = await ok<ApiResponse<'handymanAvailability'>>(
+      call('handyman', 'GET', path('handymanAvailability', { partyId: handyman() })),
+    );
+    expect(diary.homeVisits!.filter((each) => each.day === '2026-11-24')).toMatchObject([
+      { visitId: done.visitId, minutes: 120 },
+    ]);
+    const team = await ok<ApiResponse<'deskTeamList'>>(call('ben', 'GET', path('deskTeamList')));
+    expect(team.handymen.find((each) => each.partyId === handyman())?.doing).toBe('booked_today');
+  });
+
   it('is on the handyman’s Today tab and calendar, in Ben’s brief, and in what running late tells', async () => {
     clock = new Date('2027-01-04T10:00:00Z');
     await keepWeek(clock);

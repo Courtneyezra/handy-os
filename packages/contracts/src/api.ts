@@ -1510,7 +1510,7 @@ export const HandymanAvailabilityView = z.object({
       movable: movableHold,
     }),
   ),
-  /** The home visits booked on those days, a row each, placed as `bookings` are. */
+  /** The home visits on those days, booked or finished, a row each, placed as `bookings` are. */
   homeVisits: z
     .array(
       z.object({

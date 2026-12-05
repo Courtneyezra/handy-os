@@ -163,6 +163,7 @@ customer payment. Finishing it earns the handyman a fixed sum
   handyman's note and photo and sent as any quote is. Where the queue gives the pricing up, the
   repair is still opened and Ben has a `visit_finding_unpriced` card to price it.
 - A booked visit shows on the handyman's Today tab and both calendars and is counted in Ben's brief.
+  Once finished it stays on the calendars and the Team week, and takes no room from the resolver.
   [Running late](../orchestration/README.md#extra-work-and-a-handyman-running-late) covers it.
 
 ## Ben's call to a new lead (`src/call-task.ts`)

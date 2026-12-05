@@ -627,7 +627,7 @@ to a report. A finished one links to its handyman's payment (`/desk/visits/:visi
 money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, on
 **Today** and on his calendars, and open at `/visits/:visitId`, where the checklist is answered one
 room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
-visit's half day. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
+visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
 before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
 look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
