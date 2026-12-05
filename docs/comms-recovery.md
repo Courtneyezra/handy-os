@@ -221,8 +221,9 @@ including after duplicate callbacks and caller replay. A report that WhatsApp
 differs: a desk reply moves to the customer's email where they gave one, and a quote
 link is queued to be sent again by SMS or email. Policy refusal alone does
 not prove that a currentness check ran. A later `delivered` receipt for that same
-turn closes its `message_unsent` card with the receipt; nothing else closes one
-by rule.
+turn closes its `message_unsent` card with the receipt. The only other rules that
+close one are those of the
+[card for a handyman whose number is not on WhatsApp](../packages/comms/README.md#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts).
 
 Eligible delayed SMS or email fallback applies the
 [automated send currentness policy and sender exemptions](../packages/comms/README.md#automated-send-currentness-srcgatets)

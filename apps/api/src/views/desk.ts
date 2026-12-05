@@ -691,7 +691,12 @@ function toItem(
     case 'receipt_to_check':
       return { ...shared, kind: 'receipt_to_check', material: row.context.material ?? null };
     case 'message_unsent':
-      return { ...shared, kind: 'message_unsent', reason: row.context.refusal };
+      return {
+        ...shared,
+        kind: 'message_unsent',
+        reason: row.context.refusal,
+        ...(row.context.handymanPartyId ? { handymanPartyId: row.context.handymanPartyId } : {}),
+      };
     case 'call_to_reconcile':
       return { ...shared, kind: 'call_to_reconcile' };
     case 'below_paid':

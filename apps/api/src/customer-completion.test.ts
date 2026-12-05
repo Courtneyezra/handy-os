@@ -762,7 +762,13 @@ it.each([
       const response = await f.get(API_ROUTES.deskExceptions.path, 'operator');
       return API_ROUTES.deskExceptions.response
         .parse(await response.json())
-        .items.filter((item) => item.job?.jobId === f.jobId)
+        .items.filter(
+          // A number not on WhatsApp has the handyman's own card, which holds no job (the owner's
+          // approved change to Ben's cards).
+          (item) =>
+            item.job?.jobId === f.jobId ||
+            (item.kind === 'message_unsent' && item.handymanPartyId === f.handyman),
+        )
         .map((item) => 'reason' in item && item.reason);
     };
     expect(await bensCards()).toEqual([reason]);

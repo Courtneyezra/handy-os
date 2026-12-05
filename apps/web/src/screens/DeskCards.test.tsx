@@ -15,7 +15,16 @@ import {
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { emptyDeskHome, job, meAs, minutesAgo, sheet, unassigned, uuid } from '../test/fixtures';
+import {
+  deskHandyman,
+  emptyDeskHome,
+  job,
+  meAs,
+  minutesAgo,
+  sheet,
+  unassigned,
+  uuid,
+} from '../test/fixtures';
 import { answer, asPhone, renderApp, type Answers } from '../test/harness';
 
 const base = {
@@ -530,6 +539,37 @@ describe('the cards that need Ben, one layout each', () => {
     expect(label(card)).toBe('Not delivered');
     expect(decision(card)).toBe('Priya did not get a message');
     expect(buttons(card)).toEqual(['Write to Priya', 'Done, I told Priya']);
+  });
+
+  // The owner's approved change: a handyman not on WhatsApp has one card, named for him.
+  it('a handyman not getting job notices: named for him, with a call to him and no customer chat', async () => {
+    asPhone();
+    open(
+      [
+        {
+          ...base,
+          id: `message_unsent:handyman_not_on_whatsapp:${uuid(901)}`,
+          kind: 'message_unsent',
+          reason: 'handyman_notice_not_on_whatsapp',
+          job: null,
+          customerName: 'Ravi Example',
+          handymanPartyId: uuid(901),
+        },
+      ],
+      answer('deskHandymen', {
+        people: [deskHandyman({ partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900123' })],
+        spareMaskedNumbers: [],
+      }),
+    );
+    const card = await settled(['Handyman: Ravi Example', 'Since: Tue 6 Oct, 9:30', 'Why: Not on WhatsApp']);
+    expect(decision(card)).toBe('Ravi is not getting job notices');
+    expect(await within(card).findByRole('link', { name: 'Call Ravi' })).toHaveAttribute(
+      'href',
+      'tel:+447700900123',
+    );
+    expect(buttons(card)).toEqual(['Call Ravi', 'Done, Ravi knows']);
+    expect(bar(card)).toEqual([]);
+    expect(card).not.toHaveTextContent('No job yet');
   });
 
   it('something good to know: one Got it that clears it and says so, with nothing written', async () => {
