@@ -1820,6 +1820,13 @@
     height: calc(100dvh - 250px);
     min-height: 360px;
   }
+  /* A message shown whole under the chat is tall: the chat grows rather than lose its messages. */
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) {
+    height: auto;
+  }
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) .hb-thread-body {
+    min-height: 140px;
+  }
   .hs-bens-desk .hb-foot {
     height: 40px;
   }

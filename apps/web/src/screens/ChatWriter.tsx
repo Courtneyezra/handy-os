@@ -152,7 +152,7 @@ export function ChatWriter({
         </label>
       )}
       {blocked && <p className="dk-quiet">{blocked}</p>}
-      {pickDay && (
+      {pickDay && !pickDaySent && (
         <div className="hs-stack">
           <p>You can send {name} this approved WhatsApp message instead:</p>
           <blockquote>
@@ -163,17 +163,15 @@ export function ChatWriter({
       )}
       {line && <p role={line.failed ? 'alert' : 'status'}>{line.text}</p>}
       <div className="hs-row dp-buttons">
-        <button
-          type="submit"
-          className="hs-btn hs-btn-dark"
-          disabled={
-            pickDay
-              ? pickDaySent || sendPickDay.isPending
-              : !words.trim() || blocked !== null || send.isPending
-          }
-        >
-          {pickDay ? 'Send this message' : 'Send'}
-        </button>
+        {!(pickDay && pickDaySent) && (
+          <button
+            type="submit"
+            className="hs-btn hs-btn-dark"
+            disabled={pickDay ? sendPickDay.isPending : !words.trim() || blocked !== null || send.isPending}
+          >
+            {pickDay ? 'Send this message' : 'Send'}
+          </button>
+        )}
         {onBack && (
           <button type="button" className="hs-btn hs-btn-ghost" onClick={onBack}>
             Back to the card

@@ -318,7 +318,9 @@ describe('Ben writes to a customer from a card', () => {
     const press = within(side).getByRole('button', { name: 'Send this message' });
     await userEvent.click(press);
     expect(await within(side).findByRole('status')).toHaveTextContent('Sent to Priya.');
-    expect(press).toBeDisabled();
+    // The sent message is in the chat now: neither its preview nor a second press stays under it.
+    expect(press).not.toBeInTheDocument();
+    expect(within(side).queryByText(message)).toBeNull();
     expect(posted().map((call) => call.body)).toEqual([{ jobId: JOB, requestId: expect.any(String) }]);
     expect(sends(calls)).toEqual([]);
   });
