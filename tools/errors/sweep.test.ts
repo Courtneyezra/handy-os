@@ -29,7 +29,6 @@ const LIVE = { api: API, worker: WORKER, web: WEB, vroom: VROOM };
 interface Read {
   service: keyof typeof LIVE;
   kind: 'errors' | 'http';
-  via: 'program' | 'connection';
   deploymentId: string;
   since: string;
   until: string;
@@ -94,9 +93,9 @@ function plan(lists: Partial<Record<keyof typeof LIVE, string>> = {}) {
   );
 }
 
-/** What each reader prints when nothing matched: the program nothing, the connection a sentence. */
+/** What each reader prints when nothing matched: `railway logs` nothing, the connection a sentence. */
 const quiet = (read: Read) =>
-  read.via === 'program' ? '' : `No Http logs found for deployment ${read.deploymentId}\n\n${HELP}\n`;
+  read.kind === 'errors' ? '' : `No Http logs found for deployment ${read.deploymentId}\n\n${HELP}\n`;
 
 function answer(contents: Partial<Record<string, string>> = {}) {
   for (const read of reads()) save(read.file, contents[`${read.service} ${read.kind}`] ?? quiet(read));
@@ -173,6 +172,14 @@ describe('the production error sweep', () => {
 
   it('lets no phone number, address, link token, key or database address into what it writes', () => {
     const token = 'Qm9ndXNidXNpbmVzcw_x7Kd93hfLqPz0aVnR2sYtUe5';
+    // Link tokens with no digit in them: only the path they sit in gives them away.
+    const [quote, join_, landlord, form, shared] = [
+      'QmFkZ2VyQnJpZGdlLXpxWHdWdVRzUnFQb05tTGs',
+      'JoinLinkTokenWithLettersOnly',
+      'LandlordPageTokenAllLetters',
+      'LandlordFormTokenAllLetters',
+      'SharedLinkOnNoListedRoute',
+    ] as const;
     const planted = [
       '+447700900123',
       '07700 900456',
@@ -180,8 +187,15 @@ describe('the production error sweep', () => {
       '447700900321',
       'jo.bloggs@example.invalid',
       'pat%40example.invalid',
+      'pat@example',
       token,
+      quote,
+      join_,
+      landlord,
+      form,
+      shared,
       'shortlink9',
+      'shorttail7',
       'hunter2pass',
       'db.internal.invalid',
       'sk_live_4eC39HqLyjWZwpAbCdEf',
@@ -196,6 +210,7 @@ describe('the production error sweep', () => {
       `GET /public/v1/quotes/${token}/checkout and /q/shortlink9 failed from 203.0.113.77`,
       'connect postgres://handy:hunter2pass@db.internal.invalid:5432/handy refused',
       `key sk_live_4eC39HqLyjWZwpAbCdEf and link ${token}`,
+      `opened /quote/${quote} then /join/${join_}, /landlord/${landlord} and /public/v1/landlord/${form}/homes`,
     ].join('; ');
     plan();
     answer({
@@ -212,7 +227,13 @@ describe('the production error sweep', () => {
       'web http': http(
         `[${AT}] GET /public/v1/quotes/${token}?phone=07700900456 502 31ms`,
         `[${AT}] GET /q/shortlink9 500 2ms`,
-        `[${AT}] GET /unsubscribe/pat%40example.invalid 500 2ms`,
+        `[${AT}] GET /quote/${quote} 502 2ms`,
+        `[${AT}] GET /join/${join_} 502 2ms`,
+        `[${AT}] GET /landlord/${landlord} 502 2ms`,
+        `[${AT}] POST /public/v1/landlord/${form}/homes 502 2ms`,
+        `[${AT}] GET /share/${shared} 502 2ms`,
+        `[${AT}] GET /q/ab%2Fshorttail7 500 2ms`,
+        `[${AT}] GET /unsubscribe/pat%40example%2Einvalid 500 2ms`,
       ),
     });
     const printed: string[] = [];
@@ -221,6 +242,9 @@ describe('the production error sweep', () => {
     for (const value of planted) expect(out).not.toContain(value);
     expect(out).toContain('/q/:token');
     expect(out).toContain('/public/v1/quotes/:token');
+    expect(out).toContain('GET /quote/:token');
+    expect(out).toContain('POST /public/v1/landlord/:token/homes');
+    expect(out).toContain('GET /share/:id');
   });
 
   it('groups server errors alone from the request log, by method, route and status', () => {
@@ -263,31 +287,16 @@ describe('the production error sweep', () => {
     );
   });
 
-  it('reads the connection’s text too, with a message that runs over several lines', () => {
-    plan();
-    const connection = reads().map((read) => ({ ...read, via: 'connection' }));
-    writeFileSync(
-      join(dir, 'reads.json'),
-      JSON.stringify({ ...JSON.parse(readFileSync(join(dir, 'reads.json'), 'utf8')), reads: connection }),
-    );
-    for (const read of connection)
-      save(
-        read.file,
-        read.service === 'api' && read.kind === 'errors'
-          ? `[[mcp-data fence=0011223344556677 read=2026-12-05T12:00:00.000Z]]\n[${AT}] Error: Failed query: select 1\nfrom jobs\n[[/mcp-data fence=0011223344556677]]\n\n${HELP}\n`
-          : `No ${read.kind === 'http' ? 'Http' : 'Deploy'} logs found for deployment ${read.deploymentId}\n\n${HELP}\n`,
-      );
-    const { groups, sources } = grouped();
-    expect(groups.map((g) => g.samples)).toEqual([['Error: Failed query: select 1\nfrom jobs']]);
-    expect(new Set(sources.map((s) => s.status))).toEqual(new Set(['read']));
-  });
-
   it('says could not read, never no errors, when a reader failed or answered something else', () => {
     plan({ vroom: 'The tool failed: not authorized\n' });
     answer();
     for (const read of reads()) {
       if (read.service === 'api') save(read.file, 'Unauthorized. Please run railway login\n', 1);
-      if (read.service === 'worker') save(read.file, 'a notice the reader never prints for a log\n');
+      if (read.service === 'worker')
+        save(
+          read.file,
+          `Unauthorized. Please run railway login\n${fromProgram(written({ about: 'queue' }, new Error('broke')))}\n`,
+        );
       if (read.kind === 'http') save(read.file, 'running: call\nnote: still answering\n');
     }
     const status = Object.fromEntries(grouped().sources.map((s) => [s.source, s.status]));
@@ -298,6 +307,23 @@ describe('the production error sweep', () => {
       'web http': 'could not read',
       'vroom deployments': 'could not read',
       'vroom errors': 'could not read',
+    });
+    // The reader's own words are no error of the app; a line the app did write is still one.
+    expect(grouped().groups.map((g) => g.about)).toEqual(['queue']);
+    save(reads().find((read) => read.kind === 'http')!.file, 'The tool failed: not authorized\n');
+    expect(grouped().groups.map((g) => g.about)).toEqual(['queue']);
+  });
+
+  it('says could not read for a service whose deployment list names nothing to read', () => {
+    const none = `No deployments found.\n\n${HELP}\n`;
+    plan({ web: none, vroom: none });
+    answer();
+    const status = Object.fromEntries(grouped().sources.map((s) => [s.source, s.status]));
+    expect(status).toMatchObject({
+      'web errors': 'could not read',
+      'web http': 'could not read',
+      'vroom errors': 'could not read',
+      'api errors': 'read',
     });
   });
 
@@ -418,11 +444,16 @@ describe('the production error sweep', () => {
   it('marks a route under a paid-job path, and not one that only begins with the same letters', () => {
     plan();
     answer({
-      'web http': http(`[${AT}] POST /webhooks/payments/stripe 500 2ms`, `[${AT}] GET /quality 500 2ms`),
+      'web http': http(
+        `[${AT}] POST /webhooks/payments/stripe 500 2ms`,
+        `[${AT}] GET /quality 500 2ms`,
+        `[${AT}] GET /quote/abc 502 2ms`,
+      ),
     });
-    expect(grouped().groups.map((g) => [g.route, g.paidJob])).toEqual([
-      ['POST /webhooks/payments/stripe', true],
-      ['GET /quality', false],
-    ]);
+    expect(Object.fromEntries(grouped().groups.map((g) => [g.route, g.paidJob]))).toEqual({
+      'POST /webhooks/payments/stripe': true,
+      'GET /quote/:token': true,
+      'GET /quality': false,
+    });
   });
 });

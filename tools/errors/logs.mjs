@@ -1,7 +1,7 @@
-// Reading back what the sweep saved. Two shapes arrive. The Railway connection prints text,
-// `[time] message` for a deploy log and `[time] METHOD path status 12ms` for an HTTP log, wrapped in
-// the host's own lines; it drops a structured line's other fields (railwayapp/cli,
-// src/commands/mcp/handler.rs). `railway logs --json` prints one object per line with every field.
+// Reading back what the sweep saved. Error lines come from `railway logs --json`, one object per line
+// with every field the app wrote; the Railway connection's log read would drop all but the message
+// (railwayapp/cli, src/commands/mcp/handler.rs). Deployment lists and HTTP logs come from the
+// connection, as text wrapped in the host's own lines.
 
 const TIME = String.raw`\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z| UTC|[+-]\d\d:?\d\d)`;
 const TEXT_LINE = new RegExp(String.raw`^\[(${TIME})\] ?(.*)$`);
@@ -73,72 +73,53 @@ export const isStructured = (record) =>
 
 function programLogs(raw) {
   const entries = [];
-  const stray = [];
+  let stray = false;
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     const object = parseObject(line);
     if (!object || typeof object.timestamp !== 'string') {
-      stray.push(entry(null, line, {}));
+      stray = true;
       continue;
     }
     const { timestamp, message, ...fields } = object;
     entries.push(entry(isoTime(timestamp), String(message || fields.msg || fields.error || ''), fields));
   }
   // The program prints nothing when nothing matched, so only lines it cannot have meant are a failure.
-  return {
-    ok: stray.length === 0,
-    count: entries.length,
-    entries: [...joined(entries), ...stray],
-  };
+  return { ok: !stray, count: entries.length, entries: joined(entries) };
 }
 
-function connectionLogs(raw) {
+function httpLogs(raw) {
   if (notThisAnswer(raw)) return { ok: false, count: 0, entries: [] };
-  const text = answerText(raw);
-  if (/^No (?:Deploy|Http) logs found for deployment \S+$/.test(text.trim()))
-    return { ok: true, count: 0, entries: [] };
+  const text = answerText(raw).trim();
+  if (/^No Http logs found for deployment \S+$/.test(text)) return { ok: true, count: 0, entries: [] };
   const entries = [];
-  const stray = [];
+  let stray = false;
   for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
     const found = TEXT_LINE.exec(line);
-    if (found) {
-      // A line the host did not take apart still carries its fields in the message itself.
-      const object = parseObject(found[2]);
-      const { message, ...fields } = object ?? { message: found[2] };
-      entries.push(entry(isoTime(found[1]), String(message ?? found[2]), fields));
-    } else if (entries.length) {
-      const last = entries.at(-1);
-      entries[entries.length - 1] = { ...last, message: `${last.message}\n${line}` };
-    } else if (line.trim()) stray.push(entry(null, line, {}));
+    const request = found && HTTP_LINE.exec(found[2]);
+    if (request)
+      entries.push(
+        entry(isoTime(found[1]), found[2], {
+          method: request[1],
+          path: request[2],
+          status: Number(request[3]),
+        }),
+      );
+    else stray = true;
   }
-  return {
-    ok: entries.length > 0 && stray.length === 0,
-    count: entries.length,
-    entries: [...joined(entries), ...stray],
-  };
+  return { ok: entries.length > 0 && !stray, count: entries.length, entries };
 }
 
 /**
  * One saved read: its records, how many lines the reader returned (what the line limit counts), and
- * whether the file is an answer at all. Lines that fit no shape are kept as records either way.
+ * whether the file is an answer at all. Text that fits no shape is the reader's own, never a record:
+ * grouped, it would be filed as an error of the app.
  */
 export function parseRead(read, raw, exit) {
   const text = raw.replace(/\r\n/g, '\n');
   if (exit !== 0) return { ok: false, count: 0, entries: [] };
-  if (read.via === 'program') return programLogs(text);
-  const parsed = connectionLogs(text);
-  if (read.kind !== 'http') return parsed;
-  const entries = parsed.entries.map((record) => {
-    const found = HTTP_LINE.exec(record.message);
-    return found
-      ? entry(record.at, record.message, { method: found[1], path: found[2], status: Number(found[3]) })
-      : record;
-  });
-  return {
-    ok: parsed.ok && entries.every((record) => typeof record.fields.status === 'number'),
-    count: parsed.count,
-    entries,
-  };
+  return read.kind === 'http' ? httpLogs(text) : programLogs(text);
 }
 
 /** The connection's deployment list, newest first as it prints it. */

@@ -2,16 +2,17 @@
 // written partly by customers, and the sweep's output reaches a model and a task record, so every
 // rule here errs towards removing too much. A person's name written bare in a sentence cannot be
 // told from any other word: docs/error-sweep.md says so.
-import { Buffer } from 'node:buffer';
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
-// The quote and invoice segments are the ones packages/telemetry/src/redact.ts cuts; the object
-// segments are the signed upload and read links, which carry the same kind of secret.
+// Every path whose next segment opens something to whoever holds it: quote, invoice, handyman
+// invitation, landlord and signed file links. Such a token need not hold a digit, so only its path
+// gives it away.
 const CREDENTIAL_PATH =
-  /((?:\/public\/v1\/quotes|\/public\/v1\/invoices|\/q|\/object-uploads|\/object-reads)\/)(?!:)[^/?#\s"'`]+/g;
+  /((?:\/public\/v1\/quotes|\/public\/v1\/invoices|\/public\/v1\/landlord|\/quote|\/q|\/join|\/landlord|\/object-uploads|\/object-reads)\/)(?!:)[^/?#\s"'`]+/g;
 
-const PERCENT = /%(?:40|2B|20|3A|2F)/gi;
+// Printable ASCII, so an address or a number hidden by a request path's encoding is still seen.
+const PERCENT = /%([2-7][0-9A-F])/gi;
 
 /** A quoted value is kept only when it reads as a name in code: a column, a table, a job type. */
 const CODE_NAME = /^[a-z_$][A-Za-z0-9_.:/$-]*$/;
@@ -42,7 +43,9 @@ export function mask(value) {
   let text = String(value)
     // The query layer appends the values a failed query carried; they can be a person's words.
     .replace(/\bparams:[\s\S]*/, 'params: [removed]')
-    .replace(PERCENT, (code) => Buffer.from(code.slice(1), 'hex').toString())
+    // Before decoding too: an encoded slash or space inside a link token would end it early.
+    .replace(CREDENTIAL_PATH, '$1:token')
+    .replace(PERCENT, (_all, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/\b(?:postgres(?:ql)?|rediss?|mysql|mongodb(?:\+srv)?|amqps?):\/\/\S+/gi, '[database-url]')
     .replace(/\/\/[^/\s:@"']+:[^/\s@"']+@/g, '//[credentials]@')
     .replace(CREDENTIAL_PATH, '$1:token')

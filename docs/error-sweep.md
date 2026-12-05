@@ -22,13 +22,15 @@ Not read: failure events in the event record (they already reach Ben's desk), th
 (each dead job logs a line) and Langfuse traces.
 
 Error lines are read with the Railway command line, which must be signed in on the computer the sweep
-runs on; where it is not, those reads show as `could not read`. The sweep reads logs and nothing else. It never lists or changes a variable, a service or a
-deployment, and the script writes no command that would.
+runs on; where it is not, those reads show as `could not read`. The sweep reads logs and nothing else.
+It never lists or changes a variable, a service or a deployment, and the script writes no command that
+would.
 
 ## The window
 
-A sweep reads from 15 minutes before the last finished sweep ended until now. The first reads the
-last 24 hours. A missed run is covered by the next one's longer window.
+A sweep reads from 15 minutes before the last finished sweep ended until now. `--last` is that
+sweep's window end, which its report gives. The first reads the last 24 hours. A missed run is covered
+by the next one's longer window.
 
 ## Running one
 
@@ -69,7 +71,8 @@ prints are read.
 
 `group` stops, naming the source, when a file it expects is not there. Every source it lists is
 `read`, `cut short` (a read still full after halving) or `could not read` (the reader failed or
-answered with something else). Only `read` with no groups means no errors.
+answered with something else, or the service's list named no deployment to read). A reader's own
+words are never grouped. Only `read` with no groups means no errors.
 
 ## Groups and tags
 
@@ -78,11 +81,12 @@ route, the job type of a dead job, the database code and the normal form of the 
 form replaces ids, hex, numbers, dates, times, quoted values, email addresses, phone numbers and
 tokens, so the same error keeps one tag however often it happens.
 
-Before anything is written, phone numbers, email addresses, postcodes, quote and invoice link tokens
-(as `:token`), other keys and tokens, database addresses, IP addresses, the values a failed query
-carried and quoted values that are not names in code are masked. A person's name written bare in a
-sentence cannot be told from any other word, so treat samples as personal data that may remain: keep
-them out of pull request stories and commit messages.
+Before anything is written, phone numbers, email addresses, postcodes, the tokens in quote, invoice,
+handyman invitation, landlord and file links (as `:token`), other keys and tokens, database addresses,
+IP addresses, the values a failed query carried and quoted values that are not names in code are
+masked. In a failed request's path, every segment that is not a lowercase route word reads `:id`. A
+person's name written bare in a sentence cannot be told from any other word, so treat samples as
+personal data that may remain: keep them out of pull request stories and commit messages.
 
 Groups are ordered: errors on a paid job's path first, then lost work (a dead job, a crash, a server
 error, a failed deployment), then the most frequent.
@@ -95,6 +99,7 @@ what goes first.
 
 ```paid-job-paths
 route /q
+route /quote
 route /public/v1/quotes
 route /v1/jobs
 route /webhooks/payments
@@ -156,9 +161,9 @@ filed by hand.
    "Came back" applies only to an error seen on a deployment whose commit holds the fix's merge.
 4. File each new error as a follow-up: title `Fix <short description> (err-xxxxxxxx)`, the masked
    group as evidence, never a raw line, and a branch named `inf/fix-<words>`.
-5. Report the counts per source, the groups, what was filed, what was skipped and who owns it, what
-   is muted, what came back, and everything cut short or not read. A source that could not be read is
-   named, and raises one standing note; it is never reported as no errors.
+5. Report the window's end, the counts per source, the groups, what was filed, what was skipped and
+   who owns it, what is muted, what came back, and everything cut short or not read. A source that
+   could not be read is named, and raises one standing note; it is never reported as no errors.
 
 ## A fix's brief
 

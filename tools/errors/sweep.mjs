@@ -25,6 +25,9 @@ const SERVED = new Set(['SUCCESS', 'REMOVED', 'CRASHED', 'SLEEPING']);
 const BROKEN = new Set(['FAILED', 'CRASHED']);
 const SAMPLES = 3;
 const SAMPLE_LENGTH = 1_500;
+// A fixed route's segment: lowercase words, a version or a file's name. An id or a token is not one.
+const ROUTE_WORD = /^(?:v\d|\.?[a-z]+(?:[-_][a-z]+)*(?:\.[a-z0-9]{2,5})?)$/;
+const LONGEST_ROUTE_WORD = 30;
 const PAID_PATHS = fileURLToPath(new URL('../../docs/error-sweep.md', import.meta.url));
 
 /** A refusal whose words are this script's own, so they are safe to print. */
@@ -64,7 +67,6 @@ function newRead(service, kind, deploymentId, since, until) {
   return {
     service,
     kind,
-    via: kind === 'errors' ? 'program' : 'connection',
     deploymentId,
     since,
     until,
@@ -90,7 +92,8 @@ export function planReads(dir, window) {
     lists.push({ service, status: short ? 'cut short' : 'read' });
     const live = liveDeployments(rows, window);
     for (const row of live) {
-      // A failure before the window was the last sweep's to see, unless it is what the service is now.
+      // A release can fail well after it was created, so failures as old as the release lag count again;
+      // older ones were an earlier sweep's to see, unless it is what the service is now.
       const broken = BROKEN.has(row.status) && (row.createdAt >= from || row === rows[0]);
       deployments.push({ service, ...row, broken });
       reads.push(newRead(service, 'errors', row.id, window.since, window.until));
@@ -121,7 +124,7 @@ export function readCommand(read, target, dir) {
   const environment = plain(target.environment, 'the environment');
   plain(read.deploymentId, 'a deployment id');
   let command;
-  if (read.via === 'program') {
+  if (read.kind === 'errors') {
     command = [
       'railway logs',
       read.deploymentId,
@@ -138,9 +141,8 @@ export function readCommand(read, target, dir) {
       since: read.since,
       until: read.until,
       lines: read.lines,
-      ...(read.kind === 'http'
-        ? { log_type: 'http', status: '>=500' }
-        : { log_type: 'deploy', level: 'error' }),
+      log_type: 'http',
+      status: '>=500',
     };
     command = `infinitary-integrations-axi call Railway get_logs ${quoted(JSON.stringify(input))} --reason 'production error sweep'`;
   }
@@ -182,7 +184,6 @@ export function splitReads(dir) {
       [middle, read.until],
     ].map(([since, until]) => ({
       ...newRead(read.service, read.kind, read.deploymentId, since, until),
-      via: read.via,
       lines: read.lines,
       // A half can start where its whole did; the saved answer of the whole must not stand for it.
       file: readName(read.service, read.kind, read.deploymentId, `${since}-${until}`),
@@ -219,17 +220,17 @@ const isPaid = (group, paid) =>
   (group.jobType !== null && paid.job.includes(group.jobType)) ||
   (group.about !== null && paid.about.includes(group.about));
 
-/** A request path as it may be grouped: no query, and every segment that names one thing replaced. */
+/** A request path as it may be grouped: no query, and nothing kept but the words of a fixed route. */
 export function routeOf(method, requestPath) {
   const segments = mask(requestPath.split(/[?#]/)[0])
     .split('/')
-    .map((segment) => {
-      if (segment.startsWith(':')) return segment;
-      if (/\[(?:email|phone|number|postcode|token|secret|ip)\]/.test(segment)) return ':id';
-      if (/^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27}|(?=[A-Za-z_.-]*\d)[A-Za-z0-9_.-]{16,})$/i.test(segment))
-        return ':id';
-      return segment;
-    });
+    .map((segment) =>
+      segment === '' ||
+      segment === ':token' ||
+      (segment.length <= LONGEST_ROUTE_WORD && ROUTE_WORD.test(segment))
+        ? segment
+        : ':id',
+    );
   return `${method} ${segments.join('/')}`;
 }
 
@@ -366,13 +367,13 @@ export function groupReads(dir, paid) {
       cutShort: statuses.filter((status) => status === 'cut short').length,
     })),
   ];
-  // A service whose list gave no deployment to read was not looked at, and must not pass for quiet.
-  for (const { service, status } of plan.lists)
+  // A service with no deployment to read was not looked at, and must not pass for quiet.
+  for (const { service } of plan.lists)
     for (const kind of service === PUBLIC_SERVICE ? ['errors', 'http'] : ['errors'])
       if (!tallies.has(`${service} ${kind}`))
         sources.push({
           source: `${service} ${kind}`,
-          status: status === 'read' ? 'read' : 'could not read',
+          status: 'could not read',
           reads: 0,
           lines: 0,
           unread: 0,
