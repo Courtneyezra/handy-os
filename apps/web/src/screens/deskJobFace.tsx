@@ -4,7 +4,7 @@
  */
 import type { ConversationThreadView, JobSheet, ProgressStep } from '@handy-os/contracts';
 import type { ReactNode } from 'react';
-import { dayTimeLabel, plural, poundsLabel, spanLabel, STAGE_LABELS } from '../lib/format';
+import { agoLabel, dayTimeLabel, plural, poundsLabel, spanLabel, STAGE_LABELS } from '../lib/format';
 import { firstName } from './deskFaces';
 import { bookedWords } from './MoveJob';
 import { Latest, latestFromThem, Lines, Panel, Pictures, Said, type Fact } from './deskPanels';
@@ -203,7 +203,7 @@ export function jobFaceOf(sheet: JobSheet, chat: Chat, now: Date): JobFace {
     label: 'Chatting',
     decision: 'The desk is finding out what is needed',
     facts: [
-      { label: 'Last word', value: latest ? `${spanLabel(new Date(latest.at), now)} ago` : 'None yet' },
+      { label: 'Last word', value: latest ? agoLabel(new Date(latest.at), now) : 'None yet' },
       { label: 'Photos', value: job.photoCount },
       holder,
     ],

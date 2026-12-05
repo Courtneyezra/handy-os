@@ -101,6 +101,13 @@ async function settled(expected: string[]) {
 }
 
 describe('the cards that need Ben, one layout each', () => {
+  // The ask: a card under a minute old reads "just now", never "now ago".
+  it('a card under a minute old: just now as its wait and as the time of the call', async () => {
+    open([held('call_handoff_failed', { since: minutesAgo(0) })]);
+    const card = await settled(['Call: just now', 'Why: It failed to send']);
+    expect(card.querySelector('.hb-card-meta .hb-mono')).toHaveTextContent(/^just now$/);
+  });
+
   it('a reply to approve: the wait and who holds the job, their words, the reply, send or not', async () => {
     open([
       held('customer_waiting', {

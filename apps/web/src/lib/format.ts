@@ -45,15 +45,21 @@ export function pastDayWords(at: Date, now: Date): string {
   return day === DATE_KEY.format(before) ? 'yesterday' : dayWords(at);
 }
 
-/** How long between two moments, coarsely: "now", "20 min", "3h", "2 days". Never negative. */
+/** How long between two moments, coarsely: "just now", "20 min", "3h", "2 days". Never negative. */
 export function spanLabel(from: Date, to: Date): string {
   const minutes = Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60_000));
-  if (minutes < 1) return 'now';
+  if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
   return days === 1 ? '1 day' : `${days} days`;
+}
+
+/** The same span as a time gone by: "20 min ago", while "just now" takes no "ago". */
+export function agoLabel(from: Date, to: Date): string {
+  const span = spanLabel(from, to);
+  return span === 'just now' ? span : `${span} ago`;
 }
 
 /** The time of day, and the day too when it is not today: "10:20", "Mon 5 Oct, 10:20". */

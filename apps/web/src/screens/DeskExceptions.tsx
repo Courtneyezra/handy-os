@@ -109,6 +109,11 @@ export function exceptionLabel(item: { kind: ExceptionKind; reason?: string | nu
   return EXCEPTION_KIND_WORDS[item.kind].label;
 }
 
+function headWait(since: Date, now: Date): string {
+  const span = spanLabel(since, now);
+  return span === 'just now' ? 'Just now' : `Waiting ${span}`;
+}
+
 function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
@@ -149,6 +154,19 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: <p>Paid as Priority, and no handyman has claimed it.</p>,
           stopped: `Priority is due sooner than a standard job. It came to you ${timeLabel(item.since, now)}.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
+      if (item.reason === 'unclaimed')
+        return {
+          happened: <p>Paid, and no handyman has claimed it.</p>,
+          stopped: `It came to you ${timeLabel(item.since, now)} with no handyman on it.`,
+          options: ['Assign a handyman by hand', 'Offer it round again'],
+        };
+      // The desk moving a booked job to another handyman raises this reason too, so the words allow both.
+      if (item.reason === 'dropped_claim')
+        return {
+          happened: <p>Its handyman dropped this paid job, or it was moved off them.</p>,
+          stopped: `It went back up for grabs, and came to you ${timeLabel(item.since, now)}.`,
           options: ['Assign a handyman by hand', 'Offer it round again'],
         };
       if (item.reason === 'ben_owns')
@@ -1675,7 +1693,7 @@ export function ExceptionCard({
     <QueueCard
       kind={kind.edge}
       rank={rank}
-      waited={`Waiting ${spanLabel(new Date(item.since), now)}`}
+      waited={headWait(new Date(item.since), now)}
       label={label}
       title={
         <h2 className="hs-big">
