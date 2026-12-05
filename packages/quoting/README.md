@@ -617,14 +617,14 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
   the quote must come back as a line of its own: a drafter that leaves one out, or folds it into
   another, is asked once more by name, and the re-price fails if it does so again.
 - **Ben's typed price stays on a job the change did not touch** (the founder, 4 Dec 2026). His own
-  quote goes out as Handy's, so a change re-prices it too. Where the drafter says a line kept from
-  the quote is `unchanged` and Ben typed its price, the writer carries the job over as he quoted it,
-  its time, category, parts, words and price, and Handy prices the rest. A line whose count moved,
-  or that the drafter does not call unchanged, is priced by Handy. The line is found by its key, so a
-  job whose title the reading copied goes to the drafter under the key the quote holds it by
-  (`apps/worker/src/quote-agent-lane.ts`). TV cable or bracket work kept unchanged is not folded into
-  its mount, and the drafter is told to leave it on a line of its own. Proved by
-  `apps/worker/src/quote-agent-journeys.test.ts` and `apps/api/src/manual-quote.test.ts`.
+  quote goes out as Handy's, so a change re-prices it too. Where a line kept from the quote is
+  `unchanged` (`packages/agents` decides) and Ben typed its price, the writer carries the job over as
+  he quoted it, its time, category, parts, words and price, and Handy prices the rest. A line whose
+  count moved, or that is not unchanged, is priced by Handy. The line is found by its key, so a job
+  whose title the reading copied goes to the drafter under the key the quote holds it by
+  (`apps/worker/src/quote-agent-lane.ts`). TV cable or bracket work the quote holds as its own line
+  is not folded into its mount. Proved by `apps/worker/src/quote-agent-journeys.test.ts` and
+  `apps/api/src/manual-quote.test.ts`.
 - **A quote a person stands behind is not re-priced underneath him**, nor one on a booked job:
   `repriceableVersion` is null and the change is held for a person, whose card says the quote is
   frozen (`QUOTE_FROZEN` in @handy-os/desk).

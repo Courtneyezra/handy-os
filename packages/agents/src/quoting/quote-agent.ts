@@ -524,16 +524,17 @@ function userPrompt(
 /**
  * A TV mount's cable work and bracket put on its own line (`tvExtraLines`), under the mount's key.
  * A line of an either-or pair is never folded away: the customer keeps it or the other. A mount's
- * extras go on its either-or option too, so keeping that one keeps them. Extra work kept unchanged
- * stays on its own line, whatever became of the mount, so it keeps what was quoted for it.
+ * extras go on its either-or option too, so keeping that one keeps them. Extra work kept unchanged,
+ * or `held` as a line of its own by the earlier draft, stays on its own line: folded in, it would
+ * re-price a mount nothing changed.
  * `inherited` names the lines whose extra time came from the earlier draft.
  */
-function foldTvExtras(lines: DraftLine[], inherited: Set<string>): DraftLine[] {
+function foldTvExtras(lines: DraftLine[], inherited: Set<string>, held: Set<string>): DraftLine[] {
   const counted = lines.filter((line) => !line.insteadOf);
   const unpaired = (line: DraftLine) => !lines.some((option) => option.insteadOf === line.lineKey);
   const folds = [...tvExtraLines(counted)]
     .map(([from, into]) => ({ extra: counted[from]!, mount: counted[into]! }))
-    .filter(({ extra }) => unpaired(extra) && !extra.unchanged)
+    .filter(({ extra }) => unpaired(extra) && !extra.unchanged && !held.has(extra.lineKey))
     .flatMap(({ extra, mount }) =>
       [mount, ...lines.filter((option) => option.insteadOf === mount.lineKey)].map((into) => ({
         extra,
@@ -602,13 +603,39 @@ function chargeHisParts(output: QuoteAgentOutput): QuoteAgentOutput {
   };
 }
 
-/** The model's answer made safe: every ref checked against the catalogue, every key against the prior attempt. */
+/**
+ * The same time, count, price-list parts and other parts, each supplied by the same side. A part off
+ * the price list is not compared by name: a redraft words the same one afresh.
+ */
+function sameTimeAndParts(line: DraftLine, was: PriorAttemptLine): boolean {
+  const parts = (list: ReadonlyArray<{ ref?: string; quantity: number; customerSupplies?: boolean }>) =>
+    list
+      .map((part) => `${part.ref ?? ''} ${part.quantity} ${!!part.customerSupplies}`)
+      .sort()
+      .join();
+  const offList = (list: ReadonlyArray<{ quantity: number; customerSupplies?: boolean }>) =>
+    parts(list.map(({ quantity, customerSupplies }) => ({ quantity, customerSupplies })));
+  return (
+    !line.unresolved &&
+    line.minutes === Math.round(was.hours * 60) &&
+    line.unitCount === (was.quantity ?? null) &&
+    (line.extraMinutes ?? 0) === (was.extraMinutes ?? 0) &&
+    parts(line.materials) === parts(was.materials) &&
+    offList(line.allowances) === offList(was.allowances ?? [])
+  );
+}
+
+/**
+ * The model's answer made safe: every ref checked against the catalogue, every key against the prior
+ * attempt. `leftAlone` names the quoted lines the reading of the thread listed under their own titles.
+ */
 export function settleDraft(
   output: QuoteAgentOutput,
   catalogue: readonly CatalogueItem[],
   prior: PriorAttempt | null,
   intakeLines: QuoteAgentInput['intakeLines'] = [],
   agreed: NonNullable<QuoteAgentInput['foundWork']>['agreed'] = [],
+  leftAlone: readonly string[] = [],
 ): Pick<
   QuoteAgentDraft,
   | 'lines'
@@ -808,9 +835,20 @@ export function settleDraft(
       field: null,
     });
   }
+  // The real drafter calls a line changed that it answers with the quoted time and parts, under a
+  // title the reading kept: by the meaning it is told for `unchanged`, nothing changed it, and the
+  // price typed for it holds.
+  const quoted = new Map(prior?.lines.map((l) => [l.lineKey, l]));
+  for (const line of lines) {
+    const was = leftAlone.includes(line.lineKey) ? quoted.get(line.lineKey) : undefined;
+    if (was && sameTimeAndParts(line, was)) line.unchanged = true;
+  }
   // Trade details are settled first: the question asked below quotes a line's words, which are not a
   // question about a trade detail.
-  const draft = assumeTradeDetails({ lines: foldTvExtras(lines, inheritedExtras), openQuestions });
+  const draft = assumeTradeDetails({
+    lines: foldTvExtras(lines, inheritedExtras, new Set(quoted.keys())),
+    openQuestions,
+  });
   for (const line of draft.lines) {
     const source = sourceLines.get(line.lineKey);
     const charged =
@@ -1003,7 +1041,14 @@ export async function runQuoteAgent(
         (!input.foundWork.replies && res.output.open_questions.some((q) => q.impact === 'high')));
     if (!res.output.lines.length && !mayDraftNothing)
       return { draft: null, toolCalls, record: res.record, error: 'the draft has no lines' };
-    const settled = settleDraft(res.output, catalogue, prior, input.intakeLines, input.foundWork?.agreed);
+    const settled = settleDraft(
+      res.output,
+      catalogue,
+      prior,
+      input.intakeLines,
+      input.foundWork?.agreed,
+      input.standingKeys,
+    );
     // The days come after the time is known: each tier's days for the whole job's time on site.
     // They have to fit whichever either-or option the customer keeps.
     const minutes = settled.lines.reduce((sum, line) => {
