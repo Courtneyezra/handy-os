@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
 import { QuotePageVariation } from './quote-express';
@@ -263,33 +264,12 @@ export const OfferCard = z.object({
 });
 export type OfferCard = z.infer<typeof OfferCard>;
 
-/** His money only: the approved amount before tax, and what remains owed or has been paid. */
-export const JobPayView = z.object({
-  approvedPayPence: z.number().int().nonnegative().nullable(),
-  materialsPence: z.number().int().nonnegative(),
-  owedPence: z.number().int().nonnegative(),
-  paidPence: z.number().int().nonnegative(),
-  /** `reversed`: a person undid the paid payout from the console; nothing is owed or paid on it. */
-  status: z.enum(['not_approved', 'awaiting_sign_off', 'owed', 'sending', 'paid', 'reversed']),
-  paidOn: z.iso.date().nullable(),
-  taxDeductionPence: z.number().int().nonnegative().optional(),
-  vatPence: z.number().int().nonnegative().optional(),
-});
-export type JobPayView = z.infer<typeof JobPayView>;
-
-export const DeskJobMoneyView = JobPayView.extend({
-  payoutId: id.nullable(),
-  customerPaid: z.boolean(),
-  blockers: z.array(z.string()),
-  transferReference: z.string().nullable(),
-});
-export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
-
 /** The operator's outstanding handyman payments, oldest work first. */
 export const DeskPayoutsView = z.object({
   jobs: z.array(
     z.object({ jobId: id, title: z.string(), handymanName: z.string().nullable(), money: DeskJobMoneyView }),
   ),
+  visits: z.array(DeskVisitPayView),
 });
 export type DeskPayoutsView = z.infer<typeof DeskPayoutsView>;
 
@@ -312,10 +292,12 @@ export const CisStatementCard = z.object({
 });
 export type CisStatementCard = z.infer<typeof CisStatementCard>;
 
-/** The statement for one job's payout: his labour, materials, what was withheld and what he is paid. */
+/** The statement for one payout: his labour, materials, what was withheld and what he is paid. */
 export const JobStatementCard = z.object({
   payoutId: id,
-  jobId: id,
+  /** What it pays for: a job, or a home visit. Exactly one is set. */
+  jobId: id.nullable(),
+  homeVisitId: id.nullable(),
   statementNumber: z.number().int().min(1),
   document: z.enum(['job_statement', 'self_billed_invoice']),
   signedOffOn: z.iso.date(),
@@ -337,10 +319,11 @@ export const HandymanStatementsView = z.object({
 });
 export type HandymanStatementsView = z.infer<typeof HandymanStatementsView>;
 
-/** One payout on his weekly statement: the job it pays and how it was worked out. */
+/** One payout on his weekly statement: the work it pays and how it was worked out. */
 export const WeeklyStatementLine = JobStatementCard.pick({
   payoutId: true,
   jobId: true,
+  homeVisitId: true,
   statementNumber: true,
   signedOffOn: true,
   paidOn: true,
@@ -490,14 +473,6 @@ export const DeadLetterItem = z.object({
 export type DeadLetterItem = z.infer<typeof DeadLetterItem>;
 export const DeadLetterView = z.object({ jobs: z.array(DeadLetterItem) });
 export type DeadLetterView = z.infer<typeof DeadLetterView>;
-
-export const ManualPayoutRequest = z.object({
-  reference: z.string().trim().min(1).max(200),
-  paidOn: z.iso.date(),
-  amountPence: z.number().int().positive(),
-  verified: z.literal(true),
-});
-export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
 
 export const AssignedJobCard = JobCard.extend({
   /** Why this quote is with Handy rather than the customer. */
@@ -982,6 +957,8 @@ export const PayoutFailedException = z.object({
   ...exception,
   kind: z.literal('payout_failed'),
   payoutId: id,
+  /** Set when the payout is a home visit's; a job's is on the card's job. */
+  homeVisitId: id.optional(),
   handymanName: z.string(),
   /** The bank's word for the refusal, or `unreconciled`. */
   failure: reasonWord,

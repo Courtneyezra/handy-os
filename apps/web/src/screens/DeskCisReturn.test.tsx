@@ -99,7 +99,7 @@ describe('the monthly CIS return', () => {
       at: '/desk/payouts',
       answers: {
         ...answer('me', meAs('operator')),
-        ...answer('deskPayouts', { jobs: [] }),
+        ...answer('deskPayouts', { jobs: [], visits: [] }),
         ...answer('deskPayoutRuns', { runs: [], nextRunOn: '2026-10-09', waiting: 0 }),
       },
     });

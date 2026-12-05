@@ -34,6 +34,7 @@ change.
 | `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                                                                                                                                                                                                      |
 | `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                                                                                                                                                        |
 | `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                                                                                                                                                             |
+| `visit-payouts.ts`                                | A finished home visit's pay: `approveVisitPayout`, on the same payouts as a job's                                                                                                                                                                                                  |
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                                                                                                                                                          |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                                                                                                                                                                |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                                                                                                                                                                  |
@@ -186,6 +187,15 @@ what it said the first time:
   threshold and the Making Tax Digital thresholds. Handy sees only its own payments, so every
   warning says "add your other work".
 
+**A finished home visit pays a fixed sum.** The handyman who finishes it is owed £60
+(`HOME_VISIT_PAY_PENCE` in `@handy-os/domain`) for the visit and its hour of small fixes together,
+fixed on the visit as he finishes it, so a later change of the figure moves no pay already earned.
+A payout is for a job or for a visit, never both. Ben approves a visit's payout from **Owed money**;
+the weekly run, a recorded bank transfer, reversal and his statements then treat it as a job's. It
+waits for no customer invoice, repays no materials, and is within the Construction Industry Scheme,
+so it needs the business's CIS employer reference as any scheme payment does. Proved by
+`src/visit-payouts.test.ts` and `apps/api/src/home-visits.test.ts`.
+
 ## How the one ledger is held
 
 - `postEntry` refuses an entry that does not balance, an amount that is not whole pence, and an
@@ -202,15 +212,16 @@ what it said the first time:
 
 Each of these is a reading of the guidance that the tax adviser has yet to confirm.
 
-| Question                                                                            | Where it lives                                    |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------- |
-| That Handy is the principal on these facts                                          | the whole package                                 |
-| Which categories of work are construction operations                                | `CIS_TREATMENT` in `cis.ts`                       |
-| The tax point of a deposit taken at acceptance and of the balance when it is paid   | `recordCustomerPayment`                           |
-| The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction  | settings `vat.scheme`, `vat.flat_rate_bps`        |
-| How reverse-charge purchases sit beside the Flat Rate Scheme                        | `payoutAmounts`; the amount is kept on the payout |
-| The wording of the self-billed invoice and the self-billing agreement               | `documents.ts`, `agreement.ts`                    |
-| That a Handy-produced statement is a sufficient record for an unregistered handyman | `agreement.ts`, the statements clause             |
+| Question                                                                                                | Where it lives                                    |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| That Handy is the principal on these facts                                                              | the whole package                                 |
+| Which categories of work are construction operations                                                    | `CIS_TREATMENT` in `cis.ts`                       |
+| The tax point of a deposit taken at acceptance and of the balance when it is paid                       | `recordCustomerPayment`                           |
+| The Flat Rate Scheme: eligibility, the sector percentage, the first-year reduction                      | settings `vat.scheme`, `vat.flat_rate_bps`        |
+| How reverse-charge purchases sit beside the Flat Rate Scheme                                            | `payoutAmounts`; the amount is kept on the payout |
+| The wording of the self-billed invoice and the self-billing agreement                                   | `documents.ts`, `agreement.ts`                    |
+| That a home visit, whose terms include small repairs, is wholly within the Construction Industry Scheme | `HOME_VISIT_WITHIN_CIS` in `visit-payouts.ts`     |
+| That a Handy-produced statement is a sufficient record for an unregistered handyman                     | `agreement.ts`, the statements clause             |
 
 Income is taken at the tax point, when the money arrives. Year-end adjustments for work paid for
 but not yet done are the accountant's.

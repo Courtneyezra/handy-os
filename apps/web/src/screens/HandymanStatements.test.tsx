@@ -27,6 +27,7 @@ const statements: HandymanStatementsView = {
     {
       payoutId: '66666666-6666-4666-8666-666666666666',
       jobId: '77777777-7777-4777-8777-777777777777',
+      homeVisitId: null,
       statementNumber: 3,
       document: 'job_statement',
       signedOffOn: '2026-10-12',
@@ -42,6 +43,7 @@ const statements: HandymanStatementsView = {
     {
       payoutId: '88888888-8888-4888-8888-888888888888',
       jobId: '99999999-9999-4999-8999-999999999999',
+      homeVisitId: null,
       statementNumber: 4,
       document: 'job_statement',
       signedOffOn: '2026-10-20',
@@ -63,6 +65,7 @@ const line = (
 ) => ({
   payoutId: `66666666-6666-4666-8666-${String(n).padStart(12, '0')}`,
   jobId: `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`,
+  homeVisitId: null as string | null,
   statementNumber: n,
   signedOffOn: '2026-10-12',
   paidOn: '2026-10-16' as string | null,
@@ -149,7 +152,9 @@ it('shows his pay week by week: each run that paid him, line by line, and what w
     'Week ending 2026-10-02',
     'Week ending 2026-09-25',
   ]);
-  expect(screen.getByText('Handy pays you by bank transfer once a job is signed off.')).toBeInTheDocument();
+  expect(
+    screen.getByText('Handy pays you by bank transfer once a job or home visit is signed off.'),
+  ).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent(/Next run|goes with/i);
 });
 
@@ -207,7 +212,7 @@ it('says when no statement has been issued yet', async () => {
     },
   });
   expect(await screen.findByText('No monthly statement yet')).toBeInTheDocument();
-  expect(screen.getByText('No job statements yet')).toBeInTheDocument();
+  expect(screen.getByText('No job or visit statements yet')).toBeInTheDocument();
 });
 
 it('labels the corrected version current and retains the superseded statement', async () => {

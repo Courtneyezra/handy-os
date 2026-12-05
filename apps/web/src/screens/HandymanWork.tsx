@@ -187,6 +187,7 @@ function VisitList({ title, visits }: { title: string; visits: readonly Handyman
                   <p className="hs-tiny hs-mut hs-balance">
                     {visit.slot === 'am' ? 'Morning' : 'Afternoon'} · {visit.address}
                   </p>
+                  <p className="hs-tiny">Pays {formatPence(visit.payPence)}</p>
                 </div>
                 <OutlineIcon>
                   <path d="M9 6l6 6-6 6" />
@@ -240,12 +241,7 @@ export function HandymanWork() {
         <h1>My work</h1>
         <p>{todayBooking ? `Today, ${todayBooking.title.toLowerCase()}` : 'Nothing booked today.'}</p>
       </header>
-      <WeekStrip
-        today={todayUK()}
-        booked={booked}
-        done={[...verifying, ...completed]}
-        checks={visits.map((visit) => ({ days: [visit.day], slot: visit.slot }))}
-      />
+      <WeekStrip today={todayUK()} booked={booked} done={[...verifying, ...completed]} checks={visits} />
       <div className="hs-work-tabs" role="tablist" aria-label="My work">
         {TABS.map((item) => (
           <button

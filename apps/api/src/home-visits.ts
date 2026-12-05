@@ -26,6 +26,7 @@ import {
   visitReport,
   type ObjectStore,
 } from '@handy-os/orchestration';
+import { MoneyRuleError, NotFoundError as MoneyNotFoundError } from '@handy-os/money';
 import {
   bookHomeVisit,
   cannotMakeHomeVisit,
@@ -37,6 +38,12 @@ import {
 import type { Env, Hono } from 'hono';
 import { NoLandlordFormAddressError, type LandlordDeps } from './landlords';
 import { absoluteObjectUrl } from './object-url';
+import {
+  deskVisitMoney,
+  handymanVisitPay,
+  recordManualVisitFromDesk,
+  signOffVisitFromDesk,
+} from './visit-money';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -48,6 +55,8 @@ const refusal = (error: unknown): Response => {
   if (error instanceof HomeVisitRefused) return answer(422, { error: error.refusal });
   if (error instanceof HomeVisitNotFoundError) return answer(404, { error: 'not_found' });
   if (error instanceof NoLandlordFormAddressError) return answer(409, { error: 'no_app_address' });
+  if (error instanceof MoneyNotFoundError) return answer(404, { error: 'not_found' });
+  if (error instanceof MoneyRuleError) return answer(422, { error: 'money_not_ready' });
   throw error;
 };
 
@@ -109,9 +118,11 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
 
   const routes = {
     handymanVisit: async (ask: Ask) => {
-      const view = await inScope(ask.principal, (scope) =>
-        handymanVisitView(scope, mine(ask), store(), now()),
-      );
+      const view = await inScope(ask.principal, async (scope) => ({
+        // The view refuses anyone the visit is not booked for, before its pay is read.
+        ...(await handymanVisitView(scope, mine(ask), store(), now())),
+        pay: await handymanVisitPay(scope, ask.principal.partyId, ask.params.visitId!),
+      }));
       return {
         ...view,
         checks: view.checks.map((check) => ({
@@ -189,6 +200,18 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
         ),
       );
       return done;
+    },
+    deskVisitMoney: async (ask: Ask) =>
+      inScope(ask.principal, (scope) => deskVisitMoney(scope, ask.params.visitId!, now())),
+    signOffVisit: async (ask: Ask) =>
+      inScope(ask.principal, (scope) =>
+        signOffVisitFromDesk(scope, ask.principal, ask.params.visitId!, now()),
+      ),
+    recordManualVisitPayout: async (ask: Ask) => {
+      const body = API_ROUTES.recordManualVisitPayout.body.parse(ask.body);
+      return inScope(ask.principal, (scope) =>
+        recordManualVisitFromDesk(scope, ask.principal, ask.params.visitId!, body, now()),
+      );
     },
     deskVisitReportLink: async (ask: Ask) =>
       inScope(ask.principal, async (scope) => {

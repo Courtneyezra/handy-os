@@ -9,6 +9,7 @@ import {
   type VisitCheck,
   type VisitGap,
 } from '@handy-os/contracts';
+import { formatPence } from '@handy-os/domain';
 import { Button, Chip } from '@handy-os/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -18,6 +19,7 @@ import { uploadVisitPhoto } from '../lib/files';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { SLOT_WORDS, STATE_TONE, visitDayWords } from '../visits/words';
+import { PayAmounts } from './JobMoney';
 
 const CHANGES = ['handymanVisit', 'handymanWork'] as const;
 
@@ -355,6 +357,7 @@ function Finished({ view }: { view: HandymanVisitView }) {
   return (
     <>
       <p role="status">Visit finished. The landlord is being sent the report.</p>
+      <PayAmounts pay={view.pay} label="This visit pays you" />
       <ul aria-label="Checklist" className="hs-stack">
         {view.checks.map((check) => (
           <li key={check.checkId} className="hs-card hs-stack">
@@ -385,6 +388,9 @@ export function HomeVisit({ visitId }: { visitId: string }) {
         <b>{view.address}</b>
       </p>
       {view.tenants.length > 0 && <p>Living there: {view.tenants.join(', ')}</p>}
+      {!view.finished && view.pay.approvedPayPence !== null && (
+        <p>This visit pays you {formatPence(view.pay.approvedPayPence)}.</p>
+      )}
       {view.finished ? (
         <Finished view={view} />
       ) : view.started ? (

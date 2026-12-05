@@ -54,6 +54,7 @@ export async function loadSubcontractor(scope: BusinessScope, partyId: string): 
 const toRecord = (row: typeof payouts.$inferSelect): PayoutRecord => ({
   payoutId: row.id,
   jobId: row.jobId,
+  ...(row.homeVisitId ? { homeVisitId: row.homeVisitId } : {}),
   statementNumber: row.statementNumber,
   labourPence: row.labourPence,
   materialsPence: row.materialsPence,

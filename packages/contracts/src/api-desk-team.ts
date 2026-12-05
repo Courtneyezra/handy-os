@@ -236,7 +236,9 @@ export const DeskTeamFeedbackView = page(TeamFeedbackRow);
 export type DeskTeamFeedbackView = z.infer<typeof DeskTeamFeedbackView>;
 
 export const TeamToCome = z.strictObject({
-  jobId: id,
+  /** Null for a home visit, which is not a job and names itself in `homeVisitId`. */
+  jobId: id.nullable(),
+  homeVisitId: id.optional(),
   title,
   amountPence: pence.nullable(),
   /** What still stands between the finished job and Ben's approval; empty when it is ready. */
@@ -246,7 +248,8 @@ export type TeamToCome = z.infer<typeof TeamToCome>;
 
 export const TeamPayout = z.strictObject({
   payoutId: id,
-  jobId: id,
+  /** Null on a home visit's statement. */
+  jobId: id.nullable(),
   title,
   statementNumber: z.number().int().positive(),
   netPence: pence,
@@ -257,7 +260,7 @@ export const TeamPayout = z.strictObject({
 export type TeamPayout = z.infer<typeof TeamPayout>;
 
 export const DeskTeamPayView = z.strictObject({
-  /** Finished jobs with no statement yet. */
+  /** Finished jobs and home visits with no statement yet. */
   toCome: z.array(TeamToCome),
   /** Approved and not yet paid. */
   goingOut: z.array(TeamPayout),

@@ -424,7 +424,7 @@ async function loadOpenWork(
           inArray(payouts.jobId, ids),
         ),
       );
-    for (const row of rows) recorded.set(row.jobId, row.netPence);
+    for (const row of rows) recorded.set(row.jobId!, row.netPence);
     const booked = await scope.tx
       .select({
         jobId: bookings.jobId,

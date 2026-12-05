@@ -83,6 +83,8 @@ const {
   roleAssignments,
   jobCompletions,
   invoices,
+  homeVisits,
+  landlords,
 } = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
@@ -387,6 +389,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     scope,
     open.flatMap((row) => (!row.jobId && row.conversationId ? [row.conversationId] : [])),
   );
+  const landlords = await visitLandlords(
+    scope,
+    open.flatMap((row) => row.homeVisitId ?? []),
+  );
   const refunded = new Map<string, number>();
   for (const row of open)
     if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
@@ -458,7 +464,11 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
       if (!row.jobId) {
-        const customer = row.conversationId ? customers.get(row.conversationId) : undefined;
+        const customer = row.homeVisitId
+          ? landlords.get(row.homeVisitId)
+          : row.conversationId
+            ? customers.get(row.conversationId)
+            : undefined;
         return customer === undefined
           ? []
           : [toItem(row, null, customer.name, customer.partyId, [], names, handymen, refunded, payoutById)];
@@ -525,6 +535,24 @@ async function tenantRepairPayers(
       ),
     );
   return new Map(rows.map((row) => [row.jobId, row.name]));
+}
+
+/** The landlord each home visit was for, by visit: who a card about its payout is shown against. */
+async function visitLandlords(
+  scope: BusinessScope,
+  visitIds: readonly string[],
+): Promise<Map<string, { name: string; partyId: string }>> {
+  if (!visitIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ visitId: homeVisits.id, partyId: parties.id, name: parties.displayName })
+    .from(homeVisits)
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, homeVisits.businessId), eq(landlords.id, homeVisits.landlordId)),
+    )
+    .innerJoin(parties, and(eq(parties.businessId, landlords.businessId), eq(parties.id, landlords.partyId)))
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, [...visitIds])));
+  return new Map(rows.map((row) => [row.visitId, { name: row.name, partyId: row.partyId }]));
 }
 
 /** The facts each failed completion check's card shows, by job, read as the cards are. */
@@ -712,6 +740,7 @@ function toItem(
         ...shared,
         kind: 'payout_failed',
         payoutId: row.context.payoutId,
+        ...(row.homeVisitId ? { homeVisitId: row.homeVisitId } : {}),
         handymanName: (payout && names.get(payout.partyId)) ?? 'the handyman',
         failure: row.context.failure,
         attempts: row.context.attempts,

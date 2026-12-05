@@ -273,10 +273,12 @@ export interface DocumentSubcontractor {
   cisVerificationReference: string | null;
 }
 
-/** One payment on a monthly statement: a payout paid in the tax month for a job within the scheme. */
+/** One payment on a monthly statement: a payout paid in the tax month for work within the scheme. */
 export interface CisStatementPaymentRecord {
   payoutId: string;
-  jobId: string;
+  /** Null on a home visit's payment, which has `homeVisitId` instead; a job's payment never does. */
+  jobId: string | null;
+  homeVisitId?: string;
   statementNumber: number;
   paidOn: string;
   grossPence: number;

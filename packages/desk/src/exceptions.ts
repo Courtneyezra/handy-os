@@ -118,6 +118,7 @@ interface OpenExceptionOf<K extends ExceptionKind> {
   /** Null before there is a job: then `conversationId` says what it is about. */
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -133,10 +134,11 @@ export type OpenException<K extends ExceptionKind = ExceptionKind> = K extends u
   ? OpenExceptionOf<K>
   : never;
 
-/** What a card is about: its job or, before there is one, the customer's conversation. */
+/** What a card is about: its job, before there is one the customer's conversation, or a home visit. */
 export interface ExceptionAbout {
-  jobId: string | null;
+  jobId?: string | null;
   conversationId?: string | null;
+  homeVisitId?: string | null;
 }
 
 export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> extends ExceptionAbout {
@@ -179,6 +181,7 @@ const toOpen = <K extends ExceptionKind>(row: {
   id: string;
   jobId: string | null;
   conversationId: string | null;
+  homeVisitId: string | null;
   kind: K;
   reason: string;
   urgency: number;
@@ -191,6 +194,7 @@ const toOpen = <K extends ExceptionKind>(row: {
     id: row.id,
     jobId: row.jobId,
     conversationId: row.conversationId,
+    homeVisitId: row.homeVisitId,
     kind: row.kind,
     reason: row.reason,
     urgency: row.urgency,
@@ -213,7 +217,9 @@ export async function raiseException<K extends ExceptionKind>(
   if (!input.key.trim()) throw new TypeError('an exception needs a key');
   const jobId = input.jobId ?? null;
   const conversationId = input.conversationId ?? null;
-  if (!jobId && !conversationId) throw new TypeError('an exception is about a job or a conversation');
+  const homeVisitId = input.homeVisitId ?? null;
+  if (!jobId && !conversationId && !homeVisitId)
+    throw new TypeError('an exception is about a job, a conversation or a home visit');
   const context = EXCEPTION_CONTEXT[input.kind].parse(input.context) as ExceptionContext<K>;
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
@@ -292,6 +298,7 @@ export async function raiseException<K extends ExceptionKind>(
       businessId: scope.businessId,
       jobId,
       conversationId,
+      homeVisitId,
       kind: input.kind,
       reason: input.reason,
       urgency,
@@ -318,6 +325,7 @@ export async function raiseException<K extends ExceptionKind>(
     payload: {
       ...(jobId ? { jobId } : {}),
       ...(conversationId ? { conversationId } : {}),
+      ...(homeVisitId ? { homeVisitId } : {}),
       kind: input.kind,
       reason: input.reason,
       ...(input.kind === 'escalation'
@@ -335,6 +343,7 @@ export async function raiseException<K extends ExceptionKind>(
     id,
     jobId,
     conversationId,
+    homeVisitId,
     kind: input.kind,
     reason: input.reason,
     urgency,

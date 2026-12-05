@@ -574,12 +574,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           },
         ],
         panels: <Panel title="What happened">{happened}</Panel>,
-        way: page(
-          `Open ${firstName(item.handymanName)}’s details`,
-          data.team.flatMap((one) =>
-            one.name === item.handymanName ? [`/desk/handymen/${one.partyId}`] : [],
-          )[0],
-        ),
+        way: item.homeVisitId
+          ? page('Open the visit’s payment', `/desk/visits/${item.homeVisitId}`)
+          : page(
+              `Open ${firstName(item.handymanName)}’s details`,
+              data.team.flatMap((one) =>
+                one.name === item.handymanName ? [`/desk/handymen/${one.partyId}`] : [],
+              )[0],
+            ),
         rename: done('Close, I paid by hand'),
       };
     case 'payment_failed':

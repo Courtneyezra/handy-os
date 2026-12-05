@@ -117,6 +117,9 @@ describe('the handyman’s work', () => {
               slot: 'am',
               address: '14 Test Road, Beeston, NG9 2AB',
               finished: false,
+              payPence: 6000,
+              owedPence: 0,
+              paidPence: 0,
             },
           ],
         }),
@@ -180,6 +183,41 @@ describe('the handyman’s work', () => {
     expect(days[0]).toHaveClass('t-booked');
     expect(days[0]).not.toHaveClass('b-booked');
     expect(days[1]).toHaveClass('t-booked', 'b-booked');
+  });
+
+  // The task's goal: a home visit pays him through the same payouts as a job, so his week counts it.
+  it('counts his home visits’ pay in his week: what a finished one owes and what a booked one will pay', async () => {
+    const [monday, , , thursday] = weekDays(ukDayOf(new Date())) as [string, string, string, string];
+    const visit = { address: '14 Test Road, Beeston, NG9 2AB', slot: 'am' as const, payPence: 6000 };
+    renderApp({
+      at: '/work',
+      answers: {
+        ...ME,
+        ...work({
+          visits: [
+            {
+              ...visit,
+              visitId: '00000000-0000-4000-8000-000000000001',
+              day: monday,
+              finished: true,
+              // Approved: £60 less the £12 withheld.
+              owedPence: 4800,
+              paidPence: 0,
+            },
+            {
+              ...visit,
+              visitId: '00000000-0000-4000-8000-000000000002',
+              day: thursday,
+              finished: false,
+              owedPence: 0,
+              paidPence: 0,
+            },
+          ],
+        }),
+      },
+    });
+    const strip = await screen.findByRole('link', { name: 'This week £108.00. My pay' });
+    expect(strip).toHaveTextContent('Owed £48.00 · Booked £60.00');
   });
 
   // The captain, 3 Dec 2026: only Handy's AI or Ben prices, so nothing here waits on a handyman.

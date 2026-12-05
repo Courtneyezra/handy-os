@@ -18,7 +18,9 @@ export type Subcontractor = DocumentSubcontractor;
 /** One payout, as the documents need it. */
 export interface PayoutRecord {
   payoutId: string;
-  jobId: string;
+  /** What was paid for: a job, or a home visit, whose payout has `homeVisitId` and a null `jobId`. */
+  jobId: string | null;
+  homeVisitId?: string;
   statementNumber: number;
   labourPence: number;
   materialsPence: number;
@@ -47,8 +49,9 @@ export interface PayoutRecord {
 export const SELF_BILLED_MARK = 'Self-billed invoice';
 export const SELF_BILLED_OUTPUT_TAX = 'The VAT shown is your output tax due to HMRC.';
 export const REVERSE_CHARGE_WORDING = 'Reverse charge: customer to pay the VAT to HMRC.';
-export const NOT_A_VAT_INVOICE =
-  'This statement is not a VAT invoice. As you are VAT registered, raise your own VAT invoice to us for this job.';
+const notAVatInvoice = (work: 'job' | 'visit') =>
+  `This statement is not a VAT invoice. As you are VAT registered, raise your own VAT invoice to us for this ${work}.`;
+export const NOT_A_VAT_INVOICE = notAVatInvoice('job');
 
 export interface JobStatement {
   /** A statement of payment, or its self-billed VAT invoice variant for a VAT-registered handyman. */
@@ -56,7 +59,8 @@ export interface JobStatement {
   number: number;
   issuer: Issuer;
   subcontractor: Subcontractor;
-  jobId: string;
+  jobId: string | null;
+  homeVisitId?: string;
   /** The date of the statement, and the tax point of a self-billed invoice: the day of sign-off. */
   date: string;
   labourPence: number;
@@ -112,7 +116,7 @@ export function requireDocumentFacts(
 }
 
 /**
- * The statement for one job, issued at sign-off: his labour, any materials he paid for, what was
+ * The statement for one job or home visit, issued at sign-off: his labour, any materials he paid for, what was
  * withheld under the scheme and what he is paid. For a VAT-registered handyman it is the self-billed
  * invoice, with the wording that makes it one.
  */
@@ -124,7 +128,7 @@ export function jobStatement(payout: PayoutRecord): JobStatement {
     wording.push(SELF_BILLED_MARK);
     wording.push(payout.reverseCharge ? REVERSE_CHARGE_WORDING : SELF_BILLED_OUTPUT_TAX);
   } else if (payout.vatPence > 0) {
-    wording.push(NOT_A_VAT_INVOICE);
+    wording.push(notAVatInvoice(payout.homeVisitId ? 'visit' : 'job'));
   }
   return {
     document: payout.selfBilled ? 'self_billed_invoice' : 'job_statement',
@@ -132,6 +136,7 @@ export function jobStatement(payout: PayoutRecord): JobStatement {
     issuer,
     subcontractor,
     jobId: payout.jobId,
+    ...(payout.homeVisitId ? { homeVisitId: payout.homeVisitId } : {}),
     date: payout.signedOffOn,
     labourPence: payout.labourPence,
     materialsPence: payout.materialsPence,
@@ -152,7 +157,9 @@ export function jobStatement(payout: PayoutRecord): JobStatement {
 
 export interface CisStatementPayment {
   payoutId: string;
-  jobId: string;
+  /** Null on a visit's payment, which names the visit instead. A job's payment has no `homeVisitId`. */
+  jobId: string | null;
+  homeVisitId?: string;
   statementNumber: number;
   paidOn: string;
   grossPence: number;
@@ -187,6 +194,22 @@ export interface MonthlyCisStatement {
   verificationReference: string | null;
   payments: CisStatementPayment[];
 }
+
+/**
+ * One paid payout as the monthly statement lists it. A held statement is compared with these field
+ * for field to decide whether to issue it again, so both are built here. A job's payment has no
+ * `homeVisitId` key: one issued without it would otherwise be issued again with nothing changed.
+ */
+export const cisStatementPayment = (p: PayoutRecord): CisStatementPayment => ({
+  payoutId: p.payoutId,
+  jobId: p.jobId,
+  ...(p.homeVisitId ? { homeVisitId: p.homeVisitId } : {}),
+  statementNumber: p.statementNumber,
+  paidOn: p.paidOn!,
+  grossPence: p.labourPence + p.materialsPence,
+  materialsPence: p.materialsPence,
+  deductedPence: p.cisDeductionPence,
+});
 
 /**
  * Who a statement over several payouts names: both sides as they stood at the last payment on it, or,
@@ -231,15 +254,7 @@ export function monthlyCisStatement(
     payablePence: grossPence - deductedPence,
     deductionRatesBps: [...new Set(paid.map((p) => p.cisDeductionBps))].sort((a, b) => a - b),
     verificationReference,
-    payments: paid.map((p) => ({
-      payoutId: p.payoutId,
-      jobId: p.jobId,
-      statementNumber: p.statementNumber,
-      paidOn: p.paidOn!,
-      grossPence: p.labourPence + p.materialsPence,
-      materialsPence: p.materialsPence,
-      deductedPence: p.cisDeductionPence,
-    })),
+    payments: paid.map(cisStatementPayment),
   };
 }
 
@@ -247,8 +262,8 @@ export function monthlyCisStatement(
 
 /**
  * A tax year (6 April to 5 April) in one page: the two figures his Self Assessment return asks for,
- * what he was paid and what was deducted under the scheme, with the materials repaid and the number
- * of jobs.
+ * what he was paid and what was deducted under the scheme, with the materials repaid and the numbers
+ * of jobs and home visits.
  */
 export interface YearSummary {
   document: 'year_summary';
@@ -256,6 +271,8 @@ export interface YearSummary {
   subcontractor: Subcontractor;
   taxYear: TaxYear;
   jobs: number;
+  /** Left off a year with none. */
+  homeVisits?: number;
   /** Labour and materials paid in the year, before VAT and deductions: his turnover from the business. */
   grossPaidPence: number;
   labourPence: number;
@@ -283,12 +300,14 @@ export function yearSummary(
     .sort((a, b) => a.statementNumber - b.statementNumber);
   const named = namedOn(paid, issuer, subcontractor);
   const sum = (of: (p: PayoutRecord) => number) => paid.reduce((total, p) => total + of(p), 0);
+  const visits = paid.filter((p) => p.homeVisitId).length;
   return {
     document: 'year_summary',
     issuer: named.issuer,
     subcontractor: named.subcontractor,
     taxYear,
-    jobs: new Set(paid.map((p) => p.jobId)).size,
+    jobs: new Set(paid.flatMap((p) => p.jobId ?? [])).size,
+    ...(visits ? { homeVisits: visits } : {}),
     grossPaidPence: sum((p) => p.labourPence + p.materialsPence),
     labourPence: sum((p) => p.labourPence),
     materialsPence: sum((p) => p.materialsPence),

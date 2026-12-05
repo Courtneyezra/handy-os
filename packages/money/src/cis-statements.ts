@@ -4,7 +4,7 @@ import { isUuid, type Actor, type MonthlyCisStatementDocument } from '@handy-os/
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
 import { addDays, taxMonthOf, withinSpan, type DateSpan } from './dates';
-import { cisReturn, monthlyCisStatement, type CisReturn } from './documents';
+import { cisReturn, cisStatementPayment, monthlyCisStatement, type CisReturn } from './documents';
 import { renderDocument } from './render';
 import { loadIssuer, loadSubcontractor, payoutRecords } from './statements';
 
@@ -103,15 +103,7 @@ export async function issueCisStatements(
     // Compare payment state before requiring the facts needed to issue a new document.
     const payments = records
       .filter((p) => p.cisInScope && p.paidOn !== null && withinSpan(taxMonth, p.paidOn))
-      .map((p) => ({
-        payoutId: p.payoutId,
-        jobId: p.jobId,
-        statementNumber: p.statementNumber,
-        paidOn: p.paidOn!,
-        grossPence: p.labourPence + p.materialsPence,
-        materialsPence: p.materialsPence,
-        deductedPence: p.cisDeductionPence,
-      }));
+      .map(cisStatementPayment);
     if (
       held &&
       isDeepStrictEqual(
