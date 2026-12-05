@@ -739,7 +739,7 @@ it('preserves intentional STOP silence and human-controlled conversations withou
   });
   const stop = await inbound('STOP');
   await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  // The owner's approved plan (HAO-385): a stop is honoured at once, with nothing waiting for Ben.
+  // The owner's approved plan: a stop is honoured at once, with nothing waiting for Ben.
   expect(await cards(stop.conversationId)).toEqual([]);
   expect(await t.admin('select scope from consents where recorded_from_turn_id=$1', [stop.turnId])).toEqual([
     { scope: 'all' },
@@ -1011,7 +1011,7 @@ it.each([
   'source opt-out review %s survives later input (ownership transfer %s, channel %s)',
   async (decision, transfer, channel) => {
     at = new Date(T0.getTime() + 2_000_000);
-    // The owner's approved plan (HAO-385) asks about an unsure stop with no card; one that also asks us
+    // The owner's approved plan asks about an unsure stop with no card; one that also asks us
     // to delete their data is a legal request, so it is still Ben's to confirm or decline.
     const source = await inbound(ERASE_AND_STOP, channel);
     const client = new FakeModelClient({
@@ -1127,7 +1127,7 @@ it.each(['whatsapp', 'sms'] as const)(
       composer: () => composerWrites(''),
     });
     await workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-    // The owner's approved plan (HAO-385): an unsure stop is asked about once (ruling 277), on both channels.
+    // The owner's approved plan: an unsure stop is asked about once (ruling 277), on both channels.
     expect((await cards(source.conversationId)).filter((card) => card.recovery?.communicationReview)).toEqual(
       [],
     );
@@ -1220,7 +1220,7 @@ it.each(['call_only', 'calls_allowed'] as const)(
         }),
       );
     }
-    // The desk raises no card for an unsure call preference now (HAO-385). One the earlier desk raised
+    // The desk raises no card for an unsure call preference now. One the earlier desk raised
     // stays open for Ben (the strict hand-off sweep keeps it), so confirming it still has to work.
     await withBusiness(t.db, business, async (scope) => {
       const control = await conversationControl(scope, source.conversationId);

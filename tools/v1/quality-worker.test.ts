@@ -214,7 +214,7 @@ it('processes the five tone cases through intake and retains delivered responses
   expect(report.rows.find((r) => r.id === 29)!.observation.deliveredMessages).toEqual([]);
 }, 120000);
 
-// The owner's approved plan (HAO-385): a flag is only a note, and a refused reply is rewritten once; a
+// The owner's approved plan: a flag is only a note, and a refused reply is rewritten once; a
 // second refusal is held for Ben as a fault, which the runner records as handed to him.
 it('records a reply refused twice as handed to Ben, and stops before asking the customer again', async () => {
   const location = mkdtempSync(join(base, 'ben-'));

@@ -293,7 +293,7 @@ async function ok(res: Response, what: string): Promise<unknown> {
 }
 
 /**
- * A question still waiting for Ben from before a flag became only a note (HAO-385). No turn raises
+ * A question still waiting for Ben from before a flag became only a note. No turn raises
  * this hold now, and the sweep keeps one whose customer is still unanswered for Ben to answer, so the
  * history writes it as the earlier desk did.
  */

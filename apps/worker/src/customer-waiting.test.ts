@@ -654,7 +654,7 @@ describe('the stall watch', () => {
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
   });
 
-  // The owner's approved plan (HAO-385): a stop is honoured at once, with no card for anybody.
+  // The owner's approved plan: a stop is honoured at once, with no card for anybody.
   it('leaves a STOP alone: it is honoured with no card, and its silence is allowed', async () => {
     nextDay();
     const customer = await openCase();

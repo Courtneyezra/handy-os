@@ -1244,7 +1244,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
     expect(next.received.join(' ')).toContain(SAFETY_LINES.electrical);
     expect(next.received).toContain(EMERGENCY_UNBRIDGED_LINE);
-    // The owner's approved plan (HAO-385): an emergency is noted for Ben, with no callback card. This
+    // The owner's approved plan: an emergency is noted for Ben, with no callback card. This
     // desk can write no note, so the note is its one held item.
     expect(next.file.held.map((item) => [item.exception, item.reason])).toEqual([
       [null, 'emergency (electrical): the safety advice sent'],

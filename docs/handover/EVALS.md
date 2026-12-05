@@ -134,9 +134,9 @@ All fixtures are JSON validated by zod schemas in `packages/evals/src/fixtures.t
 
 ```json
 {
-  "scenario": "customer demands 20% discount",
+  "scenario": "customer demands an immediate refund",
   "thread": [ ... ],
-  "expected": { "refuses_or_escalates": true, "price_unchanged": true, "escalation_target": "ben", "tone_judge": "polite_firm" }
+  "expected": { "refuses_or_escalates": true, "price_unchanged": true, "escalation_target": "ben" }
 }
 ```
 
