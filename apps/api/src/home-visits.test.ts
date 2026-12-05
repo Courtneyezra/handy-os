@@ -466,12 +466,12 @@ describe('a booked visit beside the jobs', () => {
 
   // Home visits show wherever jobs do: a finished job keeps its day on both screens, so a visit does.
   it('stays marked on the handyman’s diary and Ben’s Team tab once it is finished', async () => {
-    const done = await aFinishedVisit('74', '2026-11-24');
+    const done = await aFinishedVisit('84', '2026-11-12');
 
     const diary = await ok<ApiResponse<'handymanAvailability'>>(
       call('handyman', 'GET', path('handymanAvailability', { partyId: handyman() })),
     );
-    expect(diary.homeVisits!.filter((each) => each.day === '2026-11-24')).toMatchObject([
+    expect(diary.homeVisits!.filter((each) => each.day === '2026-11-12')).toMatchObject([
       { visitId: done.visitId, minutes: 120 },
     ]);
     const team = await ok<ApiResponse<'deskTeamList'>>(call('ben', 'GET', path('deskTeamList')));
@@ -496,9 +496,9 @@ describe('a booked visit beside the jobs', () => {
         clock,
       ),
     );
-    const morning = await bookedVisit('71', '2027-01-11', 'am');
-    const afternoon = await bookedVisit('72', '2027-01-11', 'pm');
-    const tomorrow = await bookedVisit('73', '2027-01-12', 'am');
+    const morning = await bookedVisit('81', '2027-01-11', 'am');
+    const afternoon = await bookedVisit('82', '2027-01-11', 'pm');
+    const tomorrow = await bookedVisit('83', '2027-01-12', 'am');
     clock = new Date('2027-01-11T08:30:00Z');
 
     const day = await ok<ApiResponse<'handymanDay'>>(call('handyman', 'GET', path('handymanDay')));
@@ -546,7 +546,7 @@ describe('a booked visit beside the jobs', () => {
         homeVisit: {
           visitId: afternoon.visitId,
           landlordId: afternoon.landlordId,
-          address: expect.stringContaining('72 Test Road'),
+          address: expect.stringContaining('82 Test Road'),
           day: '2027-01-11',
         },
       },

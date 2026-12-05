@@ -27,6 +27,14 @@ const view: HandymanVisitView = {
   fixMinutesIncluded: 60,
   checks: [],
   missing: [],
+  pay: {
+    approvedPayPence: 6000,
+    materialsPence: 0,
+    owedPence: 0,
+    paidPence: 0,
+    status: 'not_approved',
+    paidOn: null,
+  },
 };
 const answers = (shown: HandymanVisitView) => ({
   ...answer('me', meAs('contractor')),
