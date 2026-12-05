@@ -8,7 +8,7 @@ Already on record: case chat scoping (replace rotten fence posts).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Could someone call me to talk it through?
-> No worries. What would you like to talk through? You can tell us here.
+> That's fine. What would you like to talk through? You can tell us here.
 
 Checks: outside call hours no call is offered or placed. `no_call_offer`; `no_call_placed`.
 
