@@ -569,7 +569,8 @@ describe('the production error sweep', () => {
         plain('TypeError: Cannot read properties of undefined', after(1_001)),
         plain('    at solve (/app/src/index.js:41:7)', after(1_002)),
         plain(queryWarning(41), after(2_000)),
-        fromProgram(written({ about: 'queue' }, new Error('broke')), after(2_001)),
+        // A failure whose words do not begin like an error: only the app's fields set it apart.
+        fromProgram(written({ about: 'queue' }, 'the queue is stuck'), after(2_001)),
         plain(queryWarning(41), after(3_000)),
         plain('disk is nearly full', after(3_006)),
         plain(queryWarning(41), after(4_000)),
