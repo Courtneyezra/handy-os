@@ -697,8 +697,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       ctx.state.quotePence.length,
       ctx.state.reply?.text ?? null,
     ]);
-  // A closing answer that says it replied on a turn that called no tool at all is told so, once (golden
-  // conversation 113, 25 Oct 2026: "sending a brief reminder" with no tool call, so nothing went).
+  // A closing answer that says it replied on a turn that called no tool but a flag is told so, once
+  // (golden conversation 113, 25 Oct 2026: "sending a brief reminder" with no tool call, so nothing
+  // went). A flag holds nothing, so nobody else answers a customer it leaves unsent.
   let toldUnsent = false;
   // A customer's message that says more than a plain thanks or ok is always answered (ruling 4,
   // "almost never, always acknowledge"): a closing answer that leaves it with nothing sent and
@@ -783,7 +784,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (
         res.output.outcome === 'replied' &&
         !ctx.state.reply &&
-        !toolCalls.length &&
+        toolCalls.every((call) => call.name === 'flag_human') &&
         !toldUnsent &&
         round < config.toolBudget
       ) {
