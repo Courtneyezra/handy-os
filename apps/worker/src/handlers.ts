@@ -440,10 +440,13 @@ export function queueHandlers({
         ...comms,
         providers: transport,
         now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
         ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
       });
-      if (result.outcome === 'retry' || result.outcome === 'exhausted')
-        throw new Error(`the availability notice has not gone (${result.outcome})`);
+      // The sweep asks once for a version, so a job that finished without an address would never be told.
+      const noAddress = result.outcome === 'skipped' && result.reason === 'no_site';
+      if (noAddress || result.outcome === 'retry' || result.outcome === 'exhausted')
+        throw new Error(`the availability notice has not gone (${noAddress ? 'no_site' : result.outcome})`);
       return result;
     },
     'quote.wait_alert': (work, now) =>

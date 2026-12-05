@@ -325,6 +325,24 @@ describe('the notice that no handyman fits yet', () => {
     ]);
   });
 
+  const workingWeek = (isActive: boolean) =>
+    within(async (scope) => {
+      // Each change to a week is its own event, keyed by when it was made.
+      pass(MINUTE);
+      for (const dayOfWeek of [1, 2, 3, 4, 5])
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive,
+            by,
+          },
+          now(),
+        );
+    });
   // The same plan: no day free is told too, and once a day opens the message carries their link.
   it('says there is no day while their handyman has none, then sends the link once one opens', async () => {
     clock = tomorrowMorning();
@@ -337,24 +355,6 @@ describe('the notice that no handyman fits yet', () => {
         now: now(),
       }),
     ).toBe(true);
-    const workingWeek = (isActive: boolean) =>
-      within(async (scope) => {
-        // Each change to a week is its own event, keyed by when it was made.
-        pass(MINUTE);
-        for (const dayOfWeek of [1, 2, 3, 4, 5])
-          await setStandingDay(
-            scope,
-            {
-              partyId: business.parties.contractor,
-              dayOfWeek,
-              startTime: '09:00',
-              endTime: '18:00',
-              isActive,
-              by,
-            },
-            now(),
-          );
-      });
     expect(await tell(job, 'day_open')).toEqual({ outcome: 'skipped', reason: 'not_waiting' });
     expect(await tell(job, 'no_day')).toEqual({ outcome: 'sent' });
     await workingWeek(true);
@@ -371,6 +371,41 @@ describe('the notice that no handyman fits yet', () => {
     expect(said.filter((body) => body.startsWith(opened!))).toEqual([
       expect.stringMatching(/https:\/\/quotes\.invalid\/\S+$/),
     ]);
+  });
+
+  // The same plan: the day-opened message the worker sends carries their link, from the web address the
+  // worker runs with where none is stored; with neither, the job fails instead of finishing unsent.
+  it('sends the day-opened link from the worker, and fails the job where no address is known', async () => {
+    // An hour on from the test above: a week changed at the same minute is the same event.
+    clock = tomorrowMorning() + 60 * MINUTE;
+    const job = await scoped({ assigned: true });
+    await deliverApprovedQuote(t.db, business, {
+      ...job,
+      providers,
+      publicSiteOrigin: 'https://quotes.invalid',
+      now: now(),
+    });
+    const work = {
+      businessId: business.businessId,
+      payload: { jobId: job.jobId, versionId: job.versionId, about: 'day_open' },
+      attempt: 1,
+    };
+    const tellFrom = (webBaseUrl?: string) =>
+      queueHandlers({
+        db: t.db,
+        providers,
+        comms: { providers, now },
+        payments: createFakePaymentProvider(),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+      })['quote.tell_availability']!(work as never, now());
+    await workingWeek(true);
+    try {
+      await expect(tellFrom()).rejects.toThrow(/has not gone \(no_site\)/);
+      expect(await tellFrom('https://worker.invalid')).toEqual({ outcome: 'sent' });
+    } finally {
+      await workingWeek(false);
+    }
+    expect(sentTo(job.phone).at(-1)).toMatch(/https:\/\/worker\.invalid\/\S+$/);
   });
 });
 
