@@ -132,6 +132,11 @@ export const DeskWritingView = z.object({
   channel: z.enum(['whatsapp', 'email']).nullable(),
   /** Why nothing typed can go, in the words Ben reads; null when it can. */
   blocked: z.string().nullable(),
+  /**
+   * The approved WhatsApp message with a paid customer's pick-a-day link, offered where nothing
+   * typed can go and their job has no day.
+   */
+  pickDay: z.object({ words: z.string(), button: z.string() }).optional(),
 });
 export type DeskWritingView = z.infer<typeof DeskWritingView>;
 
@@ -143,6 +148,13 @@ export const DeskSendRequest = z.strictObject({
   jobId: z.uuid().optional(),
 });
 export type DeskSendRequest = z.infer<typeof DeskSendRequest>;
+
+export const DeskSendPickDayRequest = z.strictObject({
+  jobId: z.uuid(),
+  /** The same for a press and its retries, so the message goes once. */
+  requestId: z.uuid(),
+});
+export type DeskSendPickDayRequest = z.infer<typeof DeskSendPickDayRequest>;
 
 export const DeskSendResult = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('sent'), turnId: z.uuid(), channel: z.enum(['whatsapp', 'email']) }),
@@ -226,6 +238,14 @@ export const OPS_THREAD_ROUTES = {
     method: 'POST',
     anyOf: ['desk.reply'],
     body: DeskSendRequest,
+    response: DeskSendResult,
+  },
+  /** Send the approved pick-a-day message to a paid customer whom nothing typed can reach. */
+  deskSendPickDay: {
+    path: '/v1/desk/threads/:conversationId/pick-day',
+    method: 'POST',
+    anyOf: ['desk.reply'],
+    body: DeskSendPickDayRequest,
     response: DeskSendResult,
   },
   /** The words a card's button puts ready, with the customer's own link. Sends nothing. */

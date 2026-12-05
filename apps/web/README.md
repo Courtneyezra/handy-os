@@ -495,7 +495,8 @@ behind a header above the card. The top bar switches between three views, **Card
   opened job, on a card's full page and on her history. A button
   that asks or tells her something (pick a day, pay again, no handyman, a late price, confirm the work)
   opens the chat with words ready, added after anything Ben has typed; nothing goes until Ben presses **Send**. Where nothing can go, the
-  box says why and Send is shut. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
+  box says why and Send is shut; for a paid customer with no day whom the approved pick-a-day message
+  can still reach, the box gives way to that message and **Send this message**. The [comms guide](../../packages/comms/README.md#a-persons-own-words-from-the-desk)
   owns what may be sent. An opened job that waits on his word (new, chatting, with the customer, paid
   with no handyman, closed) leads with **Write to the customer**; a handyman's turn and a job on the
   day keep it under **More**.

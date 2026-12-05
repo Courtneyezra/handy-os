@@ -236,6 +236,8 @@ export const BOOKING_REMINDER_TEMPLATE = 'booking_reminder_v1';
 export const VISIT_RUNNING_LATE_TEMPLATE = 'visit_running_late_v1';
 /** The proposed utility copy asking a customer to answer a change to their booked job (`PROPOSED_TEMPLATES`). */
 export const EXTRA_WORK_ASK_TEMPLATE = 'extra_work_ask_v1';
+/** The proposed utility copy of a paid customer's link to pick their day (`PROPOSED_TEMPLATES`). */
+export const PICK_DAY_TEMPLATE = 'pick_day_ask_v1';
 
 /**
  * The proposed utility copy of the weekly question to a handyman about his usual working days
@@ -290,6 +292,7 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
  *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
+ *   pick_day_ask_v1          a paid customer with no day, whom Ben's own words cannot reach, picks one
  *   quote_reminder_day3_v1   marketing: the day-3 reminder of a quote nobody has booked
  *   week_confirm_v1          the weekly question to a handyman about his usual days, with a Yes button
  *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
@@ -455,6 +458,18 @@ export const PROPOSED_TEMPLATES: Readonly<
     category: 'utility',
     variables: { '1': 'name', '2': 'handyman', '3': 'link' },
     buttons: [{ type: 'url', text: 'See the change', url: '{origin}/q/{{3}}' }],
+  },
+  /**
+   * A paid job has no day, and neither Ben's own words nor an email can reach the customer. Ben
+   * presses it from their chat. {{1}} their first name, {{2}} the job's title; the button's {{3}} is
+   * the quote link's token, whose page offers the days. No price and no fee is named, and no promise
+   * of a day. Approved by Meta as utility on 5 Dec 2026.
+   */
+  [PICK_DAY_TEMPLATE]: {
+    body: 'Hi {{1}}, we have your payment for {{2}}, but it has no day booked yet, sorry. Pick the day that suits you on your job page. Any questions, just reply here.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job', '3': 'link' },
+    buttons: [{ type: 'url', text: 'Pick your day', url: '{origin}/q/{{3}}' }],
   },
   /**
    * Day 3 after a quote link, with no booking and no reply. {{1}} her first name, {{2}} the quote

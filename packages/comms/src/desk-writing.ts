@@ -5,11 +5,14 @@
  *
  * Typed words go by WhatsApp inside its 24 hours, or by email. A text carries only approved copy, so
  * a customer a text would be the only way to reach is not written to (ruling 34), unless an email
- * address stands in.
+ * address stands in. Where neither carries his words, a paid customer's link to pick a day can still
+ * go as its approved WhatsApp template.
  */
 import {
   greetingFirstName,
   partyActor,
+  PICK_DAY_TEMPLATE,
+  PROPOSED_TEMPLATES,
   type Actor,
   type DeskSendResult,
   type DeskWritingView,
@@ -32,15 +35,19 @@ import {
   partyOf,
   saveCaseFile,
   type PersonMessageCheck,
+  type PersonMessageSent,
   type StoredCaseFile,
 } from '@handy-os/desk';
-import { addressesOfParty } from '@handy-os/identity';
+import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
+import { resolveApprovedTemplate } from './approved-templates';
 import { sendMessage, type SendResult } from './gate';
 import { fileFor, reachOf } from './handyman-thread';
-import type { Providers } from './providers/types';
+import { jobTopic } from './picks-notice';
+import type { Providers, TemplateRef } from './providers/types';
+import { notOnWhatsApp } from './sms-policy';
 
-const { caseFiles, conversations, jobs, parties } = schema;
+const { caseFiles, conversations, jobs, objectives, parties } = schema;
 
 export interface DeskWritingTarget {
   conversationId: string;
@@ -201,6 +208,29 @@ function fromGate(result: Exclude<SendResult, { outcome: 'sent' }>): DeskSendRes
   return { outcome: 'blocked', explanation: why[result.reason] ?? 'That cannot be sent from here.' };
 }
 
+/**
+ * Keeps what went on the job's desk record. A repeated send lands again: the first may have been lost
+ * before this, and the case refuses a second.
+ */
+async function landOnCase(
+  db: Database,
+  context: BusinessContext,
+  caseFileId: string,
+  now: Date,
+  sent: Omit<PersonMessageSent, 'file'>,
+): Promise<void> {
+  const land = (scope: BusinessScope) =>
+    loadCaseFile(scope, caseFileId).then(async (held) => {
+      if (!held) return;
+      const landed = landPersonMessage({ ...sent, file: held.file }, { now: () => now });
+      if (landed.ok) await saveCaseFile(scope, held, { by: sent.approver, now });
+    });
+  await withBusiness(db, context, land).catch(async (error: unknown) => {
+    if (!(error instanceof CaseFileConflictError)) throw error;
+    await withBusiness(db, context, land);
+  });
+}
+
 export interface DeskSendInput extends DeskWritingTarget {
   /** The person at the desk who typed the words. */
   operatorPartyId: string;
@@ -241,31 +271,132 @@ export async function sendDeskMessage(
     { providers: deps.providers, now: () => now },
   );
   if (sent.outcome !== 'sent') return fromGate(sent);
-  // A repeated send lands again: the first may have been lost before this, and the case refuses a second.
-  if (writing.stored) {
-    const land = (scope: BusinessScope) =>
-      loadCaseFile(scope, writing.stored!.file.id).then(async (held) => {
-        if (!held) return;
-        const channel = sent.channel === 'email' ? 'email' : writing.channel;
-        const landed = landPersonMessage(
-          {
-            file: held.file,
-            partyId: writing.customerPartyId,
-            approver,
-            channel,
-            window: writing.window,
-            bubbles: writing.bubbles,
-            turnId: sent.turnId,
-            sendId: idempotencyKey,
-          },
-          { now: () => now },
-        );
-        if (landed.ok) await saveCaseFile(scope, held, { by: approver, now });
-      });
-    await withBusiness(db, context, land).catch(async (error: unknown) => {
-      if (!(error instanceof CaseFileConflictError)) throw error;
-      await withBusiness(db, context, land);
+  if (writing.stored)
+    await landOnCase(db, context, writing.stored.file.id, now, {
+      partyId: writing.customerPartyId,
+      approver,
+      channel: sent.channel === 'email' ? 'email' : writing.channel,
+      window: writing.window,
+      bubbles: writing.bubbles,
+      turnId: sent.turnId,
+      sendId: idempotencyKey,
     });
-  }
   return { outcome: 'sent', turnId: sent.turnId, channel: writing.channel };
+}
+
+export type PickDayTarget = Required<DeskWritingTarget>;
+
+interface PickDayMessage {
+  customerPartyId: string;
+  template: TemplateRef;
+  /** The message as the customer reads it, without its button. */
+  words: string;
+  button: string;
+}
+
+/**
+ * The approved message that carries the pick-a-day link, where Ben's own words cannot go and
+ * WhatsApp can still take a template. Whether the job is waiting for a day is the caller's to know.
+ */
+async function pickDayMessage(
+  scope: BusinessScope,
+  target: PickDayTarget,
+  token: string,
+  approver: Actor,
+  now: Date,
+): Promise<PickDayMessage | null> {
+  const typed = await decide(scope, target, 'Hello', approver, now);
+  if (!typed || typed.ok) return null;
+  const [job] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId, name: parties.displayName, title: objectives.title })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, target.jobId)));
+  if (!job || (await allContactStops(scope, job.customerPartyId)).length) return null;
+  const phone = (await addressesOfParty(scope, job.customerPartyId)).find((a) => a.kind === 'phone_e164');
+  if (!phone || isUkNonMobile(phone.value) || (await notOnWhatsApp(scope, phone.identifierId))) return null;
+  const template = {
+    id: PICK_DAY_TEMPLATE,
+    variables: { '1': greetingFirstName(job.name) ?? '', '2': jobTopic(job.title) ?? '', '3': token },
+  };
+  const approved = await resolveApprovedTemplate(scope, template, job.customerPartyId);
+  if (!approved?.body) return null;
+  return {
+    customerPartyId: job.customerPartyId,
+    template,
+    words: approved.body,
+    button: PROPOSED_TEMPLATES[PICK_DAY_TEMPLATE]!.buttons![0]!.text,
+  };
+}
+
+export async function readPickDayMessage(
+  scope: BusinessScope,
+  target: PickDayTarget,
+  by: string,
+  now: Date,
+): Promise<{ words: string; button: string } | null> {
+  // The words do not hold the link, so none is made to read them.
+  const message = await pickDayMessage(scope, target, 'unsent', partyActor(by), now);
+  return message && { words: message.words, button: message.button };
+}
+
+export interface PickDaySendInput extends PickDayTarget {
+  operatorPartyId: string;
+  /** The same for a press and its retries, so the message goes once. */
+  requestId: string;
+  /** The token of the customer's quote link, made only for a message that can go; null without a quote. */
+  linkToken: (scope: BusinessScope) => Promise<string | null>;
+}
+
+const NO_PICK_DAY_MESSAGE = 'The pick-a-day message cannot be sent now. Check the chat to see what can go.';
+
+/** Send the approved pick-a-day message, once for a press, through the gate in Ben's name. */
+export async function sendPickDayMessage(
+  db: Database,
+  context: BusinessContext,
+  input: PickDaySendInput,
+  deps: { providers: Providers; now?: () => Date },
+): Promise<DeskSendResult> {
+  const now = (deps.now ?? (() => new Date()))();
+  const approver = partyActor(input.operatorPartyId);
+  const prepared = await withBusiness(db, context, async (scope) => {
+    if (!(await pickDayMessage(scope, input, 'unsent', approver, now))) return null;
+    const token = await input.linkToken(scope);
+    const message = token ? await pickDayMessage(scope, input, token, approver, now) : null;
+    return message && { message, stored: await caseOf(scope, input) };
+  });
+  if (!prepared) return { outcome: 'blocked', explanation: NO_PICK_DAY_MESSAGE };
+  const { message, stored } = prepared;
+  const idempotencyKey = `desk.human_reply:pick-day:${input.conversationId}:${input.requestId}`;
+  const sent = await sendMessage(
+    db,
+    context,
+    {
+      sender: 'desk.human_reply',
+      approver,
+      toPartyId: message.customerPartyId,
+      channel: 'whatsapp',
+      body: message.words,
+      template: message.template,
+      idempotencyKey,
+      jobId: input.jobId,
+    },
+    { providers: deps.providers, now: () => now },
+  );
+  if (sent.outcome !== 'sent') return fromGate(sent);
+  if (stored)
+    await landOnCase(db, context, stored.file.id, now, {
+      partyId: message.customerPartyId,
+      approver,
+      channel: 'whatsapp',
+      window: { state: 'shut', reason: 'sent as an approved template', opensUntil: null },
+      bubbles: [{ text: message.words, gapMs: 0 }],
+      turnId: sent.turnId,
+      sendId: idempotencyKey,
+    });
+  return { outcome: 'sent', turnId: sent.turnId, channel: 'whatsapp' };
 }
