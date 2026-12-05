@@ -15,6 +15,7 @@
  */
 import {
   isUuid,
+  isNoteItem,
   isWatchItem,
   TEAM_NUMBERS_DAYS,
   TEAM_PAGE,
@@ -747,7 +748,8 @@ export async function deskTeamNow(
       item.assignee === 'desk' &&
       item.job &&
       led.has(item.job.jobId) &&
-      !isWatchItem({ kind: item.kind, reason: reasonOf(item) }),
+      !isWatchItem({ kind: item.kind, reason: reasonOf(item) }) &&
+      !isNoteItem(item),
   );
   const waiting = await waitingOnHandymen(scope, mine, now);
   const standingOf = (job: LiveJob | undefined): TeamStanding => {

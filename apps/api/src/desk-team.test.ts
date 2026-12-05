@@ -27,7 +27,12 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseComplaint, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  raiseComplaint,
+  raiseComplaintWithHandyman,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import { exceptionKey } from '@handy-os/contracts';
 import { createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import {
@@ -343,6 +348,14 @@ beforeAll(async () => {
       at: new Date(),
     });
     await raiseComplaint(scope, { jobId: jobs.given!, subjectId: randomUUID(), by: BY, at: new Date() });
+    // Passed to the handyman: a note, which asks nothing of Ben (HAO-269, "notes are activity").
+    await raiseComplaintWithHandyman(scope, {
+      turnId: randomUUID(),
+      conversationId: null,
+      jobId: jobs.happy!,
+      by: BY,
+      at: new Date(),
+    });
   });
 
   at('2026-11-29T09:00:00Z');
@@ -480,7 +493,10 @@ describe('Feedback', () => {
       },
       { kind: 'late_start', words: null, resolution: null, minutesLate: 20 },
     ]);
-    expect(of(jobs.happy)).toEqual([{ kind: 'happy', words: null, resolution: null, minutesLate: null }]);
+    expect(of(jobs.happy)).toEqual([
+      { kind: 'complaint', words: null, resolution: null, minutesLate: null },
+      { kind: 'happy', words: null, resolution: null, minutesLate: null },
+    ]);
     expect(of(jobs.given)).toEqual([{ kind: 'complaint', words: null, resolution: null, minutesLate: null }]);
   });
 });

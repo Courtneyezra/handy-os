@@ -111,7 +111,7 @@ export const TeamNowJob = z.strictObject({
 export type TeamNowJob = z.infer<typeof TeamNowJob>;
 
 export const DeskTeamNowView = z.strictObject({
-  /** His jobs with a card of Ben's open, the most urgent first. */
+  /** His jobs with a card of Ben's open (a note is not one), the most urgent first. */
   needsYou: z.array(TeamNowJob),
   /** The rest of his live jobs, booked soonest first. */
   withHim: z.array(TeamNowJob),
