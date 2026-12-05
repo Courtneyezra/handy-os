@@ -562,7 +562,11 @@ describe('the approved pick-a-day message', () => {
     return DeskSendResult.parse(await response.json());
   };
   const templates = () =>
-    providers.messaging.sent.filter((wire) => wire.to === HER_PHONE && wire.template?.id === SID);
+    providers.messaging.sent.flatMap((wire) =>
+      wire.channel === 'whatsapp' && wire.to === HER_PHONE && wire.template?.id === SID
+        ? [wire.template]
+        : [],
+    );
   /** Paid, no day, and her last WhatsApp message a day and more old. */
   async function shutWindow(channel: 'whatsapp' | 'sms' = 'whatsapp') {
     const job = await paidWithNoDay();
@@ -590,7 +594,7 @@ describe('the approved pick-a-day message', () => {
     expect(first).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
     expect(await sendPickDay(job.conversationId, job.jobId, requestId)).toEqual(first);
     expect(templates()).toHaveLength(1);
-    const { variables } = templates()[0]!.template!;
+    const { variables } = templates()[0]!;
     expect(variables).toMatchObject({ '1': 'Cara', '2': 'fix the tap and put up shelves' });
 
     const read = await desk(API_ROUTES.deskThread.path.replace(':conversationId', job.conversationId));
