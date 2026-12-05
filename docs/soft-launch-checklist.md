@@ -205,6 +205,9 @@ in a box he can change.
 - **Decline**: needs a one-line note. Nothing goes; he then replies himself from the thread or rings.
 - A held follow-up is not sent if the customer has written since: the card stays open for him to
   decline.
+- A reply that cannot go (the WhatsApp window has shut, the customer asked not to be contacted) stays
+  on its card, which says why. Approving it again once that has changed sends it; a reply that may
+  already have gone is never sent twice.
 - A reply the agent drafted as a WhatsApp template (the customer's window had shut) goes as the
   approved copy: its words cannot be changed, so decline it to say something else.
 

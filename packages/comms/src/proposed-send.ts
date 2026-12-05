@@ -6,8 +6,9 @@
  * approved copy, so an edit of one is refused. Approved unchanged, the words are still the desk's, so
  * they answer someone who texted by text; changed, they are the person's own, which a text carries
  * only as approved copy. A send the gate does not carry leaves the card open, so nothing is closed on
- * a send that did not happen, and says why (`HeldReplyRefusal`); approving again asks after the same
- * send, under the same key.
+ * a send that did not happen, and says why (`HeldReplyRefusal`). Approving again asks after the same
+ * send while it went, may have gone or is still going, and makes a fresh try after a refusal
+ * (`nextTryKey`), so a reply refused while its cause stood can go once the cause is gone.
  */
 import type { Actor, HeldReplyRefusal } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
@@ -17,10 +18,13 @@ import {
   resolveCommunicationRecovery,
   type OpenException,
 } from '@handy-os/desk';
-import { sendMessage, type GateDeps, type SendResult } from './gate';
+import { nextTryKey, sendMessage, type GateDeps, type SendResult } from './gate';
 import { approvedSms } from './sms-policy';
 
-/** The gate's key for an approved proposal: one send per held item, however often it is approved. */
+/**
+ * The gate's key for an approved proposal's first try: one send per held item, however often it is
+ * approved. A try after a refusal goes under the next of its numbered keys (`nextTryKey`).
+ */
 export const proposedSendKey = (itemId: string): string => `approved_send:${itemId}`;
 
 export type ProposedSendOutcome =
@@ -34,8 +38,6 @@ function whyNotSent(
 ): HeldReplyRefusal | undefined {
   if (result.outcome === 'unknown' || result.outcome === 'pending') return 'unconfirmed';
   if (result.outcome === 'failed') return 'not_delivered';
-  // The gate replays a refusal under the same key, whatever has changed since.
-  if (result.duplicate) return 'already_refused';
   switch (result.reason) {
     case 'window_shut':
     case 'opted_out':
@@ -86,8 +88,8 @@ export async function sendProposedReply(
   };
   if (edited && proposal.template)
     return refuse('A held template goes as approved copy; its words cannot be edited.');
-  // Refused before the gate: a refusal the gate records is replayed under this key, and the reply as
-  // written must still be able to go.
+  // Refused here, not by the gate: the gate refuses it only as a text this customer may not be sent,
+  // and the card would then give that reason, which is not the one that applies.
   if (
     changed &&
     proposal.channel === 'sms' &&
@@ -95,6 +97,9 @@ export async function sendProposedReply(
   )
     return refuse('A text cannot carry a person’s own words.', 'text_changed');
   const body = edited || proposal.body;
+  const idempotencyKey = await withBusiness(db, context, (scope) =>
+    nextTryKey(scope, proposedSendKey(proposed.itemId)),
+  );
   const sent = await sendMessage(
     db,
     context,
@@ -108,7 +113,7 @@ export async function sendProposedReply(
       ...(proposal.template ? { template: proposal.template } : {}),
       ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
       ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
-      idempotencyKey: proposedSendKey(proposed.itemId),
+      idempotencyKey,
     },
     deps,
   );
