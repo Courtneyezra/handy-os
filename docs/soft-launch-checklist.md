@@ -143,8 +143,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `tenant_welcome_v1` (a new tenant's welcome) is **approved by Meta as utility**. With a map without it,
   tenants' welcomes wait and none is lost.
 - `landlord_repair_price_v1` (a tenant's repair price for the landlord, with a **See the price**
-  button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it only once the
-  release that knows the purpose is live; a map without it sends a landlord outside their window
+  button) is **approved by Meta as utility** (5 Dec 2026), and production's setting has held it since
+  that day. A map without it sends a landlord outside their window
   `quote_ready_picks_v3`, with the home as its job.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
