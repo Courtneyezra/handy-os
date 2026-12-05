@@ -29,8 +29,8 @@ function leadDoor(
   const door = new StubDoor({
     callOffer: {
       enabled: async () => null,
-      times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-      acts: { ringNow, bookSlot: async () => ({ ok: true }) },
+      times: { nowCanRing: async () => true },
+      acts: { ringNow },
     },
     now: () => new Date('2026-10-20T10:00:00Z'),
     models: {

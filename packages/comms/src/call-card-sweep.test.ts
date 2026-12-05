@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CALL_CARDS_ACTOR, exceptionKey, systemActor, type ExceptionReason } from '@handy-os/contracts';
+import { CALL_CARDS_ACTOR, exceptionKey, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -97,7 +97,7 @@ async function missed(from: string) {
 
 const raise = (input: {
   key: string;
-  reason: ExceptionReason;
+  reason: Parameters<typeof raiseException>[1]['reason'];
   conversationId: string;
   callback?: { startsAt: string; endsAt: string };
 }) =>
