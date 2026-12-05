@@ -495,7 +495,8 @@ describe('a job’s card', () => {
   it.each([
     ['scoping', { quote: 'none', versionId: null, jobs: [] }, 'Make a quote'],
     ['scoping', { quote: 'sent' }, 'Change quote'],
-    ['accepted', { quote: 'sent', available: false }, null],
+    ['scoping', { quote: 'sent', available: false }, null],
+    ['accepted', { quote: 'sent' }, null],
   ] as const)('offers a job at %s holding %o: %s', async (stage, held, words) => {
     const home = emptyDeskHome();
     home.flow = home.flow.map((segment) =>
@@ -527,16 +528,17 @@ describe('a job’s card', () => {
     });
     const queries = mounted.mock.contexts.at(-1) as QueryClient;
     mounted.mockRestore();
-    await userEvent.click(await screen.findByRole('button', { name: /Moving on its own/ }));
-    await userEvent.click(screen.getByRole('button', { name: /Hang two shelves/ }));
+    const waiting = await screen.findByRole('list', { name: 'Waiting on a customer' });
+    await userEvent.click(within(waiting).getByRole('button', { name: /Hang two shelves/ }));
     const note = await screen.findByRole('region', { name: 'Job' });
     await within(note).findByText('The job');
     if (!words) {
+      const asked = () => queries.getQueryState(['deskManualQuote', { jobId: work.jobId }]);
       // No link is also what the card shows before the quote's own reading arrives, and its arrival
-      // changes nothing on screen, so the app's query cache is where it shows.
-      await waitFor(() =>
-        expect(queries.getQueryState(['deskManualQuote', { jobId: work.jobId }])?.status).toBe('success'),
-      );
+      // changes nothing on screen, so the app's query cache is where it shows. An accepted job's card
+      // has its sheet by now and must not ask at all.
+      if (stage === 'accepted') expect(asked()).toMatchObject({ status: 'pending', fetchStatus: 'idle' });
+      else await waitFor(() => expect(asked()?.status).toBe('success'));
       expect(within(note).queryByRole('link', { name: /quote/i })).not.toBeInTheDocument();
       return;
     }
