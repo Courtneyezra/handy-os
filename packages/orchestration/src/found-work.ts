@@ -9,8 +9,8 @@
  * as for any extra work (./job-progress). The operator prices it instead when Handy has no price in
  * time, when a check every quote gets holds it or it does not cover its costs, when nothing of the
  * job would be left, or when the handyman says twice that the reading is wrong. Handy never prices
- * gas work: the operator has it as soon as it is read, and the handyman is told it needs a Gas Safe
- * registered engineer. A job has one such
+ * gas work or asbestos: the operator has it as soon as it is read, and the handyman is told that gas
+ * needs a Gas Safe registered engineer and that asbestos is not to be disturbed. A job has one such
  * find open at a time. Whichever price is sent first stands.
  */
 import { randomUUID } from 'node:crypto';
@@ -36,7 +36,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { namesGasWork, raiseException, resolveException } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, raiseException, resolveException } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   decideHeldQuote,
@@ -96,6 +96,16 @@ const toldBy = (row: Told): string =>
   [row.description, row.videoWords?.split(/\bShown:/)[0], ...repliesOf(row).map((reply) => reply.answer)]
     .filter(Boolean)
     .join('\n');
+
+/** What Handy never prices. */
+type NeverPriced = Extract<FoundWorkBenReason, 'gas' | 'asbestos'>;
+
+/** Asbestos counts where the video only shows it too: work beside it can disturb it. */
+const asbestosIn = (row: Told): boolean => namesAsbestos(`${toldBy(row)}\n${row.videoWords ?? ''}`);
+
+/** Where a find names both, the operator's card says gas: a leak cannot wait. */
+const neverPricedIn = (row: Told): NeverPriced | null =>
+  namesGasWork(toldBy(row)) ? 'gas' : asbestosIn(row) ? 'asbestos' : null;
 
 /** The safety step for what he told of, when it is a gas smell or carbon monoxide. */
 function gasSafety(row: Told): string | undefined {
@@ -164,19 +174,20 @@ async function requireMedia(
   if (found.length !== new Set(ids).size) throw new JobCommandError('invalid');
 }
 
-/** Gas work is the operator's, with no price of Handy's. Answers their card. */
-async function holdForGas(
+/** Gas work and asbestos are the operator's, with no price of Handy's. Answers their card. */
+async function holdUnpriced(
   scope: BusinessScope,
   row: { id: string; jobId: string },
+  reason: NeverPriced,
   now: Date,
   by: Actor = FOUND_WORK,
 ) {
-  await setRow(scope, row.id, { status: 'held', benReason: 'gas' });
-  return askOperator(scope, row, 'gas', by, now);
+  await setRow(scope, row.id, { status: 'held', benReason: reason });
+  return askOperator(scope, row, reason, by, now);
 }
 
 /**
- * Ask Handy for a price, and put the operator's clock on it. Where what he has told of names gas work,
+ * Ask Handy for a price, and put the operator's clock on it. Where the find names gas work or asbestos,
  * the operator is asked at once instead.
  */
 async function askForPrice(
@@ -186,8 +197,9 @@ async function askForPrice(
   now: Date,
   key: string,
 ): Promise<'pricing' | 'held'> {
-  if (namesGasWork(toldBy(row))) {
-    await holdForGas(scope, row, now);
+  const hold = neverPricedIn(row);
+  if (hold) {
+    await holdUnpriced(scope, row, hold, now);
     return 'held';
   }
   const extraWorkId = row.id;
@@ -377,7 +389,7 @@ export async function foundWorkToPrice(
 
 /**
  * Keep what Handy heard and saw on the video with the find: the record of what it priced from. Where
- * what he said is gas work, the operator is asked at once, and their card is answered.
+ * it names gas work or asbestos, the operator is asked at once, and their card is answered.
  */
 export async function recordVideoWords(
   db: Database,
@@ -397,24 +409,25 @@ export async function recordVideoWords(
       idempotencyKey: `extra.video_read:${row.id}:${input.round}`,
       jobId: row.jobId,
     });
-    return namesGasWork(toldBy({ ...row, videoWords: input.words })) ? holdForGas(scope, row, now) : null;
+    const hold = neverPricedIn({ ...row, videoWords: input.words });
+    return hold ? holdUnpriced(scope, row, hold, now) : null;
   });
 }
 
 /**
- * Handy read gas work in a find whose words did not name it. The operator has it; null when this
- * round no longer waits for a price.
+ * Handy read gas work or asbestos in a find whose words did not name it. The operator has it; null
+ * when this round no longer waits for a price.
  */
-export async function recordFoundGas(
+export async function recordFoundNeverPriced(
   db: Database,
   context: BusinessContext,
-  input: { extraWorkId: string; round: number },
+  input: { extraWorkId: string; round: number; reason: NeverPriced },
   now: Date = new Date(),
 ): Promise<string | null> {
   return withBusiness(db, context, async (scope) => {
     const row = await lockedFind(scope, input.extraWorkId);
     if (row?.status !== 'pricing' || roundOf(row) !== input.round) return null;
-    return holdForGas(scope, row, now);
+    return holdUnpriced(scope, row, input.reason, now);
   });
 }
 
@@ -444,12 +457,19 @@ export async function recordFoundPrice(
     if (row?.status !== 'pricing' || roundOf(row) !== input.round) return null;
     const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
     if (standing?.status !== 'approved') return null;
-    // Whatever words he used, a drafted line that names gas work is never priced.
-    if (input.lines.some((line) => namesGasWork(line.description))) {
-      await holdForGas(scope, row, now);
+    const questions = (input.questions ?? []).slice(0, FOUND_WORK_MAX_QUESTIONS);
+    const drafted = input.lines.map((line) => line.description);
+    // Whatever words he used, a drafted line that names gas work or asbestos is never priced. Nor is
+    // work Handy would ask him about asbestos for: he cannot tell by looking, and "yes" names nothing.
+    const hold = drafted.some(namesGasWork)
+      ? 'gas'
+      : [...drafted, ...questions].some(namesAsbestos)
+        ? 'asbestos'
+        : null;
+    if (hold) {
+      await holdUnpriced(scope, row, hold, now);
       return 'held';
     }
-    const questions = (input.questions ?? []).slice(0, FOUND_WORK_MAX_QUESTIONS);
     if (questions.length && !row.questions.length) {
       await setRow(scope, row.id, {
         status: 'asking',
@@ -537,9 +557,10 @@ export async function answerFoundQuestions(
     await onSite(scope, input.byPartyId, input.jobId);
     const row = await openExtra(scope, input.jobId);
     if (row?.id !== input.extraWorkId) throw new JobCommandError('out_of_order');
-    // The same answers sent twice find it being priced already, or held for the gas they named.
+    // The same answers sent twice find it being priced already, or held for what they named.
     if (row.status === 'pricing' && repliesOf(row).length) return { extraWorkId: row.id, status: 'pricing' };
-    if (row.benReason === 'gas' && repliesOf(row).length) return { extraWorkId: row.id, status: 'held' };
+    if ((row.benReason === 'gas' || row.benReason === 'asbestos') && repliesOf(row).length)
+      return { extraWorkId: row.id, status: 'held' };
     if (row.status !== 'asking') throw new JobCommandError('out_of_order');
     const answers = input.answers.map((answer) => answer.trim());
     if (answers.length !== row.questions.length || answers.some((answer) => !answer))
@@ -655,11 +676,12 @@ export async function correctFoundWork(
     await requireMedia(scope, input.jobId, 'extra_work_photo', again.photoIds);
     const actor = partyActor(input.byPartyId);
     if (row.corrections > 0) {
-      if (namesGasWork(toldBy({ ...row, ...again }))) {
-        // Handy's price comes off too: it is not to be sent for what is now gas work.
+      const hold = neverPricedIn({ ...row, ...again });
+      if (hold) {
+        // Handy's price comes off too: it is not to be sent for what Handy never prices.
         await setRow(scope, row.id, { ...UNPRICED, ...again, status: 'held' });
         await withdrawOfferWithin(scope, { versionId: row.quoteVersionId, byPartyId: input.byPartyId });
-        await holdForGas(scope, row, now, actor);
+        await holdUnpriced(scope, row, hold, now, actor);
         return { extraWorkId: row.id, status: 'held' };
       }
       await setRow(scope, row.id, { status: 'held', benReason: 'corrected', ...again });
@@ -915,6 +937,9 @@ export async function extraWorkForHandyman(
     ...(asked.length ? { questions: asked } : {}),
     withBen: row.benReason !== null,
     ...(row.benReason === 'gas' ? { gas: { safety: gasSafety(row) } } : {}),
+    ...(row.benReason === 'asbestos' || (row.benReason === 'gas' && asbestosIn(row))
+      ? { asbestos: true as const }
+      : {}),
     canCorrect: status === 'checking' && row.corrections === 0,
     ...(priced ? { priced } : {}),
   };

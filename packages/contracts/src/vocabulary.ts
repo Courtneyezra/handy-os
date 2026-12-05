@@ -100,11 +100,17 @@ export const OPEN_EXTRA_WORK_STATUSES = ['pricing', 'asking', 'checking', 'propo
 /**
  * Why extra work the handyman described is Ben's to price. `no_price`: Handy had none in time.
  * `checks`: a check every quote gets holds it. `margin`: it does not cover its costs. `corrected`:
- * the handyman said twice that Handy's reading was not right. `gas`: it names gas work, which Handy
- * never prices. Only `no_price` leaves Handy's later
- * price the handyman's to send.
+ * the handyman said twice that Handy's reading was not right. `gas` and `asbestos`: it names them, and
+ * Handy never prices either. Only `no_price` leaves Handy's later price the handyman's to send.
  */
-export const FOUND_WORK_BEN_REASONS = ['no_price', 'checks', 'margin', 'corrected', 'gas'] as const;
+export const FOUND_WORK_BEN_REASONS = [
+  'no_price',
+  'checks',
+  'margin',
+  'corrected',
+  'gas',
+  'asbestos',
+] as const;
 export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /** How long Handy has to price extra work before the operator is asked to. */

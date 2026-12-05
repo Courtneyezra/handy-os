@@ -301,14 +301,16 @@ function Standing({ jobId, extra }: { jobId: string; extra: JobSheetExtraWork })
       </div>
     );
 
-  if (extra.gas && status === 'held')
+  const neverPriced = [...(extra.gas ? ['gas'] : []), ...(extra.asbestos ? ['asbestos'] : [])];
+  if (neverPriced.length > 0 && status === 'held')
     return (
       <div role="status" className="hs-stack">
-        <b>This needs a Gas Safe registered engineer</b>
-        {extra.gas.safety && <p role="alert">{extra.gas.safety}</p>}
-        <p>Handy does not price gas work. Ben has been told.</p>
+        {extra.gas && <b>This needs a Gas Safe registered engineer</b>}
+        {extra.gas?.safety && <p role="alert">{extra.gas.safety}</p>}
+        {extra.asbestos && <b>Do not disturb the asbestos</b>}
+        <p>Handy does not price {neverPriced.join(' or ')} work. Ben has been told.</p>
         <Given extra={extra} />
-        <p>Leave the gas work alone. Nothing changes until she says yes.</p>
+        <p>Leave the {neverPriced.join(' and ')} work alone. Nothing changes until she says yes.</p>
       </div>
     );
 

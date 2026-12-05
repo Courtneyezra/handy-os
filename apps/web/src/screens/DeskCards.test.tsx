@@ -170,16 +170,30 @@ describe('the cards that need Ben, one layout each', () => {
     expect(wrote).toHaveTextContent('Closing this card also settlesAnd paint the new panels.');
   });
 
-  // The goal: "gas work is never priced, Ben is told at once".
-  it('gas work found on site says on the card that it is gas, and asks no price', async () => {
+  // The goals: "gas work is never priced, Ben is told at once", and "Extra work whose words name
+  // asbestos is never priced by Handy: Ben has it".
+  it.each([
+    [
+      'gas' as const,
+      'They’ve asked if I can replace the gas valve while I’m here.',
+      'Gas work: what happens now?',
+      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
+    ],
+    [
+      'asbestos' as const,
+      'The panel over the cupboard’s cracked. It looks like old asbestos board to me.',
+      'Asbestos: what happens now?',
+      'It names asbestos, which Handy never prices: it needs an asbestos specialist.',
+    ],
+  ])('%s found on site says so on the card, and asks no price', async (reason, description, asks, why) => {
     open([
       {
         ...base,
         id: `found_work:${uuid(881)}`,
         kind: 'found_work',
-        reason: 'gas',
+        reason,
         handymanName: 'Ravi Example',
-        description: 'They’ve asked if I can replace the gas valve while I’m here.',
+        description,
         video: null,
         videoWords: null,
         questions: [],
@@ -190,10 +204,8 @@ describe('the cards that need Ben, one layout each', () => {
       },
     ]);
     const card = await settled(['Found by: Ravi Example', 'Handy’s estimate: No price']);
-    expect(decision(card)).toBe('Gas work: what happens now?');
-    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(
-      'It names gas work, which Handy never prices: it needs a Gas Safe registered engineer.',
-    );
+    expect(decision(card)).toBe(asks);
+    expect(within(card).getByRole('region', { name: 'What was found' })).toHaveTextContent(why);
   });
 
   // Filmed work may take agreed work off as well as add to it; neither reads as having no price.

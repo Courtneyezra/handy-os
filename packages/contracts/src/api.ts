@@ -604,6 +604,8 @@ export const JobSheetExtraWork = z.object({
   canCorrect: z.boolean(),
   /** It names gas work, which Handy never prices. `safety` is the safety step when he told of a smell. */
   gas: z.object({ safety: z.string().optional() }).optional(),
+  /** It names asbestos, which he must not disturb and Handy never prices. */
+  asbestos: z.literal(true).optional(),
   /** The work as it was understood: each change, the time and pay it adds or takes off, and the parts. */
   priced: z
     .object({
@@ -3505,7 +3507,7 @@ const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
 });
-/** `held`: his answers name gas work, and the operator has it. */
+/** `held`: his answers name gas work or asbestos, and the operator has it. */
 const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
 /** `held` or `pricing`: it could not be offered at that price, and the operator or Handy prices it again. */
 const ExtraSentResponse = z.object({ extraWorkId: id, status: z.enum(['proposed', 'held', 'pricing']) });
