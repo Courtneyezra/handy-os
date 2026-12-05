@@ -1587,6 +1587,8 @@ describe('an inbound call to the business number', () => {
     const office = '+441632960011';
     await setSetting(business(), 'call.business_fallback_e164', office);
     transcriber.text = null;
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
     try {
       const callSid = sid();
       const ringing = await beginInboundCall(
@@ -1626,6 +1628,7 @@ describe('an inbound call to the business number', () => {
       await escalateCallRecording(t.db, business(), attached.documentId);
       expect(await cards()).toEqual([{ job_id: null }]);
     } finally {
+      now = before;
       transcriber.text = '[Handyman]: On my way.';
       await setSetting(business(), 'call.business_fallback_e164', '');
     }
