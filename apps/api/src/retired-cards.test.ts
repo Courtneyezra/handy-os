@@ -99,13 +99,12 @@ it('lists a closed offer card in Activity, and names the handyman on their one c
   );
   await closeRetiredCards(t.db, business, { now: NOW });
 
-  const [{ name }] = await t.admin<{ name: string }>(
-    'select display_name as name from parties where id = $1',
-    [handyman],
-  );
+  const [row] = await t.admin<{ name: string }>('select display_name as name from parties where id = $1', [
+    handyman,
+  ]);
   const queue = ExceptionsView.parse(await read(API_ROUTES.deskExceptions.path));
   expect(queue.items.filter((item) => item.kind === 'message_unsent')).toMatchObject([
-    { handymanPartyId: handyman, customerName: name, job: null },
+    { handymanPartyId: handyman, customerName: row!.name, job: null },
   ]);
   const view = DeskHomeView.parse(await read(API_ROUTES.deskHome.path));
   expect(
