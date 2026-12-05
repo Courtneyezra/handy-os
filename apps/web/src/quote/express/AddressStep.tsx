@@ -1,6 +1,7 @@
 /**
  * The first thing left once she has paid for a job with only a postcode (`serviceAddress.needed` on
- * an accepted quote): where it is. It sits under the confirmation on whichever booked page shows.
+ * an accepted quote): where it is. On the booked screens it sits under "You're booked"; on the paid
+ * booking page, which her link reopens, it comes above the confirmation card.
  *
  * A wallet payment's billing address is offered as one suggestion, saved only on her tap: a
  * landlord's card address is not where the job is. One outside the quoted area is not offered at

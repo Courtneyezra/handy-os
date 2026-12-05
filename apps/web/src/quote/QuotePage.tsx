@@ -536,8 +536,9 @@ function Accepted({
   return (
     <>
       <EarlierTime client={client} />
-      <PaidHero view={view} booking={booking} />
+      {/* Above the confirmation: under it, on a phone, the form starts below the first screen. */}
       {addressStep}
+      <PaidHero view={view} booking={booking} />
       <Panel>
         <Tracker view={view} quote={quote} booking={{ ...booking, slot: booking.slot }} client={client} />
         {view.dateChangeFeePence !== undefined && (

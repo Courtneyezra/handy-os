@@ -2380,6 +2380,15 @@ describe('the address on the booked page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('puts the form first when her link is reopened, and does not say nothing is left to do', async () => {
+    show(NEEDS_ADDRESS);
+    const form = await screen.findByRole('form', { name: ASKS });
+    const confirmation = screen.getByRole('region', { name: 'You\'re booked' });
+    expect(form.compareDocumentPosition(confirmation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(confirmation).toHaveTextContent('All confirmed, Priya.');
+    expect(confirmation).not.toHaveTextContent('Nothing more to do');
+  });
+
   it('offers the wallet’s billing address as a suggestion and saves it only on a tap', async () => {
     const { user, api, booked } = await paidByWallet(BILLING);
     expect(booked).toHaveTextContent('Use the address from Apple Pay');
