@@ -574,7 +574,7 @@ export function areaSummaryWords(areas: readonly ServiceAreaEntry[]): string {
  *                emergency call is untouched, whatever the choice.
  *   callThresholdPence  "work likely over about £300" in the call rule, and the quote total from which
  *                the quote message offers a call (D4): one number, one meaning.
- *   quoteCallLine  whether a quote at or over the threshold offers a call with the person doing the job.
+ *   quoteCallLine  whether a quote at or over the threshold offers a call.
  */
 export const CALL_OFFER_POLICIES = ['selective', 'every_new_job', 'on_request'] as const;
 export type CallOfferPolicy = (typeof CALL_OFFER_POLICIES)[number];
@@ -641,10 +641,11 @@ export const emojiRuleWords = (emoji: EmojiStyle): string =>
     : 'Emojis: only a wave, a smile or a laugh where it fits, at most one a reply, none in a serious message.';
 
 /**
- * The line a quote message carries at or over the threshold (D4): the customer may reply for a call,
- * bridged through the business number. In the "we" voice, because before booking it is Ben who rings.
+ * The line a quote message carries at or over the threshold (D4): the customer may reply for a call.
+ * It names nobody (the owner's rule): before they pay Ben rings, and once paid their message goes to
+ * the handyman who holds the job, who rings them.
  */
-export const QUOTE_CALL_LINE = "If it helps to talk it through, just reply here and we'll give you a ring.";
+export const QUOTE_CALL_LINE = "If it helps to talk it through, just reply here and we'll arrange a call.";
 
 /**
  * Where a quote message picks up for a customer who has already spoken to us on the phone. It stands
@@ -822,7 +823,7 @@ export function houseRulesWords(rules: HouseRules): string {
     `- ${callRuleWords(rules)} A customer who asks for a call is always rung, and an emergency call is offered as before.`,
     `- ${emojiRuleWords(rules.emoji)}`,
     rules.quoteCallLine
-      ? `- A quote of ${poundsOf(rules.callThresholdPence)} or more goes out offering a call with whoever is doing the job. When that customer asks for the call, escalate to the handyman with reason quote_clarification, saying they want a call about the quote, and tell them whoever is doing the job will give them a ring.`
+      ? `- A quote of ${poundsOf(rules.callThresholdPence)} or more goes out offering a call. A customer who takes it up is asking for a call: offer it with offer_call and say we will ring them, without saying who will.`
       : '- A quote message offers no call; a customer who asks for one is rung as usual.',
     '- An address outside the area we cover gets the honest line the tools give, as written: no call, no promise to check, no quote.',
   ].join('\n');

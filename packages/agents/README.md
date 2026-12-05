@@ -494,7 +494,9 @@ below names the test or journey that proves it.
   `every_new_job` for any described job, or `on_request`, where `offer_call` is refused unless the
   customer asked. `calls.offer_threshold_pence` is the "likely over about £300" in the call rule and
   the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
-  answer D4). Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
+  answer D4). That line names nobody to ring (the owner's rule): before the customer pays, taking it
+  up is a request for the desk's own call, which rings Ben, and once they have paid their message
+  goes to the handyman who holds the job, like any other. Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
   the service area's one coverage check (`checkServiceArea` in @handy-os/desk, the same one the
   postcode gate asks), mounted in `chat_scoping` and `ready`. A covered place gives the line "Yes,
   we cover Derby." (`areaCoveredLine`), a postcode outside the area the honest line below; either

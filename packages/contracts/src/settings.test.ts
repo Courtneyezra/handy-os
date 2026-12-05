@@ -133,6 +133,12 @@ describe('the house rules', () => {
     expect(changed).toMatch(/A quote message offers no call/);
   });
 
+  it('have a customer who takes up a big quote’s call offered the desk’s own call (the owner’s rule)', () => {
+    const words = houseRulesWords(DEFAULT_HOUSE_RULES);
+    expect(words).toMatch(/A customer who takes it up is asking for a call: offer it with offer_call/);
+    expect(words).not.toMatch(/to the handyman|whoever is doing the job/);
+  });
+
   it('say an honest no to an address outside the area, naming where we work', () => {
     expect(
       outOfAreaWords('DE1', [{ name: 'Nottingham', districts: ['NG1', 'NG2', 'NG3'], places: [] }]),

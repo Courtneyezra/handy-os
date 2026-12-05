@@ -31,8 +31,8 @@ import { instantPriceOf } from './picks';
  * try, and so does one whose text cannot go because the number is not a mobile. A WhatsApp refusal
  * met while sending takes the same path in the same try; one a delivery report brings later queues
  * the send again (`requeueRefusedQuoteLink`). The link is the quote's own token, the address the customer's page is opened at. A quote at or over
- * the business's call threshold carries one more line, offering a call with whoever is doing the job
- * (the captain's answer D4, the house rules). The origin is supplied by production configuration or
+ * the business's call threshold carries one more line, offering a call (the captain's answer D4, the
+ * house rules). The origin is supplied by production configuration or
  * the business setting. A failure here does not undo the approval.
  *
  * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`

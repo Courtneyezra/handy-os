@@ -29,7 +29,12 @@ import {
   readHandymanThread,
   leadOwnsQuote,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  createFakeProviders,
+  createFakeVoiceProvider,
+  setTestSetting,
+  type FakeProviders,
+} from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
   autonomySettingKey,
@@ -512,6 +517,59 @@ describe('the lead agent in the worker', () => {
     ]);
     expect(file!.record.held).toEqual([]);
     expect(file!.record.turns.find((turn) => turn.id === arrived.turnId)?.handledBy).not.toMatch(/^routed:/);
+  });
+
+  // The owner's rule: a customer who asks for a call before paying reaches Ben, and once they have paid
+  // it reaches the handyman who holds the job.
+  it('rings Ben for a call asked for before paying, and passes one asked for once paid to the job’s handyman', async () => {
+    const voice = createFakeVoiceProvider();
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') }),
+    );
+    await setTestSetting(t.db, business, 'call.pool_numbers', ['+447700900996'], now());
+    const phone = mobile();
+    const ask = 'Can you give me a ring about it now?';
+    const client = scriptedLead(['Is it the kitchen tap or the bathroom one?']);
+    const asked = new FakeModelClient({
+      router: callRepliesRead({ [ask]: 'now' }, readsEveryTurn),
+      lead: () => final,
+    });
+    const deps = (models: FakeModelClient): DeskWorkerDeps => ({
+      ...worker(models),
+      bridge: { providers, voice, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    });
+    await writesIn(phone, 'My kitchen tap is leaking');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps(client));
+    const caseId = await openCaseOf(phone);
+
+    later(60_000);
+    await writesIn(phone, ask);
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps(asked));
+    expect(voice.placed.map((call) => call.to)).toEqual(['+441632960811']);
+
+    const [{ job_id: jobId } = { job_id: '' }] = await t.admin<{ job_id: string }>(
+      'select job_id from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseId],
+    );
+    await paidAndHeld(jobId, business.parties.contractor);
+    later(60_000);
+    const paid = await writesIn(phone, ask);
+    later(QUIET_MS);
+    const pass = await workDeskQueue(t.db, business, deps(asked));
+    expect(pass.turns.find((turn) => turn.turnId === paid.turnId)?.outcome).toMatchObject({
+      outcome: 'routed',
+      contractorPartyId: business.parties.contractor,
+    });
+    expect(voice.placed).toHaveLength(1);
+    expect(
+      await t.admin(
+        `select payload->>'kind' as kind, payload->>'contractorPartyId' as who from queue.jobs
+          where business_id = $1 and type = 'handyman.notify' and payload->>'jobId' = $2`,
+        [business.businessId, jobId],
+      ),
+    ).toEqual([{ kind: 'customer_message', who: business.parties.contractor }]);
   });
 
   it('blocks NG2 quoting when the saved business area is NG1 and turns the case away', async () => {
@@ -1366,6 +1424,40 @@ describe('a nudge falling due', () => {
     expect(wiresTo(phone)).toHaveLength(sentBeforeLaterNudge);
   });
 });
+
+/** The job as paying leaves it: accepted, with its handyman holding it. */
+async function paidAndHeld(jobId: string, contractorPartyId: string) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      role: 'lead',
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: systemActor('test'),
+      subjectId: id,
+      payload: { jobId, contractorPartyId, role: 'lead' },
+      idempotencyKey: `test:assignment.made:${id}`,
+      jobId,
+    });
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'accepted' })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('test'),
+      subjectId: jobId,
+      payload: { from: 'enquiry', to: 'accepted' },
+      idempotencyKey: `test:stage:${jobId}:accepted`,
+      jobId,
+    });
+  });
+}
 
 async function openCaseOf(phone: string): Promise<string> {
   const [row] = await t.admin<{ id: string }>(

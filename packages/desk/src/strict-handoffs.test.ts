@@ -108,6 +108,8 @@ async function keptWith(
         kind: 'text',
         media: [],
         body: thenAnswered,
+        runId: null,
+        approver: null,
       });
       if (!next.ok) throw new Error(next.reason);
       const reply = appendTurn(stored.file, {

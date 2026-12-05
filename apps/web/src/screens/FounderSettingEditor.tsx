@@ -641,7 +641,7 @@ function Fields({
           checked={form.flags.enabled ?? false}
           onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
         />
-        <span>Big quotes offer a call with whoever is doing the job</span>
+        <span>Big quotes offer a call</span>
       </label>
     );
   if (id === 'ring_line')
