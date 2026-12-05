@@ -19,7 +19,7 @@ import type { ReactNode } from 'react';
 import { useRoute } from '../api/hooks';
 import { dayTimeLabel, minutesLabel, plural, poundsLabel, spanLabel } from '../lib/format';
 import { completionCheckFace, completionCheckLabel, isCompletionCheck } from './CompletionCheck';
-import { FoundWorkFacts } from './FoundWorkCard';
+import { FOUND_WORK_REASON_WORDS, FoundWorkFacts } from './FoundWorkCard';
 import { REVIEW_REASON_WORDS } from './HeldPrice';
 import { bookedWords } from './MoveJob';
 import { OfferChain } from './JobSheet';
@@ -365,7 +365,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       const changes = item.removeLineKeys.length > 0 || item.estimate.some((line) => line.replaces);
       return {
         ...base,
-        decision: changes ? 'What should this change cost?' : 'What should the extra cost?',
+        decision:
+          item.reason === 'gas'
+            ? 'Gas work: what happens now?'
+            : changes
+              ? 'What should this change cost?'
+              : 'What should the extra cost?',
         facts: [
           { label: 'Found by', value: item.handymanName },
           {
@@ -380,6 +385,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: (
           <Panel title="What was found">
+            {item.reason === 'gas' && (
+              <p>
+                <b>{FOUND_WORK_REASON_WORDS.gas}</b>
+              </p>
+            )}
             <FoundWorkFacts item={item} />
           </Panel>
         ),

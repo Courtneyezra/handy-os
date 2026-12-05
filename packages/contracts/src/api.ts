@@ -573,8 +573,13 @@ export type MoveJobResult = z.infer<typeof MoveJobResult>;
 export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
 export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
 
-/** A part the extra work is priced with: its name and how many. Never what it costs. */
-const ExtraWorkPart = z.object({ name: z.string(), quantity: z.number().int().min(1) });
+/** A part the extra work is priced with: its name, how many and who supplies it. Never what it costs. */
+const ExtraWorkPart = z.object({
+  name: z.string(),
+  quantity: z.number().int().min(1),
+  /** The customer supplies it, so it is not charged. */
+  customerSupplies: z.literal(true).optional(),
+});
 
 /** One thing a find does to the job. `was` names the agreed line a changed one redoes. */
 const ExtraWorkChange = z.object({
@@ -597,6 +602,8 @@ export const JobSheetExtraWork = z.object({
   withBen: z.boolean(),
   /** He may still say the reading is not right and give it again. */
   canCorrect: z.boolean(),
+  /** It names gas work, which Handy never prices. `safety` is the safety step when he told of a smell. */
+  gas: z.object({ safety: z.string().optional() }).optional(),
   /** The work as it was understood: each change, the time and pay it adds or takes off, and the parts. */
   priced: z
     .object({
@@ -3498,7 +3505,8 @@ const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
 });
-const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.literal('pricing') });
+/** `held`: his answers name gas work, and the operator has it. */
+const ExtraRepliedResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });
 /** `held` or `pricing`: it could not be offered at that price, and the operator or Handy prices it again. */
 const ExtraSentResponse = z.object({ extraWorkId: id, status: z.enum(['proposed', 'held', 'pricing']) });
 const ExtraNotRightResponse = z.object({ extraWorkId: id, status: z.enum(['pricing', 'held']) });

@@ -168,13 +168,20 @@ of what he found, with words and photos if he likes, and never gives a time, par
 and agreed work that must change or come off. The find is saved and `extra.price` queued in one
 transaction. A job has one find open at a time, so a second tap adds nothing.
 
-| Status     | What it means                                                                         | What happens next                                                                    |
-| ---------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`    | Handy's questions or price, or Ben's price                                           |
-| `asking`   | Handy asked about what it cannot price without. It asks once                          | His answers send it back to `pricing`, and Ben's clock starts again                  |
-| `checking` | The handyman reads the changes, their time, parts and what his pay does, never prices | He sends it, or says it is not right: once for another price, the second time to Ben |
-| `held`     | A check every quote gets, the profit check, a second correction or an emptied job     | Ben sets lines and what comes off, which goes straight to her, or turns it down      |
-| `proposed` | She has a fixed price to accept                                                       | Her answer, as for any extra work                                                    |
+| Status     | What it means                                                                               | What happens next                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`          | Handy's questions or price, or Ben's price                                           |
+| `asking`   | Handy asked about what it cannot price without. It asks once                                | His answers send it back to `pricing`, and Ben's clock starts again                  |
+| `checking` | The handyman reads the changes, their time, parts and what his pay does, never prices       | He sends it, or says it is not right: once for another price, the second time to Ben |
+| `held`     | Gas work, a check every quote gets, the profit check, a second correction or an emptied job | Ben sets lines and what comes off, which goes straight to her, or turns it down      |
+| `proposed` | She has a fixed price to accept                                                             | Her answer, as for any extra work                                                    |
+
+**Gas work is never priced.** A find goes to `held` as gas work as soon as what he typed, said on
+the video or answered names it (`namesGasWork` in @handy-os/desk, which counts any mention of a
+boiler), when the quote agent reads it as gas work, or when a drafted line names it. What the video
+only shows is not read for it. The whole find goes to Ben, other work in it included. The handyman
+is told it needs a Gas Safe registered engineer, with the safety line when he tells of a gas smell
+or carbon monoxide. Proved by `apps/worker/src/found-work.test.ts`.
 
 A changed line is a new line that replaces an agreed one; a removed line is credited at the price
 agreed for it. Accepting cancels the tasks of the lines that went. The diary never shrinks for a

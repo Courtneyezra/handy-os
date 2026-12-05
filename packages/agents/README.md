@@ -133,6 +133,13 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   these four are `quote-line-rules.ts` in `@handy-os/domain`. They are the quote agent's: the
   engine's drafter, which drafts when the agent cannot, applies none of them. Proved by
   `packages/domain/src/quote-line-rules.test.ts`.
+- **On work found on site, a part the handyman supplies is charged.** His video and words are his
+  own, so "I" is the business. The prompt says so, and where his words say he supplies and nobody
+  else does (`onlyHandymanSupplies` in @handy-os/domain), no part of the draft is left as the
+  customer's. Where the words name both, the model's marking stands. Proved by
+  `src/quoting/quote-agent.test.ts`.
+- **Gas work on found work is flagged, never drafted.** The model sets `gas_work`, which
+  [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced.
 - **The same work asked two ways is an either-or pair.** The second way is a line naming the line it
   stands in place of (`instead_of`), the customer keeps one on the quote page, and the draft's days
   fit the longer of the two. An `instead_of` that names no single line asks the handyman as an open

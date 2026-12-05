@@ -221,6 +221,8 @@ export async function raiseException<K extends ExceptionKind>(
     if (
       // Why a job is unassigned moves on: held for a handyman's days, then nobody to offer it to.
       (input.kind === 'unassigned' && open.reason !== input.reason) ||
+      // Gas read in a find after its card went up is what the operator must see on it.
+      (input.kind === 'found_work' && input.reason === 'gas' && open.reason !== input.reason) ||
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&

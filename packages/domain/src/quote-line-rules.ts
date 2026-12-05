@@ -151,3 +151,29 @@ const WE_SUPPLY = [
 /** Whether the words promise the customer a material from us. Never what a line does not include. */
 export const saysWeSupply = (words: readonly string[]): boolean =>
   words.some((text) => WE_SUPPLY.some((re) => re.test(text)));
+
+const HANDYMAN_SUPPLIES: readonly RegExp[] = [
+  /\bI(?:['’](?:ll|d|m)| will| would| am| can| shall)?(?:\s+(?:just|also|be|need to|have to|going to|got to))*\s+(?:supply(?:ing)?|bring(?:ing)?|provid(?:e|ing)|buy(?:ing)?|order(?:ing)?|sourc(?:e|ing))\b/i,
+  /\bI(?:['’](?:ll|d)| will| would)?\s+(?:need|have)\s+to\s+(?:get|pick up)\b/i,
+  /\bI(?:['’]ve got| have got| have|['’]ve)\s+(?:an?|one|some|the|two|three|four|\d+)\b[^.?!]{0,40}?\bon the van\b/i,
+];
+const SOMEONE_ELSE_SUPPLIES: readonly RegExp[] = [
+  /\b(?:customer|client|tenant|landlord|owner|they|she|he)(?:['’](?:s|ve|re|d|ll))?(?:\s+(?:has|have|had|is|are|was|were|will|would|already|just|also|be|been|going to))*\s+(?:got\s+(?:the|an?|it|them|their|his|her|one|some|two|three|four|\d+)|bought|buy(?:ing|s)?|suppl(?:y|ying|ies|ied)|provid(?:e|es|ed|ing)|order(?:ed|ing|s)?|sourc(?:e|ed|es|ing)|brought|bring(?:ing|s)?|picked up)\b/i,
+  /\b(?:customer|client)[- ]supplied\b/i,
+  /\b(?:supplied|bought|provided)\s+by\s+(?:the\s+)?(?:customer|client|tenant|landlord|owner|them)\b/i,
+  /\btheir own\b/i,
+];
+
+/**
+ * True when a handyman's own words say he supplies something and nowhere that anyone else does, so
+ * no part of that work is the customer's. Where both are said, which part is whose is not read here.
+ */
+export const onlyHandymanSupplies = (words: string): boolean =>
+  HANDYMAN_SUPPLIES.some((pattern) => pattern.test(words)) &&
+  !SOMEONE_ELSE_SUPPLIES.some((pattern) => pattern.test(words));
+
+const SAYS_CUSTOMER_SUPPLIES =
+  /\b(?:customer|client)(?:['’]s)?\s+(?:is\s+|will\s+|has\s+|to\s+)?(?:suppl(?:y|ies|ying|ied)|provid(?:e|es|ing|ed)|bought|buy(?:s|ing)?)\b|\b(?:customer|client)[- ]supplied\b|\b(?:supplied|bought|provided)\s+by\s+(?:the\s+)?(?:customer|client)\b/i;
+
+/** True when a quote's wording says the customer supplies something. */
+export const saysCustomerSupplies = (words: string): boolean => SAYS_CUSTOMER_SUPPLIES.test(words);
