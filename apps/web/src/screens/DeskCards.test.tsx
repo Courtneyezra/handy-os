@@ -376,6 +376,51 @@ describe('the cards that need Ben, one layout each', () => {
     ]);
   });
 
+  // Change 2 of the approved landlord plan (tenant repairs): the landlord pays and confirms the work,
+  // and what is written in the card's chat goes to the tenant.
+  it('an unhappy finish on a tenant’s repair: the landlord’s words and confirming, by their name', async () => {
+    open([
+      held('completion_validation_failed', {
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        completionFailures: ['customer_not_happy'],
+        completionReason: 'The new panel is loose.',
+        completion: {
+          invoiceDuePence: 37_100,
+          refundablePence: 4900,
+          doneBy: { name: 'Ravi Example', at: minutesAgo(24 * 60) },
+          handyman: { partyId: uuid(901), name: 'Ravi Example', mobile: '+447700900456' },
+        },
+      }),
+    ]);
+    const card = await settled([
+      'Invoice: £371.00, on hold',
+      'Done by: Ravi, yesterday',
+      'To put right: Free for Priya',
+    ]);
+    expect(decision(card)).toBe('Put this right with Priya');
+    expect(card).toHaveTextContent('Priya wrote');
+    expect(card).toHaveTextContent('Priya confirms');
+    expect(buttons(card)).toEqual(['Ask Ravi to fix it']);
+  });
+
+  it('a failed payment on a tenant’s repair: whose payment, and no ask written to the tenant', async () => {
+    open([
+      {
+        ...base,
+        id: `payment_failed:${uuid(4)}`,
+        kind: 'payment_failed',
+        customerName: 'Maya Example',
+        payerName: 'Priya Example',
+        stage: 'deposit',
+        amountPence: 4900,
+      },
+    ]);
+    const card = await needs();
+    await expect.poll(() => decision(card)).toBe('Priya’s payment failed');
+    expect(buttons(card).join()).not.toContain('pay again');
+  });
+
   // A handyman is rung from a phone only in this layout, so at a computer the check is the one button.
   it('an unchecked finish: what is missing and check it again', async () => {
     open([

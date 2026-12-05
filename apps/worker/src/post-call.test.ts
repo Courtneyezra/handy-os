@@ -42,7 +42,7 @@ import {
   stateConfigFor,
   takeThread,
 } from '@handy-os/desk';
-import { recordOptOut } from '@handy-os/identity';
+import { addHome, addLandlord, handRepairToLandlord, recordOptOut } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
@@ -1264,6 +1264,67 @@ describe('an answered call whose words never arrive, and the reminders after the
         expect(await link(at)).toBe('open');
       },
     );
+
+    // Intent: change 2 of the approved landlord plan (tenant repairs): a tenant never sees a price,
+    // and the quote asked about after their call is their landlord's.
+    it('asks a tenant who rings about more work to update the quote for their landlord', async () => {
+      const { phone, jobId } = await quotedCaller();
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const writing = { by: actor, createdFrom: 'staff' as const };
+        const landlord = await addLandlord(scope, {
+          ...writing,
+          name: 'Priya Shah',
+          phone: '+447700900995',
+          kind: 'landlord',
+        });
+        const { propertyId } = await addHome(scope, {
+          ...writing,
+          landlordId: landlord.landlordId,
+          address: '14 Elm Road, Beeston, NG9 2AB',
+          tenants: [{ name: 'Alex', phone }],
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ propertyId })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor,
+          subjectId: jobId,
+          payload: { scopeVersion: 1 },
+          idempotencyKey: `post-call:moved:${jobId}`,
+          jobId,
+        });
+        expect(await handRepairToLandlord(scope, { jobId, by: actor })).toBe(true);
+        const { versionId } = await draftTestQuote(scope, jobId, [
+          { title: 'Replace the kitchen tap', category: 'plumbing_minor', pricePence: 12_300, minutes: 60 },
+        ]);
+        await approveForPicks(scope, versionId, at);
+      });
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'Thanks for your help',
+          providerMessageId: randomUUID(),
+        },
+        { now },
+      );
+      const replied = after(60_000);
+      await workAt(replied, changing());
+      const call = await inbound(phone);
+      const before = sent(call).length;
+      await finish(call, asksForMore);
+      await workAt(replied, changing());
+      expect(sent(call).slice(before)).toMatchObject([
+        {
+          body: "Hi Alex, thanks for calling. The change you asked about isn't in the quote for your landlord yet. Shall we update the quote for your landlord?",
+        },
+      ]);
+    });
 
     it('keeps the quote closed when the customer writes again before the call is read', async () => {
       const { phone, link } = await approvedQuote();

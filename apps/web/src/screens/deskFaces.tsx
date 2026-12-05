@@ -282,6 +282,7 @@ const done = (words: string) => (next: FaceAction) =>
 export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode): Face {
   const { sheet, now } = data;
   const first = firstName(item.customerName);
+  const payer = firstName(item.payerName ?? item.customerName);
   const lead = sheet?.lead ?? null;
   const handyman = lead ? firstName(lead.name) : 'The handyman';
   const waiting: Fact = { label: 'Waiting', value: spanLabel(new Date(item.since), now) };
@@ -433,7 +434,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'refund':
       return {
         ...base,
-        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${first}?`,
+        decision: item.assignee === 'founder' ? 'This refund is the founder’s' : `Refund ${payer}?`,
         facts: [
           { label: 'Asked for', value: poundsLabel(item.amountPence) },
           paid,
@@ -461,10 +462,13 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'paid_without_date':
       return {
         ...base,
-        decision: `${first} needs a day`,
+        decision: `${payer} needs a day`,
         facts: [paid, waiting, holder],
         panels: job,
-        way: { kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' },
+        // On a tenant's repair the card's chat is the tenant's, which is never sent the link.
+        way: item.payerName
+          ? undefined
+          : { kind: 'write', label: `Ask ${first} to pick`, purpose: 'pick_day' },
         also: callThem,
       };
     case 'receipt_to_check':
@@ -521,13 +525,13 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'below_paid':
       return {
         ...base,
-        decision: `Settle the new total with ${first}`,
+        decision: `Settle the new total with ${payer}`,
         facts: [
           { label: 'New total', value: poundsLabel(item.proposedTotalPence) },
           { label: 'Paid', value: poundsLabel(item.paidPence) },
           { label: 'Accepted', value: 'No' },
         ],
-        panels: <Said title={`${first} was told`} words="Handy will be in touch." />,
+        panels: <Said title={`${payer} was told`} words="Handy will be in touch." />,
         way: callThem,
         rename: done('Close, it is settled'),
       };
@@ -560,7 +564,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'payment_failed':
       return {
         ...base,
-        decision: `${first}’s payment failed`,
+        decision: `${payer}’s payment failed`,
         facts: [
           { label: item.stage === 'deposit' ? 'Deposit' : 'Balance', value: poundsLabel(item.amountPence) },
           booked,
@@ -573,7 +577,9 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             }
           />
         ),
-        way: { kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' },
+        way: item.payerName
+          ? undefined
+          : { kind: 'write', label: `Ask ${first} to pay again`, purpose: 'pay_again' },
       };
     case 'anomaly':
       return {
@@ -660,7 +666,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       decision: 'Does this change the work?',
       facts: [
         { label: 'Quote', value: quote ? poundsLabel(quote.totalPence) : 'Hidden' },
-        { label: `${first} can pay`, value: 'Not until you decide' },
+        { label: `${payer} can pay`, value: 'Not until you decide' },
       ],
       panels: (
         <>

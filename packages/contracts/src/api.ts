@@ -787,6 +787,11 @@ const exception = {
   job: JobCard.nullable(),
   conversationId: id.nullable().optional(),
   customerName: z.string(),
+  /**
+   * On a tenant's repair, the landlord, who pays for the job and confirms the work. `customerName` is
+   * then the tenant, whom the visit is arranged with. Absent on every other job.
+   */
+  payerName: z.string().optional(),
   /** The customer the card is about: Ben's desk folds one customer's cards into one stack. */
   customerPartyId: id.optional(),
   /** When that customer last wrote or rang in: a card Ben put aside comes back when this moves on. */

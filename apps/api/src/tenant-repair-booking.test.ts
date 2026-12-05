@@ -847,19 +847,13 @@ describe('Ben’s own views of a tenant’s repair', () => {
     });
   });
 
-  it('keeps the tenant’s name out of what the Team tab quotes', async () => {
+  /** A paid repair, finished, whose landlord then says the work is not right. */
+  async function anUnhappyFinish(who: Parameters<typeof aReportedRepair>[0], day: string) {
     vi.setSystemTime(NOW);
-    const repair = await aPricedRepair(
-      {
-        landlordPhone: '+447700900989',
-        tenantPhone: '+447700900990',
-        address: '89 Test Road, Beeston, NG9 2AB',
-      },
-      [{ day: '2026-12-16', slot: 'am' }],
-    );
+    const repair = await aPricedRepair(who, [{ day, slot: 'am' }]);
     await post('open', {}, repair.token);
-    await payFor(repair.token, '2026-12-16', 'am');
-    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
+    await payFor(repair.token, day, 'am');
+    vi.setSystemTime(new Date(`${day}T10:00:00Z`));
     await finishTheVisit(repair.jobId);
     const answered = await post(
       'completion',
@@ -867,16 +861,44 @@ describe('Ben’s own views of a tenant’s repair', () => {
       repair.token,
     );
     expect(answered.status).toBe(200);
+    return repair;
+  }
+
+  it('keeps the tenant’s name out of what the Team tab quotes', async () => {
+    const repair = await anUnhappyFinish(
+      {
+        landlordPhone: '+447700900989',
+        tenantPhone: '+447700900990',
+        address: '89 Test Road, Beeston, NG9 2AB',
+      },
+      '2026-12-16',
+    );
 
     const feedback = await scoped((scope) => deskTeamFeedback(scope, joiner, null));
     const words = feedback!.rows.find((row) => row.jobId === repair.jobId && row.kind === 'not_happy')!.words;
     expect(words).toContain('the door still sticks');
     expect(words).not.toContain('Maya');
   });
+
+  it('names the landlord beside the tenant on the card of a finish the landlord is not happy with', async () => {
+    const repair = await anUnhappyFinish(
+      {
+        landlordPhone: '+447700900991',
+        tenantPhone: '+447700900992',
+        address: '91 Test Road, Beeston, NG9 2AB',
+      },
+      '2026-12-17',
+    );
+
+    const { items } = await scoped((scope) => exceptionsQueue(scope, new Date()));
+    expect(
+      items.find((item) => item.job?.jobId === repair.jobId && 'completion' in item && item.completion),
+    ).toMatchObject({ customerName: 'Maya Example', payerName: 'Robin Example' });
+  });
 });
 
 describe('a paid tenant’s repair whose day was lost', () => {
-  it('offers the landlord only the tenant’s days, in the lead handyman’s diary too', async () => {
+  it('offers the landlord only the tenant’s days, in the lead handyman’s diary too, and tells both the one picked', async () => {
     vi.setSystemTime(NOW);
     const lost = await aPricedRepair(
       {
@@ -943,5 +965,13 @@ describe('a paid tenant’s repair whose day was lost', () => {
     expect(offered.dates).toEqual([{ day: '2026-12-22', slots: ['pm'] }]);
     const refused = await post('pickDay', { day: '2026-12-23', slot: 'am' }, lost.token);
     expect(refused.status).toBe(409);
+
+    const picked = await post('pickDay', { day: '2026-12-22', slot: 'pm' }, lost.token);
+    expect(picked.status).toBe(200);
+    await runQueue();
+    expect(sentTo('+447700900982').join('\n')).toContain('booked with Sam on Tuesday 22 December 2026');
+    expect(sentTo('+447700900981').join('\n')).toContain(
+      'The repair your tenant reported is booked for Tuesday 22 December 2026',
+    );
   });
 });

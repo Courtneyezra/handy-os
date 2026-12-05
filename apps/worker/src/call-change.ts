@@ -11,7 +11,7 @@
 import { readCallChange, type ModelClient } from '@handy-os/agents';
 import { sendMessage, type Providers } from '@handy-os/comms';
 import { greetingFirstName, systemActor } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   landPersonMessage,
   loadCaseFile,
@@ -23,6 +23,7 @@ import {
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { loadQuoteForJob, quoteLinkStandingOf, scopeReviewLineTitles } from '@handy-os/quoting';
+import { and, eq } from 'drizzle-orm';
 import type { ClaimGuard } from './claim';
 import { reviewHandoff, type TurnRow } from './desk-intake';
 
@@ -54,8 +55,14 @@ export async function settleCallChange(
     const { standing } = await quoteLinkStandingOf(scope, jobId, deps.now(), [turn.id]);
     const quote = await loadQuoteForJob(scope, jobId);
     if (!quote || standing === 'none' || standing === 'accepted') return null;
+    const [job] = await scope.tx
+      .select({ tenantPartyId: schema.jobs.tenantPartyId })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
     return {
       standing,
+      // On a tenant's repair the quote is the landlord's: the tenant is never told it is theirs.
+      whose: job?.tenantPartyId === partyId ? 'the quote for your landlord' : 'your quote',
       work: await scopeReviewLineTitles(scope, jobId, quote.quoteId),
       // A retry keeps the reading the first attempt recorded.
       known: await requiresScopeReview(scope, [turn.id]),
@@ -94,7 +101,7 @@ export async function settleCallChange(
   });
   if (!left) return { settled: true, calls: [] };
 
-  const body = `Hi${left.name ? ` ${left.name}` : ''}, thanks for calling. The change you asked about isn't in your quote yet. Shall we update your quote?`;
+  const body = `Hi${left.name ? ` ${left.name}` : ''}, thanks for calling. The change you asked about isn't in ${quoted.whose} yet. Shall we update ${quoted.whose}?`;
   const sent = await sendMessage(
     db,
     context,

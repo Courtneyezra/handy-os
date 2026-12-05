@@ -27,7 +27,7 @@ import {
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
-import { isTenantsRepair, jobInvolves, schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
   can,
@@ -448,10 +448,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(quoteLines.position);
     if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
-  const tenantsDays = new Set<string>();
-  for (const row of open)
-    if (row.reason === 'no_bookable_dates' && row.jobId && (await isTenantsRepair(scope, row.jobId)))
-      tenantsDays.add(row.key);
+  const payers = await tenantRepairPayers(scope, jobIds);
+  const tenantsDays = new Set(
+    open.flatMap((row) =>
+      row.reason === 'no_bookable_dates' && row.jobId && payers.has(row.jobId) ? [row.key] : [],
+    ),
+  );
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
@@ -498,8 +500,32 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           : item.kind === 'outside_guardrails' && markedLines.has(item.id)
             ? { ...item, lines: markedLines.get(item.id) }
             : item,
-    );
+    )
+    .map((item) => {
+      const payerName = item.job ? payers.get(item.job.jobId) : undefined;
+      return payerName ? { ...item, payerName } : item;
+    });
 };
+
+/** The landlord's name on each of these jobs that is a repair a tenant reported, by job. */
+async function tenantRepairPayers(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (!jobIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, name: parties.displayName })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.id, [...jobIds]),
+        isNotNull(jobs.tenantPartyId),
+      ),
+    );
+  return new Map(rows.map((row) => [row.jobId, row.name]));
+}
 
 /** The facts each failed completion check's card shows, by job, read as the cards are. */
 async function completionCards(
