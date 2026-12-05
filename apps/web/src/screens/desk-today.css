@@ -67,8 +67,10 @@
   height: 52px;
   padding: 0 16px;
 }
+/* A crowded bar shrinks the name, never the mark. */
 .hs-bens-desk .hb-brand {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   margin-inline-end: auto;
@@ -1706,18 +1708,32 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* The tightest spacing that fits three views, the name and Sign out on a phone 375 pixels wide,
+     with each tab at least 44 pixels square. */
   .hs-bens-desk .hb-top {
-    gap: 6px;
+    gap: 4px;
   }
   .hs-bens-desk .hb-tabs {
     gap: 0;
   }
   .hs-bens-desk .hb-tabs a {
+    justify-content: center;
+    min-width: 44px;
     min-height: 44px;
-    padding: 0 8px;
+    padding: 0 6px;
   }
+  .hs-bens-desk .hb-out {
+    padding: 0 6px;
+  }
+  /* A name that does not fit on one line takes a second rather than being cut short. */
   .hs-bens-desk .hb-who {
+    display: -webkit-box;
     min-width: 0;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+    text-align: end;
+    white-space: normal;
   }
   .hs-bens-desk .hb {
     display: flex;
