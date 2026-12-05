@@ -1292,7 +1292,7 @@ export const DeskBriefView = z.object({
   today: z.object({
     jobs: z.number().int().nonnegative(),
     everyOneHasAHandyman: z.boolean(),
-    /** Landlords' home visits booked today. None of them is one of the `jobs`. */
+    /** Landlords' home visits booked today, absent when none. None of them is one of the `jobs`. */
     homeVisits: z.number().int().nonnegative().optional(),
   }),
   items: z.array(

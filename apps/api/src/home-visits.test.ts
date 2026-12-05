@@ -464,7 +464,7 @@ describe('a booked visit beside the jobs', () => {
     return { ...home, visitId };
   }
 
-  // The first mate's ask: a finished visit's half day was shown as free on the handyman's diary.
+  // Home visits show wherever jobs do: a finished job keeps its day on both screens, so a visit does.
   it('stays marked on the handyman’s diary and Ben’s Team tab once it is finished', async () => {
     const done = await aFinishedVisit('74', '2026-11-24');
 

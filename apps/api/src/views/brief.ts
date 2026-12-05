@@ -249,7 +249,7 @@ export async function deskBrief(
   const today = {
     jobs: todayIds.length,
     everyOneHasAHandyman: todayIds.every((jobId) => held.has(jobId)),
-    homeVisits: homeVisits.length,
+    ...(homeVisits.length ? { homeVisits: homeVisits.length } : {}),
   };
 
   const unbooked = await unbookedQuotesSent(scope, { from: window.lastOpenedAt, until: window.opensAt });
