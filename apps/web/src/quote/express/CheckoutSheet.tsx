@@ -307,14 +307,9 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
   // ---- the footer
   const walletOffered = props.wallet !== null;
-  const showWallet =
-    walletOffered &&
-    Boolean(props.walletKind) &&
-    !props.cardChosen &&
-    !props.address &&
-    !checkoutOpen &&
-    !props.noDays &&
-    !showLater;
+  // False while the footer does something else, and then nothing to pay with is shown either.
+  const footerPays = !props.address && !checkoutOpen && !props.noDays && !showLater;
+  const showWallet = footerPays && walletOffered && Boolean(props.walletKind) && !props.cardChosen;
   // Counted from here, so that only a wallet the footer really shows is counted.
   const shownKind = showWallet && !leaving ? props.walletKind : null;
   const { onWalletShown } = props;
@@ -322,8 +317,8 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
     if (shownKind) onWalletShown(shownKind);
   }, [shownKind, onWalletShown]);
   const showFields =
+    footerPays &&
     props.cardPath === 'fields' &&
-    !props.address &&
     !showWallet &&
     (!walletOffered || props.walletKind === null || props.cardChosen);
   // Once drawn the fields stay, so going back to the wallet and returning keeps what was typed.
@@ -403,7 +398,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   };
 
   const otherWay =
-    props.address || checkoutOpen || props.noDays || showLater || paying ? null : showWallet ? (
+    !footerPays || paying ? null : showWallet ? (
       <button
         type="button"
         className="ex-alt"
@@ -678,7 +673,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
           <p className="ex-note">
             <Lock size={12} strokeWidth={2.4} aria-hidden="true" />{' '}
-            {showWallet
+            {showWallet || !footerPays
               ? ''
               : props.cardPath === 'fields'
                 ? 'Your card details go straight to our payment provider. '

@@ -353,7 +353,7 @@ describe('a window with no day on the calendar and later dates free', () => {
     laterDates: true,
   };
   /** Nothing in the window but the tiers named, and a client that widens to the whole quote. */
-  async function narrow(keeping: readonly string[], options: { wallet?: FakeWallet } = {}) {
+  async function narrow(keeping: readonly string[], options: { wallet?: FakeWallet; card?: FakeCard } = {}) {
     const welcomeGift = undefined;
     const page = sheetView({
       welcomeGift,
@@ -387,7 +387,8 @@ describe('a window with no day on the calendar and later dates free', () => {
   });
 
   it('makes the footer the way to them where no visit is free at all', async () => {
-    const { user } = await narrow([]);
+    const { user } = await narrow([], { card: fakeCard() });
+    expect(within(sheet()).queryByRole('heading', { name: 'Card details' })).toBeNull();
     await user.click(within(footer()).getByRole('button', { name: 'Later dates' }));
     await waitFor(() => expect(visit()).toHaveTextContent('Wed 14 Oct'));
   });
@@ -404,18 +405,32 @@ describe('a window with no day on the calendar and later dates free', () => {
 });
 
 describe('what the server refuses, and a card that is declined', () => {
-  it('puts the wallet away when the refusal leaves no day to book at all', async () => {
-    const { api, wallet } = await onWallet();
-    const walletPlace = () => footer().querySelector('.ex-foot-pay > div')!;
-    expect(walletPlace()).not.toHaveAttribute('inert');
-    api.refuse = 'slot_unavailable';
-    api.page = sheetView({
+  /** What the page reads once the last day has gone, with none past the window either. */
+  const noDayLeft = () =>
+    sheetView({
       dates: [],
       quote: {
         ...EXPRESS_VIEW.quote!,
         dateTiers: EXPRESS_VIEW.quote!.dateTiers.map((t) => ({ ...t, days: [] })),
       },
     });
+
+  it('puts the card fields away when the refusal leaves no day to book at all', async () => {
+    const { user, api } = await onCardFields(fakeCard());
+    api.refuse = 'slot_unavailable';
+    api.page = noDayLeft();
+    await user.click(footerButton()!);
+    await waitFor(() => expect(footerButton()).toHaveTextContent(/Message us|No dates online/));
+    expect(within(sheet()).queryByRole('heading', { name: 'Card details' })).toBeNull();
+    expect(sheet().querySelector('.ex-note')).not.toHaveTextContent('card');
+  });
+
+  it('puts the wallet away when the refusal leaves no day to book at all', async () => {
+    const { api, wallet } = await onWallet();
+    const walletPlace = () => footer().querySelector('.ex-foot-pay > div')!;
+    expect(walletPlace()).not.toHaveAttribute('inert');
+    api.refuse = 'slot_unavailable';
+    api.page = noDayLeft();
     act(() => void wallet.handlers!.onClick('apple'));
     await act(async () => void (await wallet.handlers!.onApprove(undefined)));
     await waitFor(() => expect(footerButton()).toHaveTextContent(/Message us|No dates online/));
