@@ -603,11 +603,21 @@ unanswered, then those otherwise due. **Add landlord** takes a name, a
 mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their
-own form, texted or only shown. Changes need `landlords.manage`.
+own form, texted or only shown. It also adds each home's certificates, with the day each runs out, and
+invites the landlord to sign in, by text or by email where there is no number. Changes need
+`landlords.manage`.
 
 The landlord's own form (`/landlord/:token`, `src/landlord/`) wears the customer look and needs no
 sign-in. It shows their homes, with only the end of each tenant's number, adds more, and picks or moves
 the half day of each home's next visit. Moving a tenant out is Ben's.
+
+A signed-in landlord has **Your homes** (`/my-homes`, `src/landlord/mine/`), also in the customer look
+and outside the shell. **Repairs** puts those needing their yes first; approving opens the quote page,
+and a repair's own address shows the tenant's messages, the photos and the invoice. **Homes** lists
+each home's tenant, open repairs, certificates and the year's repair cost, adds a home and downloads
+the costs as a CSV. **Visits** shows the last finished visit's checks and picks or moves the next one.
+**Ask Handy** opens WhatsApp, and is not offered with no WhatsApp number configured. Who reads what is
+decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/src/landlord-page.test.ts`.
 
 ## Home visits
 
@@ -646,7 +656,7 @@ scoping sequence.
 | `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
 | `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
 | `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
-| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`), also outside the shell, and the home forms      |
+| `src/landlord/`      | A landlord's own form behind their link (`/landlord/:token`) and signed-in page (`mine/`), outside the shell  |
 
 Three rules hold it together:
 
