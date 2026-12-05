@@ -104,6 +104,7 @@ Planning it may go on before then.
 - A paid visit the customer can book where the desk suggests one instead of an instant price, its fee deducted from the job. Until it is built, the desk names no fee.
 - A test of how the wording of the same job moves an AI quote.
 - The desk books complaint returns.
+- The founder's week leads with the share of paid jobs nobody touched.
 - WhatsApp alerts for Ben, and an Ask the desk bar.
 - Nightly agent tests back on.
 - Visit counting confirmed on the live website.
