@@ -3483,8 +3483,8 @@ export const EmergencyRate = z.object({
 });
 export type EmergencyRate = z.infer<typeof EmergencyRate>;
 /**
- * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until Ben places
- * the job, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
+ * Why a quote Ben sends would not go to the customer now: `nobody_to_offer` waits until a handyman
+ * fits the job or Ben places it, and `tenant_days` until the tenant of a landlord's repair says when they are in; both are
  * saved. The others cannot be sent: a message still being read, a change of the work held for his
  * decision, a message not yet put on a job, or a customer with no phone number or email address.
  */

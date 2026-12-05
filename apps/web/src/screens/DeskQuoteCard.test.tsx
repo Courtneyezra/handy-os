@@ -664,7 +664,11 @@ describe('checking a quote', () => {
     await waitFor(() => expect(send).toBeEnabled());
     await userEvent.click(send);
     expect(await screen.findByText('Saved, not sent')).toBeInTheDocument();
-    expect(screen.getByText(/No handyman fits this job yet, so the quote waits/)).toBeInTheDocument();
+    // The approved plan for quotes to send themselves (December 2026): the quote goes once a handyman
+    // fits, and nothing is put on a queue.
+    expect(
+      screen.getByText('No handyman fits this job yet, so the quote waits and goes by itself once one fits.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
   });
 

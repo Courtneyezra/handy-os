@@ -121,7 +121,8 @@ since the check, needs a fresh check. It locks
 the job, writes the next version through the one price writer with typed events, supersedes what
 stood, and sends it as Handy's own price at the same quote link, on a job a handyman holds or not
 (under customer picks, below). Sending the same quote again creates nothing. It waits instead of
-going while no handyman fits the job (`nobody_to_offer`, sent once Ben places it). It cannot be
+going while no handyman fits the job (`nobody_to_offer`, sent by the
+[quote watch](../orchestration/README.md#a-quote-never-sent) once one fits, or once Ben places it). It cannot be
 sent while a message from the customer is still being read (`message_waiting`), a change of the work
 waits for Ben's decision (`change_held`), a message is not yet put on a job (`which_job`) or the
 customer has no phone number or email address (`no_address`). A send tries the message at once and
