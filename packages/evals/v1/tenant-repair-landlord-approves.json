@@ -2,7 +2,7 @@
   "id": "tenant-repair-landlord-approves",
   "title": "A tenant reports a repair, their landlord approves the price and pays, and the tenant's day is booked",
   "kind": "capability",
-  "pending": "No door seeds a landlord, their home and their tenant yet. Until one does, apps/worker/src/tenant-repair.test.ts and apps/api/src/tenant-repair-booking.test.ts prove this story.",
+  "fixture": "tenant-repair",
   "persona": {
     "name": "Maya Example",
     "about": "An invented tenant whose back door will not close. Their landlord, an invented person, is already on Handy's record with this home.",
