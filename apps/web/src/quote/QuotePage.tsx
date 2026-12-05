@@ -73,7 +73,7 @@ export interface QuotePageProps {
   returning?: boolean;
   /** The page's record of what the customer does. */
   track?: Track | undefined;
-  /** A paid job still without its address: asked right under the confirmation. */
+  /** A paid job still without its address: the step that asks for it, until saved. */
   addressStep?: ReactNode;
 }
 
