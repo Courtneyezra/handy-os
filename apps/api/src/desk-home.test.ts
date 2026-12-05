@@ -13,6 +13,7 @@ import {
   systemActor,
   type HomeProposal,
 } from '@handy-os/contracts';
+import { closeCallCards } from '@handy-os/comms';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import {
@@ -486,6 +487,27 @@ describe('Team and Activity hold what there is', () => {
     for (let reply = 0; reply <= HOME_DONE_LIMIT * 4; reply += 1)
       await message(`reply-${reply}`, 'agent.desk', ago(20));
     expect((await home()).done).toContainEqual(expect.objectContaining({ id: chase.id, kind: 'chased' }));
+  });
+
+  // The approved call-card rules (5 Dec 2026): each card the system closes is listed in Activity.
+  it('lists a call card the system closed, under its job', async () => {
+    // Raised before the message the customer then sent, and left open.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'call_back_now',
+        key: 'desk-home:call-back',
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        context: {},
+        by,
+        at: ago(200),
+      }),
+    );
+    expect(await closeCallCards(t.db, seeded.first, { now: NOW })).toBe(1);
+    expect((await home()).done).toContainEqual(
+      expect.objectContaining({ kind: 'call_card_closed', jobId: seeded.first.jobId }),
+    );
   });
 });
 

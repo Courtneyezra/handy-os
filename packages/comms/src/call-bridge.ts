@@ -78,7 +78,7 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * connected and logged as a call, with no recording and no conversation.
  */
 import { randomUUID } from 'node:crypto';
-import { callHoursReopen, nextCallbackSlots, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
+import { callHoursReopen, callTaskDue, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
 import {
   ensureBridgeTurn,
   noteHandymanCallOnFile,
@@ -126,7 +126,7 @@ import {
   resolveException,
   saveCaseFile,
 } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, inArray, isNull, like, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, like, ne, notInArray, or, sql } from 'drizzle-orm';
 import { queueCallAlert } from './call-alert';
 import { callContentAllowed } from './call-content';
 import { loadCallSettings, type CallSettings } from './call-settings';
@@ -140,12 +140,12 @@ import {
   handymanBusyLine,
   handymanMissedLine,
   handymanNamed,
-  TEXTED_LINE,
   NO_ANSWER_LINE,
   OFFICE_BUSY_LINE,
   REFUSED_LINE,
   VOICEMAIL_PROMPT,
   bridgeScreen,
+  closedAndTextedLine,
   closedLine,
   dialTwiml,
   emptyTwiml,
@@ -545,32 +545,113 @@ async function liveLead(scope: BusinessScope, jobId: string): Promise<string | n
  */
 const acceptedLead = liveLead;
 
+/** Working minutes a caller who was texted has to answer before Ben is asked to ring them. */
+const MISSED_REPLY_MINUTES = 120;
+
+/** Whether the missed-call text goes after a call that ended like this (`ensureMissedText`). */
+const textFollowsMiss = (row: Pick<Bridge, 'status' | 'error'>): boolean =>
+  (row.status === 'missed' || row.status === 'customer_missed') &&
+  (!row.error ||
+    row.error === CUSTOMER_MACHINE ||
+    row.error === HANDYMAN_BUSY ||
+    row.error === OFFICE_MACHINE);
+
 /**
- * The one card a missed inbound call puts on Ben's desk: a withheld caller's own card (there is no
- * number to ring back); else the new lead's call task when one is open, which already says ring them;
- * else "Call back now." (the captain, 26 Oct 2026: one card, not three).
+ * What a missed inbound call leaves for Ben (the captain's "text first", 5 Dec 2026). A withheld
+ * caller gets a line in Activity: there is no number to ring back. An open call task already says
+ * ring them. Where the missed-call text goes to them, Ben has "Call back now." only once two working
+ * hours pass with no word from them (`checkMissedCall`); where none goes, or it cannot reach them
+ * (`ensureMissedText`), at once.
  */
 async function raiseInboundMissCard(
   scope: BusinessScope,
-  row: Pick<Bridge, 'id' | 'jobId' | 'customerPartyId' | 'turnId'> & { conversationId: string },
+  row: Pick<Bridge, 'id' | 'jobId' | 'customerPartyId' | 'turnId' | 'status' | 'error' | 'occurredAt'> & {
+    conversationId: string;
+  },
   now: Date,
 ): Promise<void> {
   if (row.customerPartyId && !(await phoneOf(scope, row.customerPartyId))) {
     await raiseWithheldCard(scope, row, now);
     return;
   }
-  const [task] = await scope.tx
+  if (!textFollowsMiss(row)) {
+    await raiseCallBackNow(scope, row, now);
+    return;
+  }
+  await enqueueJob(
+    scope,
+    {
+      type: 'call.missed_check',
+      payload: { bridgeId: row.id },
+      dedupeKey: `call.missed_check:${row.id}`,
+      runAt: callTaskDue(now, MISSED_REPLY_MINUTES),
+    },
+    now,
+  );
+}
+
+/**
+ * Whether the caller has been heard from since their call was missed: a message in writing, or a
+ * call that lasted `call.min_talk_seconds`. Their voicemail is part of the missed call, not a reply.
+ */
+export async function heardFromSince(
+  scope: BusinessScope,
+  row: { conversationId: string; customerPartyId: string | null; occurredAt: Date },
+): Promise<boolean> {
+  const [wrote] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, row.conversationId),
+        eq(turns.direction, 'inbound'),
+        ne(turns.channel, 'call'),
+        gt(turns.occurredAt, row.occurredAt),
+      ),
+    )
+    .limit(1);
+  if (wrote) return true;
+  if (!row.customerPartyId) return false;
+  const [talked] = await scope.tx
+    .select({ id: bridgeCalls.id })
+    .from(bridgeCalls)
+    .where(
+      and(
+        eq(bridgeCalls.businessId, scope.businessId),
+        eq(bridgeCalls.customerPartyId, row.customerPartyId),
+        eq(bridgeCalls.status, 'completed'),
+        gt(bridgeCalls.endedAt, row.occurredAt),
+        gte(bridgeCalls.durationSeconds, (await loadCallSettings(scope)).minTalkSeconds),
+      ),
+    )
+    .limit(1);
+  return !!talked;
+}
+
+/**
+ * "Call back now." for a missed inbound call, unless the caller has been heard from since, or a card
+ * already on the conversation asks Ben to ring them (the captain, 26 Oct 2026: one card, not three).
+ */
+async function raiseCallBackNow(
+  scope: BusinessScope,
+  row: Pick<Bridge, 'id' | 'jobId' | 'customerPartyId' | 'occurredAt'> & { conversationId: string },
+  now: Date,
+): Promise<void> {
+  const [ringing] = await scope.tx
     .select({ id: schema.exceptions.id })
     .from(schema.exceptions)
     .where(
       and(
         eq(schema.exceptions.businessId, scope.businessId),
-        eq(schema.exceptions.publicKey, exceptionKey.callTask(row.conversationId)),
+        eq(schema.exceptions.conversationId, row.conversationId),
+        eq(schema.exceptions.kind, 'held'),
+        inArray(schema.exceptions.reason, ['call_task', 'call_back_now']),
         isNull(schema.exceptions.resolvedAt),
       ),
     )
     .limit(1);
-  if (task) return;
+  if (ringing || (await heardFromSince(scope, row))) return;
   await raiseException(scope, {
     kind: 'held',
     reason: 'call_back_now',
@@ -581,6 +662,28 @@ async function raiseInboundMissCard(
     urgency: 95,
     by: BRIDGE,
     at: now,
+  });
+}
+
+/** A missed inbound call whose text cannot reach the caller: Ben is asked to ring them now. */
+async function raiseUnreachedMiss(scope: BusinessScope, bridgeId: string, now: Date): Promise<void> {
+  const [row] = await scope.tx.select().from(bridgeCalls).where(own(scope, bridgeId));
+  if (!row || row.direction !== 'inbound' || row.contractorPartyId || !row.conversationId) return;
+  await raiseCallBackNow(scope, { ...row, conversationId: row.conversationId }, now);
+}
+
+/** The queued look at a missed inbound call two working hours on (`raiseInboundMissCard`). */
+export async function checkMissedCall(
+  db: Database,
+  context: BusinessContext,
+  bridgeId: string,
+  deps: Pick<BridgeDeps, 'now'>,
+): Promise<void> {
+  const now = clock(deps);
+  await withBusiness(db, context, async (scope) => {
+    const row = await lockBridge(scope, bridgeId);
+    if (!row || row.redactedAt || !row.conversationId) return;
+    await raiseCallBackNow(scope, { ...row, conversationId: row.conversationId }, now);
   });
 }
 
@@ -715,7 +818,7 @@ async function advance(
     !isDialled(row) &&
     row.conversationId
   ) {
-    // A call-now is never retried: its fallback books the next free callback at once.
+    // A call-now is never retried: the customer is told at once that the chat carries on.
     const retry = isCallNowRun(row.runId) ? null : benRetryRun(row.runId);
     await enqueueJob(
       scope,
@@ -733,7 +836,7 @@ async function advance(
     !row.contractorPartyId &&
     row.conversationId
   ) {
-    await raiseInboundMissCard(scope, { ...row, conversationId: row.conversationId }, now);
+    await raiseInboundMissCard(scope, { ...moved, conversationId: row.conversationId }, now);
   }
   if (to === 'failed' && (moved.jobId || moved.conversationId)) {
     const callId = await ensureFailedCall(scope, moved, now);
@@ -1203,7 +1306,7 @@ export function benRetryRun(runId: string): string | null {
     : null;
 }
 
-/** Whether a bridge run is the desk's call-now (`ben:desk:...`): rung once, then a booked callback. */
+/** Whether a bridge run is the desk's call-now (`ben:desk:...`): rung once, with no retry. */
 export function isCallNowRun(runId: string | null | undefined): boolean {
   return !!runId?.startsWith('ben:desk:');
 }
@@ -1964,14 +2067,8 @@ async function rememberTranscript(
     ...(row.jobId ? { jobId: row.jobId } : {}),
     ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
   });
-  if (!said && row.recording !== 'transcribed' && (row.jobId || conversationId) && row.callId)
-    await raiseCallToReconcile(scope, {
-      jobId: row.jobId,
-      conversationId,
-      callId: row.callId,
-      by: BRIDGE,
-      at: now,
-    });
+  // No words is no card: a copy or a transcription that fails is retried, and only the queue giving
+  // up puts the call on Ben's desk (`escalateCallRecordingInScope`).
   if (recording === 'transcribed' && row.recording === 'untranscribed' && row.callId)
     await resolveException(scope, {
       key: exceptionKey.callToReconcile(row.callId),
@@ -2193,15 +2290,7 @@ async function ensureMissedText(
     if (!row) return { send: false as const, sent: false };
     if (row.missedTextTurnId) return { send: false as const, sent: true };
     // Their voicemail answering is a miss like no answer: they are texted (`onCustomerMachine`).
-    if (
-      (row.status !== 'customer_missed' && row.status !== 'missed') ||
-      !row.customerPartyId ||
-      (row.error &&
-        row.error !== CUSTOMER_MACHINE &&
-        row.error !== HANDYMAN_BUSY &&
-        row.error !== OFFICE_MACHINE)
-    )
-      return { send: false as const, sent: false };
+    if (!textFollowsMiss(row) || !row.customerPartyId) return { send: false as const, sent: false };
     // A number Ben dialled that nobody on record held: we do not know who they are, so no text.
     if (isDialledNew(row)) return { send: false as const, sent: false };
     const settings = await loadCallSettings(scope);
@@ -2257,7 +2346,11 @@ async function ensureMissedText(
     };
   });
   if (!cue.send) return cue.sent;
-  if (!deps.providers) return false;
+  const unreached = () => withBusiness(db, context, (scope) => raiseUnreachedMiss(scope, bridgeId, now));
+  if (!deps.providers) {
+    await unreached();
+    return false;
+  }
   const noteError = (code: string) =>
     withBusiness(db, context, async (scope) => {
       const row = await lockBridge(scope, bridgeId);
@@ -2267,13 +2360,15 @@ async function ensureMissedText(
   // The line type first: a landline takes no WhatsApp and no SMS.
   if (cue.phone && ['landline', 'voip'].includes(await lineTypeOf(deps.providers, cue.phone))) {
     await noteError('not_mobile');
+    await unreached();
     return false;
   }
   if (cue.purpose && !cue.windowOpen && !cue.utility) {
-    // A missed inbound call already has its one card ("Call back now." or the call task): the
-    // template not yet configured is noted on the bridge, not raised as a second card.
+    // A missed inbound call has its one card ("Call back now."): the template not yet configured is
+    // noted on the bridge, not raised as a second card.
     if (cue.purpose !== 'ben_missed_you_v2') {
       await noteError('template_unconfigured');
+      await unreached();
       return false;
     }
     await withBusiness(db, context, async (scope) => {
@@ -2335,6 +2430,7 @@ async function ensureMissedText(
   if (result.outcome === 'refused' || result.outcome === 'failed') {
     const code = result.outcome === 'refused' ? result.reason : 'send_failed';
     if (CODE.test(code)) await noteError(code);
+    await unreached();
   }
   return false;
 }
@@ -2398,9 +2494,9 @@ export async function benMissedMessage(
 }
 
 /**
- * The customer did not answer Ben's call: the offer on their conversation stands again, so the
- * time they reply with is read as a callback time (ruling 250), as `recordBenMissed` does when Ben
- * missed it. A concurrent save of the conversation is retried once.
+ * The customer did not answer Ben's call: the offer on their conversation stands again, so "ring me
+ * now" in their reply is read, as `recordBenMissed` does when Ben missed it. A concurrent save of
+ * the conversation is retried once.
  */
 async function reopenOfferAfterCustomerMiss(
   db: Database,
@@ -2415,7 +2511,6 @@ async function reopenOfferAfterCustomerMiss(
       if (!row || !isBen(row) || row.status !== 'customer_missed') return;
       const held = await storedCallFile(scope, row);
       if (!held?.file.callOffer) return;
-      const slots = await nextCallbackSlots(scope, now);
       const offer = held.file.callOffer;
       let offeredBridgeId = row.id;
       if (offer.takenAs === 'now' && offer.bridgeId && offer.bridgeId !== row.id) {
@@ -2423,7 +2518,7 @@ async function reopenOfferAfterCustomerMiss(
         if (!original?.runId || !row.runId || benRetryRun(original.runId) !== row.runId.slice(4)) return;
         offeredBridgeId = original.id;
       }
-      if (!recordCustomerMissed(offer, now, offeredBridgeId, slots)) return;
+      if (!recordCustomerMissed(offer, now, offeredBridgeId)) return;
       await saveCaseFile(scope, held, { by: BRIDGE, now });
     });
   try {
@@ -2448,8 +2543,10 @@ function missedWords(
 ): string {
   // Her handyman's miss: he is told and the call back is his, whether or not a message could go.
   if (handyman) return (handyman.busy ? handymanBusyLine : handymanMissedLine)(handyman.firstName);
-  if (startedAt && closedFor(settings, startedAt))
-    return `${closedLine(callHoursReopen(startedAt))}${sent ? ` ${TEXTED_LINE}` : ''}`;
+  if (startedAt && closedFor(settings, startedAt)) {
+    const opens = callHoursReopen(startedAt);
+    return sent ? closedAndTextedLine(opens) : closedLine(opens);
+  }
   return sent ? MISSED_AND_TEXTED_LINE : MISSED_LINE;
 }
 
@@ -2970,19 +3067,12 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
           mediaCount: 0,
           at: open.now,
           by: BRIDGE,
-          // A closed line told them we would ring: that call is Ben's whatever the default.
-          mustRing: open.closed,
         });
     }
   }
-  // Missed before anyone was rung (no handset set, or a withheld number out of hours): its one card.
-  // A call that was her handyman's (he was on another call) is his to return: no card for Ben.
-  if (
-    open.status === 'missed' &&
-    open.conversationId &&
-    !open.contractorPartyId &&
-    (open.withheld || !open.closed)
-  ) {
+  // Missed before anyone was rung (closed, no handset set, or the office on another call). A call
+  // that was her handyman's (he was on another call) is his to return: nothing for Ben.
+  if (open.status === 'missed' && open.conversationId && !open.contractorPartyId) {
     const [opened] = await scope.tx
       .select({ turnId: bridgeCalls.turnId })
       .from(bridgeCalls)
@@ -2995,6 +3085,9 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
         customerPartyId: open.customerPartyId,
         conversationId: open.conversationId,
         turnId: opened?.turnId ?? null,
+        status: open.status,
+        error: open.error,
+        occurredAt: open.now,
       },
       open.now,
     );

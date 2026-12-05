@@ -91,7 +91,7 @@ async function journey(phone: string, draftSucceeds: boolean) {
       client,
       callOffer: {
         enabled: async () => null,
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        times: { nowCanRing: async () => true },
       },
       quoting: {
         jobIdOf: () => null,

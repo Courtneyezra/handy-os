@@ -5,7 +5,7 @@
  * phone is scoped beside another job's handyman (his control covers his job, not the customer).
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import {
@@ -733,6 +733,8 @@ describe('an inbound call goes through the case router before it is put on a job
   });
 
   it('creates one arrival-timed callback task for a returning customer’s new voicemail enquiry', async () => {
+    await setTestSetting(t.db, business, 'call.task_on_new_lead', true, at);
+    onTestFinished(() => setTestSetting(t.db, business, 'call.task_on_new_lead', false, at));
     const customer = await twoCases(true, true, true);
     const bridgeId = await rings(
       customer.phone,
@@ -746,7 +748,8 @@ describe('an inbound call goes through the case router before it is put on a job
         'select id from exceptions where business_id=$1 and public_key=$2 and resolved_at is null',
         [business.businessId, `call_back_now:${bridgeId}`],
       );
-    expect(await callbackCards()).toHaveLength(1);
+    // Texted first: "Call back now." waits two working hours for a reply.
+    expect(await callbackCards()).toHaveLength(0);
     const model = client({ name: 'Sam', job: 'three shelves put up', evidence: 'three shelves put up' });
     await work(model);
     expect(await decisionOf(bridgeId)).toMatchObject({ attachment: 'new' });

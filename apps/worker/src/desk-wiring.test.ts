@@ -46,7 +46,6 @@ import {
   scopedReady,
   setStage,
   type CallOfferDeps,
-  type CallSlot,
   type DeskLike,
   type StoredCaseFile,
   type TurnWait,
@@ -127,7 +126,7 @@ const turnsOf = (conversationId: string) =>
     body: string;
     approver: string | null;
     run_id: string | null;
-    lines: Array<{ kind: string; offer?: { slots: CallSlot[] } }>;
+    lines: Array<{ kind: string; offer?: { nowOffered: boolean } }>;
   }>(
     `select id, direction, channel, status, body, approver, run_id, lines from turns
      where conversation_id = $1 order by occurred_at, created_at`,
@@ -214,7 +213,7 @@ describe('a WhatsApp lead', () => {
             ...worker(client, {
               callOffer: {
                 enabled: async () => null,
-                times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+                times: { nowCanRing: async () => true },
               },
               quoting: {
                 jobIdOf: () => 'job',
@@ -387,36 +386,13 @@ describe('a worker that is stopping', () => {
 });
 
 describe('a worker that stops between the send and the record', () => {
-  const SLOTS: CallSlot[] = [
-    {
-      startsAt: '2026-10-07T09:00:00.000Z',
-      endsAt: '2026-10-07T10:00:00.000Z',
-      label: 'Wednesday 7 October, 10:00am',
-    },
-    {
-      startsAt: '2026-10-07T10:00:00.000Z',
-      endsAt: '2026-10-07T10:30:00.000Z',
-      label: 'Wednesday 7 October, 11:00am',
-    },
-  ];
-  const OTHER_DAY: CallSlot[] = [
-    {
-      startsAt: '2026-10-08T09:00:00.000Z',
-      endsAt: '2026-10-08T10:00:00.000Z',
-      label: 'Thursday 8 October, 10:00am',
-    },
-  ];
-
   it('is handed the turn again, sends nothing twice, and records the reply and the call offer that went', async () => {
     const phone = mobile();
-    let reads = 0;
-    // Resolver availability changes between attempts; replay must retain the original offer record.
+    let free = true;
+    // No call can ring by the second attempt; replay must retain the original offer record.
     const callOffer: CallOfferDeps = {
       enabled: async () => null,
-      times: {
-        nowCanRing: async () => false,
-        nextSlots: async () => ({ ok: true as const, slots: reads++ ? OTHER_DAY : SLOTS }),
-      },
+      times: { nowCanRing: async () => free },
     };
     let deskReads = 0;
     const client = new FakeModelClient({
@@ -486,7 +462,7 @@ describe('a worker that stops between the send and the record', () => {
       wiresTo(phone)
         .slice(1)
         .map((m) => m.body),
-    ).toEqual(['Thanks for that.', 'Fancy a quick call?']);
+    ).toEqual(['Thanks for that.', 'Fancy a quick call? We can ring you now if that suits.']);
 
     // Nothing of that run reached the desk's record, and the turn is still on the queue.
     const before = await storedFor(lead.partyId);
@@ -499,6 +475,7 @@ describe('a worker that stops between the send and the record', () => {
     expect((await workDeskQueue(t.db, business, deps)).turns).toEqual([]);
 
     // The lease runs out and the turn is handed over again.
+    free = false;
     later(1);
     const { outcome } = only((await workDeskQueue(t.db, business, deps)).turns);
     if (outcome.outcome !== 'handled') throw new Error(`the turn was ${outcome.outcome}`);
@@ -509,8 +486,8 @@ describe('a worker that stops between the send and the record', () => {
     expect(recorded.map((turn) => turn.direction)).toEqual(['inbound', 'outbound', 'inbound', 'outbound']);
     const reply = recorded[3]!;
     expect(reply.status).toBe('sent');
-    expect(reply.body).toBe('Thanks for that.\n\nFancy a quick call?');
-    expect(reply.lines).toMatchObject([{ kind: 'call_offer', offer: { nowOffered: false, slots: SLOTS } }]);
+    expect(reply.body).toBe('Thanks for that.\n\nFancy a quick call? We can ring you now if that suits.');
+    expect(reply.lines).toMatchObject([{ kind: 'call_offer', offer: { nowOffered: true } }]);
 
     // And the desk recorded what went, never what the second attempt would have written.
     expect(outcome.result).toMatchObject({ delivered: true, landedTurnId: reply.id });
@@ -522,8 +499,7 @@ describe('a worker that stops between the send and the record', () => {
     expect(file.callOffer).toMatchObject({
       state: 'offered',
       offeredTurnId: reply.id,
-      nowOffered: false,
-      slots: SLOTS,
+      nowOffered: true,
     });
     expect(file.sends).toHaveLength(2);
     expect(file.waits).toEqual([]);

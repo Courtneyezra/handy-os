@@ -26,6 +26,7 @@
  */
 import { readHandymanThread } from '@handy-os/comms';
 import {
+  CALL_CARDS_ACTOR,
   FLOW_STAGES,
   HOME_DONE_LIMIT,
   HOME_NUDGE_AFTER_MINUTES,
@@ -562,36 +563,57 @@ async function doneForYou(scope: BusinessScope, now: Date): Promise<Source> {
 
 /** The cards the system closed because today's rules would not raise them. */
 async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> {
-  const { exceptions } = schema;
+  const { conversations, exceptions } = schema;
   const rows = await scope.tx
     .select({
       id: events.id,
       seq: events.seq,
       at: events.occurredAt,
+      actor: events.actor,
       kind: exceptions.kind,
       jobId: exceptions.jobId,
+      partyId: conversations.partyId,
     })
     .from(events)
     .innerJoin(
       exceptions,
       and(eq(exceptions.businessId, events.businessId), eq(exceptions.id, events.subjectId)),
     )
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.businessId, exceptions.businessId),
+        eq(conversations.id, exceptions.conversationId),
+      ),
+    )
     .where(
-      and(inWindow(scope, now), eq(events.type, 'exception.resolved'), eq(events.actor, RETIRED_CARDS_ACTOR)),
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'exception.resolved'),
+        inArray(events.actor, [RETIRED_CARDS_ACTOR, CALL_CARDS_ACTOR]),
+      ),
     )
     .orderBy(desc(events.seq))
     .limit(HOME_DONE_LIMIT);
   return {
     from: cutAt(rows, HOME_DONE_LIMIT),
-    happenings: rows.map((row): Happening => ({
-      id: row.id,
-      seq: row.seq,
-      at: row.at,
-      kind: row.kind === 'message_unsent' ? 'notice_card_closed' : 'offer_card_closed',
-      jobId: row.jobId,
-      customerPartyId: null,
-      handymanPartyId: null,
-    })),
+    happenings: rows.map((row): Happening => {
+      const call = row.actor === CALL_CARDS_ACTOR;
+      return {
+        id: row.id,
+        seq: row.seq,
+        at: row.at,
+        kind: call
+          ? 'call_card_closed'
+          : row.kind === 'message_unsent'
+            ? 'notice_card_closed'
+            : 'offer_card_closed',
+        jobId: row.jobId,
+        // The other closed cards are about a handyman, so they name no customer.
+        customerPartyId: call ? row.partyId : null,
+        handymanPartyId: null,
+      };
+    }),
   };
 }
 

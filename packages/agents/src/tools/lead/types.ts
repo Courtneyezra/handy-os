@@ -482,7 +482,7 @@ export type LeadEffect =
     }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
-  | { kind: 'offer_call'; when: 'now' | 'next_working_morning' }
+  | { kind: 'offer_call'; when: 'now' }
   | {
       kind: 'record_response';
       quoteRef: string;

@@ -24,6 +24,7 @@ export {
   onCustomerDialEnded,
   onInboundDialEnded,
   placeAssignedCall,
+  checkMissedCall,
   benMissedMessage,
   placeBenCall,
   beginOfficeDial,
@@ -402,3 +403,4 @@ export { recordClassifiedOptOut } from './classified-opt-out';
 
 export { hasNewerInbound, customerInputSequence } from './inbound-currentness';
 export { isOfficeSip, sipDialledNumber } from './sip-address';
+export { closeCallCards } from './call-card-sweep';

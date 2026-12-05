@@ -39,6 +39,7 @@ import {
   stagingVoice,
   type BridgeDeps,
   sendTenantWelcomes,
+  closeCallCards,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
 import {
@@ -357,6 +358,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
+  // Open call cards the rules would not raise are closed, and Activity lists them.
+  const callCards = startDeskLoop(
+    () =>
+      closeCallCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'call cards' }, error),
+      ),
+    STALL_WATCH_INTERVAL_MS,
+  );
   // A draft nothing sent goes on Ben's queue, and a card whose quote has moved on is closed.
   const unsentQuotes = startDeskLoop(
     () =>
@@ -403,6 +413,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const homeVisitsStopped = homeVisits.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
+    const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
     const retiredCardsStopped = retiredCards.stop();
     const creditWatchStopped = creditWatch.stop();
@@ -415,6 +426,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         homeVisitsStopped,
         stallWatchStopped,
         waitingNoticesStopped,
+        callCardsStopped,
         unsentQuotesStopped,
         retiredCardsStopped,
         creditWatchStopped,
