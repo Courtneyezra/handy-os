@@ -120,8 +120,8 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
       deps,
     ),
   ).toContain('+441632960811');
-  const [bridge] = await t.admin<{ id: string; customer_party_id: string }>(
-    'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+  const [bridge] = await t.admin<{ id: string; customer_party_id: string; conversation_id: string }>(
+    'select id, customer_party_id, conversation_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
     [seeded.first.businessId, callSid],
   );
   return { ...bridge!, phone, callSid, deps };
