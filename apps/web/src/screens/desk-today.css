@@ -78,7 +78,6 @@
   color: var(--desk-fg-3);
 }
 .hs-bens-desk .hb-brand img {
-  flex: none;
   width: 20px;
   height: 20px;
   border-radius: 5px;
@@ -1877,9 +1876,6 @@
 
 /* ---------------------------------------------------------------- the quote card */
 
-.hs-bens-desk .hb-new-quote .hs-outline {
-  display: none;
-}
 .hs-bens-desk .hb-new-quote {
   display: inline-flex;
   flex: none;
@@ -2204,31 +2200,29 @@
 }
 
 /*
- * The tabs, New quote, More pages and Sign out have to fit 375px: New quote shows as a plus, and
- * the person's name gives up its room. Both are still read out.
+ * A phone's bar has no width for New quote and More pages beside the tabs, the name shown whole and
+ * Sign out, so where there is a New quote those two take a second row.
  */
 @media (max-width: 479.98px) {
-  .hs-bens-desk .hb-top {
-    gap: 4px;
-    padding: 0 8px;
+  .hs-bens-desk .hb-top:has(.hb-new-quote) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 4px;
+  }
+  .hs-bens-desk .hb-new-quote,
+  .hs-bens-desk .hb-new-quote + nav {
+    order: 1;
   }
   .hs-bens-desk .hb-new-quote {
+    flex: 1 0 calc(100% - 48px);
     justify-content: center;
-    min-width: 44px;
-    padding: 0;
   }
-  .hs-bens-desk .hb-new-quote .hs-outline {
-    display: block;
-    width: 18px;
-    height: 18px;
+  /* A row that wraps moves the name or Sign out down before it shrinks either: the name takes what is left. */
+  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-who {
+    flex: 1 1 0;
   }
-  .hs-bens-desk :is(.hb-who, .hb-new-quote span) {
-    position: absolute;
-    overflow: hidden;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .hs-bens-desk .hb-top:has(.hb-new-quote) .hb-menu {
+    top: 100px;
   }
   /* Beside the card's two buttons a customer's name and town wrap word by word. */
   .hs-bens-desk .hq-card .hb-card-meta {
