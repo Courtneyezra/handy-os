@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   customerInputSequence,
   notifyCustomerOfHandyman,
+  readHandymanThread,
   receiveMessage,
   sendMessage,
   sendPicksCustomerNotice,
@@ -89,6 +90,7 @@ const HOME = { latitude: 52.9254, longitude: -1.2155 };
 const MONEY_OR_LINK = /£|https?:\/\/\S*\/q\//;
 
 let t: TestDatabase;
+let joiner: string;
 let business: SeededBusiness;
 let providers: FakeProviders;
 let payments: FakePaymentProvider;
@@ -107,7 +109,7 @@ beforeAll(async () => {
   providers = createFakeProviders();
   payments = createFakePaymentProvider({ now: () => new Date() });
 
-  const joiner = await addTestHandyman(t.db, business, {
+  joiner = await addTestHandyman(t.db, business, {
     skills: ['door_fitting'],
     base: HOME,
     radiusMiles: 10,
@@ -422,6 +424,26 @@ describe("a tenant's repair on the landlord's quote page", () => {
     expect(JSON.stringify(record)).toContain('Maya Example');
     expect(JSON.stringify(record)).not.toContain('Robin Example');
     expect((await scoped((scope) => deskJobCustomer(scope, jobId)))?.name).toBe('Maya Example');
+  });
+
+  it('shows the handyman what was said to the tenant, and nothing sent to the landlord', async () => {
+    const [job] = await t.admin<{ landlord: string }>(
+      'select customer_party_id as landlord from jobs where business_id = $1 and id = $2',
+      [business.businessId, jobId],
+    );
+    expect(await notify(job!.landlord, jobId, { body: `Here it is again: ${WEB}/q/${token}` })).toMatchObject(
+      {
+        outcome: 'sent',
+      },
+    );
+
+    const thread = await scoped((scope) =>
+      readHandymanThread(scope, { jobId, partyId: joiner, desk: false, now: new Date() }),
+    );
+    const words = thread!.messages.map((message) => message.body).join('\n');
+    expect(words).toContain('booked with Sam on Tuesday 8 December 2026');
+    expect(words).not.toContain('The repair your tenant reported is booked');
+    expect(words).not.toContain('/q/');
   });
 
   it('never lets an automatic message take a price or the quote link to the tenant', async () => {

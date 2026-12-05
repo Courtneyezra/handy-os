@@ -18,7 +18,9 @@
  *                               for Ben as a message-unsent card rather than lost.
  *
  * The thread is the channel turns attributed to the job. It carries no phone number and no
- * address. Sending does not move the conversation onto that job.
+ * address. Sending does not move the conversation onto that job. On a tenant's repair the turns are
+ * the tenant's alone: those with the landlord are attributed to the job too, and carry the price and
+ * its link.
  *
  * Customer-message routing and live-job eligibility are owned by ./live-jobs.ts.
  */
@@ -67,6 +69,7 @@ import type { Providers, TemplateRef } from './providers/types';
 const {
   assignments,
   bridgeCalls,
+  conversations,
   events,
   jobs,
   objectives,
@@ -807,7 +810,12 @@ export async function readHandymanThread(
   input: { jobId: string; partyId: string; desk: boolean; now: Date },
 ): Promise<HandymanThreadView | null> {
   const [job] = await scope.tx
-    .select({ id: jobs.id, customerPartyId: jobContactPartyId, customerName: parties.displayName })
+    .select({
+      id: jobs.id,
+      customerPartyId: jobContactPartyId,
+      tenantPartyId: jobs.tenantPartyId,
+      customerName: parties.displayName,
+    })
     .from(jobs)
     .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
@@ -831,6 +839,20 @@ export async function readHandymanThread(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.jobId, job.id),
+        job.tenantPartyId
+          ? inArray(
+              turns.conversationId,
+              scope.tx
+                .select({ id: conversations.id })
+                .from(conversations)
+                .where(
+                  and(
+                    eq(conversations.businessId, scope.businessId),
+                    eq(conversations.partyId, job.tenantPartyId),
+                  ),
+                ),
+            )
+          : undefined,
         // Texts, and a call once its transcript is in: what was said on the phone is on the job too.
         or(inArray(turns.channel, [...TEXT_CHANNELS]), and(eq(turns.channel, 'call'), ne(turns.body, ''))),
         inArray(turns.status, [...VISIBLE_STATUSES]),

@@ -347,7 +347,8 @@ been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have 
 a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.
 
 On a tenant's repair the landlord is the job's customer and the tenant its contact: the visit's notices,
-calls and messages go to the tenant, and money messages to the landlord. The gate refuses a system
+calls and messages go to the tenant, and money messages to the landlord. The handyman's job thread and
+inbox show the tenant's conversation alone. The gate refuses a system
 message carrying a price or a quote link to that tenant, or to anyone once the tenant no longer rents the
 home from the landlord who would pay. Once it is booked the tenant is told, and the landlord once for the
 job (`booking.confirmed.landlord`, `@handy-os/scheduling`), whether or not the tenant's message went. When
