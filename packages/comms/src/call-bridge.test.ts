@@ -41,7 +41,7 @@ import {
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_RECORDING_NOTICE } from './call-settings';
 import { setConversationControl } from './conversations';
 import { receiveMessage, recordCallRecording, readCallRecording } from './inbound';
-import { storeCallRecording, type RecordingCopyStore } from './recording-copy';
+import { escalateCallRecording, storeCallRecording, type RecordingCopyStore } from './recording-copy';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import {
   createFakeTranscriber,
@@ -825,13 +825,18 @@ describe('a handyman calling the customer', () => {
       deps(),
     );
     expect(await row(call.bridgeId)).toMatchObject({ status: 'completed', recording: 'untranscribed' });
-    const [review] = await t.admin<{ n: number }>(
-      `select count(*)::int as n from exceptions e
-       join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
-       where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
-      [call.bridgeId],
-    );
-    expect(review?.n).toBe(1);
+    // Intent: a recording with no words raises no card; one goes up when its retries run out (the
+    // approved call-card plan, 5 Dec 2026).
+    const reviews = async () =>
+      (
+        await t.admin<{ n: number }>(
+          `select count(*)::int as n from exceptions e
+           join bridge_calls b on b.business_id = e.business_id and b.call_id = (e.context->>'callId')::uuid
+           where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
+          [call.bridgeId],
+        )
+      )[0]!.n;
+    expect(await reviews()).toBe(0);
     const [empty] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
       `bridge:${call.bridgeId}`,
     ]);
@@ -841,6 +846,9 @@ describe('a handyman calling the customer', () => {
     await expect(storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps)).rejects.toThrow(
       'Deepgram unavailable',
     );
+    expect(await reviews()).toBe(0);
+    await escalateCallRecording(t.db, seeded.first, attached.documentId);
+    expect(await reviews()).toBe(1);
     await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     await storeCallRecording(t.db, seeded.first, attached.documentId, copyDeps);
     const [filled] = await t.admin<{ body: string }>(`select body from turns where delivery_id = $1`, [
@@ -898,7 +906,7 @@ describe('a handyman calling the customer', () => {
     transcriber.text = '[Handyman]: On my way.';
   });
 
-  it('leaves a stored recording with no words untranscribed, for the desk, once', async () => {
+  it('leaves a stored recording with no words untranscribed, with no card', async () => {
     transcriber.text = null;
     const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
     const sid = await parentSid(call.bridgeId);
@@ -948,7 +956,7 @@ describe('a handyman calling the customer', () => {
        where b.id = $1 and e.kind = 'call_to_reconcile' and e.resolved_at is null`,
       [call.bridgeId],
     );
-    expect(review?.n).toBe(1);
+    expect(review?.n).toBe(0);
     transcriber.text = '[Handyman]: On my way.';
   });
   it('handles answer and status callbacks before the provider returns the parent leg', async () => {
@@ -1575,7 +1583,7 @@ describe('an inbound call to the business number', () => {
     }
   });
 
-  it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {
+  it('a call before there is a job still reaches Ben, on its conversation, when its recording is given up on', async () => {
     const office = '+441632960011';
     await setSetting(business(), 'call.business_fallback_e164', office);
     transcriber.text = null;
@@ -1603,12 +1611,20 @@ describe('an inbound call to the business number', () => {
         deps(),
       );
       expect((await row(open!.id)).recording).toBe('untranscribed');
-      const cards = await t.admin<{ job_id: string | null }>(
-        `select job_id from exceptions
-         where business_id = $1 and conversation_id = $2 and kind = 'call_to_reconcile' and resolved_at is null`,
-        [business().businessId, open!.conversation_id],
-      );
-      expect(cards).toEqual([{ job_id: null }]);
+      const cards = () =>
+        t.admin<{ job_id: string | null }>(
+          `select job_id from exceptions
+           where business_id = $1 and conversation_id = $2 and kind = 'call_to_reconcile' and resolved_at is null`,
+          [business().businessId, open!.conversation_id],
+        );
+      expect(await cards()).toEqual([]);
+      const attached = await recordCallRecording(t.db, business(), {
+        providerCallId: callSid,
+        recordingId: 'REnojob00001',
+      });
+      if (attached.outcome !== 'recording_attached') throw new Error(attached.outcome);
+      await escalateCallRecording(t.db, business(), attached.documentId);
+      expect(await cards()).toEqual([{ job_id: null }]);
     } finally {
       transcriber.text = '[Handyman]: On my way.';
       await setSetting(business(), 'call.business_fallback_e164', '');

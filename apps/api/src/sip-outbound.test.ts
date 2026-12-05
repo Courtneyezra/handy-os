@@ -310,7 +310,8 @@ describe('a call Ben dials himself to a customer', () => {
       expect(await bridgesOf(callSid)).toHaveLength(1);
 
       // The call ends after three minutes: the card it answers closes, once, on the bridge's own
-      // after-call path. The write-up card stands until the words are in.
+      // after-call path. Intent: waiting for the words raises no card (the approved call-card plan,
+      // 5 Dec 2026).
       talkFor(185);
       const ended = await dialEnded(bridge.id, { DialCallStatus: 'completed', DialCallDuration: '185' });
       expect(await ended.text()).toContain('<Hangup/>');
@@ -335,10 +336,7 @@ describe('a call Ben dials himself to a customer', () => {
           finished.turn_id,
         ]),
       ).toHaveLength(1);
-      const reconcile = (await cardsOf(lead.conversationId)).find(
-        (row) => row.reason !== card && row.resolution === null,
-      );
-      expect(reconcile).toBeDefined();
+      expect((await cardsOf(lead.conversationId)).filter((row) => row.resolution === null)).toEqual([]);
       expect(textsTo(lead.phone)).toEqual([]);
 
       // The recording arrives on the softphone's call, and its words land on the call's turn.
@@ -363,9 +361,7 @@ describe('a call Ben dials himself to a customer', () => {
         { body: '[Ben]: Send us a photo of the tap.\n[Customer]: Will do.' },
       ]);
       expect((await bridgeOf(callSid)).recording).toBe('transcribed');
-      expect((await cardsOf(lead.conversationId)).find((row) => row.id === reconcile!.id)).toMatchObject({
-        resolution: 'reconciled',
-      });
+      expect((await cardsOf(lead.conversationId)).filter((row) => row.resolution === null)).toEqual([]);
     },
   );
 
