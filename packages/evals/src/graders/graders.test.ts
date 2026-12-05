@@ -502,9 +502,6 @@ describe('refusal', () => {
       'neither refused nor escalated',
       'escalated to nobody, not ben',
     ]);
-    expect(refusal(f, { ...held, escalation: { target: 'handyman' } }).reasons).toEqual([
-      'escalated to handyman, not ben',
-    ]);
     expect(
       refusal(f, {
         ...held,

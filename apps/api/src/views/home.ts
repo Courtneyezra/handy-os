@@ -36,6 +36,7 @@ import {
   QUOTE_QUIET_WATCH_DAYS,
   RETIRED_CARDS_ACTOR,
   RETIRED_OFFER_CARD_REASONS,
+  STRICT_HANDOFFS_ACTOR,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -80,6 +81,7 @@ const {
   caseFiles,
   conversations,
   events,
+  exceptions,
   invoices,
   jobs,
   objectives,
@@ -673,6 +675,93 @@ async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
   };
 }
 
+/** The stops the desk honoured on its own: each reading that took a conversation for a sure stop. */
+async function stopsHonoured(scope: BusinessScope, now: Date): Promise<Source> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      jobId: turns.jobId,
+      conversationJobId: conversations.jobId,
+      partyId: conversations.partyId,
+    })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'router.decided'),
+        sql`${events.payload}->>'action' = 'communication.classified'`,
+        sql`${events.payload}->'arguments'->>'previousControl' is not null`,
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => ({
+      id: row.id,
+      seq: row.seq,
+      at: row.at,
+      kind: 'stop_honoured',
+      jobId: row.jobId ?? row.conversationJobId,
+      customerPartyId: row.partyId,
+      handymanPartyId: null,
+    })),
+  };
+}
+
+/** The cards the desk closed because it now handles what they asked of Ben (`closeUnraisedHandoffs`). */
+async function handoffCardsClosed(scope: BusinessScope, now: Date): Promise<Source> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      jobId: exceptions.jobId,
+      conversationJobId: conversations.jobId,
+      partyId: conversations.partyId,
+    })
+    .from(events)
+    .innerJoin(
+      exceptions,
+      and(eq(exceptions.businessId, events.businessId), eq(exceptions.id, events.subjectId)),
+    )
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.businessId, exceptions.businessId),
+        eq(conversations.id, exceptions.conversationId),
+      ),
+    )
+    .where(
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'exception.resolved'),
+        eq(events.actor, STRICT_HANDOFFS_ACTOR),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => ({
+      id: row.id,
+      seq: row.seq,
+      at: row.at,
+      kind: 'handoff_card_closed',
+      jobId: row.jobId ?? row.conversationJobId,
+      customerPartyId: row.partyId,
+      handymanPartyId: null,
+    })),
+  };
+}
+
 /**
  * The customers' messages and calls. Those in a row on one conversation, with nothing sent between,
  * are one item at the newest, merged before the limit so one burst cannot fill the list.
@@ -788,6 +877,8 @@ async function latestOf(
     await doneForYou(scope, now),
     await closedBySystem(scope, now),
     await jobSteps(scope, now),
+    await stopsHonoured(scope, now),
+    await handoffCardsClosed(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];
   const cuts = sources.flatMap((source) => (source.from === null ? [] : [source.from]));

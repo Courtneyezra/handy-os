@@ -157,6 +157,8 @@ export interface LeadCase {
     link?: LeadQuoteRef['link'];
   }>;
 
+  /** This turn's reply was refused by the send check: the pass writes it once more. */
+  refusedReply?: { reply: string | null; reason: string };
   releasedQuestion?: {
     itemId: string;
     message: number | null;
@@ -455,18 +457,15 @@ export interface LeadPorts {
 }
 
 export type FlagReason =
-  'question_for_ben' | 'fact_not_approved' | 'customer_request' | 'media_review' | 'new_job' | 'other';
-
-export type EscalationReason =
-  | 'complaint'
-  | 'legal'
+  | 'question_for_ben'
+  | 'fact_not_approved'
+  | 'customer_request'
+  | 'media_review'
+  | 'new_job'
   | 'safety'
-  | 'pricing'
-  | 'abuse'
-  | 'minor'
-  | 'identity'
-  | 'quote_clarification'
   | 'other';
+
+export type EscalationReason = 'complaint' | 'legal' | 'refund' | 'abuse' | 'minor' | 'identity';
 
 /** What a turn's tools leave for the caller to apply to the case. */
 export type LeadEffect =

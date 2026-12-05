@@ -6,11 +6,20 @@
  * with a closed reason word on its event. The desk's stop holds on the person's open files are then
  * released, the stop's review card is closed, and the thread goes back to whoever had it before the
  * stop only if control is unchanged, nobody holds the thread, and no hold or open exception has
- * come since the stop took it. Confirmed uncertain readings use their resolved review history; unconfirmed readings
- * keep their confirm-or-decline card. Proved by `lift-stop.test.ts` and the journey
+ * come since the stop took it. A stop honoured with no card says who had the thread on its reading's
+ * record (`stopControlsOf`); a confirmed uncertain reading uses its resolved review history, and an
+ * unconfirmed one keeps its confirm-or-decline card. Proved by `lift-stop.test.ts` and the journey
  * `ben-lifts-a-stop-messages-flow-again`.
  */
-import { EXCEPTION_CONTEXT, partyActor, type Actor, type StopLiftReason } from '@handy-os/contracts';
+import {
+  CONVERSATION_CONTROLS,
+  EXCEPTION_CONTEXT,
+  partyActor,
+  STRICT_HANDOFFS_ACTOR,
+  type Actor,
+  type ConversationControl,
+  type StopLiftReason,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
@@ -33,6 +42,42 @@ export type StopLiftOutcome =
   | { outcome: 'not_fully_named'; unnamed: number }
   /** The person has no live all-contact stop. */
   | { outcome: 'no_stop' };
+
+/** The control a stop took a conversation from, and the revision its own hand-over made. */
+export interface StopControl {
+  previousControl: ConversationControl;
+  previousRevision: string;
+  reviewRevision: string;
+}
+
+/** What the stops honoured with no card on this conversation took it from, as their readings recorded. */
+export async function stopControlsOf(scope: BusinessScope, conversationId: string): Promise<StopControl[]> {
+  const rows = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .innerJoin(
+      schema.turns,
+      and(
+        eq(schema.turns.businessId, schema.events.businessId),
+        eq(schema.turns.id, schema.events.subjectId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'router.decided'),
+        eq(schema.turns.conversationId, conversationId),
+      ),
+    );
+  return rows.flatMap(({ payload }) => {
+    const read = payload as { action?: string; arguments?: Record<string, unknown> };
+    if (read.action !== 'communication.classified') return [];
+    const { previousControl, previousRevision, reviewRevision } = read.arguments ?? {};
+    const control = CONVERSATION_CONTROLS.find((value) => value === previousControl);
+    if (!control || typeof previousRevision !== 'string' || typeof reviewRevision !== 'string') return [];
+    return [{ previousControl: control, previousRevision, reviewRevision }];
+  });
+}
 
 /** The person's all-contact stops, by the address each is on: what a lift must name. */
 export async function allContactStops(
@@ -164,22 +209,23 @@ export async function liftAllContactStops(
         ),
       )
       .for('update');
-    const reviews = [];
+    const reviews: StopControl[] = await stopControlsOf(scope, conversation.id);
     for (const row of history) {
       if (row.conversationId !== conversation.id) continue;
       const review = EXCEPTION_CONTEXT.held.parse(row.context).recovery?.communicationReview;
       if (!review || review.proposedKind !== 'all_contact') continue;
       if (row.resolvedAt) {
-        if (
-          !review.requiresConfirmation ||
-          !decisions.some(
+        // A sure stop's card the desk closed as honoured still says who had the thread.
+        const swept = !review.requiresConfirmation && row.resolvedBy === STRICT_HANDOFFS_ACTOR;
+        const confirmed =
+          review.requiresConfirmation &&
+          decisions.some(
             (event) =>
               event.subjectId === row.id &&
               (event.payload as { communicationDecision?: string }).communicationDecision ===
                 'confirm_opt_out',
-          )
-        )
-          continue;
+          );
+        if (!swept && !confirmed) continue;
       } else {
         if (review.requiresConfirmation) continue;
         await resolveException(scope, {
@@ -190,7 +236,7 @@ export async function liftAllContactStops(
           note: words,
         });
       }
-      reviews.push(review);
+      if (review.reviewRevision) reviews.push({ ...review, reviewRevision: review.reviewRevision });
     }
     const current = await conversationControl(scope, conversation.id);
     const review = reviews.find((review) => review.reviewRevision === current.revision);

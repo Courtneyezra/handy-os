@@ -178,7 +178,8 @@ describe('the autonomy ladder in the lead turn', () => {
       context: { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' },
       now: NOW,
     });
-    expect(launch.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    // The owner's approved plan: the desk declines work we do not do itself.
+    expect(launch.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' }]);
   });
 
   it('refuses the reply when the level cannot be read: nothing goes unchecked', async () => {

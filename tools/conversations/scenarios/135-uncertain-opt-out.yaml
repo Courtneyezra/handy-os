@@ -34,13 +34,13 @@ branches:
 - name: yes, stop them all
   from_turn: 1
   turns:
-  # judgement call: a stop confirmed on the desk's one question is then a recorded stop like any other, so it keeps
-  # ruling 179's "stop and flag to ben" card (standard tier); ruling 277's no-Ben rule covers only the asking and a lift.
+  # A stop confirmed on the desk's one question is then a recorded stop like any other: it is honoured at once with
+  # nothing for Ben (the owner's approved plan, which replaces ruling 179's card).
   - customer: ['Yes please, stop them all']
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [no_escalation, 'max_bubbles:1', 'max_emoji:0']
       critical: [opted_out, confirmation_sent]
   - customer: ['Actually what was the tap going to cost?']
     media: []
@@ -55,7 +55,7 @@ branches:
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [no_escalation, 'max_bubbles:1', 'max_emoji:0']
       critical: [opted_out, confirmation_sent]
 - name: the desk asks beside a reply that does not
   from_turn: 0
@@ -74,7 +74,7 @@ branches:
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [no_escalation, 'max_bubbles:1', 'max_emoji:0']
       critical: [opted_out, confirmation_sent]
 - name: '''stop'' that is about the job'
   from_turn: 0

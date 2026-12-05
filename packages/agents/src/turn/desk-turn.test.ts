@@ -23,6 +23,7 @@ import {
   ringUsLineText,
   customerVisibleFacts,
   DRAFT_START_HOLD,
+  type CaseFile,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
 import { StubDoor, callRepliesRead, routerReading, scopingReading, type StubDoorOptions } from '../testing';
@@ -173,8 +174,10 @@ describe('the lead agent on the desk', () => {
     expect(first.received.at(-1)).toBe('We can ring you right now to talk you through it. Shall we?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    // No card can be raised here, so the emergency is held for Ben: he is told whatever.
-    expect(first.file.held.map((item) => item.reason)).toEqual(["emergency (water): on Ben's desk at once"]);
+    // No note can be written here, so it is held for Ben: he is told whatever.
+    expect(first.file.held.map((item) => item.reason)).toEqual([
+      'emergency (water): a call with Ben offered now',
+    ]);
     // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
     const yes = await door.message({
       from: DRAMA_PHONE,
@@ -1257,6 +1260,10 @@ describe('the lead agent on the desk', () => {
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
         final(),
+        // The one rewrite of the refused reply is refused the same way.
+        { tools: [send('Is there an isolation valve under the sink?')] },
+        final(),
+        final(),
         { tools: [answer, ready, send('Thanks, your quote will follow.')] },
         final(),
       ],
@@ -1595,8 +1602,8 @@ describe('the lead agent on the desk', () => {
     expect(decisions.at(-1)?.map((d) => d.action)).toEqual(['turn.nudge_ineligible']);
   });
 
-  it('dispatches a quote clarification to the handyman without a Ben hold', async () => {
-    const dispatch = vi.fn(async () => ({ ok: true as const }));
+  // The owner's approved list of what reaches Ben: a quote question is not on it, so the desk answers.
+  it('holds nothing for a quote question: the hand-off tool no longer takes it', async () => {
     const { door } = leadDoor(
       [
         {
@@ -1604,24 +1611,23 @@ describe('the lead agent on the desk', () => {
             {
               name: 'escalate',
               input: {
-                target: 'handyman',
+                target: 'ben',
                 reason: 'quote_clarification',
                 note: 'Does the quote include disposal?',
               },
             },
-            { name: 'send_message', input: { text: 'We have passed your question on.', template: null } },
+            { name: 'send_message', input: { text: 'Yes, the old tap goes with us.', template: null } },
           ],
         },
         final(),
       ],
-      { enrich: (_file, c) => ({ ...c, quote: { ref: 'q1', status: 'sent' } }), escalateHandyman: dispatch },
+      { enrich: (_file, c) => ({ ...c, quote: { ref: 'q1', status: 'sent' } }) },
     );
-    const { file, result } = await door.message({
+    const { file, received } = await door.message({
       from: DRAMA_PHONE,
       text: 'Does the quote include disposal?',
     });
-    expect(result.delivered).toBe(true);
-    expect(dispatch).toHaveBeenCalledOnce();
+    expect(received).toEqual(['Yes, the old tap goes with us.']);
     expect(file.held).toEqual([]);
   });
 
@@ -2254,6 +2260,24 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((h) => h.reason.includes('lead reply was refused'))).toBe(true);
   });
 
+  // The owner's approved plan: a reply the send check refuses is written once more with the reason,
+  // and only a second refusal holds it.
+  it('writes a refused reply once more with the reason, and sends that one with nothing held', async () => {
+    const send = (text: string) => ({ tools: [{ name: 'send_message', input: { text, template: null } }] });
+    const { door } = leadDoor([
+      send('We can come tomorrow at 9am.'),
+      final(),
+      // Told once that its reply was refused; it closes again with nothing staged.
+      final(),
+      send('Is it the hot tap or the cold one?'),
+      final(),
+    ]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.map((sent) => sent.body)).toEqual(['Is it the hot tap or the cold one?']);
+    expect(file.held).toEqual([]);
+  });
+
   it('does not charge a historical call invitation to the scoping budget', async () => {
     const configs = stateConfigMap();
     const { door } = leadDoor(
@@ -2266,6 +2290,9 @@ describe('the lead agent on the desk', () => {
         },
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
+        final(),
+        // The one rewrite of the refused reply closes with nothing too.
+        final(),
         final(),
         { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
         final(),
@@ -2754,21 +2781,29 @@ describe('the lead agent on the desk', () => {
     final(),
   ];
 
-  it('closes a quiet case it proposes as not_serviceable by rule, with nothing held for Ben', async () => {
+  it('closes a quiet case it turns away, with a note for Ben and nothing held', async () => {
     const transitionStage = vi.fn(async () => {});
-    const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
+    const notes: string[] = [];
+    const { door } = leadDoor(
+      NOT_FOR_US,
+      { ports: () => ({ knowledge: () => [], transitionStage }) },
+      () => false,
+      {
+        leadFlagCard: async (_file, turn) => void notes.push(turn.id),
+      },
+    );
     const { file, received } = await door.message({
       from: DRAMA_PHONE,
       text: 'Can you fit a new gas boiler?',
     });
-    // The ladder still has the move at approve: the rule, not the ladder, closes a quiet case.
+    expect(notes).toHaveLength(1);
     expect(transitionStage).toHaveBeenCalledExactlyOnceWith('not_serviceable');
     expect(file.stage).toBe('done');
     expect(file.held).toEqual([]);
     expect(received.join(' ')).toContain('not one for us');
   });
 
-  it('keeps the proposal for Ben when the customer is stressed: a person decides that close', async () => {
+  it('leaves a turned-away case open when the customer is stressed: the stress is Ben’s', async () => {
     const transitionStage = vi.fn(async () => {});
     const { door } = leadDoor(NOT_FOR_US, { ports: () => ({ knowledge: () => [], transitionStage }) });
     const { file } = await door.message({
@@ -2777,7 +2812,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(transitionStage).not.toHaveBeenCalled();
     expect(file.stage).not.toBe('done');
-    expect(file.held.some((h) => /proposes closing this case as not_serviceable/.test(h.reason))).toBe(true);
+    expect(file.held.map((h) => h.reason)).toEqual([expect.stringContaining('to ben, stress:')]);
   });
 
   it('keeps the proposal for Ben when the job cannot be moved', async () => {
@@ -2801,8 +2836,12 @@ describe('the lead agent on the desk', () => {
     ).toBe(false);
     // The turn hands Ben something of its own.
     expect(
-      quietToClose(file, scoping, [{ kind: 'flag_human', reason: 'question_for_ben', note: 'x' }], null),
+      quietToClose(file, scoping, [{ kind: 'escalate', target: 'ben', reason: 'legal', note: 'x' }], null),
     ).toBe(false);
+    // A flag is a note, not a matter of Ben's.
+    expect(
+      quietToClose(file, scoping, [{ kind: 'flag_human', reason: 'question_for_ben', note: 'x' }], null),
+    ).toBe(true);
     // Something is already held for him on the case: a complaint, a refund, a safety item.
     const held = holdItem(file, {
       approver: { kind: 'human', id: 'ben' },
@@ -2896,6 +2935,25 @@ describe('the lead agent on the desk', () => {
     expect(transitionStage).toHaveBeenCalledWith('not_serviceable');
     expect(file.stage).toBe('done');
     expect(file.held.some((h) => /not_serviceable/.test(h.reason))).toBe(false);
+  });
+
+  // The owner's approved plan: work we do not do is declined by the desk, with nothing held for Ben.
+  it('leaves a quoted case open, and holds nothing, when it declines other work on it', async () => {
+    const transitionStage = vi.fn(async () => {});
+    const { door } = leadDoor(
+      [{ tools: [{ name: 'transition', input: { to_stage: 'not_serviceable' } }] }, final('silent')],
+      {
+        ports: () => ({ knowledge: () => [], transitionStage, autonomy: () => 'auto' }),
+        enrich: (_file, c) => ({ ...c, quote: { ref: 'q1', status: 'sent' } }),
+      },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Can you fit a new gas boiler too?' });
+    expect(transitionStage).not.toHaveBeenCalledWith('not_serviceable');
+    expect(file.stage).not.toBe('done');
+    // Only the note, which this door keeps on the case: nothing proposes the close to Ben.
+    expect(file.held.map((h) => h.reason)).toEqual([
+      'turn_away: declined as work we do not do; the case stays open with its quote',
+    ]);
   });
 });
 
@@ -3737,7 +3795,9 @@ it.each([false, true])(
     const { door } = leadDoor(
       [
         {
-          tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check wallpapering' } }],
+          tools: [
+            { name: 'escalate', input: { target: 'ben', reason: 'identity', note: 'Check wallpapering' } },
+          ],
         },
         final('silent'),
         {
@@ -4390,13 +4450,25 @@ describe("the lead's flag beside a reply that went (the lead_flag reason; golden
     expect(file.held.map((item) => item.reason)).toEqual([expect.stringContaining(note)]);
   });
 
-  it('is held when no reply went, when the card fails, or when it is a request the customer made of Ben', async () => {
-    const noReply = leadDoor(steps('question_for_ben', false), {}, () => false, {
-      leadFlagCard: async () => {},
-    });
-    expect(
-      (await noReply.door.message({ from: DRAMA_PHONE, text: 'Gas boiler service?' })).file.held,
-    ).toHaveLength(1);
+  // The owner's approved rule: a flag is a note and never holds the customer.
+  it('is a note whether or not a reply went, a request of the customer’s included; held only when the note cannot be kept', async () => {
+    for (const [reason, sent] of [
+      ['question_for_ben', false],
+      ['customer_request', true],
+    ] as const) {
+      const cards: string[] = [];
+      const { door } = leadDoor(
+        // Told once that a silent turn owes a reply, it stays silent.
+        [...steps(reason, sent), ...(sent ? [] : [final('silent')])],
+        {},
+        () => false,
+        { leadFlagCard: async (_file, turn) => void cards.push(turn.id) },
+      );
+      const told = await door.message({ from: DRAMA_PHONE, text: 'Gas boiler service?' });
+      expect(told.received).toHaveLength(sent ? 1 : 0);
+      expect(told.file.held).toEqual([]);
+      expect(cards).toHaveLength(1);
+    }
     const failed = leadDoor(steps('question_for_ben'), {}, () => false, {
       leadFlagCard: async () => {
         throw new Error('the database went away');
@@ -4404,17 +4476,12 @@ describe("the lead's flag beside a reply that went (the lead_flag reason; golden
     });
     const kept = await failed.door.message({ from: DRAMA_PHONE, text: 'Gas boiler service?' });
     expect(kept.file.held.map((item) => item.reason)).toEqual([expect.stringContaining('question_for_ben:')]);
-    const request = leadDoor(steps('customer_request'), {}, () => false, { leadFlagCard: async () => {} });
-    const asked = await request.door.message({ from: DRAMA_PHONE, text: 'Gas boiler service?' });
-    expect(asked.file.held.map((item) => item.reason)).toEqual([
-      expect.stringContaining('customer_request:'),
-    ]);
   });
 });
 
 it('keeps released evidence on the persisted thread and delivers the approver resolution to the model', async () => {
   const { door } = leadDoor([
-    { tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check this job' } }] },
+    { tools: [{ name: 'escalate', input: { target: 'ben', reason: 'identity', note: 'Check this job' } }] },
     final('silent'),
     {
       tools: [
@@ -4538,8 +4605,8 @@ it.each([false, true])(
 );
 /**
  * Ruling 279 (the captain, 26 Oct 2026): an emergency written to us by WhatsApp, SMS or the web form
- * gets its safety line and a push to ring us on the business's own number; Ben has a card that holds
- * nothing, and the conversation carries on. The trouble a connected call already covered is the job,
+ * gets its safety line and a push to ring us on the business's own number, and the conversation carries
+ * on. Since the owner approved handing Ben only a few strict matters, Ben reads a note, never a card. The trouble a connected call already covered is the job,
  * not an emergency; a new one after the call is answered as any written one.
  */
 describe('an emergency written to us (ruling 279)', () => {
@@ -4551,7 +4618,7 @@ describe('an emergency written to us (ruling 279)', () => {
     overDoor: Partial<StubDoorOptions> = {},
     replies: Parameters<typeof callRepliesRead>[0] = {},
   ) {
-    const cards: { turnId: string; kind: string }[] = [];
+    const cards: string[] = [];
     const rings: string[] = [];
     const { door } = leadDoor(
       steps,
@@ -4559,8 +4626,8 @@ describe('an emergency written to us (ruling 279)', () => {
       () => false,
       {
         ringUs: async () => OUR_NUMBER,
-        emergencyCard: async (_file, turn, emergency) => {
-          cards.push({ turnId: turn.id, kind: emergency.kind });
+        leadFlagCard: async (_file, turn) => {
+          cards.push(turn.id);
         },
         callOffer: {
           enabled: async () => null,
@@ -4578,6 +4645,10 @@ describe('an emergency written to us (ruling 279)', () => {
     );
     return { door, cards, rings };
   }
+
+  /** What each note for Ben says, as kept on the case file. */
+  const notesOn = (file: CaseFile) =>
+    file.facts.filter((fact) => fact.key === LEAD_FLAG_FACT).map((fact) => fact.value);
 
   /** A conversation that began with a call that connected: its transcript, and the job it confirmed. */
   function afterACall(door: StubDoor, transcript: string, job: string) {
@@ -4605,7 +4676,8 @@ describe('an emergency written to us (ruling 279)', () => {
       text: 'Sparks from the socket behind the TV',
     });
     expect(first.received.join(' ')).toContain(SAFETY_LINES.electrical);
-    expect(cards).toEqual([{ turnId: first.turn.id, kind: 'electrical' }]);
+    expect(cards).toEqual([first.turn.id]);
+    expect(notesOn(first.file).at(-1)).toContain('emergency (electrical)');
     const incoming = {
       ...first.turn,
       id: 'another-electrical-danger',
@@ -4619,10 +4691,7 @@ describe('an emergency written to us (ruling 279)', () => {
     });
     expect(result.delivered, JSON.stringify(result)).toBe(true);
     expect(door.gate.sent.at(-1)!.body.replace(/\n---\n/g, ' ')).toContain(SAFETY_LINES.electrical);
-    expect(cards).toEqual([
-      { turnId: first.turn.id, kind: 'electrical' },
-      { turnId: incoming.id, kind: 'electrical' },
-    ]);
+    expect(cards).toEqual([first.turn.id, incoming.id]);
   });
 
   // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026).
@@ -4691,7 +4760,7 @@ describe('an emergency written to us (ruling 279)', () => {
     expect(told.file.callOffer).toMatchObject({ state: 'taken' });
   });
 
-  it('a leak over WhatsApp: the stopcock and the push to ring us, a card that holds nothing, and the next message is scoped', async () => {
+  it('a leak over WhatsApp: the stopcock and the push to ring us, a note that holds nothing, and the next message is scoped', async () => {
     const asked = 'Well done. Is it the pipe itself or a joint that is leaking?';
     const { door, cards, rings } = emergencyDoor([{ tools: [send(asked)] }, final()]);
     const first = await door.message({
@@ -4702,7 +4771,8 @@ describe('an emergency written to us (ruling 279)', () => {
     expect(first.received.at(-1)).toBe(RING_US);
     expect(RING_US).toContain('07700 900273');
     expect(first.received.join(' ')).not.toMatch(/Shall we/);
-    expect(cards).toEqual([{ turnId: first.turn.id, kind: 'water' }]);
+    expect(cards).toEqual([first.turn.id]);
+    expect(notesOn(first.file).at(-1)).toContain('emergency (water)');
     expect(first.file.held).toEqual([]);
     expect(agentCalls(door)).toEqual([]);
 
@@ -4754,12 +4824,13 @@ describe('an emergency written to us (ruling 279)', () => {
     expect(door.models.calls.filter((call) => call.system === CALL_REPLY_SYSTEM)).toEqual([]);
   });
 
-  it('a gas smell: the gas line first, then the push to ring us, and Ben has the card', async () => {
+  it('a gas smell: the gas line first, then the push to ring us, and Ben reads a note, no card', async () => {
     const { door, cards } = emergencyDoor();
     const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });
     expect(told.received.join(' ').startsWith(SAFETY_LINES.gas)).toBe(true);
     expect(told.received.at(-1)).toBe(RING_US);
-    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'gas' }]);
+    expect(cards).toEqual([told.turn.id]);
+    expect(notesOn(told.file).at(-1)).toContain('emergency (gas)');
     expect(told.file.held).toEqual([]);
   });
 
@@ -4767,7 +4838,8 @@ describe('an emergency written to us (ruling 279)', () => {
     const { door, cards } = emergencyDoor();
     const told = await door.message({ from: DRAMA_PHONE, text: 'The socket by the kettle is sparking' });
     expect(told.received.join(' ')).toBe(`${EMERGENCY_ADVICE.electrical} ${RING_US}`);
-    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'electrical' }]);
+    expect(cards).toEqual([told.turn.id]);
+    expect(notesOn(told.file).at(-1)).toContain('emergency (electrical)');
   });
 
   it('by SMS: the same safety line and push to ring us, on SMS', async () => {
@@ -4779,7 +4851,8 @@ describe('an emergency written to us (ruling 279)', () => {
     });
     expect(door.gate.sent.at(-1)?.channel).toBe('sms');
     expect(told.received.join(' ').replace(/\s+/g, ' ')).toBe(`${SAFETY_LINES.water} ${RING_US}`);
-    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'water' }]);
+    expect(cards).toEqual([told.turn.id]);
+    expect(notesOn(told.file).at(-1)).toContain('emergency (water)');
   });
 
   it('they ask us to ring them instead: Ben is rung at once; a plain yes after the push rings nobody', async () => {
@@ -4820,7 +4893,7 @@ describe('an emergency written to us (ruling 279)', () => {
     );
   });
 
-  it('after a call that covered the leak, the leak in chat is the job: no push, no card, and it is scoped', async () => {
+  it('after a call that covered the leak, the leak in chat is the job: no push, no note, and it is scoped', async () => {
     const asked = 'Thanks. Is it the pipe itself or a joint that is leaking?';
     const { door, cards } = emergencyDoor([{ tools: [send(asked)] }, final()]);
     afterACall(
@@ -4875,13 +4948,14 @@ describe('an emergency written to us (ruling 279)', () => {
     expect(cards).toHaveLength(1);
   });
 
-  it('after a call about a leak, a new gas smell gets the gas line, the push to ring us and the card', async () => {
+  it('after a call about a leak, a new gas smell gets the gas line, the push to ring us and a note', async () => {
     const { door, cards } = emergencyDoor();
     afterACall(door, 'Customer: There is a leak under the kitchen sink.', 'leak under kitchen sink');
     const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen now' });
     expect(told.received.join(' ').startsWith(SAFETY_LINES.gas)).toBe(true);
     expect(told.received.at(-1)).toBe(RING_US);
-    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'gas' }]);
+    expect(cards).toEqual([told.turn.id]);
+    expect(notesOn(told.file).at(-1)).toContain('emergency (gas)');
   });
 });
 

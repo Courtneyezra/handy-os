@@ -10,6 +10,7 @@ import {
   DeskHomeView,
   ExceptionsView,
   HOME_DONE_LIMIT,
+  STRICT_HANDOFFS_ACTOR,
   systemActor,
   type HomeProposal,
 } from '@handy-os/contracts';
@@ -22,7 +23,9 @@ import {
   projectEnquiry,
   raiseException,
   raiseUnassigned,
+  recordAgentDecision,
   recordFact,
+  resolveException,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
@@ -675,6 +678,42 @@ describe('what Activity reads', () => {
       expect.objectContaining({ kind: 'enquiry', jobId: opened.jobId }),
     );
     clock = NOW;
+  });
+
+  // The owner's approved plan: what the desk now handles itself is listed in Ben's Activity.
+  it('lists a stop the desk honoured, and a card it closed because it handles the matter', async () => {
+    const stop = await said('inbound', ago(2));
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await recordAgentDecision(scope, {
+        turnId: stop,
+        jobId,
+        agent: 'router',
+        action: 'communication.classified',
+        autonomy: 'auto',
+        arguments: { kind: 'all_contact', blocked: true, previousControl: 'agent' },
+        rationale: 'a sure stop, honoured',
+        idempotencyKey: `desk-home-stop:${stop}`,
+        at: ago(2),
+      });
+      const card = await raiseException(scope, {
+        kind: 'held',
+        reason: 'lead_flag',
+        key: `desk-home:handoff:${jobId}`,
+        jobId,
+        context: {},
+        by,
+        at: ago(1),
+      });
+      await resolveException(scope, {
+        key: card.key,
+        resolution: 'cleared',
+        keepHold: true,
+        by: STRICT_HANDOFFS_ACTOR,
+        at: ago(1),
+      });
+    });
+    const kinds = (await home()).done.filter((item) => item.jobId === jobId).map((item) => item.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['stop_honoured', 'handoff_card_closed']));
   });
 
   it('keeps a note off Ben’s list and his brief, holds no invoice for it and closes it unwritten', async () => {

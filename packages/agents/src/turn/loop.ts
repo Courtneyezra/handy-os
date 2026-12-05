@@ -36,9 +36,9 @@
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
  *
  * A safety emergency in the customer's latest words (a gas smell, water through a ceiling,
- * electrical burning; `safetyEmergencyIn`) never reaches the model: Ben is told with `escalate` and
- * the fixed safety line for it goes with `send_message`, through the same guards (ruling 256;
- * @handy-os/desk `safety-lines.ts`). On the desk an emergency written to us is answered before this
+ * electrical burning; `safetyEmergencyIn`) never reaches the model: it is noted for Ben with
+ * `flag_human` and the fixed safety line for it goes with `send_message`, through the same guards
+ * (ruling 256, changed to a note rather than a card; @handy-os/desk `safety-lines.ts`). On the desk an emergency written to us is answered before this
  * loop runs, with the push to ring us (ruling 279, the desk's `emergencyTurn`), so this is the
  * loop's own stop for whoever runs it without the desk; the next message is scoped as any other.
  * The trouble the call that began the conversation covered is not one (`coveredEmergencies`).
@@ -469,9 +469,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const { kind, message } = emergency;
     toolCalls.push(
       await runLeadTool(
-        'escalate',
+        'flag_human',
         {
-          target: 'ben',
           reason: 'safety',
           note: `safety emergency (${kind}) in message ${message}: the fixed safety line goes to the customer and nothing is scoped`,
         },
@@ -490,8 +489,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     );
     return finish(
       'answered',
-      'handed_to_person',
-      `a safety emergency (${kind}): Ben is told and the fixed safety line is sent, with no model call`,
+      'replied',
+      `a safety emergency (${kind}): it is noted for Ben and the fixed safety line is sent, with no model call`,
     );
   }
   if (!input.client.step)
@@ -647,7 +646,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
 
   /**
    * A new web form enquiry is always acknowledged (the founder, 13 and 14 Nov 2026): where the turn
-   * ends with no reply staged, nothing handed to a person and the work not turned away, code stages the approved template
+   * ends with no reply staged, nothing handed to Ben and the work not turned away, code stages the approved template
    * through `send_message`, so every rule of a reply still holds. The lead is told to send it; this
    * is what makes it certain when it wrote free words into a shut window, or nothing at all.
    */
@@ -656,13 +655,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       input.trigger !== 'inbound' ||
       ctx.state.reply ||
       !awaitsFormAcknowledgement(leadCase) ||
-      // Work we will not take is never told "we will price it up": that close is Ben's to approve.
+      // Work we will not take is never told "we will price it up".
       ctx.state.outOfAreaLine ||
       ctx.effects.some(
-        (e) =>
-          e.kind === 'flag_human' ||
-          e.kind === 'escalate' ||
-          (e.kind === 'transition' && e.to === 'not_serviceable'),
+        (e) => e.kind === 'escalate' || (e.kind === 'transition' && e.to === 'not_serviceable'),
       )
     )
       return;
@@ -769,7 +765,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (
         refusedSend &&
         !ctx.state.reply &&
-        !ctx.effects.some((e) => e.kind === 'flag_human' || e.kind === 'escalate') &&
+        !ctx.effects.some((e) => e.kind === 'escalate') &&
         !toldRefused &&
         round < config.toolBudget &&
         toolCalls.length < config.toolBudget &&
@@ -779,7 +775,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
         messages.push({
           role: 'user',
-          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused} Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
+          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused} Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first).`,
         });
         continue;
       }
@@ -801,7 +797,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       if (
         res.output.outcome === 'silent' &&
         !ctx.state.reply &&
-        !ctx.effects.some((e) => e.kind === 'flag_human' || e.kind === 'escalate') &&
+        !ctx.effects.some((e) => e.kind === 'escalate') &&
         !toldSilent &&
         round < config.toolBudget &&
         owedAReply()
@@ -810,7 +806,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
         messages.push({
           role: 'user',
-          text: "The customer's last message says more than a plain thanks or ok, so it gets a reply: stage one short, friendly reply to what they said with send_message (a thanks, an answer, or where things stand), or hand it to a person with flag_human if it is theirs.",
+          text: "The customer's last message says more than a plain thanks or ok, so it gets a reply: stage one short, friendly reply to what they said with send_message (a thanks, an answer, or where things stand).",
         });
         continue;
       }

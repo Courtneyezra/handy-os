@@ -74,7 +74,7 @@ export const FIXTURE_SOURCES = ['production', 'invented', 'simulated'] as const;
 export type FixtureSource = (typeof FIXTURE_SOURCES)[number];
 
 /** Who an escalation goes to: Ben for complaints, pricing and legal; the handyman only for quote clarifications. */
-export const ESCALATION_TARGETS = ['ben', 'handyman'] as const;
+export const ESCALATION_TARGETS = ['ben'] as const;
 export type EscalationTarget = (typeof ESCALATION_TARGETS)[number];
 
 /** The human verdict on a logged agent decision (EVALS.md section 8). */
@@ -88,8 +88,8 @@ export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
 /**
  * The autonomy ladder at launch (PRD.md section 8), per action an agent decides: scoping messages,
  * call offers, nudges and business answers at auto; quote drafting at auto with the handyman as the
- * approver; closing a case as `not_serviceable` at approve (Ben, when the case has something for a person to
- * decide; a quiet one is closed by rule, @handy-os/agents `quietToClose`); a send outside the window, a price,
+ * approver; closing a case as `not_serviceable` at auto (the desk declines work we do not do; held
+ * at approve, a quiet one still closes by rule, @handy-os/agents `quietToClose`); a send outside the window, a price,
  * a discount, an acceptance lock and a payment never agentic. An action not named here starts at
  * approve. A `never` action can never be promoted (PRD.md section 7, non-negotiables 1, 2 and 8).
  */
@@ -100,7 +100,7 @@ export const LAUNCH_AUTONOMY = {
   business_facts: 'auto',
   draft_quote: 'auto',
   'quote.auto_send': 'approve',
-  'transition.not_serviceable': 'approve',
+  'transition.not_serviceable': 'auto',
   send_outside_window: 'never',
   'price.set': 'never',
   'discount.apply': 'never',

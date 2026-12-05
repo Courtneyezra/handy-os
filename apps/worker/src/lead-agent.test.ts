@@ -430,7 +430,7 @@ describe('the lead agent in the worker', () => {
               ],
             },
     });
-    await writesIn(phone, 'Can you service my boiler and put up a curtain pole?');
+    const arrived = await writesIn(phone, 'Can you service my boiler and put up a curtain pole?');
     later(QUIET_MS);
     await workDeskQueue(t.db, business, worker(client));
     expect(wiresTo(phone).map((message) => message.body)).toEqual([
@@ -443,8 +443,9 @@ describe('the lead agent in the worker', () => {
     );
     expect(file!.record.held).toEqual([]);
     const cards = await t.admin<{ reason: string; key: string }>(
-      `select reason, public_key as key from exceptions where business_id = $1 and reason = 'lead_flag'`,
-      [business.businessId],
+      `select reason, public_key as key from exceptions
+        where business_id = $1 and conversation_id = $2 and reason = 'lead_flag'`,
+      [business.businessId, arrived.conversationId],
     );
     expect(cards).toEqual([{ reason: 'lead_flag', key: expect.stringMatching(/^lead_flag:/) }]);
   });
@@ -475,29 +476,45 @@ describe('the lead agent in the worker', () => {
     expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
-  it('routes a clarification through the assigned handyman job thread', async () => {
-    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
-    if (!held) throw new Error('missing seed case');
-    const turn = held.file.turns.find((message) => message.direction === 'inbound')!;
-    expect(turn).toBeDefined();
-    const lead = leadAgentFor(t.db, business, now);
-    const before = held.file.held.length;
-    expect(await lead.escalateHandyman!(held.file, turn, null)).toMatchObject({ ok: false });
-    expect(await lead.escalateHandyman!(held.file, turn, business.jobId)).toEqual({ ok: true });
-    const thread = await withBusiness(t.db, business, (scope) =>
-      readHandymanThread(scope, {
-        jobId: business.jobId,
-        partyId: business.parties.contractor,
-        desk: false,
-        now: now(),
-      }),
-    );
-    expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
-    expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
-    expect(held.file.held).toHaveLength(before);
+  // The owner's approved plan: quote questions are no hand-off, to Ben or to the handyman.
+  it('hands no quote question to the handyman, and answers the customer itself', async () => {
+    const phone = mobile();
+    let calls = 0;
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: () =>
+        calls++ === 0
+          ? {
+              tools: [
+                {
+                  name: 'escalate',
+                  input: { target: 'handyman', reason: 'quote_clarification', note: 'Clarify the quote' },
+                },
+                {
+                  name: 'send_message',
+                  input: { text: 'Is it the kitchen tap or the bathroom one?', template: null },
+                },
+              ],
+            }
+          : final,
+    });
+    const arrived = await writesIn(phone, 'Does the price cover the tap?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(wiresTo(phone).map((message) => message.body)).toEqual([
+      'Is it the kitchen tap or the bathroom one?',
+    ]);
+    const [file] = await t.admin<{
+      record: { held: unknown[]; turns: { id: string; handledBy?: string }[] };
+    }>('select record from case_files where business_id = $1 and id = $2', [
+      business.businessId,
+      await openCaseOf(phone),
+    ]);
+    expect(file!.record.held).toEqual([]);
+    expect(file!.record.turns.find((turn) => turn.id === arrived.turnId)?.handledBy).not.toMatch(/^routed:/);
   });
 
-  it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
+  it('blocks NG2 quoting when the saved business area is NG1 and turns the case away', async () => {
     await withBusiness(t.db, areaBusiness, (scope) =>
       setServiceAreas(scope, [{ name: 'Nottingham', districts: ['NG1'], places: [] }], {
         by: systemActor('test'),
@@ -549,13 +566,13 @@ describe('the lead agent in the worker', () => {
     );
     expect(recorded.result).toMatchObject({
       proposed: 'not_serviceable',
-      note: expect.stringMatching(/no quote.*Ben approves/),
+      note: expect.stringMatching(/can't take this one on.*no quote/),
     });
     expect(c.brief.fields.postcode).toMatchObject({ value: 'NG2 1AA' });
-    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' });
     ctx.effects.length = 0;
     await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
-    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' }]);
     expect(await ctx.ports.serviceArea!('NG1 1AA')).toBe(true);
     expect(await ctx.ports.serviceArea!('NG10 1AA')).toBe(false);
     c.brief.fields.postcode = { value: 'NG1 1AA', confidence: 1, evidence: 1 };
@@ -920,7 +937,6 @@ describe('lead service boundaries', () => {
     };
     const before = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
     await expect(lead.openCase!(stored.file, turn, 'Repair a separate gate')).rejects.toBe(obsolete);
-    await expect(lead.escalateHandyman!(stored.file, turn, business.jobId)).rejects.toBe(obsolete);
     await expect(lead.ports(stored.file, c).transitionStage!('scoping')).rejects.toBe(obsolete);
     const after = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
     expect(after.map((entry) => entry.jobId)).toEqual(before.map((entry) => entry.jobId));

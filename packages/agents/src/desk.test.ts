@@ -1661,8 +1661,9 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(third.file.callOffer?.state).toBe('declined');
     expect(third.received.join(' ')).not.toContain(DEFAULT_FIXED_LINES.callback_to_ben);
     expect(third.received).toContain(CALL_IN_CHAT_LINE);
-    // The emergency is on Ben's desk as an emergency; the call time itself is held for nobody.
-    expect(third.file.held.map((i) => i.reason)).toEqual(["emergency (gas): on Ben's desk at once"]);
+    // The emergency is recorded as the safety advice sent (the owner's approved plan); the call time
+    // itself is held for nobody.
+    expect(third.file.held.map((i) => i.reason)).toEqual(['emergency (gas): the safety advice sent']);
   });
 
   it('nudges once however often the clock pass is retried', async () => {

@@ -31,7 +31,7 @@
     "quote-revision.json": "2c2da0a3440dd946967072ac285fdc96bf5510c773955cf9a499b3a20b789e3c",
     "quote-to-booking.json": "4b8761a34572a039a73d6d5f3bf043470ca8b2ff529eb21306405afb222e9d06",
     "returning-customer.json": "a22744dbbbd21f9dfd2788542fbd1be8bef036bfc88e3a0429c6a0d5d89fc2bb",
-    "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
+    "stop-and-opt-out.json": "d59b60d646b2f26648c9ee1bcafb025e02144324214817655e7c3488204579c3",
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
     "web-form-lead.json": "50b9dddde08775aecd7d87073c1e70808988c9100832a5d5a33ccac8210defc7"
   },
@@ -159,6 +159,11 @@
       "date": "2026-12-05",
       "decision": "Founder's answer of 5 Dec 2026 on when work is held for Ben: callbacks are no longer a reason, so the desk offers a call only for now and books no call time; when now does not suit, the chat carries on. Draft for the founder's sign-off in the pull request.",
       "files": ["call-first.json"]
+    },
+    {
+      "date": "2026-12-05",
+      "decision": "The captain approved a plan in which only a few matters go to Ben and an opt-out is honoured at once with no card. stop-and-opt-out expects nothing waiting for Ben after a stop. Draft for the captain's sign-off in the pull request.",
+      "files": ["stop-and-opt-out.json"]
     }
   ]
 }

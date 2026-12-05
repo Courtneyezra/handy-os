@@ -585,7 +585,7 @@ describe('the cards that need Ben, one layout each', () => {
       within(await screen.findByRole('list', { name: 'Good to know' })).getByRole('button'),
     );
     const card = await settled(['Waiting: 1h', 'Handyman: Ravi Example']);
-    expect(label(card)).toBe('Question for you');
+    expect(label(card)).toBe('Note for you');
     expect(card).toHaveTextContent('They asked whether we paint fences.');
     expect(within(card).queryByRole('textbox')).toBeNull();
     expect(buttons(card)).toEqual(['Got it']);
