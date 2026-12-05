@@ -3,6 +3,11 @@
  * builder": the sweep groups Railway's lines under an err- tag that holds across sightings, no phone
  * number, address or link token survives into what a model reads, nothing it could not read passes
  * for "no errors", and paid-job errors come first. docs/error-sweep.md states each rule.
+ *
+ * Intent: the fix the first dry run against production asked for: a warning of several lines is one
+ * record, a blank line has no tag, a comma list's length does not split one notice, and a package at
+ * a version is not read as an email address. The warnings are the words of Node, pg and
+ * pg-connection-string in the line shapes the dry run read; every id and address is invented.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { reportFailure } from '@handy-os/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mask } from './mask.mjs';
 import { groupReads, paidPaths, run, splitReads } from './sweep.mjs';
 
 const SCRIPT = join(import.meta.dirname, 'sweep.mjs');
@@ -121,6 +127,40 @@ const http = (...lines: string[]) => `${lines.join('\n')}\n\n${HELP}\n`;
 
 const deadJob = (type: string, jobId: string, attempts: number, error: unknown) =>
   fromProgram(written({ about: 'job dead', jobId, businessId: API, type, attempts }, error));
+
+/** A plain line as the host files what a process prints to its error stream. */
+const plain = (message: string, at = AT, fields: Record<string, string> = {}) =>
+  JSON.stringify({ message, level: 'error', timestamp: at, ...fields });
+
+const after = (ms: number) => new Date(Date.parse(AT) + ms).toISOString();
+
+/** The lines of one write. The host stamps them microseconds apart; these are 1 ms, a test stamp's step. */
+const burst = (from: number, lines: string[]) => lines.map((line, i) => plain(line, after(from + i)));
+
+const sslWarning = (pid: number) => [
+  `(node:${pid}) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.`,
+  'In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.',
+  '',
+  'To prepare for this change:',
+  "- If you want the current behavior, explicitly use 'sslmode=verify-full'",
+  "- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'",
+  '',
+  'See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.',
+];
+const TRACE_HINT = '(Use `node --trace-warnings ...` to show where the warning was created)';
+const queryWarning = (pid: number) =>
+  `(node:${pid}) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.`;
+const SHELL_WARNING = [
+  '(node:7) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.',
+  '(Use `node --trace-deprecation ...` to show where the warning was created)',
+];
+
+/** The worker's notice from DBOS as it stops with lead follow-ups in hand. */
+const stillRunning = (count: number) => {
+  const id = (n: number) =>
+    `lead.nudges:aaaaaaaa-0000-4000-8000-00000000000${n}:bbbbbbbb-0000-4000-8000-00000000000${n}:cccccccc-0000-4000-8000-00000000000${n}`;
+  return `Shutting down while ${count} workflows are still running: ${Array.from({ length: count }, (_, n) => id(n + 1)).join(', ')}`;
+};
 
 describe('the production error sweep', () => {
   it('keeps one tag when only ids and numbers differ, and parts them by about, route and job type', () => {
@@ -265,7 +305,6 @@ describe('the production error sweep', () => {
   });
 
   it('keeps a line that is not the structured shape as a group of its own, its stack with it', () => {
-    const plain = (message: string) => JSON.stringify({ message, level: 'error', timestamp: AT });
     plan();
     answer({
       'vroom errors': [
@@ -455,5 +494,177 @@ describe('the production error sweep', () => {
       'GET /quote/:token': true,
       'GET /quality': false,
     });
+  });
+
+  it('keeps each warning of several lines whole, under one tag however often it is printed', () => {
+    plan();
+    answer({
+      'api errors': [
+        ...burst(0, [...sslWarning(1), TRACE_HINT]),
+        ...burst(4_000, [...sslWarning(23), TRACE_HINT]),
+        // Not the first warning of its process, so Node leaves the trace hint off.
+        ...burst(9_000, sslWarning(41)),
+        plain(queryWarning(41), after(20_000)),
+      ].join('\n'),
+      'vroom errors': burst(0, SHELL_WARNING).join('\n'),
+    });
+    const { groups } = grouped();
+    expect(
+      groups.map((g) => [g.service, g.count, g.samples[0]?.split('\n')[0]?.slice(0, 40)]).sort(),
+    ).toEqual([
+      ['api', 1, '(node:41) DeprecationWarning: Calling cl'],
+      ['api', 3, '(node:1) Warning: SECURITY WARNING: The '],
+      ['vroom', 1, '(node:7) [DEP0190] DeprecationWarning: P'],
+    ]);
+    const ssl = groups.find((g) => g.count === 3)!.samples[0]!.split('\n');
+    expect(ssl).toHaveLength(9);
+    expect(ssl[2]).toBe('');
+    expect(ssl[7]).toBe(
+      'See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.',
+    );
+    // The hint's command is quoted text, so the mask takes it out of the sample.
+    expect(groups.find((g) => g.service === 'vroom')!.samples[0]).toBe(
+      `${SHELL_WARNING[0]}\n(Use \`[quoted]\` to show where the warning was created)`,
+    );
+  });
+
+  it('keeps a warning whole when its lines are stamped out of the order they were written', () => {
+    const lines = [...sslWarning(1), TRACE_HINT];
+    // A burst as the dry run's window held it: which line, and its stamp in microseconds.
+    const arrived: [line: number, us: number][] = [
+      [8, 0],
+      [4, 19],
+      [5, 32],
+      [0, 32],
+      [2, 39],
+      [1, 46],
+      [7, 47],
+      [6, 56],
+      [3, 61],
+    ];
+    const stamped = (us: number) => `2026-12-05T09:14:03.000${String(us).padStart(3, '0')}000Z`;
+    plan();
+    answer({
+      'api errors': [
+        ...burst(0, lines),
+        ...arrived.map(([line, us]) => plain(lines[line]!, stamped(us))),
+        // Two more processes printing it in the same instant.
+        ...[...lines, ...sslWarning(23), TRACE_HINT].map((line) =>
+          plain(line, '2026-12-05T09:14:07.000000000Z'),
+        ),
+      ].join('\n'),
+    });
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count)).toEqual([4]);
+    expect(groups[0]!.samples[1]!.startsWith('(node:1) Warning: SECURITY WARNING')).toBe(true);
+  });
+
+  it('keeps apart from a warning what was written later, the app records and errors', () => {
+    plan();
+    answer({
+      'api errors': [
+        ...burst(0, SHELL_WARNING),
+        plain('server closed the connection', after(7)),
+        plain(queryWarning(41), after(1_000)),
+        plain('TypeError: Cannot read properties of undefined', after(1_001)),
+        plain('    at solve (/app/src/index.js:41:7)', after(1_002)),
+        plain(queryWarning(41), after(2_000)),
+        // A failure whose words do not begin like an error: only the app's fields set it apart.
+        fromProgram(written({ about: 'queue' }, 'the queue is stuck'), after(2_001)),
+        plain(queryWarning(41), after(3_000)),
+        plain('disk is nearly full', after(3_006)),
+        plain(queryWarning(41), after(4_000)),
+        plain(queryWarning(52), after(4_001)),
+      ].join('\n'),
+    });
+    const { groups } = grouped();
+    expect(groups.map((g) => [g.about ?? g.samples[0]?.slice(0, 20), g.count]).sort()).toEqual(
+      [
+        ['(node:7) [DEP0190] D', 1],
+        ['server closed the co', 1],
+        ['(node:41) Deprecatio', 5],
+        ['TypeError: Cannot re', 1],
+        ['queue', 1],
+        ['disk is nearly full', 1],
+      ].sort(),
+    );
+    expect(groups.flatMap((g) => g.samples)).toContain(
+      'TypeError: Cannot read properties of undefined\n    at solve (/app/src/index.js:41:7)',
+    );
+  });
+
+  it('shows under a new tag a stray line that arrived with a warning', () => {
+    plan();
+    answer({
+      'api errors': [
+        plain(queryWarning(41), after(0)),
+        plain('disk is nearly full', after(999)),
+        plain(queryWarning(41), after(1_000)),
+      ].join('\n'),
+    });
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count)).toEqual([1, 1]);
+    expect(groups.flatMap((g) => g.samples)).toContain(`${queryWarning(41)}\ndisk is nearly full`);
+  });
+
+  it('gives an empty line no tag, but keeps one that carries a field of its own', () => {
+    plan();
+    answer({ 'worker errors': [plain(''), plain('   ', after(1_000))].join('\n') });
+    expect(grouped().groups).toEqual([]);
+    expect(grouped().sources).toContainEqual(
+      expect.objectContaining({ source: 'worker errors', status: 'read' }),
+    );
+    answer({ 'worker errors': plain('', AT, { stack: 'at start (/app/worker.js:1:1)' }) });
+    expect(grouped().groups.map((g) => g.count)).toEqual([1]);
+  });
+
+  it('puts a warning back together when a split read cut it in two', () => {
+    plan();
+    const first = reads().find((read) => read.service === 'api')!;
+    answer({ 'api errors': Array.from({ length: first.lines }, () => plain('full')).join('\n') });
+    const [early, late] = splitReads(dir) as Read[];
+    // The window's halves meet at ten, between the fourth line and the fifth; both halves hold the fourth.
+    const lines = [...sslWarning(1), TRACE_HINT].map((line, i) =>
+      plain(line, new Date(Date.parse('2026-12-05T10:00:00.000Z') + (i - 3)).toISOString()),
+    );
+    save(early!.file, lines.slice(0, 4).join('\n'));
+    save(late!.file, lines.slice(3).join('\n'));
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count)).toEqual([1]);
+    expect(groups[0]!.samples[0]!.split('\n')).toHaveLength(9);
+  });
+
+  it('keeps one tag for a notice however many ids it lists, and parts other lists by their length', () => {
+    plan();
+    answer({
+      'worker errors': [
+        plain(stillRunning(4), after(0)),
+        plain(stillRunning(3), after(1_000)),
+        plain(stillRunning(1), after(2_000)),
+        plain('rows 14, 15 were skipped', after(3_000)),
+        plain('rows 9 were skipped', after(4_000)),
+        plain('Failed query: select "id", "price" from "jobs"', after(5_000)),
+        plain('Failed query: select "id" from "jobs"', after(6_000)),
+      ].join('\n'),
+    });
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count).sort()).toEqual([1, 1, 1, 1, 3]);
+    expect(groups.find((g) => g.count === 3)!.samples[0]).toContain('Shutting down while 4 workflows');
+  });
+
+  it('reads a package at a version as no email address, and still masks every address', () => {
+    expect(mask('removed in pg@9.0. Install vroom-express@0.12.0')).toBe(
+      'removed in pg@9.0. Install vroom-express@0.12.0',
+    );
+    for (const address of [
+      'jo.bloggs@9.0.0',
+      'Jo@9.0',
+      'jo_b@9.0',
+      'jo@10.20.30.40',
+      'jo@9.0.invalid',
+      'jo@9.0.0-rc1',
+      'jo@example.invalid',
+    ])
+      expect(mask(`from ${address} today`)).toBe('from [email] today');
   });
 });
