@@ -549,8 +549,10 @@ async function deliverQuoteLink(
           ...(input.now ? { at: input.now } : {}),
         });
     }).catch(() => null);
-  // The message has gone whatever the move does: the queued send of this version, which answers
-  // `sent` for a link already gone, runs it again.
+  // The message has gone whatever the move does. A link that went on its first try has this
+  // version's queued send behind it, which answers `sent` for a link already gone and moves the job
+  // again; a link that went on any later try has nothing behind it, and a failed move there waits
+  // for the next deploy's backfill (`backfillQuotedStages`).
   if (outcome === 'sent')
     await withBusiness(db, context, (scope) =>
       moveToQuoted(scope, {
