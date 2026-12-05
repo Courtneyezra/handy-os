@@ -53,6 +53,7 @@ import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
 import { HandymanVisitCard, HOME_VISIT_ROUTES } from './api-home-visits';
 import { LANDLORD_ROUTES } from './api-landlords';
+import { LANDLORD_PAGE_ROUTES } from './api-landlord-page';
 import { PICKS_DESK_ROUTES, PICKS_QUOTE_PAGE_ROUTES } from './api-picks';
 import {
   AddHandymanRequest,
@@ -3625,6 +3626,7 @@ const ExtraDeclinedResponse = z.object({
  */
 export const API_ROUTES = {
   ...LANDLORD_ROUTES,
+  ...LANDLORD_PAGE_ROUTES,
   ...HOME_VISIT_ROUTES,
   me: { path: '/v1/me', anyOf: [], response: MeView },
   handymanWork: {

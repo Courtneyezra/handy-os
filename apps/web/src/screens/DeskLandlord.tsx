@@ -2,13 +2,26 @@
  * One landlord: their homes, who rents each and its visits, the repairs there, Ben's notes, and the link to
  * their own form. A tenant moving out is recorded here; they are then an ordinary customer.
  */
-import type { LandlordHome, LandlordLinkView, LandlordView } from '@handy-os/contracts';
+import {
+  HOME_PAPER_KINDS,
+  HOME_PAPER_MAX_BYTES,
+  HOME_PAPER_TYPES,
+  type HomePaperKind,
+  type LandlordHome,
+  type LandlordInviteView,
+  type LandlordLinkView,
+  type LandlordView,
+} from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
 import { AddHomeForm, PasteHomesForm, PersonFields, refusalWords } from '../landlord/HomeForms';
+import { PAPER_WORDS } from '../landlord/mine/words';
+import { uploadHomePaper } from '../lib/files';
 import { STAGE_LABELS } from '../lib/format';
+import { dateWords } from '../visits/words';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskHomeVisits } from './DeskHomeVisits';
@@ -87,6 +100,157 @@ function AddTenant({ landlordId, home }: { landlordId: string; home: LandlordHom
   );
 }
 
+function Papers({
+  landlordId,
+  home,
+  canManage,
+}: {
+  landlordId: string;
+  home: LandlordHome;
+  canManage: boolean;
+}) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  const [kind, setKind] = useState<HomePaperKind>('gas_safety');
+  const [dueOn, setDueOn] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const submit = async (form: HTMLFormElement) => {
+    if (!dueOn || !file) return setSaid('Choose the file and give the date it runs out.');
+    if (!(HOME_PAPER_TYPES as readonly string[]).includes(file.type.toLowerCase()))
+      return setSaid('Add a PDF or a photo.');
+    if (file.size > HOME_PAPER_MAX_BYTES) return setSaid('That file is too large. 10 MB is the most.');
+    setBusy(true);
+    setSaid(null);
+    try {
+      await uploadHomePaper(client, { landlordId, propertyId: home.propertyId }, file, { kind, dueOn });
+      await queries.invalidateQueries({ queryKey: ['deskLandlord'] });
+      form.reset();
+      setFile(null);
+      setDueOn('');
+      setSaid('Certificate saved.');
+    } catch (error) {
+      setSaid(wordsFor(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {home.papers.length > 0 && (
+        <ul aria-label={`Certificates for ${home.address}`}>
+          {home.papers.map((paper) => (
+            <li key={paper.paperId} className="hs-tiny">
+              {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <details>
+          <summary>Add a certificate</summary>
+          <form
+            className="hs-stack"
+            style={{ paddingBlockStart: 'var(--space-gap)' }}
+            noValidate
+            aria-label={`Add a certificate for ${home.address}`}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy) void submit(event.currentTarget);
+            }}
+          >
+            <label className="hs-stack">
+              Certificate
+              <select
+                className="hs-field"
+                value={kind}
+                onChange={(event) => setKind(event.target.value as HomePaperKind)}
+              >
+                {HOME_PAPER_KINDS.map((each) => (
+                  <option key={each} value={each}>
+                    {PAPER_WORDS[each]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="hs-stack">
+              Runs out on
+              <input
+                className="hs-field"
+                type="date"
+                value={dueOn}
+                onChange={(event) => setDueOn(event.target.value)}
+              />
+            </label>
+            <label className="hs-stack">
+              File (PDF or photo)
+              <input
+                type="file"
+                accept={HOME_PAPER_TYPES.join(',')}
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+            </label>
+            <Button variant="dark" type="submit" busy={busy}>
+              Save certificate
+            </Button>
+            {said && <p role="status">{said}</p>}
+          </form>
+        </details>
+      )}
+    </>
+  );
+}
+
+function SignInInvite({ view }: { view: LandlordView }) {
+  const invite = usePost('deskInviteLandlord', { landlordId: view.landlordId }, CHANGES);
+  const [made, setMade] = useState<LandlordInviteView | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const { state, expiresAt } = view.signIn;
+  const ask = () => {
+    setSaid(null);
+    setMade(null);
+    void invite
+      .mutateAsync({})
+      .then((answer) => setMade(answer as LandlordInviteView))
+      .catch((error: unknown) =>
+        setSaid(
+          refusalOf(error) === 'no_app_address'
+            ? 'This system has no web address set up, so nobody can be invited.'
+            : wordsFor(error),
+        ),
+      );
+  };
+  return (
+    <Section title="Their sign-in">
+      <div className="hs-card hs-stack">
+        <Muted>
+          Signed in, {view.name} sees their repairs, homes, visits, costs and certificates, and approves
+          repairs.{' '}
+          {state === 'signed_in'
+            ? 'They have signed in.'
+            : state === 'invited'
+              ? `An invitation is open until ${dayOf(expiresAt!)}.`
+              : state === 'expired'
+                ? 'Their invitation ran out.'
+                : 'They have not been invited yet.'}
+        </Muted>
+        {state !== 'signed_in' && (
+          <Button variant="dark" busy={invite.isPending} onClick={ask}>
+            {state === 'none' ? 'Invite them to sign in' : 'Send a new invitation'}
+          </Button>
+        )}
+        {made && (
+          <p role="status">
+            {made.sent ? 'Invitation sent.' : 'The invitation did not go. Send a new one to try again.'}
+          </p>
+        )}
+        {said && <p role="alert">{said}</p>}
+      </div>
+    </Section>
+  );
+}
+
 function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHome; canManage: boolean }) {
   return (
     <li className="hs-card hs-stack">
@@ -117,6 +281,7 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
       )}
       {canManage && <AddTenant landlordId={view.landlordId} home={home} />}
       <DeskHomeVisits visits={home.visits} address={home.address} canManage={canManage} />
+      <Papers landlordId={view.landlordId} home={home} canManage={canManage} />
     </li>
   );
 }
@@ -341,6 +506,7 @@ export function DeskLandlord({ landlordId, canManage }: { landlordId: string; ca
           <Muted>No repairs at their homes yet.</Muted>
         )}
       </Section>
+      {canManage && <SignInInvite view={view} />}
       {canManage && <FormLink view={view} />}
       <Notes view={view} canManage={canManage} />
     </div>

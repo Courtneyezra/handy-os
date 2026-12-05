@@ -257,6 +257,10 @@ export type HomeCheckKind = (typeof HOME_CHECK_KINDS)[number];
 export const HOME_CHECK_STATES = ['good', 'fixed', 'needs_work', 'not_here'] as const;
 export type HomeCheckState = (typeof HOME_CHECK_STATES)[number];
 
+/** A paper kept for a let home, each with the date it runs out. */
+export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
+export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];
+
 /** `stored`: the durable file store holds it. `local_only`: it does not yet, and the row says so. */
 export const DOCUMENT_DURABILITIES = ['stored', 'local_only'] as const;
 export type DocumentDurability = (typeof DOCUMENT_DURABILITIES)[number];

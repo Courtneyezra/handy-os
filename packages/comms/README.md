@@ -375,6 +375,11 @@ and the waiting welcomes go once it does. The worker looks every minute. A landl
 form link is texted (`system.landlord_link`) only when Ben asks. Proved by `src/landlord-messages.test.ts`
 and `apps/api/src/landlords.test.ts`.
 
+A landlord's sign-in invitation (`src/landlord-invitation.ts`, sender `system.landlord_invitation`) is
+sent when Ben invites them: fixed words with their first name and the link, by text, or by email where
+they have no number, so it needs no approved template. With no app address nothing is sent. Proved by
+`apps/api/src/landlord-page.test.ts`.
+
 When a tenant writes or rings, the desk records on the conversation that they rent, the home and what has
 been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have used their own number:
 a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.

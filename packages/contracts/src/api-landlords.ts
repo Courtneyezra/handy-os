@@ -6,7 +6,8 @@
  */
 import { z } from 'zod';
 import { DeskHomeVisits, OpenVisit } from './api-home-visits';
-import { JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
+import { HANDYMAN_LOGIN_STATES } from './api-handymen';
+import { HOME_PAPER_KINDS, JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -24,6 +25,8 @@ const typedPhone = z.string().trim().min(1).max(40);
  *   home_held_by_another      another landlord holds that home
  *   tenant_is_the_landlord    the tenant's number is the landlord's own
  *   name_missing              a tenant, landlord or owner with no name
+ *   already_signed_in         the landlord signs in already, so there is nobody to invite
+ *   paper_not_uploaded        the paper's file did not arrive as it was named
  */
 export const LANDLORD_REFUSALS = [
   'phone_invalid',
@@ -33,6 +36,8 @@ export const LANDLORD_REFUSALS = [
   'home_held_by_another',
   'tenant_is_the_landlord',
   'name_missing',
+  'already_signed_in',
+  'paper_not_uploaded',
 ] as const;
 export type LandlordRefusal = (typeof LANDLORD_REFUSALS)[number];
 
@@ -140,6 +145,8 @@ export const LandlordHome = z.object({
   ),
   movedOut: z.array(z.object({ tenancyId: id, name: z.string(), endedAt: at })),
   visits: DeskHomeVisits,
+  /** Every paper kept for the home, newest first. */
+  papers: z.array(z.object({ paperId: id, kind: z.enum(HOME_PAPER_KINDS), dueOn: z.iso.date() })),
 });
 export type LandlordHome = z.infer<typeof LandlordHome>;
 
@@ -159,6 +166,8 @@ export const LandlordView = LandlordRow.extend({
   joinedAt: at,
   /** When the live link to their form stops opening; null when there is none. */
   linkExpiresAt: at.nullable(),
+  /** Where their sign-in stands, and when a waiting invitation runs out. */
+  signIn: z.object({ state: z.enum(HANDYMAN_LOGIN_STATES), expiresAt: at.nullable() }),
   /** Whether the tenant welcome message can be sent: its WhatsApp wording is approved and set up. */
   welcomeReady: z.boolean(),
   repairs: z.array(LandlordRepair),

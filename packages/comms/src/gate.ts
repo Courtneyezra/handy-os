@@ -263,16 +263,9 @@ export type PreparedThrough = number | string | readonly string[];
 export type OutboundMessage = MessageContent &
   (
     | {
-        sender: Exclude<
-          SenderKey,
-          | 'desk.human_reply'
-          | 'contractor.message'
-          | 'system.handyman_notice'
-          | 'system.handyman_invitation'
-          | 'system.staff_notice'
-          | 'system.credit_alarm'
-          | 'system.masked_relay'
-        >;
+        // Not narrowed to the senders the second arm leaves out: TypeScript stops matching a value
+        // typed `SenderKey` against a split union once the registry passes 25 senders.
+        sender: SenderKey;
         preparedThrough: PreparedThrough;
       }
     | {

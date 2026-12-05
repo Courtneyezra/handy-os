@@ -20,6 +20,8 @@ export const NAV: readonly NavItem[] = [
   { href: '/messages', label: 'Messages', route: 'handymanInbox' },
   { href: '/me', label: 'Me', route: 'handymanStatements' },
   { href: '/desk', label: 'Desk', route: 'deskHome' },
+  // A landlord's own page, with a header and tabs of its own.
+  { href: '/my-homes', label: 'Your homes', route: 'myLandlord' },
   { href: '/desk/payouts', label: 'Owed money', route: 'deskPayouts' },
   { href: '/desk/erasure', label: 'Erasure', route: 'deskErasurePerson' },
   { href: '/desk/jobs', label: 'All jobs', route: 'deskJobs' },

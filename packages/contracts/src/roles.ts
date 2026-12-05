@@ -15,8 +15,9 @@
  *   landlord    a landlord or managing agent: their properties' jobs, and approvals on them
  *   tenant      a tenant: reports an issue and follows it
  *
- * Customers, landlords and tenants do not log in: a customer's quote and a landlord's own form are
- * opened by a link that expires. The role still says what such a person may do.
+ * Customers and tenants do not log in: a customer's quote is opened by a link that expires, and so is
+ * a landlord's own form. A landlord also signs in, by Ben's invitation, to their own homes page. A
+ * role without a login still says what such a person may do.
  */
 
 export const ROLES = ['owner', 'admin', 'operator', 'contractor', 'customer', 'landlord', 'tenant'] as const;

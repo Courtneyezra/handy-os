@@ -7,6 +7,7 @@ import {
   type AddHomeListRequest,
   type AddHomeRequest,
   type AddLandlordRequest,
+  type AddPaperRequest,
   type LandlordBookVisitRequest,
   type LandlordLinkRequest,
   type LandlordNoteRequest,
@@ -14,11 +15,14 @@ import {
   partyActor,
   type Actor,
   type HomeListView,
+  type LandlordInviteView,
   type LandlordLinkView,
   type PartySource,
+  type PreparedPaperView,
+  type PreparePaperRequest,
   type StagingAllowlist,
 } from '@handy-os/contracts';
-import { landlordFormUrl, sendLandlordLink, type Providers } from '@handy-os/comms';
+import { landlordFormUrl, sendLandlordInvitation, sendLandlordLink, type Providers } from '@handy-os/comms';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { parseHomeList } from '@handy-os/domain';
 import {
@@ -26,11 +30,17 @@ import {
   addLandlord,
   addTenant,
   endTenancy,
+  inviteLogin,
   issueLandlordLink,
+  landlordById,
+  LandlordNotFoundError,
   LandlordRefusedError,
+  loginStates,
   noteLandlord,
+  revokeLoginsOf,
   type Principal,
 } from '@handy-os/identity';
+import { addPaper, preparePaper, type ObjectStore } from '@handy-os/orchestration';
 import { bookHomeVisit, HomeVisitNotFoundError, homeVisitById, planHomeVisits } from '@handy-os/scheduling';
 
 export interface LandlordDeps {
@@ -249,4 +259,71 @@ export async function newLink(
     { providers: deps.providers, ...(deps.now ? { now: deps.now } : {}) },
   );
   return { ...view, sent: result.outcome === 'sent' };
+}
+
+/**
+ * Ben invites a landlord to sign in to their own page. Unlike their form link, a sign-in lasts: it is
+ * claimed once, and an invitation not yet accepted is withdrawn when a new one is made.
+ */
+export async function inviteLandlord(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  deps: LandlordDeps,
+): Promise<LandlordInviteView> {
+  const now = deps.now?.() ?? new Date();
+  const made = await withBusiness(db, principal, async (scope) => {
+    const landlord = await landlordById(scope, landlordId);
+    if (!landlord) throw new LandlordNotFoundError();
+    const state = (await loginStates(scope, [landlord.partyId], now)).get(landlord.partyId);
+    if (state?.state === 'signed_in') throw new LandlordRefusedError('already_signed_in');
+    // With no address there is no link to send, so no invitation is made.
+    if (!(await landlordFormUrl(scope, '', deps.publicSiteOrigin))) throw new NoLandlordFormAddressError();
+    const by = partyActor(principal.partyId);
+    await revokeLoginsOf(scope, { partyId: landlord.partyId, by, linked: false }, now);
+    const invitation = await inviteLogin(scope, { partyId: landlord.partyId, provider: 'clerk', by }, now);
+    return { ...invitation, partyId: landlord.partyId };
+  });
+  const sent = deps.providers
+    ? await sendLandlordInvitation(db, principal, made, {
+        providers: deps.providers,
+        ...(deps.publicSiteOrigin ? { publicSiteOrigin: deps.publicSiteOrigin } : {}),
+        ...(deps.now ? { now: deps.now } : {}),
+      })
+    : false;
+  return { sent, expiresAt: made.expiresAt.toISOString() };
+}
+
+export async function askPaper(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  propertyId: string,
+  request: PreparePaperRequest,
+  store: ObjectStore,
+): Promise<PreparedPaperView> {
+  const { documentId, url, headers } = await withBusiness(db, principal, (scope) =>
+    preparePaper(scope, { ...request, landlordId, propertyId, by: partyActor(principal.partyId) }, store),
+  );
+  return { documentId, url, headers };
+}
+
+export async function filePaper(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  propertyId: string,
+  request: AddPaperRequest,
+  store: ObjectStore,
+  deps: LandlordDeps,
+) {
+  await withBusiness(db, principal, (scope) =>
+    addPaper(
+      scope,
+      { ...request, landlordId, propertyId, by: partyActor(principal.partyId) },
+      store,
+      deps.now?.() ?? new Date(),
+    ),
+  );
+  return { ok: true as const };
 }

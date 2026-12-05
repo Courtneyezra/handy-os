@@ -14,6 +14,8 @@ export const LANDLORD_REFUSAL_WORDS: Readonly<Record<HomeListRefusal, string>> =
   home_held_by_another: 'That home is already held for another landlord.',
   tenant_is_the_landlord: "That is the landlord's own number. Give the tenant's.",
   name_missing: 'Give a name.',
+  already_signed_in: 'They have already signed in.',
+  paper_not_uploaded: 'The file did not upload. Choose it again.',
   address: 'No full address with a postcode.',
   tenant_name: "A tenant's name is missing.",
   tenant_phone: "A tenant's phone number is missing or can't be read.",
@@ -75,7 +77,12 @@ export function AddHomeForm({
   secondary,
   pending,
   onSave,
+  note,
+  onCancel,
 }: {
+  /** What happens once the home is saved, said above the buttons. */
+  note?: string;
+  onCancel?: () => void;
   /** A manager's homes name their owner. */
   manager: boolean;
   primary: ButtonLook;
@@ -155,9 +162,15 @@ export function AddHomeForm({
           Another tenant here
         </Button>
       )}
+      {note && <p className="hs-tiny hs-mut">{note}</p>}
       <Button variant={primary} type="submit" busy={pending}>
         Add home
       </Button>
+      {onCancel && (
+        <Button variant={secondary} type="button" disabled={pending} onClick={onCancel}>
+          Cancel
+        </Button>
+      )}
       {said && <p role="status">{said}</p>}
     </form>
   );

@@ -8,12 +8,15 @@ export function HomeVisitBooking({
   address,
   pending,
   said,
+  dueSaid,
   onPick,
 }: {
   visit: OpenVisit;
   address: string;
   pending: boolean;
   said: string | null;
+  /** The page already says which month the next visit is due. */
+  dueSaid?: boolean;
   onPick: (picked: VisitDay) => void;
 }) {
   const picker = (
@@ -40,11 +43,11 @@ export function HomeVisitBooking({
         </>
       ) : (
         <>
-          <p>
-            {visit.first
-              ? 'Pick a day for the first home visit.'
-              : `Next home visit due ${monthWords(visit.dueOn)}.`}
-          </p>
+          {visit.first ? (
+            <p>Pick a day for the first home visit.</p>
+          ) : (
+            !dueSaid && <p>Next home visit due {monthWords(visit.dueOn)}.</p>
+          )}
           {picker}
         </>
       )}

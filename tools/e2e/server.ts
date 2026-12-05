@@ -9,6 +9,7 @@ import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
+import { seedLandlordFixtures } from './landlord-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
@@ -178,7 +179,9 @@ await seedLadderPromotion(database.db, business);
 const journey = await seedHandymanJourney(database.db, business, now());
 // Customer picks on the Feed: an invented handyman, eligible for the picks jobs seeded after the app.
 const picksHandymen = await seedPicksHandymen(database.db, business, now());
+const landlord = await seedLandlordFixtures(database.db, business, now());
 const people = {
+  landlord: landlord.partyId,
   [PICKS_LOGINS.me]: picksHandymen.me,
   [PICKS_LOGINS.rival]: picksHandymen.rival,
   journey: journey.partyId,
@@ -512,6 +515,7 @@ const server = serve({
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
+        landlord,
         refundQuote,
         addressQuote,
         inboxJobId: business.jobId,
