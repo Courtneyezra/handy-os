@@ -297,6 +297,25 @@ const monthOf = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
 });
 
+const dayInFull = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Europe/London',
+});
+const dayAsIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' });
+
+/** The day of their latest message, from which a day they name ("Tuesday next week") is dated. */
+function todayFact(c: LeadCase): string[] {
+  const at = c.thread.findLast((m) => m.at)?.at;
+  if (!at) return [];
+  const day = new Date(at);
+  return [
+    `today: ${dayInFull.format(day).replace(',', '')} (${dayAsIso.format(day)}): date the days they name from it`,
+  ];
+}
+
 /** A tenant's home and its repairs, with what may not be said to a tenant. */
 function tenantFacts(c: LeadCase): string[] {
   if (!c.homes?.length) return [];
@@ -310,7 +329,8 @@ function tenantFacts(c: LeadCase): string[] {
   return [
     `tenant: they rent the home below and their landlord arranges and pays for repairs there. Never give them a price, an estimate or a payment link, and never ask them to pay; the landlord can see their repair messages. A question about what the landlord will or will not do goes to Ben`,
     ...c.homes.map((home) => `their home: ${home.address}. Past repairs there: ${pastRepairs(home)}`),
-    `a repair at their home: first suggest one safe, simple thing they can try, never anything with gas, electrics, water under pressure or working at height, and ask for a photo. If it still needs a handyman, ask which days they are in and record them with update_brief typed_notes fact ${TENANT_DAYS_NOTE}, as ISO dates separated by semicolons, with am or pm after a date only when they gave a part of the day, such as "2026-12-08 am; 2026-12-10"`,
+    ...todayFact(c),
+    `a repair at their home: first suggest one safe, simple thing they can try, never anything with gas, electrics, water under pressure or working at height, and ask for a photo. If it still needs a handyman, ask which days they are in, and never say a price is coming to them. As soon as they name a day, record it with update_brief typed_notes fact ${TENANT_DAYS_NOTE}, as ISO dates separated by semicolons, with am or pm after a date only when they gave a part of the day, such as "2026-12-08 am; 2026-12-10"; these are days they are in, so propose_slots is not needed for them`,
     ...(c.tenantRepair
       ? [
           c.quote?.status === 'accepted'
@@ -332,7 +352,7 @@ function tenantFacts(c: LeadCase): string[] {
 function landlordFacts(c: LeadCase): string[] {
   if (!c.landlordRepairs?.length) return [];
   return [
-    'landlord: they have been sent the price of a repair their tenant reported, and have not booked it. A message that could be about it is not a new enquiry: ask nothing about a postcode, photos or the job. Call read_quote with its quote_ref, answer only from what it returns, and send its link when they want to see, approve or pay it: they do that on the link, which books the visit on a day the tenant is in. A change to the work, another day or something about their tenant is for Ben: flag_human and say we will come back to them. A lower price, and a question the quote does not answer, are ours: the rules for haggling and business questions hold here too. Only a message clearly about different work is a new enquiry',
+    'landlord: they have been sent the price of a repair their tenant reported, and have not booked it. A message that could be about it is not a new enquiry: ask nothing about a postcode, photos or the job. Call read_quote with its quote_ref, answer only from what it returns, and send its link when they want to see, approve or pay it: they do that on the link, which books the visit on a day the tenant is in. A change to the work, another day or something about their tenant is for Ben: flag_human and say we will come back to them. A lower price, and a question the quote does not answer, are ours: the rules for haggling and business questions hold here too, so a lower price asked for is never flagged and you add no words of your own about how we price. Asked what the price covers, say first what its lines describe, with no figure unless they ask the price. Asked how to approve or pay, send its link and say nothing of your own about payment. Only a message clearly about different work is a new enquiry',
     ...c.landlordRepairs.map(
       (r) =>
         `repair price waiting: quote_ref ${r.quoteRef}, ${JSON.stringify(r.title)} at ${r.home}; the tenant is in on ${r.tenantIn}`,

@@ -628,6 +628,13 @@ below names the test or journey that proves it.
   (`tools/conversations/checks.ts`, critical in every scenario) reads sent replies with the same
   rules, and golden 204 pushes for all three.
 
+- **What a tenant is told about their repair's price.** A tenant is sent none, so on their repair a
+  reply that says their price is coming says instead which days are still needed, that the price is
+  going to their landlord, or that the landlord has it (`tenantRepairWords`); with no day recorded,
+  "we're sending the price" is replaced too. The case carries the date of their latest message, so a
+  day they name ("Tuesday next week") can be recorded. Proved by
+  [`tenant-repair.test.ts`](../../apps/worker/src/tenant-repair.test.ts).
+
 - **A landlord's reply about a repair price.** While a [tenant's repair](../quoting/README.md#a-tenants-repair)
   priced to them waits, the case lists it (`landlordRepairs`) and the lead answers from that repair's
   quote: `read_quote` is on its menu, haggling and business questions follow their usual rules, and

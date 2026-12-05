@@ -9,7 +9,7 @@
  * drama numbers.
  */
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
-import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { COMMUNICATION_SYSTEM, TENANT_DAYS_ASK_LINE, TENANT_PRICE_SENDING_LINE } from '@handy-os/agents';
 import { ProviderSendError, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { APPROVED_TEMPLATE_SETTING, QUOTE_READY_TEMPLATE, systemActor } from '@handy-os/contracts';
@@ -40,7 +40,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { createWorker } from './queue';
-import { draftScopedQuote } from './quote-draft';
+import { draftScopedQuote, quotingLane } from './quote-draft';
+
+type DeskQuoting = NonNullable<NonNullable<DeskWorkerDeps['desk']>['quoting']>;
 
 const by = systemActor('tenant-repair-test');
 const writing = { by, createdFrom: 'staff' as const };
@@ -105,14 +107,27 @@ const lead = (days?: string) =>
           },
   });
 
-const desk = (client: FakeModelClient): DeskWorkerDeps => ({
+/** A lead agent that only says `text`. */
+const saying = (text: string) =>
+  new FakeModelClient({
+    router: (call) =>
+      call.system === COMMUNICATION_SYSTEM
+        ? { communication: { kind: 'none', confidence: 1 } }
+        : routerReading(),
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Noted.', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text, template: null } }] },
+  });
+
+const desk = (client: FakeModelClient, quoting?: DeskQuoting): DeskWorkerDeps => ({
   providers,
   now,
-  desk: { client },
+  desk: { client, ...(quoting ? { quoting } : {}) },
   leadAgent: true,
 });
 
-async function writesIn(phone: string, body: string, client = lead()) {
+async function writesIn(phone: string, body: string, client = lead(), quoting?: DeskQuoting) {
   const arrived = await receiveMessage(
     t.db,
     business,
@@ -127,7 +142,7 @@ async function writesIn(phone: string, body: string, client = lead()) {
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
   pass(QUIET_MS);
-  await workDeskQueue(t.db, business, desk(client));
+  await workDeskQueue(t.db, business, desk(client, quoting));
   return arrived;
 }
 
@@ -209,14 +224,29 @@ const price = (jobId: string, { pence = 9_000, minutes = 60 } = {}) =>
     t.db,
     business,
     { jobId, lines: [{ lineId: 'line_1', title: 'Rehang the back door', category: 'door_fitting' }] },
-    {
-      llm: createFakeModel({ priceFor: () => pence }),
-      runner: createFakeRunner(async (call) => {
-        await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes, confidence: 'high' } }] });
-      }),
-      retryDelayMs: 0,
-    },
+    fakePricing(pence, minutes),
   );
+
+const fakePricing = (pence: number, minutes: number) => ({
+  llm: createFakeModel({ priceFor: () => pence }),
+  runner: createFakeRunner(async (call) => {
+    await call('submit_build', { lines: [{ lineIndex: 0, time: { minutes, confidence: 'high' } }] });
+  }),
+  retryDelayMs: 0,
+});
+
+/** The worker's own quoting lane, so a turn that readies the job drafts it, with stand-in pricing. */
+function draftingOnTheTurn(client: FakeModelClient): DeskQuoting {
+  const lane = quotingLane(t.db, business, client);
+  return {
+    ...lane,
+    draft: {
+      ...lane.draft,
+      draft: ({ jobId, lines, caseFile, gate }) =>
+        draftScopedQuote(t.db, business, { jobId, lines, caseFile, gate }, fakePricing(9_000, 60)),
+    },
+  };
+}
 
 const FIGURE_OR_LINK = /£|https?:\/\//;
 
@@ -336,6 +366,116 @@ const callsFor = (conversationId: string) =>
     `select 1 from exceptions where business_id = $1 and reason = 'call_task' and conversation_id = $2`,
     [business.businessId, conversationId],
   );
+
+/**
+ * Intent (the approved plan): a tenant is never sent a price; their days are asked and recorded,
+ * and the price goes to the landlord. The replies are what the real model and the desk said when the
+ * plan's example conversation was played against it.
+ */
+describe('what a tenant is told once their repair is ready to price', () => {
+  const meantime =
+    'In the meantime, rubbing a bit of candle wax or a soft pencil along the top edge where it catches can help it glide.';
+
+  /**
+   * A lead agent that takes this message as the answer to "Does it still lock?", asked on the first,
+   * scopes the door well enough to price it, then says `text`.
+   */
+  const scoping = (text: string, days?: string, cases: string[] = []) =>
+    new FakeModelClient({
+      specialist: () => ({
+        lines: [
+          {
+            title: 'Rehang the back door',
+            category: 'door_fitting',
+            qty: 1,
+            detail: null,
+            assumptions: [],
+            notIncluded: [],
+          },
+        ],
+        missing: [],
+      }),
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading(),
+      lead: ({ messages }) => (
+        cases.push(JSON.stringify(messages?.[0])),
+        messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Noted.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'door_repair',
+                    fields: [
+                      { key: 'job_type', value: 'repair a door that will not close' },
+                      { key: 'fault', value: 'sticking' },
+                      { key: 'door_type', value: 'external back door' },
+                    ].map((field) => ({ ...field, confidence: 0.9, evidence_message: 1 })),
+                    settled_questions: ['q2.1'],
+                    typed_notes: days
+                      ? [{ fact: 'tenant_days', value: days, confidence: 0.95, evidence_message: 1 }]
+                      : [],
+                  },
+                },
+                { name: 'send_message', input: { text, template: null } },
+              ],
+            }
+      ),
+    });
+
+  async function heard(phone: string, body: string, client: FakeModelClient) {
+    const before = sentTo(phone).length;
+    await writesIn(phone, body, client, draftingOnTheTurn(client));
+    return sentTo(phone).slice(before).join('\n');
+  }
+
+  it('asks for their days instead of promising them a price, and dates the days from today', async () => {
+    goTo(Date.parse('2027-03-01T10:00:00Z'));
+    const repair = await aReportedRepair();
+    const read: string[] = [];
+    const client = scoping(meantime, undefined, read);
+
+    const told = await heard(repair.tenantPhone, 'It still locks if I shove it.', client);
+
+    expect(await jobOf(repair.jobId)).toMatchObject({ tenantPartyId: repair.tenantPartyId });
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).not.toMatch(/your price/i);
+    expect(read[0]).toContain('today: Monday 1 March 2027 (2027-03-01)');
+  }, 120_000);
+
+  it('says the price is going to the landlord once the days are in', async () => {
+    goTo(Date.parse('2027-03-08T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks. I am in on Thursday morning.',
+      scoping(meantime, '2027-03-11 am'),
+    );
+
+    expect(told).toContain(TENANT_PRICE_SENDING_LINE);
+    expect(told).not.toMatch(/your price/i);
+  }, 120_000);
+
+  it('never says the price is going while no day is recorded', async () => {
+    goTo(Date.parse('2027-03-15T10:00:00Z'));
+    const repair = await aReportedRepair();
+    await price(repair.jobId);
+
+    const told = await heard(
+      repair.tenantPhone,
+      "I'll send a photo this evening. I'm in on Tuesday morning next week.",
+      saying("We're sending the price to your landlord and will tell you when it's booked."),
+    );
+
+    expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
+    expect(told).toBe(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+});
 
 describe("a landlord's reply about a repair price", () => {
   const calling = (on: boolean) => setTestSetting(t.db, business, 'call.task_on_new_lead', on);

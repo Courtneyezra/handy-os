@@ -744,6 +744,8 @@ export function leadAgentFor(
                   : quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
               )
             : null,
+        tenantsRepair: async () =>
+          !!c.jobId && withBusiness(db, context, (scope) => isTenantsRepair(scope, c.jobId!)),
         // The approved quote that has not gone, sent now as the turn's reply through the one
         // delivery path (@handy-os/quoting `deliverQuoteNow`): composed, retried, keyed by version.
         ...(quoteDelivery

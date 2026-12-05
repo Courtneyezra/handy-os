@@ -370,6 +370,8 @@ export interface LeadPorts {
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */
   quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
+  /** Whether the job is a tenant's repair on the record now: drafting its quote hands it to the landlord. */
+  tenantsRepair?(): Promise<boolean>;
   /**
    * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
    * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the

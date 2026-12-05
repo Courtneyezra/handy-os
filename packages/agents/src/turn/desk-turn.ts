@@ -27,6 +27,7 @@ import {
   greetingFirstName,
   launchAutonomy,
   QUOTE_WAIT_REVIEW_LINE,
+  TENANT_DAYS_NOTE,
   type Escalation,
   type LeadState,
   type StateConfigEntry,
@@ -492,14 +493,14 @@ export function withoutQuoteTiming(text: string): string {
  * later one is dropped. What else the reply says about the quote (how it arrives, what it covers)
  * stays, and the reply has no more bubbles than it had. A reply that never said when ends on the line.
  */
-export function withQuoteWait(text: string, line: string): string {
+export function withQuoteWait(text: string, line: string, promise = RE_QUOTE_PROMISE): string {
   let said = false;
   const bubbles = text
     .split(/\n\s*\n/)
     .map((bubble) =>
       sentencesOf(bubble)
         .flatMap((sentence) => {
-          if (!RE_QUOTE_PROMISE.test(sentence)) return [sentence];
+          if (!promise.test(sentence)) return [sentence];
           if (said) return [];
           said = true;
           return [line];
@@ -512,6 +513,35 @@ export function withQuoteWait(text: string, line: string): string {
   if (bubbles.length < BUBBLE_CEILING) return [...bubbles, line].join('\n\n');
   return [...bubbles.slice(0, -1), `${bubbles.at(-1)} ${line}`].join('\n\n');
 }
+
+export const TENANT_DAYS_ASK_LINE =
+  'Which days are you in over the next couple of weeks? The price goes to your landlord once we know.';
+export const TENANT_PRICE_SENDING_LINE =
+  "We're sending the price to your landlord and will tell you when it's booked.";
+export const TENANT_PRICE_SENT_LINE = "The price is with your landlord and we'll tell you when it's booked.";
+
+const RE_PRICE_SENDING =
+  /\b(?:we['’](?:re|ll)|we (?:are|will))\s+(?:now\s+)?(?:be\s+)?send(?:ing)?\s+(?:the |your |a )?(?:price|quote)\b/i;
+
+/**
+ * A tenant is never sent a price, so words that promise them one say where their repair stands
+ * instead. Without their days nothing goes to the landlord, so saying it is going is untrue too.
+ */
+function tenantRepairWords(text: string, stands: { priceSent: boolean; daysKnown: boolean }): string {
+  const line = stands.priceSent
+    ? TENANT_PRICE_SENT_LINE
+    : stands.daysKnown
+      ? TENANT_PRICE_SENDING_LINE
+      : TENANT_DAYS_ASK_LINE;
+  const untrue =
+    stands.priceSent || stands.daysKnown
+      ? RE_QUOTE_PROMISE
+      : new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i');
+  return untrue.test(text) ? withQuoteWait(text, line, untrue) : text;
+}
+
+const hasTenantDays = (notes: Readonly<Record<string, unknown>> | undefined): boolean =>
+  Object.keys(notes ?? {}).some((key) => key.split('__')[0] === TENANT_DAYS_NOTE);
 
 const briefWords = (leadCase: LeadCase, key: string): string | null => {
   const value = leadCase.brief.fields[key]?.value;
@@ -1585,6 +1615,11 @@ async function leadTurn(
     file.stage !== 'ready' &&
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
+  const tenant =
+    leadCase.tenantRepair ??
+    (readied && !undrafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+      ? { priceSentToLandlord: false }
+      : undefined);
   // A price a person is still checking is promised no time, whatever the reply says (ruling 273).
   const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
   // The turn that made the held price keeps nothing about the quote but the line; a later turn may
@@ -1594,7 +1629,16 @@ async function leadTurn(
       ? withoutQuotePromise(result.reply.text)
       : checking
         ? withoutQuoteTiming(result.reply.text)
-        : result.reply.text;
+        : !tenant || undrafted || unbacked
+          ? result.reply.text
+          : uncovered
+            ? withoutQuotePromise(result.reply.text)
+            : tenantRepairWords(result.reply.text, {
+                priceSent: tenant.priceSentToLandlord,
+                daysKnown:
+                  hasTenantDays(leadCase.brief.notes) ||
+                  result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes)),
+              });
   const corrected =
     undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
   // A held price keeps its line when nobody can be offered the job either.
