@@ -106,6 +106,7 @@ import {
   SIGN_OFF_VERDICTS,
   TASK_STATUSES,
   TURN_STATUSES,
+  MESSAGE_CHANNELS,
   INSTANT_PRICE_REASONS,
 } from './vocabulary';
 
@@ -138,10 +139,28 @@ const count = z.number().int().nonnegative();
 /** What every refusal answers with. The word says what kind of refusal, never why in detail. */
 export const ApiError = z.object({
   error: z.string(),
-  /** A refused answer to an offer says why: `taken`, `expired` or `closed`. */
+  /**
+   * A refused answer to an offer says why: `taken`, `expired` or `closed`. A held reply that did not
+   * go on approval says which of `HELD_REPLY_REFUSALS`.
+   */
   reason: z.string().optional(),
 });
 export type ApiError = z.infer<typeof ApiError>;
+
+/** Why a held reply did not go when a person approved it, for its card to explain. */
+export const HELD_REPLY_REFUSALS = [
+  'text_changed',
+  'text_not_allowed',
+  'window_shut',
+  'opted_out',
+  'no_address',
+  'personal_contact',
+  'superseded',
+  'already_refused',
+  'unconfirmed',
+  'not_delivered',
+] as const;
+export type HeldReplyRefusal = (typeof HELD_REPLY_REFUSALS)[number];
 
 // ---------------------------------------------------------------- who is asking
 
@@ -1133,6 +1152,8 @@ export const HeldException = z.object({
       closureProposed: z.boolean().optional(),
       /** A reply the autonomy ladder holds for approval: approved, it is sent as written (`outgoingMessage`). */
       sendProposed: z.boolean().optional(),
+      /** The channel a held reply goes on when approved. */
+      sendChannel: z.enum(MESSAGE_CHANNELS).optional(),
       notification: z.literal('not_recorded'),
       acknowledgement: z.literal('not_recorded'),
     })

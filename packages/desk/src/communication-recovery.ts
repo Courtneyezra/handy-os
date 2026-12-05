@@ -398,6 +398,7 @@ export async function readCommunicationRecovery(
     closureProposed:
       item?.missing.kind === 'rule' && item.missing.name === missingFor('not_serviceable_proposed').name,
     sendProposed: item ? isSendProposal(item) : false,
+    ...(item && isSendProposal(item) ? { sendChannel: item.proposal.channel } : {}),
     // Assignment and reading this card establish neither notification nor human acknowledgement.
     notification: 'not_recorded',
     acknowledgement: 'not_recorded',

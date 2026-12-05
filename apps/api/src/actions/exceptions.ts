@@ -100,6 +100,8 @@ export class DeskActionError extends Error {
       | 'delivery_not_configured'
       | 'refund_failed'
       | 'send_failed',
+    /** Why an approved held reply did not go (`HeldReplyRefusal`). */
+    readonly reason?: string,
   ) {
     super(code);
     this.name = 'DeskActionError';
@@ -317,7 +319,7 @@ export async function resolveDeskException(
         if (mapped) throw mapped;
         throw error;
       });
-      if (sent?.outcome !== 'sent') throw new DeskActionError(502, 'send_failed');
+      if (sent?.outcome !== 'sent') throw new DeskActionError(502, 'send_failed', sent?.why);
       return { id: exceptionId, outcome: 'resolved' };
     }
     const closed = await withBusiness(db, principal, (scope) =>

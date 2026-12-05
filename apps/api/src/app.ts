@@ -340,8 +340,8 @@ interface Ask {
 
 type Env = { Variables: { principal: Principal } };
 
-const refuse = (status: 400 | 403 | 404 | 409 | 422 | 500 | 502 | 503, error: string) =>
-  Response.json({ error }, { status });
+const refuse = (status: 400 | 403 | 404 | 409 | 422 | 500 | 502 | 503, error: string, reason?: string) =>
+  Response.json({ error, ...(reason ? { reason } : {}) }, { status });
 
 const PLACE_STATUS: Record<PlaceCallRefusal, 403 | 404 | 409 | 422 | 502 | 503> = {
   forbidden: 403,
@@ -1205,7 +1205,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         const answer = await act({ principal, params: c.req.param(), now, body: parsed.data });
         return c.json(route.response.parse(answer));
       } catch (error) {
-        if (error instanceof DeskActionError) return refuse(error.status, error.code);
+        if (error instanceof DeskActionError) return refuse(error.status, error.code, error.reason);
         throw error;
       }
     });

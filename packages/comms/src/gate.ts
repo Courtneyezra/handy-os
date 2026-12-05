@@ -202,6 +202,11 @@ interface MessageContent {
   runId?: string;
   contactRevision?: string;
   datePicker?: boolean;
+  /**
+   * The words are the desk's own reply, held for a person and approved unchanged
+   * (`sendProposedReply`): by SMS they answer as the desk's would. Read for `desk.human_reply` only.
+   */
+  heldDraft?: boolean;
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
@@ -305,8 +310,9 @@ export interface GateDeps {
 
 /**
  * Who answers a customer by SMS on the conversation she wrote on by SMS (the founder's decision of 18 Nov 2026): the desk
- * and its router's fixed lines. Ben's own words and every other sender keep the approved-copy rule.
- * The same words go by email where WhatsApp refuses her number.
+ * and its router's fixed lines, and a person approving the desk's held reply unchanged (`heldDraft`).
+ * Ben's own words and every other sender keep the approved-copy rule. The desk's and the router's
+ * words go by email where WhatsApp refuses her number.
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
 
@@ -867,7 +873,7 @@ async function decide(
   // A customer who writes to us by SMS is answered by SMS, in the desk's own words (the founder's decision of 18 Nov 2026).
   const answersSms =
     channel === 'sms' &&
-    SMS_ANSWERERS.has(message.sender) &&
+    (SMS_ANSWERERS.has(message.sender) || (message.sender === 'desk.human_reply' && !!message.heldDraft)) &&
     !!conversation &&
     (await wroteBySms(scope, conversation.conversationId, target.identifierId));
   // An emergency's reply (ruling 279) goes to whoever has just written to us about it, by the form

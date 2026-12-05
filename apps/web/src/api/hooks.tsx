@@ -86,6 +86,10 @@ export function useJobFileUpload(jobId: string) {
 /** The API's word for why a read failed, when it failed by refusal. */
 export const refusalOf = (error: unknown): string | null => (error instanceof ApiFailure ? error.code : null);
 
+/** What the API added to a refusal about why, where it said. */
+export const reasonOf = (error: unknown): string | null =>
+  error instanceof ApiFailure ? (error.reason ?? null) : null;
+
 /** Change one exception, then refresh Ben's queue: a failure too, since a refund that failed may now be pending. */
 export function useExceptionAction() {
   const client = useApiClient();
