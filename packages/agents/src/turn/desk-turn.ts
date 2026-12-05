@@ -524,6 +524,13 @@ export const TENANT_PHOTO_ASK_LINE = 'A photo of it would help too, if you can s
 const RE_PRICE_SENDING =
   /\b(?:we['’](?:re|ll)|we (?:are|will))\s+(?:now\s+)?(?:be\s+)?send(?:ing)?\s+(?:the |your |a )?(?:price|quote)\b/i;
 
+interface TenantStands {
+  priceSent: boolean;
+  daysKnown: boolean;
+  readied: boolean;
+  photoWanted: boolean;
+}
+
 /**
  * A tenant is never sent a price, so words that promise them one say where their repair stands
  * instead. Without their days nothing goes to the landlord, so saying it is going is untrue too.
@@ -531,11 +538,11 @@ const RE_PRICE_SENDING =
  * The turn that readies the job asks for the days whatever the reply says: the send tool refuses a
  * question on that turn, and without the days the landlord never gets the price. A photo still
  * missing is asked for there too, in words that are no second question.
+ *
+ * A reply the channel cannot carry is held whole, so what was added must fit: the photo line is
+ * given up first, then the reply's own trailing sentences.
  */
-function tenantRepairWords(
-  text: string,
-  stands: { priceSent: boolean; daysKnown: boolean; readied: boolean; photoWanted: boolean },
-): string {
+function tenantRepairWords(text: string, stands: TenantStands, fits: (said: string) => boolean): string {
   const line = stands.priceSent
     ? TENANT_PRICE_SENT_LINE
     : stands.daysKnown
@@ -545,10 +552,25 @@ function tenantRepairWords(
   const untrue = daysDue
     ? new RegExp(`${RE_QUOTE_PROMISE.source}|${RE_PRICE_SENDING.source}`, 'i')
     : RE_QUOTE_PROMISE;
-  const said = untrue.test(text) || (daysDue && stands.readied) ? withQuoteWait(text, line, untrue) : text;
-  return daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)
-    ? withQuoteWait(said, TENANT_PHOTO_ASK_LINE, RE_NOTHING)
-    : said;
+  if (!untrue.test(text) && !(daysDue && stands.readied)) return text;
+  const said = withQuoteWait(text, line, untrue);
+  if (daysDue && stands.readied && stands.photoWanted && !RE_MEDIA_ASK.test(said)) {
+    const withPhoto = withQuoteWait(said, TENANT_PHOTO_ASK_LINE, RE_NOTHING);
+    if (fits(withPhoto)) return withPhoto;
+  }
+  if (fits(said)) return said;
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((paragraph) => sentencesOf(paragraph).filter((sentence) => !untrue.test(sentence)));
+  for (;;) {
+    const rest = paragraphs
+      .map((sentences) => sentences.join(' '))
+      .filter(Boolean)
+      .join('\n\n');
+    const shorter = rest ? withQuoteWait(rest, line, RE_NOTHING) : line;
+    if (!rest || fits(shorter)) return shorter;
+    paragraphs.findLast((sentences) => sentences.length)?.pop();
+  }
 }
 
 const RE_NOTHING = /(?!)/;
@@ -1586,9 +1608,21 @@ async function leadTurn(
         : quoted;
     }
   }
+  // The draft is what hands a repair to the landlord, so it is read once the draft has run; a repair
+  // nobody can be offered yet is handed over all the same.
+  const drafted = !unstarted && (!undrafted || uncovered);
+  const tenant =
+    leadCase.tenantRepair ??
+    (readied && drafted && (await lead.ports(file, leadCase).tenantsRepair?.())
+      ? { priceSentToLandlord: false }
+      : undefined);
+  const daysKnown =
+    hasTenantDays(leadCase.brief.notes) ||
+    !!result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
+  const daysOwed = !!tenant && drafted && !tenant.priceSentToLandlord && !daysKnown;
   // A draft run again has no reply of its own: the host's wait line goes when the quote could not,
-  // so its clocks still start.
-  if (hooks.redraft && !result.reply && wait && !uncovered && !undrafted)
+  // so its clocks still start, and a tenant who still owes their days is asked for them.
+  if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
     result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
   if (!result.reply) {
     const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
@@ -1628,11 +1662,6 @@ async function leadTurn(
     file.stage !== 'ready' &&
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
-  const tenant =
-    leadCase.tenantRepair ??
-    (readied && !undrafted && (await lead.ports(file, leadCase).tenantsRepair?.())
-      ? { priceSentToLandlord: false }
-      : undefined);
   // A price a person is still checking is promised no time, whatever the reply says (ruling 273).
   const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
   // The turn that made the held price keeps nothing about the quote but the line; a later turn may
@@ -1643,24 +1672,26 @@ async function leadTurn(
       : checking
         ? withoutQuoteTiming(result.reply.text)
         : result.reply.text;
-  const daysKnown =
-    hasTenantDays(leadCase.brief.notes) ||
-    result.effects.some((e) => e.kind === 'brief' && hasTenantDays(e.notes));
-  const staged =
-    !tenant || undrafted || unbacked || (checking && daysKnown)
-      ? timed
-      : uncovered
-        ? withoutQuotePromise(timed)
-        : tenantRepairWords(timed, {
-            priceSent: tenant.priceSentToLandlord,
-            daysKnown,
-            readied,
-            photoWanted: !leadCase.thread.some((m) =>
-              m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
-            ),
-          });
+  const forTenant = drafted && !unbacked && !(checking && daysKnown) ? tenant : undefined;
+  const staged = !forTenant
+    ? timed
+    : tenantRepairWords(
+        uncovered ? withoutQuotePromise(timed) : timed,
+        {
+          priceSent: forTenant.priceSentToLandlord,
+          daysKnown,
+          readied,
+          photoWanted: !leadCase.thread.some((m) =>
+            m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
+          ),
+        },
+        (said) => render(channel, said, { name: party.name }).ok,
+      );
+  // The tenant's own lines name the price going to their landlord, which is no promise to strip.
   const corrected =
-    undrafted || unbacked ? withoutQuotePromise(staged) : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
+    (undrafted && !forTenant) || unbacked
+      ? withoutQuotePromise(staged)
+      : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
   // A held price keeps its line when nobody can be offered the job either.
   let withWait =
     wait &&

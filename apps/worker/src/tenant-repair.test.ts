@@ -11,6 +11,7 @@
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import {
   COMMUNICATION_SYSTEM,
+  QUOTING_INTAKE_SYSTEM,
   TENANT_DAYS_ASK_LINE,
   TENANT_PHOTO_ASK_LINE,
   TENANT_PRICE_SENDING_LINE,
@@ -25,7 +26,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf } from '@handy-os/desk';
+import { openCaseFileOf, raiseUnassigned } from '@handy-os/desk';
 import {
   addHome,
   addLandlord,
@@ -42,7 +43,8 @@ import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { leadScopedTurn } from './lead-agent';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { createWorker } from './queue';
 import { draftScopedQuote, quotingLane } from './quote-draft';
@@ -385,21 +387,30 @@ describe('what a tenant is told once their repair is ready to price', () => {
    * A lead agent that takes this message as the answer to "Does it still lock?", asked on the first,
    * scopes the door well enough to price it, then says `text`.
    */
-  const scoping = (text: string, days?: string, cases: string[] = [], readies = false) =>
+  const scoping = (
+    text: string,
+    days?: string,
+    cases: string[] = [],
+    readies = false,
+    pricingDown: () => boolean = () => false,
+  ) =>
     new FakeModelClient({
-      specialist: () => ({
-        lines: [
-          {
-            title: 'Rehang the back door',
-            category: 'door_fitting',
-            qty: 1,
-            detail: null,
-            assumptions: [],
-            notIncluded: [],
-          },
-        ],
-        missing: [],
-      }),
+      specialist: (call) =>
+        call.system === QUOTING_INTAKE_SYSTEM && pricingDown()
+          ? { error: 'the gateway answered 503: Service Unavailable', status: 503 }
+          : {
+              lines: [
+                {
+                  title: 'Rehang the back door',
+                  category: 'door_fitting',
+                  qty: 1,
+                  detail: null,
+                  assumptions: [],
+                  notIncluded: [],
+                },
+              ],
+              missing: [],
+            },
       router: (call) =>
         call.system === COMMUNICATION_SYSTEM
           ? { communication: { kind: 'none', confidence: 1 } }
@@ -469,6 +480,87 @@ describe('what a tenant is told once their repair is ready to price', () => {
     expect(told).toContain(TENANT_DAYS_ASK_LINE);
     expect(told).toContain(TENANT_PHOTO_ASK_LINE);
     expect(told).not.toMatch(FIGURE_OR_LINK);
+  }, 120_000);
+
+  // Plan, change 2: the tenant is asked for their days. The line added to a reply that already fills
+  // the channel must not get the whole reply held, which would leave the tenant with nothing.
+  it('fits the days question into a reply that already fills three messages', async () => {
+    goTo(Date.parse('2027-03-22T10:00:00Z'));
+    const repair = await aReportedRepair();
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it. Is there anything safe I can try in the meantime?',
+      scoping(
+        `Good to know it still locks.\n\n${meantime}\n\nPlease do not force it shut.`,
+        undefined,
+        [],
+        true,
+      ),
+    );
+
+    expect(told).toContain('Good to know it still locks.');
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+  }, 120_000);
+
+  // Plan, change 2, on the path where the price draft does not start on the first try.
+  it('asks for their days when the price draft only starts on its retry', async () => {
+    goTo(Date.parse('2027-03-29T10:00:00Z'));
+    const repair = await aReportedRepair();
+    let down = true;
+    const client = scoping(meantime, undefined, [], true, () => down);
+    const quoting = draftingOnTheTurn(client);
+    const before = sentTo(repair.tenantPhone).length;
+    await writesIn(repair.tenantPhone, 'It still locks if I shove it.', client, quoting);
+    expect(sentTo(repair.tenantPhone).slice(before).join('\n')).not.toContain(TENANT_DAYS_ASK_LINE);
+
+    down = false;
+    // The retry runs the draft alone, through the lead agent's own desk, as `startWorker` wires it.
+    pass(2 * 60_000);
+    await createWorker({
+      db: t.db,
+      clock: now,
+      handlers: queueHandlers({
+        db: t.db,
+        providers,
+        comms: { providers, now },
+        payments: createFakePaymentProvider(),
+        webBaseUrl: ORIGIN,
+        scopedCase: () => async (context, caseFileId, releasedItemId) =>
+          leadScopedTurn(
+            t.db,
+            context,
+            (assertCurrent) => deskFor(t.db, context, { ...desk(client, quoting), assertCurrent }),
+            now,
+          )(caseFileId, releasedItemId),
+      }),
+      deadHandlers: deadQueueHandlers({ db: t.db }),
+    }).runDue();
+
+    const told = sentTo(repair.tenantPhone).slice(before).join('\n');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
+    expect(told).toContain(TENANT_PHOTO_ASK_LINE);
+    expect(told).not.toMatch(FIGURE_OR_LINK);
+  }, 120_000);
+
+  // Plan, change 2: the days are what the landlord's price waits on, whoever ends up doing the work.
+  it('asks for their days when nobody can be offered the repair yet', async () => {
+    goTo(Date.parse('2027-04-05T10:00:00Z'));
+    const repair = await aReportedRepair();
+    // The card the Feed raises for a job no handyman is eligible for.
+    await withBusiness(t.db, business, (scope) =>
+      raiseUnassigned(scope, { jobId: repair.jobId, reason: 'nobody_to_offer', by, at: now() }),
+    );
+
+    const told = await heard(
+      repair.tenantPhone,
+      'It still locks if I shove it.',
+      scoping(meantime, undefined, [], true),
+    );
+
+    expect(told).toContain('candle wax');
+    expect(told).toContain(TENANT_DAYS_ASK_LINE);
   }, 120_000);
 
   it('says the price is going to the landlord once the days are in', async () => {
