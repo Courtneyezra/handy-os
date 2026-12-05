@@ -237,14 +237,6 @@ describe('production call-first', () => {
         composer: () => composerWrites('Thanks for getting in touch.'),
       });
       const arrived = await write(phone, 'My kitchen tap is leaking, NG9 2AB.');
-      console.log(
-        'DBG',
-        at.toISOString(),
-        await callFirst(t.db, seeded.first, bridge, now).times.nowCanRing(at),
-        await t.admin(
-          "select run_id,status from bridge_calls where status in ('ringing_assignee','connecting','connected','ringing_business')",
-        ),
-      );
       await work(client);
       expect(
         providers.messaging.sent
