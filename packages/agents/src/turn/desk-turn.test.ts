@@ -1260,10 +1260,6 @@ describe('the lead agent on the desk', () => {
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
         final(),
-        // The one rewrite of the refused reply is refused the same way.
-        { tools: [send('Is there an isolation valve under the sink?')] },
-        final(),
-        final(),
         { tools: [answer, ready, send('Thanks, your quote will follow.')] },
         final(),
       ],
@@ -2260,21 +2256,81 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((h) => h.reason.includes('lead reply was refused'))).toBe(true);
   });
 
-  // The owner's approved plan: a reply the send check refuses is written once more with the reason,
-  // and only a second refusal holds it.
-  it('writes a refused reply once more with the reason, and sends that one with nothing held', async () => {
-    const send = (text: string) => ({ tools: [{ name: 'send_message', input: { text, template: null } }] });
+  // The owner's approved plan: a refused reply is rewritten once with the reason, and only a second
+  // refusal holds it.
+  const say = (text: string) => ({ tools: [{ name: 'send_message', input: { text, template: null } }] });
+  /** The gate turns down the first `times` replies for their words. */
+  const refusingFirst = (door: StubDoor, times: number) => {
+    const send = door.gate.send.bind(door.gate);
+    vi.spyOn(door.gate, 'send').mockImplementation(async (message) => {
+      door.gate.refuseWith = times-- > 0 ? 'personal_contact' : null;
+      return send(message);
+    });
+  };
+
+  it('gives a reply its send tool refused one more try, then holds it', async () => {
     const { door } = leadDoor([
-      send('We can come tomorrow at 9am.'),
+      say('We can come tomorrow at 9am.'),
       final(),
       // Told once that its reply was refused; it closes again with nothing staged.
       final(),
-      send('Is it the hot tap or the cold one?'),
+      final(),
+      // A third try would send this.
+      say('Is it the hot tap or the cold one?'),
       final(),
     ]);
     const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(false);
+    expect(file.held.some((h) => h.reason.includes('lead reply was refused'))).toBe(true);
+    expect(door.gate.sent).toHaveLength(0);
+  });
+
+  it('writes a reply the send check refused once more, and sends that one with nothing held', async () => {
+    const { door } = leadDoor([
+      say('Is it a mixer tap?'),
+      final(),
+      say('Is it the hot tap or the cold one?'),
+      final(),
+    ]);
+    refusingFirst(door, 1);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
     expect(result.delivered).toBe(true);
     expect(door.gate.sent.map((sent) => sent.body)).toEqual(['Is it the hot tap or the cold one?']);
+    expect(file.held).toEqual([]);
+  });
+
+  it('holds the reply when the rewrite is refused too', async () => {
+    const { door } = leadDoor([
+      say('Is it a mixer tap?'),
+      final(),
+      say('Is it the hot tap or the cold one?'),
+      final(),
+      // A second rewrite would send this.
+      say('Which tap is it?'),
+      final(),
+    ]);
+    refusingFirst(door, 2);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(false);
+    expect(door.gate.sent).toHaveLength(0);
+    expect(file.held.filter((h) => h.reason.includes("lead agent's reply was not sent"))).toHaveLength(1);
+  });
+
+  it('lets the rewrite only read and reply, so it hands nothing to Ben unseen', async () => {
+    const { door } = leadDoor([
+      say('Is it a mixer tap?'),
+      final(),
+      {
+        tools: [
+          { name: 'escalate', input: { target: 'ben', reason: 'complaint', note: 'The send was refused' } },
+          { name: 'send_message', input: { text: 'Is it the hot tap or the cold one?', template: null } },
+        ],
+      },
+      final(),
+    ]);
+    refusingFirst(door, 1);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    expect(result.delivered).toBe(true);
     expect(file.held).toEqual([]);
   });
 
@@ -2290,9 +2346,6 @@ describe('the lead agent on the desk', () => {
         },
         final(),
         // Told once that its reply was refused; it closes again, and the turn ends unsent.
-        final(),
-        // The one rewrite of the refused reply closes with nothing too.
-        final(),
         final(),
         { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
         final(),

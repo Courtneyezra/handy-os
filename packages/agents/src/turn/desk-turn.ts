@@ -909,6 +909,16 @@ async function answerBesideQuote(
   return { ...quoted, sent: { ...sent, window } };
 }
 
+/** What the one rewrite of a refused reply may use: it reads and replies, and does nothing else. */
+const REWRITE_TOOLS: ReadonlySet<string> = new Set([
+  'send_message',
+  'business_facts',
+  'check_area',
+  'propose_slots',
+  'read_quote',
+  'read_case_notes',
+]);
+
 /** The gate's refusals that are about what a message says. */
 const REFUSED_WORDS = /^(?:empty|personal_contact):/;
 
@@ -1609,22 +1619,46 @@ async function leadTurn(
   // so its clocks still start, and a tenant who still owes their days is asked for them.
   if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
     result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
-  // A reply the send check refuses for its words is written once more with the reason: the pass is run
-  // again for its reply alone, the turn's other actions being done. A second refusal holds it.
+  /** The case as it stands now that the turn's actions are on it. */
+  const caseNow = async (): Promise<LeadCase> => {
+    const read = leadCaseOf(file, turn, party, {
+      now: hooks.now,
+      jobId: hooks.jobId,
+      callFirst: hooks.callFirst,
+    });
+    return lead.enrich ? lead.enrich(file, read) : read;
+  };
+  // A staged reply the desk or the send check refuses for its words is written once more with the
+  // reason; a second refusal holds it. (The send tool's own refusals reach the model inside the pass.)
+  // That pass can only read and reply: the turn's other actions are done, and any it made would be
+  // dropped, or would hold the customer for Ben unseen.
   let rewritten = false;
-  const rewrite = async (reply: string | null, reason: string): Promise<boolean> => {
+  const rewrite = async (reply: string, reason: string): Promise<boolean> => {
     if (rewritten || !config) return false;
     rewritten = true;
-    const next = await runPass({ ...leadCase, refusedReply: { reply, reason } }, config);
+    const moved = await caseNow();
+    const entry = await configFor(moved);
+    if (!entry) return false;
+    const narrowed = { ...entry, tools: entry.tools.filter((tool) => REWRITE_TOOLS.has(tool)) };
+    const next = await runPass(
+      {
+        ...leadCase,
+        state: moved.state,
+        brief: moved.brief,
+        quote: moved.quote,
+        refusedReply: { reply, reason },
+      },
+      narrowed,
+    );
     const base = Math.max(0, ...result.decisions.map((d) => d.step));
-    record({ ...next, decisions: next.decisions.map((d) => ({ ...d, step: d.step + base })) }, config);
+    record({ ...next, decisions: next.decisions.map((d) => ({ ...d, step: d.step + base })) }, narrowed);
     await flush();
     result = { ...result, calls: [...result.calls, ...next.calls] };
     if (!next.reply) return false;
     result = {
       ...result,
       reply: next.reply,
-      replyAutonomy: next.replyAutonomy,
+      replyAutonomy: result.replyAutonomy === 'approve' ? 'approve' : next.replyAutonomy,
       ...(next.requestOutcomes ? { requestOutcomes: next.requestOutcomes } : {}),
     };
     return true;
@@ -1634,7 +1668,6 @@ async function leadTurn(
     if (!result.reply) {
       const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
       if (refused) {
-        if (await rewrite(null, refused.refused!)) return answer();
         hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
         held = true;
       }
@@ -1847,12 +1880,7 @@ async function leadTurn(
           hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
         });
     // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
-    const current = leadCaseOf(file, turn, party, {
-      now: hooks.now,
-      jobId: hooks.jobId,
-      callFirst: hooks.callFirst,
-    });
-    const nextConfig = await configFor(lead.enrich ? await lead.enrich(file, current) : current);
+    const nextConfig = await configFor(await caseNow());
     if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
       await lead.nudges
         ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })

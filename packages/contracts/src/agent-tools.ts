@@ -73,7 +73,7 @@ export type EvalSuite = (typeof EVAL_SUITES)[number];
 export const FIXTURE_SOURCES = ['production', 'invented', 'simulated'] as const;
 export type FixtureSource = (typeof FIXTURE_SOURCES)[number];
 
-/** Who an escalation goes to: Ben for complaints, pricing and legal; the handyman only for quote clarifications. */
+/** Who the desk's hand-off goes to. */
 export const ESCALATION_TARGETS = ['ben'] as const;
 export type EscalationTarget = (typeof ESCALATION_TARGETS)[number];
 

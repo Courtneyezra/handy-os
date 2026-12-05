@@ -810,7 +810,7 @@ export function waitingNoticeFrom(stored: Readonly<Record<string, unknown>>): Wa
 
 /**
  * The honest no for an address outside the service area (Q6a): said as written, with no quote, no
- * call offered and no promise to look into it; Ben approves the close.
+ * call offered and no promise to look into it.
  */
 export const outOfAreaWords = (district: string, areas: readonly ServiceAreaEntry[]): string =>
   `Sorry, we don't cover ${district}. We work in ${areaPostcodeWords(areas)}, so we can't take this one on.`;

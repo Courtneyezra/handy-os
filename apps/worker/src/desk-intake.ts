@@ -119,6 +119,7 @@ import {
   open,
   openConversationEscalation,
   openCaseFilesOf,
+  recordFact,
   openEnquiryJob,
   partyOf,
   regulatedLineFor,
@@ -151,7 +152,13 @@ import {
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
+import {
+  plainAcknowledgement,
+  emergencyIn,
+  LEAD_FLAG_FACT,
+  type Emergency,
+  type OpenCase,
+} from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
@@ -804,6 +811,35 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
     });
 }
 
+/**
+ * Ben's note for an emergency in a message that names no one job. Its words are read with the card
+ * from a case file of the conversation, so the card itself holds nothing a person wrote.
+ */
+async function noteAmbiguousEmergency(
+  scope: BusinessScope,
+  input: { partyId: string; conversationId: string; turnId: string; emergency: Emergency; at: Date },
+): Promise<void> {
+  const { turnId, conversationId, at } = input;
+  const about = (await openCaseFilesOf(scope, input.partyId, true)).find(
+    (held) => held.conversationId === conversationId,
+  );
+  if (about) {
+    const kept = recordFact(
+      about.file,
+      {
+        key: LEAD_FLAG_FACT,
+        value: `emergency (${input.emergency.kind}): the safety advice goes with the question of which job it is`,
+        source: { kind: 'thread', turnId },
+        by: DESK_INTAKE,
+      },
+      { now: () => at },
+    );
+    if (!kept.ok) throw new Error(`the emergency's note was not kept: ${kept.reason}`);
+    await saveCaseFile(scope, about, { by: DESK_INTAKE, now: at });
+  }
+  await raiseLeadFlag(scope, { turnId, conversationId, jobId: null, by: DESK_INTAKE, at });
+}
+
 async function prepare(
   scope: BusinessScope,
   turnId: string,
@@ -1084,11 +1120,11 @@ async function prepare(
       // Any other reading is no card: the customer is asked which job, an emergency with its safety
       // line and a note for Ben, and the message is answered on the one they name.
       if (emergency) {
-        await raiseLeadFlag(scope, {
-          turnId: burst[0]!.id,
+        await noteAmbiguousEmergency(scope, {
+          partyId: from.partyId,
           conversationId: row.conversationId,
-          jobId: null,
-          by: DESK_INTAKE,
+          turnId: burst[0]!.id,
+          emergency,
           at: now,
         });
         await queueLandlordEmergencyNotice(scope, burst[0]!.id, now);

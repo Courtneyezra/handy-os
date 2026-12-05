@@ -704,11 +704,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // "almost never, always acknowledge"): a closing answer that leaves it with nothing sent and
   // nothing for a person is told so, once (golden conversation 144, 26 Oct 2026: "Fair enough,
   // I'll have a think" closed silent with no tool, and the customer heard nothing).
-  let toldSilent = false;
+  // A rewrite of a refused reply is its one more try, so it is not told again either way.
+  let toldSilent = !!leadCase.refusedReply;
   // A reply the send refused leaves the customer with nothing, and the turn held for Ben (Contract 5):
   // a closing answer with nothing staged after one is told so, once, while it can still call a tool
   // (scoreboard 3's s006). What it stages then meets every rule the first one did.
-  let toldRefused = false;
+  let toldRefused = !!leadCase.refusedReply;
   const owedAReply = () => {
     if (input.trigger !== 'inbound') return false;
     const last = leadCase.thread.findLastIndex((m) => m.from !== 'customer');

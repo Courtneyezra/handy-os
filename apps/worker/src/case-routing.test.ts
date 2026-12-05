@@ -1503,6 +1503,14 @@ it.each([
         .sort(),
     );
   // The emergency is a note; a card already on the turn is left as it was.
+  const noted = await withBusiness(t.db, business, async (scope) =>
+    (await openCaseFilesOf(scope, incoming.partyId, true)).flatMap((held) =>
+      held.file.facts
+        .filter((fact) => fact.source.kind === 'thread' && fact.source.turnId === incoming.turnId)
+        .map((fact) => fact.value),
+    ),
+  );
+  expect(noted).toContainEqual(expect.stringMatching(/^emergency \(\w+\): the safety advice/));
   const initialCards = await cards();
   expect(initialCards).toEqual(
     text.includes('hallway') && prior ? ['lead_flag', 'low_confidence'] : ['lead_flag'],

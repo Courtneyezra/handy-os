@@ -730,7 +730,7 @@ below names the test or journey that proves it.
   on it stays open with them, and one with a quote on it is declined and noted but stays open. At `approve` that close is carried out by rule on a quiet case (`quietToClose` in
   `src/turn/desk-turn.ts`, the founder's instruction of 23 Nov 2026): still scoping in chat with
   nothing quoted, booked or paid, nothing held for Ben on the case, and nothing handed to him on
-  the turn (no escalation, no flag, no stress or anger in the customer's words). Any other close
+  the turn (no escalation, no stress or anger in the customer's words). Any other close
   stays a `not_serviceable_proposed` item for him to approve, as does one whose job did not move. With no port each action stands at its launch level. Proved by
   [`ladder.test.ts`](src/turn/ladder.test.ts) for every level of every action,
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), the journey-level
@@ -758,7 +758,7 @@ below names the test or journey that proves it.
   and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
   decisions and any send go under the release's run id, apart from the first run's. Once the customer
   has written again and been answered (`newerMessageAnswered`), the turn is not run again and nothing
-  is sent: the case router's questions for it go on Ben's desk as a card that holds nothing. Proved,
+  is sent: the case router's questions for it are a note for Ben that holds nothing. Proved,
   with the desk queue's replay of a turn that asked something, by the worker's
   [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
   the failed run handed to a person, and keeps the router's reading that the turn asked nothing

@@ -158,7 +158,7 @@ export interface LeadCase {
   }>;
 
   /** This turn's reply was refused by the send check: the pass writes it once more. */
-  refusedReply?: { reply: string | null; reason: string };
+  refusedReply?: { reply: string; reason: string };
   releasedQuestion?: {
     itemId: string;
     message: number | null;
