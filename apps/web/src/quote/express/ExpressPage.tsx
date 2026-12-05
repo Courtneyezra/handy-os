@@ -9,8 +9,8 @@
  * extra is ever chosen for the customer: the day on arrival is a nearby one at the cheaper price,
  * the payment is the deposit, the gift is free, and no add-on is ticked.
  *
- * The sections under the price are shared with the live page: why not cheaper, the handyman with
- * his trades, the business's example work, the guarantee with the cover, the business's Google
+ * The sections under the price are shared with the live page: the Handy Guarantee with the cover,
+ * the handyman with his trades, the business's example work, why to buy once, the business's Google
  * reviews, and the comparison. The gallery and the reviews are hidden while the business has none.
  */
 import {
@@ -50,12 +50,11 @@ import {
   BuyCheap,
   Compare,
   Footer,
-  Guarantee,
+  HandyGuarantee,
   MeetHandyman,
   SocialProof,
   StickyHeader,
   ValueHero,
-  WhyNotCheaper,
   WorkGallery,
 } from '../Sections';
 import '../tailwind.css';
@@ -858,7 +857,7 @@ export function ExpressPage({
                 </QuoteTimer>
               </div>
             </div>
-            <WhyNotCheaper view={view} />
+            <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
             <MeetHandyman
               view={shown}
               minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
@@ -866,12 +865,6 @@ export function ExpressPage({
             <Reels view={view} />
             <WorkGallery view={view} />
             <BuyCheap />
-            <Guarantee
-              businessName={view.business.name}
-              trust={view.trust}
-              imageUrl={view.skin?.scenes?.guarantee}
-              express
-            />
             <SocialProof view={view} />
             <Compare />
             <Footer business={view.business} />

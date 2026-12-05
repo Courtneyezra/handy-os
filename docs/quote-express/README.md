@@ -158,6 +158,10 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
 - **A shorter guarantee (founder, 3 Dec 2026).** The Express page's guarantee band says "Tell us
   within 12 months and we put it right at no charge.", centred. The statement that legal rights
   still apply stays under **Read more** beside the price.
+- **The Handy Guarantee.** A badge under the headline and one guarantee section straight after the
+  price replace that band and "A cheap handyman is a gamble", whose headline and closing line the
+  section keeps. The [web guide](../../apps/web/README.md) owns what it shows. Screens showing the
+  earlier bands were taken before it.
 
 ## Before wallets are switched on
 

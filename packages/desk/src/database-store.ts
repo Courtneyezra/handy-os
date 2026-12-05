@@ -27,16 +27,17 @@ import {
 } from '@handy-os/contracts';
 import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { isWiderUrgency } from '@handy-os/domain';
+import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
-import { pictureOf } from './customer-picture';
+import { GUARANTEE_FOR, pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
 import { transitionJobStage } from './transition';
 
-const { caseFiles, events, invoices, jobs, objectives } = schema;
+const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
 
 /** A conversation as the store read it, with what a save needs to put it back. */
 export interface StoredCaseFile {
@@ -234,8 +235,10 @@ export async function saveQuotePresentation(
  * when it was drafted (`saveQuotePresentation`), as they were then. The picture is not read, so
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
- * Standard where none were kept. Only `quotePagePresentationOf`'s fields leave: no evidence id, no
- * picture fact, none of the customer's words.
+ * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
+ * is to pay for, the Handy Guarantee is the one for them, whatever was kept. Only
+ * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
+ * words.
  */
 export async function quotePagePresentation(
   scope: BusinessScope,
@@ -257,7 +260,29 @@ export async function quotePagePresentation(
       if (read.success) kept.set(quoteVersionId, read.data);
     }
   const versionId = input.versionIds.find((id) => kept.has(id));
-  return versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  const shown = versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
+  const payer = await tenantRepairPayer(scope, input.jobId);
+  if (!payer) return shown;
+  // The receipt was set out from the tenant's case, where "my flat" reads as the reader's own home.
+  const { fears, guaranteeOrder } = GUARANTEE_FOR[payer];
+  return { ...shown, fears, guaranteeOrder: [...guaranteeOrder] };
+}
+
+/** Whose property a tenant's repair is to the one paying for it; null for every other job. */
+async function tenantRepairPayer(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<'landlord' | 'managing_agent' | null> {
+  const [job] = await scope.tx
+    .select({ tenantPartyId: jobs.tenantPartyId, kind: landlords.kind })
+    .from(jobs)
+    .leftJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  if (!job?.tenantPartyId || !(await repairLandlordStands(scope, jobId))) return null;
+  return job.kind === 'manager' ? 'managing_agent' : 'landlord';
 }
 
 /**

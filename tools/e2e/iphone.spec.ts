@@ -69,12 +69,13 @@ test('the quote page shows its cover, moves its video thumbnails and shows unlab
   await page.goto(`/quote/${fixture.welcome.token}`);
   const price = page.getByRole('region', { name: 'Your price' });
   await expect(price.getByRole('img', { name: 'AXA' })).toBeVisible();
-  const gamble = page
-    .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'A cheap handyman is a gamble.' }) })
-    .last();
-  await gamble.getByText('You’re covered').scrollIntoViewIfNeeded();
-  await expect(gamble.getByRole('img', { name: 'AXA' })).toBeVisible();
+  // The badge under the headline takes them to the guarantee, past the sticky header.
+  await page.getByRole('button', { name: 'Handy Guarantee Put right free for 12 months' }).tap();
+  const guarantee = page.getByRole('region', { name: 'The Handy Guarantee' });
+  await expect(guarantee.getByRole('heading', { name: 'A cheap handyman is a gamble.' })).toBeFocused();
+  await expect(guarantee.getByRole('heading')).toBeInViewport();
+  await guarantee.getByText('Insured.', { exact: true }).scrollIntoViewIfNeeded();
+  await expect(guarantee.getByRole('img', { name: 'AXA' })).toBeVisible();
   await shot(page, info, 'showcase-01-cover');
 
   const moves = async (video: Locator) => {
