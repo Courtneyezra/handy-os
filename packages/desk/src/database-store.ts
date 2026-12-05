@@ -37,7 +37,7 @@ import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
 import { transitionJobStage } from './transition';
 
-const { caseFiles, events, invoices, jobs, objectives } = schema;
+const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
 
 /** A conversation as the store read it, with what a save needs to put it back. */
 export interface StoredCaseFile {
@@ -235,9 +235,10 @@ export async function saveQuotePresentation(
  * when it was drafted (`saveQuotePresentation`), as they were then. The picture is not read, so
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
- * Standard where none were kept. On a tenant's repair that is the landlord's to pay for, the Handy
- * Guarantee is the landlord's whatever was kept. Only `quotePagePresentationOf`'s fields leave: no
- * evidence id, no picture fact, none of the customer's words.
+ * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
+ * is to pay for, the Handy Guarantee is the one for them, whatever was kept. Only
+ * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
+ * words.
  */
 export async function quotePagePresentation(
   scope: BusinessScope,
@@ -260,18 +261,28 @@ export async function quotePagePresentation(
     }
   const versionId = input.versionIds.find((id) => kept.has(id));
   const shown = versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
-  if (!(await isLandlordsRepair(scope, input.jobId))) return shown;
+  const payer = await tenantRepairPayer(scope, input.jobId);
+  if (!payer) return shown;
   // The receipt was set out from the tenant's case, where "my flat" reads as the reader's own home.
-  const { fears, guaranteeOrder } = GUARANTEE_FOR.landlord;
+  const { fears, guaranteeOrder } = GUARANTEE_FOR[payer];
   return { ...shown, fears, guaranteeOrder: [...guaranteeOrder] };
 }
 
-async function isLandlordsRepair(scope: BusinessScope, jobId: string): Promise<boolean> {
+/** Whose property a tenant's repair is to the one paying for it; null for every other job. */
+async function tenantRepairPayer(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<'landlord' | 'managing_agent' | null> {
   const [job] = await scope.tx
-    .select({ tenantPartyId: jobs.tenantPartyId })
+    .select({ tenantPartyId: jobs.tenantPartyId, kind: landlords.kind })
     .from(jobs)
+    .leftJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  return !!job?.tenantPartyId && (await repairLandlordStands(scope, jobId));
+  if (!job?.tenantPartyId || !(await repairLandlordStands(scope, jobId))) return null;
+  return job.kind === 'manager' ? 'managing_agent' : 'landlord';
 }
 
 /**

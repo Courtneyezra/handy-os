@@ -743,22 +743,38 @@ describe("a quote version's presentation for the customer's page", () => {
     expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), detail: 'detailed' });
   });
 
-  // Intent: a finding of the Handy Guarantee change's review: the landlord reads the price of a
-  // tenant's repair, so a tenant's "my flat" must not tell the landlord "In your home".
-  it('sets the guarantee out for letting once a tenant’s repair is the landlord’s to pay for', async () => {
+  // Intent: findings of the Handy Guarantee change's review: a tenant's repair is priced to the home's
+  // landlord or property manager, so a tenant's "my flat" must not tell them "In your home", and each
+  // reads the set-out the approved plan gives them.
+  it.each([
+    {
+      kind: 'landlord',
+      property: 'landlord',
+      fears: 'letting',
+      home: '14 Test Road',
+      phones: ['+447700900964', '+447700900965'],
+    },
+    {
+      kind: 'manager',
+      property: 'managing_agent',
+      fears: 'agent',
+      home: '16 Test Road',
+      phones: ['+447700900966', '+447700900967'],
+    },
+  ] as const)('sets the guarantee out for the $kind paying for a tenant’s repair', async (payer) => {
     const writing = { by: TEST, createdFrom: 'staff' as const };
-    const phone = '+447700900964';
+    const [phone, payerPhone] = payer.phones;
     const { propertyId } = await inBusiness(async (scope) => {
       const { landlordId } = await addLandlord(scope, {
         ...writing,
         name: 'Robin Example',
-        phone: '+447700900965',
-        kind: 'landlord',
+        phone: payerPhone,
+        kind: payer.kind,
       });
       return addHome(scope, {
         ...writing,
         landlordId,
-        address: '14 Test Road, Beeston, NG9 2AB',
+        address: `${payer.home}, Beeston, NG9 2AB`,
         tenants: [{ name: 'Maya Example', phone }],
       });
     });
@@ -810,9 +826,12 @@ describe("a quote version's presentation for the customer's page", () => {
     expect((await shown(jobId, [versionId])).fears).toBe('home');
 
     expect(await inBusiness((scope) => handRepairToLandlord(scope, { jobId, by: TEST }))).toBe(true);
-    const letting = { fears: 'letting', guaranteeOrder: [...GUARANTEE_FOR.landlord.guaranteeOrder] };
-    expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), ...letting });
-    // A version with nothing kept for it is the landlord's all the same.
-    expect(await shown(jobId, [])).toEqual({ ...standardQuotePresentation(), ...letting });
+    const theirs = {
+      fears: payer.fears,
+      guaranteeOrder: [...GUARANTEE_FOR[payer.property].guaranteeOrder],
+    };
+    expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), ...theirs });
+    // A version with nothing kept for it reads the same.
+    expect(await shown(jobId, [])).toEqual({ ...standardQuotePresentation(), ...theirs });
   });
 });
