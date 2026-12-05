@@ -162,7 +162,8 @@ customer payment. Finishing it earns the handyman a fixed sum
 - A line that needs work becomes a job for the landlord, priced by the worker's quote agent from the
   handyman's note and photo and sent as any quote is. Where the queue gives the pricing up, the
   repair is still opened and Ben has a `visit_finding_unpriced` card to price it.
-- A booked visit shows on the handyman's Today tab and both calendars and is counted in Ben's brief.
+- A booked visit shows on the handyman's Today tab, where its pay counts in the day's total against
+  the aim, and on both calendars, and is counted in Ben's brief.
   Once finished it stays on the calendars and the Team week, and takes no room from the resolver.
   [Running late](../orchestration/README.md#extra-work-and-a-handyman-running-late) covers it.
 
