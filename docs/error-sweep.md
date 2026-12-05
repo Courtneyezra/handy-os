@@ -171,7 +171,9 @@ filed by hand.
 3. For each group in `groups.json`, in order, apply [the table above](#what-happens-to-each-group).
    "Came back" applies only to an error seen on a deployment whose commit holds the fix's merge.
 4. File each new error as a follow-up: title `Fix <short description> (err-xxxxxxxx)`, the masked
-   group as evidence, never a raw line, and a branch named `inf/fix-<words>`.
+   group as evidence, never a raw line, and a branch named `inf/fix-<words>`. At most 3 sweep fix
+   tasks are open at once: when 3 are open, a new group is listed in the report as waiting, not
+   filed, and the next run files it once a slot is free.
 5. Report the window's end, the counts per source, the groups, what was filed, what was skipped and
    who owns it, what is muted, what came back, and everything cut short or not read. A source that
    could not be read is named, and raises one standing note; it is never reported as no errors.
