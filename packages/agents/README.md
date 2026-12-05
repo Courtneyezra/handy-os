@@ -876,7 +876,11 @@ back to the frozen link.
   span of days; read through `instantPageStart` in
   @handy-os/orchestration), the link exactly as given on its own line, the call line only where the
   house rule says so, 👋 👉 ⭐ only, signed Handy Services, never a figure, a timing or that the quote
-  is coming), written again up to three times with the reasons, then the short fixed message. Once a
+  is coming), written again up to three times with the reasons, then the short fixed message. A
+  sentence of the business's approved words that the lead's answer says (its knowledge base, read at
+  delivery as `QuoteMessageFacts.approvedWords`) goes in the message as written, figures and all,
+  and those rules read only the rest (`approvedSentencesIn`): asked about the guarantee as the quote
+  goes, she keeps "within 12 months" (ruling 140). Once a
   version has gone, `send_message` refuses "coming", "on its way" or "within the hour"
   (`quoteGoneRefusal`), and the wait line goes only while a draft waits on a handyman and nothing has
   been sent (`quoteWaitFor`). Proved by `quote-message.test.ts`, `requote.test.ts`,

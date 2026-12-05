@@ -78,7 +78,13 @@ import {
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
-import { leadReplyChannel, raiseException, resolveException, transitionJobStage } from '@handy-os/desk';
+import {
+  approvedKnowledge,
+  leadReplyChannel,
+  raiseException,
+  resolveException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
@@ -154,6 +160,12 @@ export interface QuoteMessageFacts {
    * a line, and drops the rest.
    */
   answer?: string | null;
+  /**
+   * The business's approved answers in their approved words (`approvedKnowledge` in @handy-os/desk),
+   * read where an answer rides: a sentence of them the answer says goes into the message as written,
+   * figures and all (the guarantee's "within 12 months", ruling 140).
+   */
+  approvedWords?: readonly string[];
 }
 
 /** Writes the WhatsApp quote message to the framework (`quoteMessageComposer` in @handy-os/agents). */
@@ -754,6 +766,9 @@ async function tryQuoteLink(
       // A version that replaces one she was already sent (a re-price after she changed the work, a
       // reissue) is told as an update, on the same link.
       updated: (await lastSentQuote(scope, input.quoteId)) !== null,
+      approvedWords: input.answer?.trim()
+        ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
+        : [],
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
       reach: await quoteReach(scope, job.customerPartyId),
     };
@@ -778,6 +793,7 @@ async function tryQuoteLink(
     callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
     updated: prepared.updated,
     answer: input.answer ?? null,
+    ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
