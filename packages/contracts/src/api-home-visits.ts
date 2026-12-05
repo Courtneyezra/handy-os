@@ -1,0 +1,279 @@
+/**
+ * Home visits: the handyman's checklist, Ben's and the landlord's choice of day, and the report a
+ * link opens with no sign-in.
+ *
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
+ */
+import { z } from 'zod';
+import {
+  DOCUMENT_DURABILITIES,
+  HOME_CHECK_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
+  HOME_VISIT_STATUSES,
+} from './vocabulary';
+
+const id = z.uuid();
+const at = z.iso.datetime();
+const day = z.iso.date();
+const slot = z.enum(HOME_VISIT_SLOTS);
+
+/**
+ * Why a visit command was refused (422):
+ *
+ *   day_taken           nobody's diary can take the visit then any more
+ *   not_open            the visit is finished, or already under way
+ *   not_the_day         it is not the day the visit is booked on
+ *   tenant_not_told     a tenant has not had a day's written notice of this visit
+ *   not_started         the visit has not been started
+ *   too_much_fixing     the small fixes would take more than the visit includes
+ *   photo_missing       a photo that was named is not uploaded
+ *   not_finished        something on the checklist is still missing
+ *   name_missing        a room with no name, or one the checklist has already
+ */
+export const HOME_VISIT_REFUSALS = [
+  'day_taken',
+  'not_open',
+  'not_the_day',
+  'tenant_not_told',
+  'not_started',
+  'too_much_fixing',
+  'photo_missing',
+  'not_finished',
+  'name_missing',
+] as const;
+export type HomeVisitRefusal = (typeof HOME_VISIT_REFUSALS)[number];
+
+export const VisitDay = z.object({ day, slot });
+export type VisitDay = z.infer<typeof VisitDay>;
+
+export const BookVisitRequest = z.strictObject({ day, slot });
+export type BookVisitRequest = z.infer<typeof BookVisitRequest>;
+
+/** A landlord picking a day, from their link. */
+export const LandlordBookVisitRequest = z.strictObject({ visitId: id, day, slot });
+export type LandlordBookVisitRequest = z.infer<typeof LandlordBookVisitRequest>;
+
+export const VisitDoneView = z.object({ ok: z.literal(true) });
+
+/** A home's open visit, as Ben and the landlord choose its day. */
+export const OpenVisit = z.object({
+  visitId: id,
+  status: z.enum(HOME_VISIT_STATUSES),
+  /** The home's first visit, offered when it joins; later ones are planned by themselves. */
+  first: z.boolean(),
+  dueOn: day,
+  day: day.nullable(),
+  slot: slot.nullable(),
+  started: z.boolean(),
+  /** The days it could be booked on, or moved to. Empty once it is under way. */
+  options: z.array(VisitDay),
+});
+export type OpenVisit = z.infer<typeof OpenVisit>;
+
+/** What Ben sees of a home's visits. */
+export const DeskHomeVisits = z.object({
+  open: OpenVisit.extend({
+    handyman: z.string().nullable(),
+    /** Whether everyone living there has had written notice of the booked day. */
+    tenantsTold: z.boolean(),
+    /** The booked day went by without the visit being started. */
+    missed: z.boolean(),
+  }).nullable(),
+  done: z.array(
+    z.object({
+      visitId: id,
+      finishedAt: at,
+      reportSentAt: at.nullable(),
+      findings: z.array(z.object({ name: z.string(), note: z.string(), jobId: id.nullable() })),
+    }),
+  ),
+});
+export type DeskHomeVisits = z.infer<typeof DeskHomeVisits>;
+
+export const VisitReportLinkView = z.object({ url: z.string().min(1), expiresAt: at });
+export type VisitReportLinkView = z.infer<typeof VisitReportLinkView>;
+
+/** A visit in the handyman's work. */
+export const HandymanVisitCard = z.object({
+  visitId: id,
+  address: z.string(),
+  day,
+  slot,
+  finished: z.boolean(),
+});
+export type HandymanVisitCard = z.infer<typeof HandymanVisitCard>;
+
+const VisitPhoto = z.object({ documentId: id, url: z.string().nullable() }).nullable();
+
+export const VisitCheck = z.object({
+  checkId: id,
+  kind: z.enum(HOME_CHECK_KINDS),
+  name: z.string(),
+  state: z.enum(HOME_CHECK_STATES).nullable(),
+  note: z.string(),
+  fixMinutes: z.number().int().nonnegative(),
+  photo: VisitPhoto,
+  before: VisitPhoto,
+  after: VisitPhoto,
+});
+export type VisitCheck = z.infer<typeof VisitCheck>;
+
+/** What a line of the checklist still needs before the visit can finish. */
+export const VISIT_GAPS = ['answer', 'note', 'photo', 'before_photo', 'after_photo', 'fix_minutes'] as const;
+export type VisitGap = (typeof VISIT_GAPS)[number];
+
+export const HandymanVisitView = z.object({
+  visitId: id,
+  address: z.string(),
+  day,
+  slot,
+  /** The tenants' first names. */
+  tenants: z.array(z.string()),
+  /** Why it cannot be started now; null when it can, or is already under way. */
+  blocked: z.enum(['not_the_day', 'tenant_not_told']).nullable(),
+  started: z.boolean(),
+  finished: z.boolean(),
+  fixMinutesUsed: z.number().int().nonnegative(),
+  fixMinutesIncluded: z.number().int().positive(),
+  checks: z.array(VisitCheck),
+  missing: z.array(z.object({ checkId: id, name: z.string(), needs: z.array(z.enum(VISIT_GAPS)) })),
+});
+export type HandymanVisitView = z.infer<typeof HandymanVisitView>;
+
+export const SaveVisitCheckRequest = z.strictObject({
+  state: z.enum(HOME_CHECK_STATES),
+  note: z.string().trim().max(1000),
+  fixMinutes: z.number().int().min(0).max(60),
+  photoId: id.nullable(),
+  beforeId: id.nullable(),
+  afterId: id.nullable(),
+});
+export type SaveVisitCheckRequest = z.infer<typeof SaveVisitCheckRequest>;
+
+export const AddVisitRoomRequest = z.strictObject({ name: z.string().trim().min(1).max(60) });
+export type AddVisitRoomRequest = z.infer<typeof AddVisitRoomRequest>;
+
+export const VisitPhotoRequest = z.strictObject({
+  contentType: z.string(),
+  byteLength: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type VisitPhotoRequest = z.infer<typeof VisitPhotoRequest>;
+
+export const VisitPhotoStored = z.object({
+  documentId: id,
+  durability: z.enum(DOCUMENT_DURABILITIES),
+  url: z.string().nullable(),
+});
+
+export const VisitPhotoUploadResult = z.union([
+  z.object({ documentId: id, uploadUrl: z.string().min(1), headers: z.record(z.string(), z.string()) }),
+  VisitPhotoStored,
+]);
+export type VisitPhotoUploadResult = z.infer<typeof VisitPhotoUploadResult>;
+
+/** The report the landlord's link shows. */
+export const VisitReportView = z.object({
+  business: z.string(),
+  address: z.string(),
+  visitedOn: day,
+  /** Null once no further visit is planned. */
+  nextVisitDue: day.nullable(),
+  checks: z.array(
+    z.object({
+      kind: z.enum(HOME_CHECK_KINDS),
+      name: z.string(),
+      state: z.enum(HOME_CHECK_STATES),
+      note: z.string(),
+      photos: z.array(z.object({ of: z.enum(['photo', 'before', 'after']), url: z.string() })),
+    }),
+  ),
+});
+export type VisitReportView = z.infer<typeof VisitReportView>;
+
+/** The characters of a report link's token, as a landlord link's. */
+const REPORT_TOKEN = /^[A-Za-z0-9_-]{44}$/;
+
+/** The page of the app a visit report's link opens. */
+export const visitReportPath = (token: string): string => `/visit-report/${token}`;
+
+/** The token in a report link's path, or null when the path is not one. */
+export function visitReportTokenOf(pathname: string): string | null {
+  const match = /^\/visit-report\/([A-Za-z0-9_-]+)\/?$/.exec(pathname);
+  return match && REPORT_TOKEN.test(match[1]!) ? match[1]! : null;
+}
+
+/** Where the report page reads: this plus the token. No sign-in: the token is the credential. */
+export const VISIT_REPORT_API_PATH = '/public/v1/visit-report';
+
+const view = ['offers.respond', 'jobs.view_assigned'] as const;
+const work = ['jobs.report_progress'] as const;
+
+export const HOME_VISIT_ROUTES = {
+  handymanVisit: { path: '/v1/handyman/visits/:visitId', anyOf: view, response: HandymanVisitView },
+  handymanVisitStart: {
+    path: '/v1/handyman/visits/:visitId/start',
+    method: 'POST',
+    anyOf: work,
+    response: VisitDoneView,
+  },
+  handymanVisitRoom: {
+    path: '/v1/handyman/visits/:visitId/rooms',
+    method: 'POST',
+    anyOf: work,
+    body: AddVisitRoomRequest,
+    response: VisitDoneView,
+  },
+  handymanVisitCheck: {
+    path: '/v1/handyman/visits/:visitId/checks/:checkId',
+    method: 'POST',
+    anyOf: work,
+    body: SaveVisitCheckRequest,
+    response: VisitDoneView,
+  },
+  handymanVisitPhoto: {
+    path: '/v1/handyman/visits/:visitId/photos',
+    method: 'POST',
+    anyOf: work,
+    body: VisitPhotoRequest,
+    response: VisitPhotoUploadResult,
+  },
+  handymanVisitPhotoStored: {
+    path: '/v1/handyman/visits/:visitId/photos/:documentId',
+    method: 'POST',
+    anyOf: work,
+    response: VisitPhotoStored,
+  },
+  handymanVisitFinish: {
+    path: '/v1/handyman/visits/:visitId/finish',
+    method: 'POST',
+    anyOf: work,
+    response: VisitDoneView,
+  },
+  handymanVisitCannotMake: {
+    path: '/v1/handyman/visits/:visitId/cannot-make',
+    method: 'POST',
+    anyOf: work,
+    response: VisitDoneView,
+  },
+  deskBookVisit: {
+    path: '/v1/desk/visits/:visitId/book',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    body: BookVisitRequest,
+    response: VisitDoneView,
+  },
+  deskUnbookVisit: {
+    path: '/v1/desk/visits/:visitId/unbook',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    response: VisitDoneView,
+  },
+  deskVisitReportLink: {
+    path: '/v1/desk/visits/:visitId/report-link',
+    method: 'POST',
+    anyOf: ['landlords.manage'],
+    response: VisitReportLinkView,
+  },
+} as const;

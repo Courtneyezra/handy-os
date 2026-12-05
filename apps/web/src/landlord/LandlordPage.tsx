@@ -1,5 +1,6 @@
 /**
- * The form behind a landlord's link: the homes they have given Handy, and the two ways to add more.
+ * The form behind a landlord's link: the homes they have given Handy, the day of each home's visit,
+ * and the two ways to add more.
  * Taking a tenant off is Ben's, so the page only says to ask.
  */
 import type { LandlordFormView } from '@handy-os/contracts';
@@ -9,13 +10,16 @@ import type { ReactNode } from 'react';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { LandlordFormFailure, type LandlordFormClient } from './api';
 import { AddHomeForm, PasteHomesForm, refusalWords } from './HomeForms';
+import { HomeVisitBooking } from './HomeVisitBooking';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
 const wordsFor = (error: unknown) =>
   error instanceof LandlordFormFailure
     ? error.status === 404
       ? 'This link has run out. Ask us for a new one.'
-      : refusalWords(error.code, NOT_SAVED)
+      : error.code === 'day_taken'
+        ? 'That day has just been taken. Pick another.'
+        : refusalWords(error.code, NOT_SAVED)
     : NOT_SAVED;
 
 function Frame({ children }: { children: ReactNode }) {
@@ -30,7 +34,13 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-function Homes({ view }: { view: LandlordFormView }) {
+function Homes({ view, client }: { view: LandlordFormView; client: LandlordFormClient }) {
+  const queries = useQueryClient();
+  // One at a time: a day booked for one home changes the days left for the others.
+  const book = useMutation({
+    mutationFn: client.bookVisit,
+    onSettled: () => queries.invalidateQueries({ queryKey: ['landlordForm'] }),
+  });
   if (!view.homes.length) return null;
   return (
     <ul aria-label="Homes you have added" className="hs-stack">
@@ -48,6 +58,17 @@ function Homes({ view }: { view: LandlordFormView }) {
               ))
             ) : (
               <p className="hs-tiny hs-mut">No tenant yet</p>
+            )}
+            {home.visit && (
+              <HomeVisitBooking
+                visit={home.visit}
+                address={home.address}
+                pending={book.isPending && book.variables?.visitId === home.visit.visitId}
+                said={
+                  book.isError && book.variables?.visitId === home.visit.visitId ? wordsFor(book.error) : null
+                }
+                onPick={(day) => book.mutate({ visitId: home.visit!.visitId, ...day })}
+              />
             )}
           </Card>
         </li>
@@ -94,10 +115,11 @@ export function LandlordPage({ client }: { client: LandlordFormClient }) {
         <h1>Hello {view.name}</h1>
         <p>
           Add each home you look after and who rents it. {view.business} sends each tenant a welcome message,
-          and they come to us when something needs fixing.
+          and they come to us when something needs fixing. We visit each home twice a year to check it room by
+          room.
         </p>
       </header>
-      <Homes view={view} />
+      <Homes view={view} client={client} />
       <Card className="hs-stack">
         <h2>Add a home</h2>
         <AddHomeForm

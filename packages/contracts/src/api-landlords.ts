@@ -2,9 +2,10 @@
  * Landlords, their homes and their tenants: Ben's Landlords page (`desk…Landlord…` in `API_ROUTES`),
  * and the landlord's own form, which a link opens with no sign-in (`LANDLORD_FORM_API_PATH`).
  *
- * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary and zod.
+ * Spread into `API_ROUTES` (./api). Imports only from ./vocabulary, ./api-home-visits and zod.
  */
 import { z } from 'zod';
+import { DeskHomeVisits, OpenVisit } from './api-home-visits';
 import { JOB_STAGES, LANDLORD_KINDS } from './vocabulary';
 
 const id = z.uuid();
@@ -138,6 +139,7 @@ export const LandlordHome = z.object({
     }),
   ),
   movedOut: z.array(z.object({ tenancyId: id, name: z.string(), endedAt: at })),
+  visits: DeskHomeVisits,
 });
 export type LandlordHome = z.infer<typeof LandlordHome>;
 
@@ -196,6 +198,8 @@ export const LandlordFormView = z.object({
       address: z.string(),
       ownerName: z.string().nullable(),
       tenants: z.array(z.object({ name: z.string(), mobileEnding: z.string().nullable() })),
+      /** The home's visit waiting for a day or booked; null while there is none. */
+      visit: OpenVisit.nullable(),
     }),
   ),
 });

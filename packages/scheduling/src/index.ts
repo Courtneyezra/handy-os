@@ -22,6 +22,9 @@
  * the reminder the evening before each booked day runs from the queue. Both go on WhatsApp, or by
  * SMS until their template is configured; other job notices use `sendJobNotice` (SMS).
  *
+ * A landlord's home visits are given their days here too (`home-visits.ts`), and the notices of them
+ * sent (`home-visit-notices.ts`): a booked visit takes its half day like any other work.
+ *
  * Who may take a job is read here too (`eligibleForJob`): the handymen Ben has vetted, narrowed by
  * what the job needs (`jobNeeds`), so customer picks and the price writer judge a job alike.
  */
@@ -94,8 +97,37 @@ export {
   type OpenDay,
 } from './capacity';
 export {
+  sendHomeVisitCalledOff,
+  sendHomeVisitNotices,
+  sendHomeVisitReport,
+  visitHours,
+} from './home-visit-notices';
+export {
+  issueVisitReportLink,
+  revokeVisitReportLink,
+  visitOfReportLink,
+  VISIT_REPORT_LINK_DAYS,
+} from './home-visit-report-link';
+export {
+  bookDueHomeVisits,
+  bookHomeVisit,
+  cannotMakeHomeVisit,
+  homeVisitById,
+  homeVisitDays,
+  HomeVisitNotFoundError,
+  HomeVisitRefused,
+  homeVisitsOnClosingDays,
+  lockHomeVisit,
+  planHomeVisit,
+  planHomeVisits,
+  unbookHomeVisit,
+  type HomeVisitDay,
+  type HomeVisitRow,
+} from './home-visits';
+export {
   capacityOverDays,
   heldExtraVisits,
+  heldHomeVisits,
   dayCapacity,
   isEngaged,
   MAX_CAPACITY_DAYS,

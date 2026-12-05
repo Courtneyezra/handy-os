@@ -276,6 +276,17 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { landlordId, propertyId, tenantPartyId: parties.tenant },
       { partyId: parties.tenant },
     );
+    const visitId = randomUUID();
+    const dueOn = '2026-10-07';
+    await tx
+      .insert(s.homeVisits)
+      .values({ id: visitId, businessId, landlordId, propertyId, status: 'planned', dueOn });
+    await record('home_visit.planned', visitId, { landlordId, propertyId, dueOn });
+    const checkId = randomUUID();
+    await tx
+      .insert(s.homeVisitChecks)
+      .values({ id: checkId, businessId, visitId, position: 0, kind: 'room', name: 'Kitchen' });
+    await record('home_visit_check.added', checkId, { visitId, kind: 'room' });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({

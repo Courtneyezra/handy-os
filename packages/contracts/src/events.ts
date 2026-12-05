@@ -8,6 +8,9 @@ import {
   REVIEW_TAGS,
 } from './agent-tools';
 import {
+  HOME_CHECK_KINDS,
+  HOME_CHECK_STATES,
+  HOME_VISIT_SLOTS,
   LANDLORD_KINDS,
   AGENT_NAMES,
   ASSIGNMENT_ROLES,
@@ -193,6 +196,8 @@ export const DOMAIN_TABLES = [
   'landlords',
   'landlord_notes',
   'tenancies',
+  'home_visits',
+  'home_visit_checks',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -382,6 +387,61 @@ export const EVENT_REGISTRY = {
   },
   /** The welcome message for the tenancy was taken by the provider. */
   'tenancy.welcomed': { subject: 'tenancies', version: 1, payload: none },
+  /** A home's next visit now waits for a day. */
+  'home_visit.planned': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, propertyId: id, dueOn: z.iso.date() }),
+  },
+  /** A visit was given a day in a handyman's diary, or moved to another. */
+  'home_visit.booked': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({
+      contractorPartyId: id,
+      day: z.iso.date(),
+      slot: z.enum(HOME_VISIT_SLOTS),
+      bookingNo: z.number().int().positive(),
+    }),
+  },
+  'home_visit.unbooked': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ bookingNo: z.number().int().positive() }),
+  },
+  /** A tenant's written notice of the booked day was taken by the provider. */
+  'home_visit.tenant_told': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ tenancyId: id, bookingNo: z.number().int().positive() }),
+  },
+  'home_visit.landlord_told': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({ bookingNo: z.number().int().positive() }),
+  },
+  'home_visit.started': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.finished': { subject: 'home_visits', version: 1, payload: none },
+  /** A new link to the visit's report; the one before it no longer opens. */
+  'home_visit.report_link_issued': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.report_link_revoked': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit.report_sent': { subject: 'home_visits', version: 1, payload: none },
+  'home_visit_check.added': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, kind: z.enum(HOME_CHECK_KINDS) }),
+  },
+  'home_visit_check.saved': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, state: z.enum(HOME_CHECK_STATES) }),
+  },
+  /** Something that needs more than the visit includes became a repair job to be priced. */
+  'home_visit_check.repair_opened': {
+    subject: 'home_visit_checks',
+    version: 1,
+    payload: z.strictObject({ visitId: id, jobId: id }),
+  },
   'objective.created': { subject: 'objectives', version: 1, payload: none },
   'job.created': {
     subject: 'jobs',
@@ -2180,6 +2240,8 @@ export const EVENT_REGISTRY = {
   /** The name a tenant was added under was removed under erasure. */
   'tenancy.redacted': { subject: 'tenancies', version: 1, payload: redaction },
   'landlord_note.redacted': { subject: 'landlord_notes', version: 1, payload: redaction },
+  /** The handyman's words about a room or check were removed under erasure. */
+  'home_visit_check.redacted': { subject: 'home_visit_checks', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   /** A kept message's sender, words and attachments were removed: it was taken in, aged out or erased. */
   'inbound_receipt.redacted': { subject: 'inbound_receipts', version: 1, payload: redaction },

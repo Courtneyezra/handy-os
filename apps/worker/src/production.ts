@@ -70,6 +70,7 @@ import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './ha
 import { createWorker } from './queue';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { startDeskLoop } from './desk-loop';
+import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { postcodeDirectory } from './postcode-locations';
@@ -80,6 +81,7 @@ const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
+const HOME_VISIT_INTERVAL_MS = 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -314,6 +316,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     TENANT_WELCOME_INTERVAL_MS,
   );
+  // Landlords' home visits: planned, given their days and told of.
+  const homeVisits = startDeskLoop(
+    () =>
+      runHomeVisitClock(handle.db, context, { providers }).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'home visits' }, error),
+      ),
+    HOME_VISIT_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -376,6 +387,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const lostRetriesStopped = lostRetries.stop();
     const retentionStopped = retention.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
+    const homeVisitsStopped = homeVisits.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
@@ -386,6 +398,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         deskStopped,
         retentionStopped,
         tenantWelcomesStopped,
+        homeVisitsStopped,
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,

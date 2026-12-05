@@ -148,8 +148,18 @@ never pays. When they write or ring from their own number the desk knows them, t
 repairs; a price for their home waits for Ben to check it. A tenant who has moved out is an ordinary
 customer again. A known phone number is always the same person.
 
-**Not built.** A tenant's repair sent to their landlord to approve and pay, a signed-in landlord's page,
-home visits and the monthly fee. A landlord's or letting agent's own enquiries are treated as any
+**Built: home visits.** Each landlord's home has a visit twice a year. The first is offered at joining:
+the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
+given its day by itself three weeks before it falls due. Any tenant is texted the day, and the visit
+cannot start unless that notice left at least 24 hours before it. The handyman sees the visit in **Work**
+and answers it one room at a time (good, fixed or needs work, with photos), then the smoke and carbon
+monoxide alarms and any damp; it cannot be finished with anything missed. Fixes take an hour at most,
+each with a photo before and after. The landlord is texted a link to the report, and anything that needs
+work is priced by Handy from the handyman's note and photo and sent as any quote is.
+
+**Not built.** A tenant's repair sent to their landlord to approve and pay, a signed-in landlord's page
+and the monthly fee. Until the fee is built every landlord's home is offered visits, and the visit has
+no price and no pay rule of its own. A landlord's or letting agent's own enquiries are treated as any
 customer's.
 
 **V1 must never**

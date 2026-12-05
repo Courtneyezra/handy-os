@@ -153,3 +153,64 @@ textarea.hs-field {
   top: 12px;
   bottom: auto;
 }
+
+/* The stack's gap spaces these; their own margins would double it. */
+.hs-home-visits p,
+.hs-home-visits h3 {
+  margin: 0;
+}
+
+/* Even lines, so a wrapped address does not leave half a postcode on its own. */
+.hs-balance {
+  text-wrap: balance;
+}
+
+.hs-visit-states {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* A checklist line is the whole row to tap, at the size of any other control. */
+.hs-visit-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.hs-report :is(h1, h2, p, figure) {
+  margin: 0;
+}
+
+.hs-report h2 {
+  font-size: 1rem;
+}
+
+.hs-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hs-report-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hs-report-photos img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-inset);
+}

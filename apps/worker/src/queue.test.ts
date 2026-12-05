@@ -110,6 +110,9 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'call.summarise': note,
     'payout.weekly_run': note,
     'materials.import': note,
+    'home_visit.report': note,
+    'home_visit.called_off': note,
+    'home_visit.finding': note,
     ...on,
   };
   return { ran, handlers };

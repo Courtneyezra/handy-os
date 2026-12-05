@@ -17,6 +17,7 @@ import { Button, Chip, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
+import { HOME_VISIT_ON_DAY } from '../visits/words';
 import { useNow } from '../lib/clock';
 import { PageTitle } from '../ui/chrome';
 import { CardsSkeleton } from '../ui/skeleton';
@@ -55,6 +56,7 @@ const PRIMARY = { desk: 'dark', self: 'amber' } as const;
 function refusedWords(error: unknown): string {
   const code = refusalOf(error);
   if (code === 'past_day') return 'A day already gone cannot be changed.';
+  if (code === 'home_visit') return HOME_VISIT_ON_DAY;
   if (code === 'invalid') return 'That was not saved: check each day’s hours end after they start.';
   if (code === 'not_found') return 'This diary is not one you can change.';
   return 'That was not saved. Try again.';
