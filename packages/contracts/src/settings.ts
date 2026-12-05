@@ -262,6 +262,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     signer: 'founder',
   },
   {
+    id: 'quote_page',
+    group: 'prices',
+    label: 'Quote page checkout',
+    keys: ['quoting.quote_page'],
+    signer: 'founder',
+  },
+  {
     id: 'welcome_gift',
     group: 'prices',
     label: 'Welcome gift',

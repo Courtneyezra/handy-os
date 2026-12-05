@@ -1,6 +1,6 @@
 /**
- * The device wallet as the page sees it: a button the provider draws, a sheet the phone draws, and
- * a handful of moments the page answers. The provider's script is behind this seam
+ * The device wallet and the card fields as the page sees them: a button the provider draws, a sheet
+ * the phone draws, fields the provider draws, and a handful of moments the page answers. The provider's script is behind this seam
  * (`stripeWallet.ts`), so the page never names it and a test can stand in for it.
  *
  * The page hands the wallet amounts the API gave it and nothing else. The payment is created by the
@@ -86,3 +86,25 @@ export interface WalletStart {
 
 /** Load the provider's script and prepare a wallet button. Null when the script cannot be loaded. */
 export type WalletLoader = (start: WalletStart) => Promise<WalletSession | null>;
+
+/** The provider's card fields inside the page: only the provider ever reads what is typed in them. */
+export interface CardSession {
+  /** `onUnavailable` where the provider cannot draw the fields after all. */
+  mount(node: HTMLElement, handlers: { onReady(): void; onUnavailable(): void }): void;
+  setAmount(amountPence: number): void;
+  /**
+   * Whether the fields can be paid with: null when they can, else the provider's words, which it
+   * also shows by the field at fault.
+   */
+  check(): Promise<string | null>;
+  focus(): void;
+  /** Charge the payment the API created, with the bank's own check where the bank asks for one. */
+  confirm(
+    clientSecret: string,
+    returnUrl: string,
+  ): Promise<{ paid: true } | { paid: false; message: string | null }>;
+  destroy(): void;
+}
+
+/** Load the provider's script and prepare card fields. Null when the script cannot be loaded. */
+export type CardLoader = (start: Omit<WalletStart, 'visitDays'>) => Promise<CardSession | null>;

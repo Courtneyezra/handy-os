@@ -12,8 +12,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { createQuoteClient } from './api';
 import { QuoteRouter } from './express/QuoteRouter';
-import { loadStripeWallet } from './express/stripeWallet';
-import type { WalletLoader } from './express/wallet';
+import { loadStripeCard, loadStripeWallet } from './express/stripeWallet';
+import type { CardLoader, WalletLoader } from './express/wallet';
 
 export { quoteTokenOf } from './token';
 
@@ -30,6 +30,8 @@ export interface QuoteAppProps {
   intro?: boolean;
   /** Load the payment provider's wallet. The provider's own script unless a caller gives another. */
   loadWallet?: WalletLoader;
+  /** Load the payment provider's card fields, the same way. */
+  loadCard?: CardLoader;
 }
 
 const seenKey = (token: string) => `handy.quote.seen.${token}`;
@@ -59,6 +61,7 @@ export function QuoteApp({
   onPay,
   intro = true,
   loadWallet = loadStripeWallet,
+  loadCard = loadStripeCard,
 }: QuoteAppProps) {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 10_000 } } }));
   const client = useMemo(() => createQuoteClient({ token, ...api }), [token, api]);
@@ -98,6 +101,7 @@ export function QuoteApp({
         storedGift={gift}
         onGiftChange={changeGift}
         loadWallet={loadWallet}
+        loadCard={loadCard}
         live={{ intro: staging, onIntroDone: introDone, gift }}
       />
     </QueryClientProvider>

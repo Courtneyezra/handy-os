@@ -36,6 +36,7 @@ import {
   loadPricingSettings,
   loadReviewLinePence,
   loadServiceOptionsConfig,
+  loadQuotePageConfig,
   loadWelcomeGiftConfig,
   tvMountMinimumPence,
 } from '@handy-os/quoting';
@@ -83,6 +84,7 @@ async function statements(
   const emergency = await loadEmergencyRate(scope);
   const flex = await loadFlexConfig(scope);
   const gift = await loadWelcomeGiftConfig(scope);
+  const { checkout } = await loadQuotePageConfig(scope);
   const options = await loadServiceOptionsConfig(scope);
   const terms = await loadPaymentTerms(scope);
   const { settings: pricing } = await loadPricingSettings(scope);
@@ -182,6 +184,28 @@ async function statements(
             ? `${bpsPercent(tier.discountBps)} off labour`
             : 'full price',
       })),
+    },
+    quote_page: {
+      summary: checkout.readyToPay
+        ? 'Book opens one ready-to-pay sheet'
+        : 'Book opens two panels: the day choices, then review and pay',
+      facts: [
+        { label: 'Ready-to-pay sheet', value: checkout.readyToPay ? 'on' : 'off' },
+        {
+          label: 'Extras before paying',
+          value: {
+            one_then_after: 'one suggested extra',
+            all_before: 'every extra on offer',
+            after_only: 'none',
+          }[checkout.extrasOffered],
+        },
+        {
+          label: 'Day already chosen',
+          value:
+            checkout.dayPreset === 'soonest_cheaper' ? 'the soonest cheaper day' : 'the soonest standard day',
+        },
+        { label: 'Priority in its own row', value: checkout.priorityRow ? 'yes' : 'no' },
+      ],
     },
     welcome_gift: {
       summary: gift.enabled

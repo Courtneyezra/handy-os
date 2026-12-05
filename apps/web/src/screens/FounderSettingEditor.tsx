@@ -82,6 +82,12 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
         fields[`${tier.tier}.max`] = asPounds(tier.premium.maxPence);
       }
     }
+  } else if (id === 'quote_page') {
+    const e = edit as FounderSettingEdit<'quote_page'>;
+    flags.readyToPay = e.readyToPay;
+    flags.priorityRow = e.priorityRow;
+    fields.extras = e.extrasOffered;
+    fields.preset = e.dayPreset;
   } else if (id === 'welcome_gift') {
     const e = edit as FounderSettingEdit<'welcome_gift'>;
     flags.enabled = e.enabled;
@@ -173,6 +179,13 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
       tiers.flatMap((t) => [t.discountPercent, ...(t.premium ? Object.values(t.premium) : [])]),
     );
   }
+  if (id === 'quote_page')
+    return {
+      readyToPay: flags.readyToPay ?? false,
+      extrasOffered: fields.extras,
+      dayPreset: fields.preset,
+      priorityRow: flags.priorityRow ?? false,
+    };
   if (id === 'welcome_gift') {
     const [min, minutes] = [toPence(fields.min!), toWhole(fields.minutes!)];
     return all({ enabled: flags.enabled, minQuotePence: min, maxMinutes: minutes }, [min, minutes]);
@@ -414,6 +427,35 @@ function Fields({
             />
           ),
         )}
+      </>
+    );
+  if (id === 'quote_page')
+    return (
+      <>
+        {flag('readyToPay', 'Book opens one ready-to-pay sheet (off: the two panels used before)')}
+        <Field label="Extras offered before paying">
+          <select
+            className="hs-field"
+            value={form.fields.extras!}
+            onChange={(e) => field('extras')(e.target.value)}
+          >
+            <option value="one_then_after">One suggested extra</option>
+            <option value="all_before">Every extra on offer</option>
+            <option value="after_only">None</option>
+          </select>
+        </Field>
+        <Field label="Day already chosen">
+          <select
+            className="hs-field"
+            value={form.fields.preset!}
+            onChange={(e) => field('preset')(e.target.value)}
+          >
+            <option value="soonest_cheaper">The soonest cheaper day</option>
+            <option value="soonest_standard">The soonest day at the standard price</option>
+          </select>
+        </Field>
+        {flag('priorityRow', 'Priority has a row of its own in the sheet')}
+        <p className="hs-tiny">The last three apply to the sheet only.</p>
       </>
     );
   if (id === 'welcome_gift')

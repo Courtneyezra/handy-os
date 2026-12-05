@@ -11,6 +11,7 @@ import type {
   PaymentOption,
   QuoteBookInstantRequest,
   QuoteCheckoutRequest,
+  QuoteDayPreset,
   QuotePageView,
   ServiceOption,
 } from '@handy-os/contracts';
@@ -78,20 +79,29 @@ const costsExtra = (tier: Tier): boolean => (tier.premiumPence ?? 0) > 0;
 const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
 
 /**
- * The visit chosen on arrival (the handoff's section 2): the nearest day the handyman is nearby,
- * which is the cheaper Flex price; failing that the first exact day that adds nothing; failing
- * that nothing, and Book asks for a day. Never Priority and never a day with a route band: nothing
- * that costs extra is pre-selected, whatever a tier is marked as.
+ * The visit chosen on arrival (the handoff's section 2). `soonest_cheaper`: the nearest day the
+ * handyman is nearby, which is the cheaper Flex price, then the first exact day that adds nothing.
+ * `soonest_standard` asks for them the other way round. Failing both, nothing, and the page asks
+ * for a day. Never Priority and never a day with a route band: nothing that costs extra is
+ * pre-selected, whatever a tier is marked as.
  */
-export function defaultChoice(tiers: readonly Tier[], dates: readonly PlainDay[]): VisitChoice {
+export function defaultChoice(
+  tiers: readonly Tier[],
+  dates: readonly PlainDay[],
+  preset: QuoteDayPreset = 'soonest_cheaper',
+): VisitChoice {
   const flex = tierNamed(tiers, 'flex');
   const nearest = flex?.days.map((day) => day.day).sort()[0];
-  if (flex && !costsExtra(flex) && nearest) return { kind: 'nearby', days: [nearest] };
+  const cheaper: VisitChoice | null =
+    flex && !costsExtra(flex) && nearest ? { kind: 'nearby', days: [nearest] } : null;
   const pick = tierNamed(tiers, 'pick_a_day');
-  if (pick && !costsExtra(pick)) {
-    const free = [...pick.days].sort((a, b) => a.day.localeCompare(b.day)).find((day) => !dayCostsExtra(day));
-    if (free) return { kind: 'day', day: free.day, slot: free.slots[0]! };
-  }
+  const free =
+    pick && !costsExtra(pick)
+      ? [...pick.days].sort((a, b) => a.day.localeCompare(b.day)).find((day) => !dayCostsExtra(day))
+      : undefined;
+  const standard: VisitChoice | null = free ? { kind: 'day', day: free.day, slot: free.slots[0]! } : null;
+  const first = preset === 'soonest_standard' ? (standard ?? cheaper) : (cheaper ?? standard);
+  if (first) return first;
   if (!tiers.length && dates[0]) return { kind: 'day', day: dates[0].day, slot: dates[0].slots[0]! };
   return NONE;
 }
