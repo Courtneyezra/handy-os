@@ -11,7 +11,7 @@
  * no eligible handyman's diary can take it, so Handy's price has no day to be booked on.
  *
  * `postcodeOnly` is in Beeston too, but its enquiry gave only the postcode: its property has no door
- * or town, so booking it asks for the full address first.
+ * or town, so its booked page asks for the full address.
  *
  * `tiered` is drafted as the quote agent drafts it, with the date tiers from config and no nearby
  * day suggested yet, so Handy's price opens on Pick a Day's first day.

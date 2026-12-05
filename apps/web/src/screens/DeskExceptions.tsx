@@ -717,6 +717,23 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'Or confirm with the handyman that he will do it after all',
           ],
         };
+      if (item.reason === 'address_missing')
+        return {
+          happened: <p>The customer paid with only a postcode and has still not given the full address.</p>,
+          stopped: 'The handyman cannot set off, and the final invoice cannot go, without it.',
+          options: ['Ring them for the address', 'Ask them to add it on their booking link'],
+        };
+      if (item.reason === 'address_outside_quote')
+        return {
+          happened: (
+            <p>
+              The customer gave an address outside the area their quote was priced for. It was not saved, and
+              the price has not changed.
+            </p>
+          ),
+          stopped: 'The job has no address from that attempt.',
+          options: ['Ring them to check where the job is', 'Agree what happens if it is further away'],
+        };
       if (item.reason === 'late_no_day')
         return {
           happened: (

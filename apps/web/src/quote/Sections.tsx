@@ -982,7 +982,8 @@ export function PaidHero({
         </div>
         <p className="text-3xl sm:text-4xl font-black text-white mb-1.5">You're booked</p>
         <p className="text-white/70 text-[15px] leading-snug max-w-sm mx-auto">
-          All confirmed{first ? `, ${first}` : ''}. Nothing more to do: we'll take it from here.
+          All confirmed{first ? `, ${first}` : ''}.
+          {!view.serviceAddress?.needed && " Nothing more to do: we'll take it from here."}
         </p>
         <div className="mt-5 bg-[#7DB00E] rounded-2xl px-5 py-4">
           <div className="flex items-center justify-center gap-2 text-white/85 text-xs font-semibold uppercase tracking-wide mb-0.5">

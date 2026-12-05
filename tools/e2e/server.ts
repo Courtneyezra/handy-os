@@ -136,7 +136,7 @@ const refundQuote = await seedQuoteFixture(database.db, business, {
   title: 'Repair the synthetic cupboard',
 });
 // A quote whose job holds only its postcode, as an enquiry that never gave the door leaves it:
-// the customer gives the full address on the page before paying.
+// the customer pays, then gives the full address on the booked page.
 const addressHandyman = await seedFixtureHandyman(database.db, business, 'Door Example', now());
 const addressQuote = await seedQuoteFixture(database.db, business, {
   handyman: addressHandyman,

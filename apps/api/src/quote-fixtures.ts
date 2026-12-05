@@ -27,6 +27,7 @@ import {
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
+import { and, eq } from 'drizzle-orm';
 
 const FIXTURES = systemActor('fixtures');
 
@@ -390,4 +391,46 @@ export async function offerFlexDays(
     now,
   );
   if (!set) throw new Error('the fixture quote took no flex days');
+}
+
+/**
+ * Moves a job to a property that holds only a postcode, as an enquiry that never gave the door
+ * leaves it. `near` is the point the postcode was placed at, where a test needs the job on the map.
+ */
+export async function givePostcodeOnly(
+  db: Database,
+  seeded: SeededBusiness,
+  jobId: string,
+  postcode: string,
+  near?: { latitude: number; longitude: number },
+): Promise<void> {
+  await withBusiness(db, seeded, async (scope) => {
+    const propertyId = randomUUID();
+    await scope.tx.insert(s.properties).values({
+      id: propertyId,
+      businessId: scope.businessId,
+      dedupeKey: `enquiry:${jobId}:postcode-only`,
+      postcode,
+      ...near,
+    });
+    await appendEvent(scope, {
+      type: 'property.created',
+      actor: FIXTURES,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `fixtures:property.created:${propertyId}`,
+    });
+    await scope.tx
+      .update(s.jobs)
+      .set({ propertyId })
+      .where(and(eq(s.jobs.businessId, scope.businessId), eq(s.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: FIXTURES,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `fixtures:postcode-only:${propertyId}`,
+      jobId,
+    });
+  });
 }

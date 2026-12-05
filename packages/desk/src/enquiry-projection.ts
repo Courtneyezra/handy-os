@@ -1,4 +1,5 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
+import { ENDED_JOB_STAGES } from '@handy-os/comms';
 import { PostalAddress, type Actor } from '@handy-os/contracts';
 import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
@@ -305,7 +306,7 @@ export async function projectEnquiry(
   }
 }
 
-/** A full service address must be on record before billing or setting off for a visit. */
+/** A full service address must be on record before setting off for the visit or the final invoice. */
 export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
   const [property] = await scope.tx
     .select({ address: schema.properties.address, postcode: schema.properties.postcode })
@@ -331,13 +332,10 @@ export async function serviceAddressOf(scope: BusinessScope, jobId: string) {
 }
 
 /**
- * Whether the job still needs its full service address before it is booked, and the full postcode
- * already held for it (to fill in for the customer). Never the street address itself.
+ * The full postcode held for the job's property, or null. It is all that paying and the deposit
+ * invoice need: the street address is asked for once the customer has paid.
  */
-export async function serviceAddressNeed(
-  scope: BusinessScope,
-  jobId: string,
-): Promise<{ needed: boolean; postcode: string | null }> {
+export async function jobPostcodeOf(scope: BusinessScope, jobId: string): Promise<string | null> {
   const [row] = await scope.tx
     .select({ postcode: schema.properties.postcode })
     .from(schema.jobs)
@@ -349,13 +347,23 @@ export async function serviceAddressNeed(
       ),
     )
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-  const postcode = fullPostcodeIn(row?.postcode ?? null);
-  return { needed: !(await serviceAddressOf(scope, jobId)), postcode };
+  return fullPostcodeIn(row?.postcode ?? null);
+}
+
+/**
+ * Whether a paid job still needs its full service address, and the full postcode already held for it
+ * (to fill in for the customer). Never the street address itself.
+ */
+export async function serviceAddressNeed(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ needed: boolean; postcode: string | null }> {
+  return { needed: !(await serviceAddressOf(scope, jobId)), postcode: await jobPostcodeOf(scope, jobId) };
 }
 
 /** Why a service address given for a job was not recorded. */
 export type ServiceAddressRefusal =
-  /** The job is not one an address can be given for now: not found, or past being booked. */
+  /** The job is not one an address can be given for now: not found, unpaid and past being booked, or ended. */
   | 'not_open'
   /** The postcode is not a full UK postcode. */
   | 'postcode_invalid'
@@ -367,19 +375,22 @@ export type ServiceAddressRefusal =
 const outwardOf = (postcode: string) => postcode.split(' ')[0]!;
 
 /**
- * The customer gives the job's full service address themselves (the quote page's payment step). It
- * is recorded on the job's property through the same path as the enquiry projection, never
- * anywhere else: no event carries it. A postcode outside the area the job was priced and matched
- * on is refused, never re-priced here. The same address given again records nothing new.
+ * The customer gives the job's full service address themselves on their quote page: after paying, or
+ * before it for a job with no full postcode. It is recorded on the job's property through the same
+ * path as the enquiry projection, never anywhere else: no event carries it. A postcode outside the
+ * area the job was priced and matched on is refused, never re-priced here. The same address given
+ * again records nothing new. A `paid` job takes one at any stage until it ends.
  */
 export async function recordServiceAddress(
   scope: BusinessScope,
-  input: { jobId: string; address: PostalAddress; by: Actor },
+  input: { jobId: string; address: PostalAddress; by: Actor; paid?: boolean },
 ): Promise<{ recorded: true } | { refused: ServiceAddressRefusal }> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId));
   const [job] = await scope.tx.select().from(schema.jobs).where(mine).for('update');
-  if (!job || !['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job.stage))
-    return { refused: 'not_open' };
+  const open = input.paid
+    ? !(ENDED_JOB_STAGES as readonly string[]).includes(job?.stage ?? '')
+    : ['enquiry', 'scoping', 'chat_scoping', 'quoted', 'accepted'].includes(job?.stage ?? '');
+  if (!job || !open) return { refused: 'not_open' };
   const given = input.address.postcode.trim().toUpperCase();
   const postcode = fullPostcodeIn(given);
   if (!postcode || postcode.replace(' ', '') !== given.replace(/\s+/g, ''))
@@ -392,7 +403,11 @@ export async function recordServiceAddress(
   if (!address.line1 || !address.town) return { refused: 'not_open' };
   const [held] = job.propertyId
     ? await scope.tx
-        .select({ postcode: schema.properties.postcode })
+        .select({
+          postcode: schema.properties.postcode,
+          latitude: schema.properties.latitude,
+          longitude: schema.properties.longitude,
+        })
         .from(schema.properties)
         .where(
           and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, job.propertyId)),
@@ -416,7 +431,12 @@ export async function recordServiceAddress(
     job,
     postcode,
     address,
-    location: null,
+    // A paid job is already matched to handymen by distance: a different door in the same area must
+    // not leave it unplaced. The point held is only an approximation for the new postcode.
+    location:
+      input.paid && held?.latitude != null && held.longitude != null
+        ? { latitude: held.latitude, longitude: held.longitude, source: 'district' }
+        : null,
     by: input.by,
     retry: ['service-address', postcode],
   });

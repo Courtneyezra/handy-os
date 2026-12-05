@@ -2404,9 +2404,10 @@ export const QuotePageView = z.object({
   /** The preferred handyman could not take the repeat job; booking the displayed replacement is the customer’s choice. */
   repeatHandymanUnavailable: z.boolean().optional(),
   /**
-   * Whether the job still needs its full service address before it can be paid for, and the full
-   * postcode already held for it, to fill in for the customer. Never the street address itself.
-   * Set only on an open quote that can be booked here; absent otherwise.
+   * Whether the customer is to give the job's address now, and the full postcode already held for it,
+   * to fill in for them. Never the street address itself. On an open quote that can be booked here,
+   * `needed` means there is no full postcode, which paying requires. On a paid quote it is sent only
+   * while the job has no full address and has not ended.
    */
   serviceAddress: z.object({ needed: z.boolean(), postcode: z.string().nullable() }).optional(),
   /**
@@ -2765,8 +2766,9 @@ export const QUOTE_PAGE_ROUTES = {
   /** POST a `QuotePageInteraction`: something the customer did on the page, kept for the A/B tests. Answers `{ ok: true }`. */
   interaction: '/public/v1/quotes/:token/interactions',
   /**
-   * POST a `QuoteServiceAddressRequest`: the customer gives the job's full service address before
-   * paying, on an open quote. Answers the view; refused with a `QuoteServiceAddressRefusal`.
+   * POST a `QuoteServiceAddressRequest`: the customer gives the job's full service address, once they
+   * have paid or, on an open quote, before. Answers the view; refused with a
+   * `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
   /** Customer picks: the named offers and instant booking (./api-picks). */

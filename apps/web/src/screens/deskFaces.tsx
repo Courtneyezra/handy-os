@@ -191,6 +191,8 @@ function heldLabel(item: Held): string {
         quote_wait: 'Price is late',
         quote_economics: 'Below your minimum',
         check_first: 'Paid job to check',
+        address_missing: 'No address yet',
+        address_outside_quote: 'Address outside area',
         visit_needed: 'Visit needed',
         accepted_offer_review: 'Who should do it',
         which_job: 'Which job',
@@ -925,6 +927,24 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ),
         way: page('Send a new price', fullJob),
         rename: done('Yes, it is fine'),
+      };
+    case 'address_missing':
+      return {
+        ...base,
+        decision: `Where is ${first}’s job?`,
+        facts: [paid, booked, holder],
+        panels: words,
+        way: callThem,
+        rename: done('Done, I followed up'),
+      };
+    case 'address_outside_quote':
+      return {
+        ...base,
+        decision: `Is ${first}’s job outside the quoted area?`,
+        facts: [paid, booked, holder],
+        panels: words,
+        way: callThem,
+        rename: done('Done, I followed up'),
       };
     case 'visit_needed':
       return {

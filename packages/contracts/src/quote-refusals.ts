@@ -46,7 +46,7 @@ export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
  *   address_on_record a different full address is already on record: the customer messages us
  *   quote_expired     the price is no longer held: refresh the quote first
  *   quote_changed     there is no quote to book on this link just now
- *   already_accepted  it is already paid for
+ *   already_accepted  it is paid for and the job has ended
  */
 export const QUOTE_SERVICE_ADDRESS_REFUSALS = [
   'invalid',

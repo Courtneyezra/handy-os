@@ -33,6 +33,9 @@ export const DEFAULT_QUEUE_MAX_ATTEMPTS = 8;
 
 const id = z.uuid();
 
+/** How long after paying a customer with no full address on their job is sent the message about it. */
+export const SERVICE_ADDRESS_ASK_AFTER_MS = 2 * 60 * 60_000;
+
 /**
  * Days after the balance invoice is presented. 7, 14 and 21 are the three reminders the customer
  * is sent (rulings 213 and 214). 30 tells the operator and sends nothing: the old cadence's last
@@ -356,6 +359,20 @@ export const QUEUE_REGISTRY = {
    * nothing once that has gone.
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
+  /**
+   * The one message to a customer who paid with no full address on their job, with their booking
+   * link. Queued by the payment, due `SERVICE_ADDRESS_ASK_AFTER_MS` later and moved into contact
+   * hours. Nothing is sent once the address is saved or the job has ended.
+   */
+  'booking.address_ask': { payload: z.strictObject({ jobId: id, checkoutId: id }) },
+  /**
+   * Watches a paid job that has no full address, from its payment until it has one or ends: Ben has
+   * the card the day before the visit, or at once on Priority. `raised` says the card has gone up, so
+   * a card he closed is not raised again, and one still open is cleared once the address arrives.
+   */
+  'booking.address_check': {
+    payload: z.strictObject({ jobId: id, checkoutId: id, raised: z.literal(true).optional() }),
+  },
   /**
    * The evening's reminders for the visits on `day`, due the day before. It queues a
    * `booking.reminder` for each booking confirmed for that day, and the following day's run.

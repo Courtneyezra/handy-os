@@ -17,11 +17,12 @@
  * payment at the provider. Money received after the close books nothing: it is held on the ledger,
  * unallocated, for a person to decide on a refund.
  */
-import { hasPendingQuoteInput, serviceAddressOf } from '@handy-os/desk';
+import { hasPendingQuoteInput, jobPostcodeOf, serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   PAYMENT_OPTIONS,
   PricedLine,
+  SERVICE_ADDRESS_ASK_AFTER_MS,
   WelcomeGiftGrant,
   isUuid,
   systemActor,
@@ -194,7 +195,8 @@ export async function openCheckout(
     throw new MoneyRuleError('a checkout is opened only while its price is held');
 
   await assertCheckoutCustomer(scope, input.jobId);
-  if (!(await serviceAddressOf(scope, input.jobId))) throw new ServiceAddressRequiredError(input.jobId);
+  if (!(await jobPostcodeOf(scope, input.jobId)))
+    throw new ServiceAddressRequiredError(input.jobId, 'postcode');
   if (await liveInvoiceOf(scope, input.jobId)) throw new InvoiceExistsError(input.jobId);
 
   const terms = input.terms ?? (await loadPaymentTerms(scope));
@@ -662,10 +664,35 @@ export async function settleCheckout(
     jobId: checkout.jobId,
   });
   if (checkout.welcomeGift) await postWelcomeGift(scope, checkout, checkout.welcomeGift, input);
+  if (!(await serviceAddressOf(scope, checkout.jobId))) await chaseServiceAddress(scope, checkout, input);
   const other = await loadOpenCheckout(scope, checkout.jobId);
   if (other) await close(scope, other, 'abandoned', input.by, input.receivedAt);
   await noteReplacedPaidVersion(scope, checkout.quoteVersionId, input.by, input.receivedAt);
   return { ...settled, recorded: true };
+}
+
+/** Paid with only a postcode: the clocks for the address, from the moment the money arrived. */
+async function chaseServiceAddress(
+  scope: BusinessScope,
+  checkout: { id: string; jobId: string },
+  { receivedAt }: { receivedAt: Date },
+) {
+  const payload = { jobId: checkout.jobId, checkoutId: checkout.id };
+  await enqueueJob(
+    scope,
+    {
+      type: 'booking.address_ask',
+      payload,
+      dedupeKey: `booking.address_ask:${checkout.id}`,
+      runAt: new Date(receivedAt.getTime() + SERVICE_ADDRESS_ASK_AFTER_MS),
+    },
+    receivedAt,
+  );
+  await enqueueJob(
+    scope,
+    { type: 'booking.address_check', payload, dedupeKey: `booking.address_check:${checkout.id}` },
+    receivedAt,
+  );
 }
 
 /**

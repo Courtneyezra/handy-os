@@ -1284,6 +1284,45 @@ export const raiseCheckFirst = (scope: BusinessScope, input: { jobId: string; by
     at: input.at,
   });
 
+/** The customer paid and the visit is near, or sold as Priority, with no full address on the job. */
+export const raiseAddressMissing = (scope: BusinessScope, input: { jobId: string; by: Actor; at?: Date }) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'address_missing',
+    context: {},
+    key: exceptionKey.addressMissing(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * The quote page refused an address outside the area the quote was priced for. The price is never
+ * changed there: what to do about it is Ben's.
+ */
+export const raiseAddressOutsideQuote = (
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'address_outside_quote',
+    context: {},
+    key: exceptionKey.addressOutsideQuote(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/** An address is on record, or the job has ended: neither address card asks anything now. */
+export async function clearAddressCards(
+  scope: BusinessScope,
+  input: { jobId: string; by: Actor; at?: Date },
+) {
+  for (const key of [exceptionKey.addressMissing(input.jobId), exceptionKey.addressOutsideQuote(input.jobId)])
+    await resolveException(scope, { key, resolution: 'cleared', by: input.by, at: input.at });
+}
+
 export const raiseBookingChange = (
   scope: BusinessScope,
   input: { conversationId: string; jobId: string; by: Actor; at?: Date },

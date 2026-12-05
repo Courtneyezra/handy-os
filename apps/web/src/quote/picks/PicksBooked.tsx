@@ -7,6 +7,7 @@
  */
 import { FLEXIBLE_DAY_NOTICE_HOURS, type QuotePageView } from '@handy-os/contracts';
 import { CalendarDays, Check, MessageCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { QuoteClient } from '../api';
 import { longDay } from '../express/choice';
 import { bookingLabel, pounds, whatsappLink } from '../format';
@@ -20,12 +21,14 @@ export function PicksBooked({
   view,
   booked,
   checkFirst = false,
+  addressStep,
 }: {
   client: QuoteClient;
   view: QuotePageView;
   booked: NonNullable<PicksModel['booked']>;
   /** Booked on an unsure scope: the team checks her photos before her handyman is confirmed. */
   checkFirst?: boolean;
+  addressStep?: ReactNode;
 }) {
   const handyman = booked.handyman?.firstName ?? null;
   const paid = view.booking?.paidPence ?? 0;
@@ -52,6 +55,7 @@ export function PicksBooked({
               ? `Paid ${pounds(paid)} deposit · ${pounds(left)} after the job`
               : `Paid ${pounds(paid)} in full`}
           </p>
+          {addressStep}
           <div className="ex-booked-who">
             <span className="ex-avatar" aria-hidden="true">
               {handyman ? handyman.charAt(0).toUpperCase() : <CalendarDays size={22} strokeWidth={2.2} />}
