@@ -135,7 +135,7 @@ test('a window with only Priority days offers later ones, and the yellow button 
   await bar.getByRole('button', { name: /^Book/ }).tap();
   await expect(bar.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
   await noPriceCard(page);
-  const main = bar.getByRole('button', { name: /^(Pick a day|Show later dates)$/ });
+  const main = bar.getByRole('button', { name: /^(Pick a day|Later dates)$/ });
   await expect(main).toBeVisible();
   await shot(page, info, 'picks-11-urgent-open');
   await main.tap();

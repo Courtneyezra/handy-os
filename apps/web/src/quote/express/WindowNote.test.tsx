@@ -172,7 +172,7 @@ describe('the yellow button with nothing chosen', () => {
     await openBar(user);
     expect(within(bar()).queryByRole('list', { name: 'Dates and prices' })).not.toBeInTheDocument();
     expect(bar()).not.toHaveTextContent('We have no dates to show online');
-    await user.click(await within(bar()).findByRole('button', { name: 'Show later dates' }));
+    await user.click(await within(bar()).findByRole('button', { name: 'Later dates' }));
     expect(widens).toEqual([{ to: 'next_two_weeks' }]);
     expect(await within(bar()).findByRole('list', { name: 'Dates and prices' })).toBeInTheDocument();
   });

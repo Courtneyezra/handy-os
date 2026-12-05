@@ -119,7 +119,7 @@ export function ExpressBar(props: ExpressBarProps) {
   const bookText = open
     ? state.blocker === 'day'
       ? showLater
-        ? 'Show later dates'
+        ? 'Later dates'
         : 'Pick a day'
       : state.blocker === 'early_start' &&
           (state.choice.kind === 'priority' || state.choice.kind === 'priority_48h')
