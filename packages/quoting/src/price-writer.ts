@@ -74,6 +74,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  contactOfJob,
   enqueueJob,
   queueSchema,
   schema,
@@ -3091,9 +3092,12 @@ async function manualVersion(
     line.notIncluded,
   ];
   // Everything the customer would read and pay, and what it stands on: nothing that differs by writing.
-  // Their latest message is part of that: `quoteInputHold` sees none that arrived before this writing,
-  // so without it a send would pass one that landed after Ben's check.
-  const heardThrough = await customerInputSequence(scope, job.customerPartyId);
+  // Their latest message is part of that, and a tenant's on their landlord's job: `quoteInputHold` sees
+  // none that arrived before this writing, so without them a send would pass one that landed after
+  // Ben's check.
+  const heardThrough: number[] = [];
+  for (const partyId of new Set([job.customerPartyId, contactOfJob(job)]))
+    heardThrough.push(await customerInputSequence(scope, partyId));
   const previewKey = createHash('sha256')
     .update(
       JSON.stringify([

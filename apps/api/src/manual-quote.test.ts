@@ -543,69 +543,74 @@ const writes = async (phone: string, channel: 'sms' | 'whatsapp', at: Date) => {
   expect(arrived.outcome).toBe('recorded');
 };
 
+/** A job a tenant reported at their landlord's home, with the tenant heard from and nothing handed over. */
+async function tenantRepair(tenantPhone: string, landlordPhone: string) {
+  const by = systemActor('test');
+  const writing = { by, createdFrom: 'staff' as const };
+  const tenant = { name: 'Maya Example', phone: tenantPhone };
+  const propertyId = await withBusiness(t.db, seeded.first, async (scope) => {
+    const landlord = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: landlordPhone,
+      kind: 'landlord',
+    });
+    const home = await addHome(scope, {
+      ...writing,
+      landlordId: landlord.landlordId,
+      address: `${landlordPhone.slice(-2)} Test Road, Beeston, NG9 2AB`,
+      tenants: [tenant],
+    });
+    return home.propertyId;
+  });
+  const { partyId } = await withBusiness(t.db, seeded.first, (scope) =>
+    partyForTypedPhone(scope, { ...writing, ...tenant }),
+  );
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: partyId,
+    skills: ['general'],
+    postcode: 'NG1 1AA',
+  });
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ propertyId })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.enquiry_projected',
+      actor: by,
+      subjectId: jobId,
+      payload: { scopeVersion: 1 },
+      idempotencyKey: `test:moved:${jobId}`,
+      jobId,
+    });
+    await scope.tx
+      .update(schema.properties)
+      .set({ latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude, locationSource: 'postcode' })
+      .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
+    await appendEvent(scope, {
+      type: 'property.address_recorded',
+      actor: by,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `test:located:${propertyId}`,
+    });
+  });
+  await writes(tenantPhone, 'sms', new Date(NOW.getTime() - 3_600_000));
+  return jobId;
+}
+
 // Intent: the landlord plan's "only that home's landlord gets the price", for a quote Ben makes of a
 // tenant's repair: his check names the landlord, and it waits for the tenant's days.
 it('checks and sends a tenant’s repair as the landlord’s quote, which waits for the tenant’s days', async () => {
   await vettedHandyman();
+  const jobId = await tenantRepair('+447700900186', '+447700900187');
   const by = systemActor('test');
-  const writing = { by, createdFrom: 'staff' as const };
-  const tenantPhone = '+447700900186';
-  const { jobId } = await withBusiness(t.db, seeded.first, async (scope) => {
-    const landlord = await addLandlord(scope, {
-      ...writing,
-      name: 'Robin Example',
-      phone: '+447700900187',
-      kind: 'landlord',
-    });
-    const { propertyId } = await addHome(scope, {
-      ...writing,
-      landlordId: landlord.landlordId,
-      address: '14 Test Road, Beeston, NG9 2AB',
-      tenants: [{ name: 'Maya Example', phone: tenantPhone }],
-    });
-    return { propertyId };
-  }).then(async ({ propertyId }) => {
-    const { partyId } = await withBusiness(t.db, seeded.first, (scope) =>
-      partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone: tenantPhone }),
-    );
-    const jobId = await addTestJob(t.db, seeded.first, {
-      customerPartyId: partyId,
-      skills: ['general'],
-      postcode: 'NG1 1AA',
-    });
-    await withBusiness(t.db, seeded.first, async (scope) => {
-      await scope.tx
-        .update(schema.jobs)
-        .set({ propertyId })
-        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
-      await appendEvent(scope, {
-        type: 'job.enquiry_projected',
-        actor: by,
-        subjectId: jobId,
-        payload: { scopeVersion: 1 },
-        idempotencyKey: `test:moved:${jobId}`,
-        jobId,
-      });
-      await scope.tx
-        .update(schema.properties)
-        .set({ latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude, locationSource: 'postcode' })
-        .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, propertyId)));
-      await appendEvent(scope, {
-        type: 'property.address_recorded',
-        actor: by,
-        subjectId: propertyId,
-        payload: {},
-        idempotencyKey: `test:located:${propertyId}`,
-      });
-    });
-    return { jobId };
-  });
-  await writes(tenantPhone, 'sms', new Date(NOW.getTime() - 3_600_000));
 
   const { providers, priced, send } = await checkedSend(jobId);
   expect(priced).toMatchObject({ landlord: 'Robin Example', held: 'tenant_days', canSend: true });
   expect(priced.message).toContain('Hi Robin');
-  expect(priced.message).toContain('Your tenant at 14 Test Road');
+  expect(priced.message).toContain('Your tenant at 87 Test Road');
   const api = app();
   // The preview handed nothing over.
   expect(await startOf(api, jobId)).toMatchObject({ customer: { name: 'Maya Example' }, tenant: null });
@@ -623,6 +628,27 @@ it('checks and sends a tenant’s repair as the landlord’s quote, which waits 
     recordTenantDays(scope, { jobId, days: [{ day: '2026-10-13', slot: 'am' }], by, at: NOW }),
   );
   expect(await sendLinks(jobId)).toBe(queued + 1);
+});
+
+// Intent: the approved plan's "If the customer writes while Ben is working, the check step shows the
+// new message before he sends", where the conversation about the job is a tenant's.
+it('refuses a tenant’s repair checked before the tenant’s latest message, writing nothing', async () => {
+  await vettedHandyman();
+  const tenantPhone = '+447700900188';
+  const jobId = await tenantRepair(tenantPhone, '+447700900189');
+  const api = app();
+  const checked = await previewOf(api, jobId, inputs);
+  await writes(tenantPhone, 'sms', new Date(NOW.getTime() - 1_000));
+  const send = (previewKey: string) =>
+    api.fetch(request('deskManualQuoteSend', jobId, { ...inputs, previewKey }));
+  expect((await send(checked.previewKey)).status).toBe(409);
+  expect(await startOf(api, jobId)).toMatchObject({ versionId: null, tenant: null });
+  expect(await sendLinks(jobId)).toBe(0);
+  const readAgain = await previewOf(api, jobId, inputs);
+  expect(await (await send(readAgain.previewKey)).json()).toMatchObject({
+    created: true,
+    held: 'tenant_days',
+  });
 });
 
 // Intent: the approved plan's "Send does it, by text or email where WhatsApp cannot", held threads too.
