@@ -78,6 +78,7 @@
   color: var(--desk-fg-3);
 }
 .hs-bens-desk .hb-brand img {
+  flex: none;
   width: 20px;
   height: 20px;
   border-radius: 5px;
@@ -1876,6 +1877,9 @@
 
 /* ---------------------------------------------------------------- the quote card */
 
+.hs-bens-desk .hb-new-quote .hs-outline {
+  display: none;
+}
 .hs-bens-desk .hb-new-quote {
   display: inline-flex;
   flex: none;
@@ -2199,12 +2203,26 @@
   }
 }
 
-/* With New quote in it, a phone's bar has no room for the word beside the mark and a whole name. */
+/*
+ * The tabs, New quote, More pages and Sign out have to fit 375px: New quote shows as a plus, and
+ * the person's name gives up its room. Both are still read out.
+ */
 @media (max-width: 479.98px) {
-  .hs-bens-desk .hb-brand {
-    flex: none;
+  .hs-bens-desk .hb-top {
+    gap: 4px;
+    padding: 0 8px;
   }
-  .hs-bens-desk .hb-brand b {
+  .hs-bens-desk .hb-new-quote {
+    justify-content: center;
+    min-width: 44px;
+    padding: 0;
+  }
+  .hs-bens-desk .hb-new-quote .hs-outline {
+    display: block;
+    width: 18px;
+    height: 18px;
+  }
+  .hs-bens-desk :is(.hb-who, .hb-new-quote span) {
     position: absolute;
     overflow: hidden;
     width: 1px;

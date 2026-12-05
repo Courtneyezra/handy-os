@@ -138,8 +138,11 @@ export function DeskShell({
           </span>
           <DeskViews />
           {routeOpenTo('deskManualQuote', me.capabilities) && (
-            <Link className="hb-new-quote" href={NEW_QUOTE_PATH}>
-              New quote
+            <Link className="hb-new-quote" href={NEW_QUOTE_PATH} title="New quote">
+              <OutlineIcon>
+                <path d="M12 5v14M5 12h14" />
+              </OutlineIcon>
+              <span>New quote</span>
             </Link>
           )}
           <MorePages me={me} theme={theme} onTheme={swap} />
