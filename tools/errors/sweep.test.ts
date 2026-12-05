@@ -305,7 +305,6 @@ describe('the production error sweep', () => {
   });
 
   it('keeps a line that is not the structured shape as a group of its own, its stack with it', () => {
-    const plain = (message: string) => JSON.stringify({ message, level: 'error', timestamp: AT });
     plan();
     answer({
       'vroom errors': [
@@ -529,27 +528,56 @@ describe('the production error sweep', () => {
     );
   });
 
-  it('joins to a warning nothing that has ended it, started apart from it or is an error', () => {
+  it('keeps a warning whole when its lines are stamped out of the order they were written', () => {
+    const lines = [...sslWarning(1), TRACE_HINT];
+    // A burst as the dry run's window held it: which line, and its stamp in microseconds.
+    const arrived: [line: number, us: number][] = [
+      [8, 0],
+      [4, 19],
+      [5, 32],
+      [0, 32],
+      [2, 39],
+      [1, 46],
+      [7, 47],
+      [6, 56],
+      [3, 61],
+    ];
+    const stamped = (us: number) => `2026-12-05T09:14:03.000${String(us).padStart(3, '0')}000Z`;
+    plan();
+    answer({
+      'api errors': [
+        ...burst(0, lines),
+        ...arrived.map(([line, us]) => plain(lines[line]!, stamped(us))),
+        // Two more processes printing it in the same instant.
+        ...[...lines, ...sslWarning(23), TRACE_HINT].map((line) =>
+          plain(line, '2026-12-05T09:14:07.000000000Z'),
+        ),
+      ].join('\n'),
+    });
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count)).toEqual([4]);
+    expect(groups[0]!.samples[1]!.startsWith('(node:1) Warning: SECURITY WARNING')).toBe(true);
+  });
+
+  it('keeps apart from a warning what was written later, the app records and errors', () => {
     plan();
     answer({
       'api errors': [
         ...burst(0, SHELL_WARNING),
-        plain('server closed the connection', after(6)),
+        plain('server closed the connection', after(11)),
         plain(queryWarning(41), after(1_000)),
         plain('TypeError: Cannot read properties of undefined', after(1_001)),
+        plain('    at solve (/app/src/index.js:41:7)', after(1_002)),
         plain(queryWarning(41), after(2_000)),
         fromProgram(written({ about: 'queue' }, new Error('broke')), after(2_001)),
         plain(queryWarning(41), after(3_000)),
-        plain('disk is nearly full', after(3_051)),
+        plain('disk is nearly full', after(3_006)),
         plain(queryWarning(41), after(4_000)),
         plain(queryWarning(52), after(4_001)),
       ].join('\n'),
     });
-    expect(
-      grouped()
-        .groups.map((g) => [g.about ?? g.samples[0]?.slice(0, 20), g.count])
-        .sort(),
-    ).toEqual(
+    const { groups } = grouped();
+    expect(groups.map((g) => [g.about ?? g.samples[0]?.slice(0, 20), g.count]).sort()).toEqual(
       [
         ['(node:7) [DEP0190] D', 1],
         ['server closed the co', 1],
@@ -559,15 +587,18 @@ describe('the production error sweep', () => {
         ['disk is nearly full', 1],
       ].sort(),
     );
+    expect(groups.flatMap((g) => g.samples)).toContain(
+      'TypeError: Cannot read properties of undefined\n    at solve (/app/src/index.js:41:7)',
+    );
   });
 
-  it('shows under a new tag a stray line that landed inside a warning', () => {
+  it('shows under a new tag a stray line that arrived with a warning', () => {
     plan();
     answer({
       'api errors': [
         plain(queryWarning(41), after(0)),
+        plain('disk is nearly full', after(999)),
         plain(queryWarning(41), after(1_000)),
-        plain('disk is nearly full', after(1_010)),
       ].join('\n'),
     });
     const { groups } = grouped();
@@ -602,27 +633,22 @@ describe('the production error sweep', () => {
     expect(groups[0]!.samples[0]!.split('\n')).toHaveLength(9);
   });
 
-  it('keeps one tag for a notice however many things its list names, and parts lists of words', () => {
+  it('keeps one tag for a notice however many ids it lists, and parts other lists by their length', () => {
     plan();
     answer({
       'worker errors': [
         plain(stillRunning(4), after(0)),
         plain(stillRunning(3), after(1_000)),
         plain(stillRunning(1), after(2_000)),
-        plain('rows 14, 15, 16 were skipped', after(3_000)),
+        plain('rows 14, 15 were skipped', after(3_000)),
         plain('rows 9 were skipped', after(4_000)),
-        plain('columns missing: price, deposit', after(5_000)),
-        plain('columns missing: price', after(6_000)),
+        plain('Failed query: select "id", "price" from "jobs"', after(5_000)),
+        plain('Failed query: select "id" from "jobs"', after(6_000)),
       ].join('\n'),
     });
-    expect(grouped().groups.map((g) => [g.samples[0]?.slice(0, 22), g.count])).toEqual(
-      expect.arrayContaining([
-        ['Shutting down while 4 ', 3],
-        ['rows 14, 15, 16 were s', 2],
-        ['columns missing: price', 1],
-      ]),
-    );
-    expect(grouped().groups).toHaveLength(4);
+    const { groups } = grouped();
+    expect(groups.map((g) => g.count).sort()).toEqual([1, 1, 1, 1, 3]);
+    expect(groups.find((g) => g.count === 3)!.samples[0]).toContain('Shutting down while 4 workflows');
   });
 
   it('reads a package at a version as no email address, and still masks every address', () => {

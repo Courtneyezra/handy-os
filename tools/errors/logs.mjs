@@ -11,13 +11,13 @@ const DEPLOYMENT_LINE = new RegExp(
 );
 
 // Node writes a warning at once, however many lines its message has, and the host files each line
-// as a record of its own. Only the first warning of a process ends with the line saying how to
-// trace it, so time has to bound the others.
+// as a record of its own, stamped microseconds apart and not always in the order written. So a
+// warning is known by its lines arriving together around the one that begins it, in any order.
 const WARNING = /^\(node:\d+\) /;
-const WARNING_END = /^\(Use `[^`\n]*` to show where the warning was created\)$/;
-// The longest pause between two lines of one such write.
-const ONE_WRITE_MS = 50;
-// An error printed on the heels of a warning is not part of it.
+const TRACE_HINT = /^\(Use `[^`\n]*` to show where the warning was created\)$/;
+// The longest pause between two lines of one write; the host's own stamps differ by under 1 ms.
+const ONE_WRITE_MS = 5;
+// An error printed in the same instant as a warning is not part of it.
 const ERROR_START = /^(?:Uncaught |Unhandled )?\[?[a-z]*(?:error|exception)\b/i;
 
 /** A time as either reader prints it, in ISO form; null when it is neither. */
@@ -73,51 +73,80 @@ export const isStructured = (record) =>
 const isBlank = (record) =>
   !record.message.trim() && Object.keys(record.fields).every((key) => key === 'level');
 
-const partOfWarning = (record, lastAt) =>
-  !isStructured(record) &&
-  Math.abs(Date.parse(record.at) - Date.parse(lastAt)) <= ONE_WRITE_MS &&
-  !WARNING.test(record.message) &&
-  !ERROR_START.test(record.message);
+/** The records cut wherever the host's stamps pause for longer than one write takes. */
+function writes(entries) {
+  const out = [];
+  let lastAt = NaN;
+  for (const next of entries) {
+    const at = Date.parse(next.at);
+    if (Math.abs(at - lastAt) <= ONE_WRITE_MS) out.at(-1).push(next);
+    else out.push([next]);
+    lastAt = at;
+  }
+  return out;
+}
+
+/** Adds a record to those before it: dropped if blank, joined to the plain one above if its stack. */
+function stack(out, next) {
+  const last = out.at(-1);
+  if (isBlank(next)) return;
+  if (last && !isStructured(last) && !isStructured(next) && continues(next.message))
+    out[out.length - 1] = { ...last, message: `${last.message}\n${next.message}` };
+  else out.push(next);
+}
 
 /**
- * One deployment's lines in the order they were written, with a plain process's stack and the rest
- * of a warning joined to the line that began them, so one crash or warning is one record.
+ * A write holding a warning: the warning as one record, the line that begins it first, then the app's
+ * own records and any error printed with it, each by itself. Several copies of one warning arriving
+ * together count as that many sightings of one record.
+ */
+function warningWrite(lines) {
+  const warning = [];
+  const apart = [];
+  let inError = false;
+  for (const next of lines) {
+    if (isStructured(next) || ERROR_START.test(next.message)) {
+      apart.push(next);
+      inError = !isStructured(next);
+    } else if (inError && continues(next.message)) stack(apart, next);
+    else {
+      warning.push(next);
+      inError = false;
+    }
+  }
+  const heads = warning.filter((line) => WARNING.test(line.message));
+  const alike = new Set(heads.map((line) => line.message.replace(WARNING, ''))).size === 1;
+  const message = [...heads, ...warning.filter((line) => !heads.includes(line))]
+    .map((line) => line.message)
+    .join('\n');
+  return [{ ...heads[0], at: warning[0].at, message, times: alike ? heads.length : 1 }, ...apart];
+}
+
+/**
+ * One deployment's lines in time order, with a plain process's stack joined to the line that began
+ * it and a warning's lines joined to each other, so one crash or warning is one record.
  */
 export function joinLines(entries) {
   const out = [];
-  // When the last line of a warning still being written arrived.
-  let warningAt = null;
-  const append = (next) => {
-    const last = out.at(-1);
-    out[out.length - 1] = { ...last, message: `${last.message}\n${next.message}` };
-  };
-  for (const next of entries) {
-    const last = out.at(-1);
-    if (warningAt && partOfWarning(next, warningAt)) {
-      append(next);
-      warningAt = WARNING_END.test(next.message) ? null : next.at;
-    } else if (isStructured(next)) {
-      out.push(next);
-      warningAt = null;
-    } else if (isBlank(next)) continue;
-    else if (last && !isStructured(last) && continues(next.message)) append(next);
-    else {
-      out.push(next);
-      warningAt = WARNING.test(next.message) ? next.at : null;
-    }
+  for (const lines of writes(entries)) {
+    if (lines.some((line) => !isStructured(line) && WARNING.test(line.message)))
+      out.push(...warningWrite(lines));
+    else for (const line of lines) stack(out, line);
   }
   return out;
 }
 
 /**
  * The part of a plain record's text that names it. A stack differs by how it was reached, so the
- * line that began it is enough. A warning is named by its whole message, so a stray line joined to
- * one shows as a new error; its trace hint and frames are left out, as only some sightings have them.
+ * line that began it is enough. A warning is named by which different lines it holds, in no order,
+ * so a stray line joined to one shows as a new error. Its trace hint and frames are left out, as
+ * only some sightings have them.
  */
 export function namingText(message) {
   const lines = message.split('\n');
   if (!WARNING.test(message)) return lines[0];
-  return lines.filter((line) => !WARNING_END.test(line) && !/^\s+at /.test(line)).join('\n');
+  const naming = lines.filter((line) => line.trim() && !TRACE_HINT.test(line) && !/^\s+at /.test(line));
+  return [...new Set(naming.map((line) => line.replace(WARNING, '(node:0) ')))].sort().join('\n');
 }
 
 function programLogs(raw) {

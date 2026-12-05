@@ -83,7 +83,7 @@ export function mask(value) {
 
 /**
  * A masked message with everything that differs between two sightings of one error taken out: ids,
- * long hex, numbers, dates, times, quoted values and how many such items a comma list names.
+ * long hex, numbers, dates, times, quoted values and how many ids a comma list names.
  */
 export function normalForm(masked) {
   return (
@@ -104,12 +104,9 @@ export function normalForm(masked) {
       .replace(/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{16,}\b/g, '<id>')
       .replace(/\d+(?:\.\d+)?/g, '<n>')
       .replace(/\s+/g, ' ')
-      // A list names as many things as there happened to be. Only items that held something taken
-      // out above are one item over again; a list of words stays as written.
-      .replace(
-        /(?<![^\s([{])([^\s,()[\]{}]*(?:<(?:id|n|time|quoted)>|\[[a-z-]+\])[^\s,()[\]{}]*)(?:, ?\1)+(?![^\s,()[\]{};.:]|[.:]\S)/g,
-        '$1',
-      )
+      // A notice lists as many ids as there happened to be. Other lists, such as a query's columns,
+      // are part of what tells one error from another.
+      .replace(/(?<![^\s([{])([^\s,()[\]{}]*<id>[^\s,()[\]{}]*)(?:, \1)+(?![^\s,()[\]{};.:]|[.:]\S)/g, '$1')
       .trim()
   );
 }

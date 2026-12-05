@@ -284,7 +284,7 @@ const rank = (a, b) =>
   b.count - a.count ||
   a.tag.localeCompare(b.tag);
 
-function add(groups, found, at, deployment) {
+function add(groups, found, at, deployment, times = 1) {
   const tag = tagOf(found);
   const { message, normal, ...shape } = found;
   let group = groups.get(tag);
@@ -301,7 +301,7 @@ function add(groups, found, at, deployment) {
     };
     groups.set(tag, group);
   }
-  group.count += 1;
+  group.count += times;
   if (at && (!group.firstSeen || at < group.firstSeen)) group.firstSeen = at;
   if (at && (!group.lastSeen || at > group.lastSeen)) group.lastSeen = at;
   if (!group.deployments.some((seen) => seen.id === deployment.id))
@@ -344,7 +344,7 @@ export function groupReads(dir, paid) {
     for (const record of read.kind === 'errors' ? joinLines(entries) : entries) {
       if (record.at && (record.at < plan.window.since || record.at > plan.window.until)) continue;
       const found = described(read.service, read.kind, record);
-      if (found) add(groups, found, record.at, deployment);
+      if (found) add(groups, found, record.at, deployment, record.times);
     }
   }
   for (const row of plan.deployments.filter((deployment) => deployment.broken)) {
