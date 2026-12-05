@@ -1,6 +1,6 @@
 /**
  * What booking through the business means, as three promises she can take in at a glance: a fixed
- * price, the 12-month guarantee, and the business's insurance. The full words (one Handy record,
+ * price, the Handy Guarantee, and the business's insurance. The full words (one Handy record,
  * the review-and-fix promise, revised quotes, her legal rights) stay one tap away under "Read more".
  *
  * The insurance claim is the business's own: its insured line and, when it has entered current
@@ -47,7 +47,7 @@ export function Protection({ businessName, trust }: { businessName: string; trus
         <Pledge icon={<BadgePoundSterling />} title="Fixed price">
           Fixed price, agreed before we start
         </Pledge>
-        <Pledge icon={<Wrench />} title="12-month guarantee">
+        <Pledge icon={<Wrench />} title="Handy Guarantee">
           Not right? We fix it free for 12 months
         </Pledge>
         {insured && (

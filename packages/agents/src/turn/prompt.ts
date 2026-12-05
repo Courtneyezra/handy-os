@@ -361,6 +361,12 @@ function landlordFacts(c: LeadCase): string[] {
   ];
 }
 
+/** The guarantee's set-out is the quote page's alone: a reply is never told which promises it shows. */
+const replyDirectives = (presentation: unknown): string =>
+  JSON.stringify(presentation ?? null, (key, value: unknown) =>
+    key === 'guaranteeOrder' || key === 'fears' ? undefined : value,
+  );
+
 /** The case as the turn's first message: what the agent knows, then the thread, numbered. */
 export function renderCase(
   leadCase: LeadCase,
@@ -452,7 +458,7 @@ export function renderCase(
   const step = nextStep(c, trigger, config);
   return [
     ...(step ? [nextStepLine(step)] : []),
-    `Presentation directives (validated by the desk): ${JSON.stringify(c.presentation ?? null)}. Change wording and emphasis only. Keep every scope fact, term and figure. Answer concerns only from approved facts; a request for proof is not an included extra. Never infer protected traits or financial circumstances. Channel preferences do not override the outbound gate.`,
+    `Presentation directives (validated by the desk): ${replyDirectives(c.presentation)}. Change wording and emphasis only. Keep every scope fact, term and figure. Answer concerns only from approved facts; a request for proof is not an included extra. Never infer protected traits or financial circumstances. Channel preferences do not override the outbound gate.`,
     `Optional context question: ${JSON.stringify(c.presentationQuestion ?? null)}. Only ask this if it changes the next useful action and has not already been answered or refused. Ask at most this one context dimension; null means no extra context question. Never ask to classify someone, collect protected traits or ask an unvolunteered deadline. Existing scoping budgets and question limits still apply. Unknown uses the standard option.`,
     'The case',
     `Individual requests to serve (report requestOutcomes by id in your closing answer, each outcome one of answered, clarification, action or human; the answer's own outcome is one of replied, silent or handed_to_person; leave genuinely unanswered asks out): ${JSON.stringify(c.requests ?? [])}`,

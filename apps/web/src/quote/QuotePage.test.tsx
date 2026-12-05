@@ -1118,9 +1118,11 @@ describe('the customer’s quote', () => {
 
     renderQuote([view({ trust: { insurance } })]);
     const details = await screen.findByRole('region', { name: 'Insurance details' });
-    expect(details).toHaveTextContent('Example Mutual');
     expect(details).toHaveTextContent('1 Jan 2026 to 31 Dec 2026');
-    expect(details).toHaveTextContent('Public liability: £2,000,000');
+    // HAO-391: the policy sits under the insured card, whose words name the cover and insurer.
+    expect(details.closest('li')).toHaveTextContent(
+      'Insured.Public liability: £2,000,000, underwritten by Example Mutual.',
+    );
   });
 
   it('says the guarantee and the cover in the same words wherever they appear', async () => {
@@ -1134,15 +1136,16 @@ describe('the customer’s quote', () => {
       },
     };
     renderQuote([view({ trust })]);
-    const details = await screen.findByRole('region', { name: 'Insurance details' });
-    expect(details).toHaveTextContent('£2M public liability, underwritten by AXA');
-    expect(screen.getByText('You’re covered').parentElement).toHaveTextContent(
-      '£2M public liability, underwritten by AXA.',
+    const guarantee = await screen.findByRole('region', { name: 'The Handy Guarantee' });
+    expect(guarantee).toHaveTextContent('£2M public liability, underwritten by AXA.');
+    expect(within(guarantee).getByRole('region', { name: 'Insurance details' })).toHaveTextContent(
+      'Policy period: 1 Jan 2026 to 31 Dec 2026Public liability: £2,000,000',
     );
-    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent(
-      '£2M public liability · underwritten by AXA',
-    );
-    expect(screen.getAllByText('12-month workmanship guarantee').length).toBeGreaterThanOrEqual(2);
+    const price = screen.getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('£2M public liability · underwritten by AXA');
+    // HAO-391: one name for the guarantee, wherever the page names it.
+    expect(price).toHaveTextContent('Handy Guarantee');
+    expect(document.body.textContent).not.toMatch(/Fix-it-free|12-month guarantee/);
     expect(document.body.textContent).not.toMatch(/30[- ]day/i);
   });
 

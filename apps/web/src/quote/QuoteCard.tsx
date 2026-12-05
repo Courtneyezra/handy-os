@@ -838,7 +838,7 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
 /** The old card's included-as-standard strip, homeowner set: what makes a cheaper quote not like for like. */
 export const CHIPS = [
   { icon: <Tag aria-hidden="true" />, label: 'Fixed price' },
-  { icon: <RotateCcw aria-hidden="true" />, label: 'Fix-it-free' },
+  { icon: <RotateCcw aria-hidden="true" />, label: 'Handy Guarantee' },
   { icon: <CalendarCheck aria-hidden="true" />, label: 'On schedule' },
 ];
 

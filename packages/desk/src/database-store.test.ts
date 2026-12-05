@@ -12,7 +12,9 @@ import {
   systemActor,
   type JobStage,
 } from '@handy-os/contracts';
+import { ensureConversation, receiveMessage } from '@handy-os/comms';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
+import { addHome, addLandlord, handRepairToLandlord, partyForTypedPhone } from '@handy-os/identity';
 import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -22,7 +24,12 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { holdItem, setStage, recordFact } from './case-file';
-import { recordPresentation, setStaffPicture } from './customer-picture';
+import {
+  GUARANTEE_FOR,
+  recordCustomerPicture,
+  recordPresentation,
+  setStaffPicture,
+} from './customer-picture';
 import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
@@ -729,22 +736,102 @@ describe("a quote version's presentation for the customer's page", () => {
       recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key });
       const receipt = held.file.context!.presentations!.find((r) => r.id === `presentation:${key}`)!;
       receipt.quoteVersionId = versionId;
-      // The guarantee's promise order and worried questions, as the release that adds them keeps
-      // them for a landlord's quote.
-      Object.assign(receipt.directives, {
-        guaranteeOrder: [
-          'put_right',
-          'pay_after',
-          'invoice_record',
-          'fixed_price',
-          'vetted',
-          'tidy_up',
-          'refund_if_we_cancel',
-        ],
-        fears: 'letting',
-      });
+      // Two set-out choices no release makes yet, as a newer one might keep them.
+      Object.assign(receipt.directives, { priceLayout: 'by_room', proofOrder: ['proof_of_work', 'vetting'] });
       await saveQuotePresentation(scope, held, held.file, receipt, TEST);
     });
     expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), detail: 'detailed' });
+  });
+
+  // Intent: findings of the Handy Guarantee change's review: a tenant's repair is priced to the home's
+  // landlord or property manager, so a tenant's "my flat" must not tell them "In your home", and each
+  // reads the set-out the approved plan gives them.
+  it.each([
+    {
+      kind: 'landlord',
+      property: 'landlord',
+      fears: 'letting',
+      home: '14 Test Road',
+      phones: ['+447700900964', '+447700900965'],
+    },
+    {
+      kind: 'manager',
+      property: 'managing_agent',
+      fears: 'agent',
+      home: '16 Test Road',
+      phones: ['+447700900966', '+447700900967'],
+    },
+  ] as const)('sets the guarantee out for the $kind paying for a tenant’s repair', async (payer) => {
+    const writing = { by: TEST, createdFrom: 'staff' as const };
+    const [phone, payerPhone] = payer.phones;
+    const { propertyId } = await inBusiness(async (scope) => {
+      const { landlordId } = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: payerPhone,
+        kind: payer.kind,
+      });
+      return addHome(scope, {
+        ...writing,
+        landlordId,
+        address: `${payer.home}, Beeston, NG9 2AB`,
+        tenants: [{ name: 'Maya Example', phone }],
+      });
+    });
+    const tenant = (
+      await inBusiness((scope) => partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone }))
+    ).partyId;
+    const words = 'The kitchen tap in my flat is leaking';
+    await receiveMessage(t.db, seeded.first, {
+      channel: 'whatsapp',
+      from: phone,
+      to: seeded.first.businessPhone,
+      body: words,
+      providerMessageId: `SM${randomUUID()}`,
+    });
+    const { file, turn } = openConversation(
+      { personId: tenant, text: words },
+      { newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
+    );
+    expect(
+      recordCustomerPicture(file, [
+        {
+          turnId: turn.id,
+          dimension: 'property',
+          value: 'own_home',
+          quote: 'my flat',
+          basis: 'said',
+          polarity: 'asserted',
+          speaker: 'customer',
+          message: 1,
+        },
+      ]),
+    ).toEqual([]);
+    const jobId = await enquiryOf(tenant);
+    await inBusiness(async (scope) => {
+      const { conversationId } = await ensureConversation(scope, tenant, TEST);
+      await createCaseFile(scope, { file, conversationId, partyId: tenant, jobId, by: TEST });
+      await scope.tx.execute(sql`update jobs set property_id = ${propertyId} where id = ${jobId}`);
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `test:${jobId}:home`,
+        jobId,
+      });
+    });
+    const versionId = randomUUID();
+    await keep(jobId, versionId);
+    expect((await shown(jobId, [versionId])).fears).toBe('home');
+
+    expect(await inBusiness((scope) => handRepairToLandlord(scope, { jobId, by: TEST }))).toBe(true);
+    const theirs = {
+      fears: payer.fears,
+      guaranteeOrder: [...GUARANTEE_FOR[payer.property].guaranteeOrder],
+    };
+    expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), ...theirs });
+    // A version with nothing kept for it reads the same.
+    expect(await shown(jobId, [])).toEqual({ ...standardQuotePresentation(), ...theirs });
   });
 });

@@ -71,7 +71,8 @@ is open, its quote lines already carry the charged prices: `checkout.paymentOpti
 (`src/quote-page.test.ts`).
 
 The quote also carries `presentation`: how this version is set out for this customer (`leadWith`,
-`detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`). The
+`detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`, and the Handy Guarantee's promises in
+order, `guaranteeOrder`, with the set of worried questions above them, `fears`). The
 [desk guide](../../packages/desk/README.md) owns how `quotePagePresentation` reads the version's
 receipt, including inheritance and the standard fallback. Presentation changes no figure, and no
 evidence id, picture fact, customer wording or context reading is sent: the page is sent only as its

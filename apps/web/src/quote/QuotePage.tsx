@@ -4,8 +4,8 @@
  * An exact port of the old contextual quote (handyservices-app `PersonalizedQuotePage`'s live
  * contextual branch): the sticky contact header, the value hero, the price card raised into the
  * hero's seam (`QuoteCard`, the old `UnifiedQuoteCard`, with Handy OS's date tiers, Flex among
- * them), then "a cheap handyman is a gamble", "meet your handyman", "buy cheap, buy twice", the
- * guarantee, the proof and the comparison. The page wears the skin of the handyman who accepted
+ * them), then the Handy Guarantee, "meet your handyman", "buy cheap, buy twice", the proof and the
+ * comparison. The page wears the skin of the handyman who accepted
  * the job (ruling 45), or the business's own while nobody holds it.
  *
  * The page decides nothing. The price, the deposit, the dates on offer and whether the price is
@@ -29,13 +29,12 @@ import {
   BuyCheap,
   Compare,
   Footer,
-  Guarantee,
+  HandyGuarantee,
   MeetHandyman,
   PaidHero,
   SocialProof,
   StickyHeader,
   ValueHero,
-  WhyNotCheaper,
 } from './Sections';
 import { EarlierTime } from './picks/EarlierTime';
 import './tailwind.css';
@@ -187,14 +186,9 @@ export function QuotePage({
             />
           </div>
         </div>
-        <WhyNotCheaper view={view} />
+        <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
         <MeetHandyman view={view} minutes={visitMinutes} />
         <BuyCheap />
-        <Guarantee
-          businessName={view.business.name}
-          trust={view.trust}
-          imageUrl={view.skin?.scenes?.guarantee}
-        />
         <SocialProof view={view} />
         <Compare />
         <Footer business={view.business} />

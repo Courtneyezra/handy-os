@@ -177,13 +177,106 @@ describe('the approved loading and quote screens', () => {
     expect(headerMark()).toBeNull();
   });
 
-  it('says the guarantee in the founder’s one sentence', async () => {
+  // HAO-391's approved wording replaces the band's one sentence.
+  it('says the put-right promise in the approved plan’s sentence', async () => {
     show();
     await ready();
-    const band = document.querySelector('section[aria-labelledby="guarantee-heading"]')!;
-    expect(within(band as HTMLElement).getByText(/12 months/, { selector: 'p' }).textContent).toBe(
-      'Tell us within 12 months and we put it right at no charge.',
+    expect(cardTitled('Not right? We put it right free.')).toHaveTextContent(
+      'Tell us within 12 months of the job and we come back at no charge.',
     );
+  });
+});
+
+const guarantee = () => screen.getByRole('region', { name: 'The Handy Guarantee' });
+const cards = () => [...guarantee().querySelectorAll<HTMLElement>('ol > li')];
+/** The guarantee's card with that promise as its title. */
+function cardTitled(title: string): HTMLElement {
+  return within(guarantee()).getByText(title).closest('li')!;
+}
+
+// Intent (HAO-391, the captain: "insert a Handy Guarentee badge and then a Section explain what our
+// handy guarentee is ... built around the segments pain points", and their answers: badge in the
+// hero, section straight after the price, three new promises).
+describe('the Handy Guarantee', () => {
+  const trust = {
+    identity: 'Everyone we send is DBS checked',
+    insured: '£2M public liability',
+  };
+
+  it('is one section between the price and the handyman, in place of the two earlier bands', async () => {
+    show(expressView({ trust }));
+    await ready();
+    const after = (first: Element, second: Element) =>
+      Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByRole('region', { name: 'Your price' }), guarantee())).toBe(true);
+    expect(after(guarantee(), screen.getByRole('region', { name: 'Meet your handyman' }))).toBe(true);
+    expect(screen.getAllByRole('heading', { name: 'A cheap handyman is a gamble.' })).toHaveLength(1);
+    expect(guarantee()).toHaveTextContent("With us, it's not a gamble.");
+    expect(guarantee()).toHaveTextContent('Your legal rights still apply.');
+    expect(screen.queryByRole('heading', { name: /We return and fix it/ })).not.toBeInTheDocument();
+  });
+
+  it('takes the customer from the badge under the headline to the section’s heading', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const { user } = show();
+      await ready();
+      const badge = screen.getByRole('button', { name: 'Handy Guarantee Put right free for 12 months' });
+      await user.click(badge);
+      expect(scrolled).toContain(guarantee());
+      expect(
+        within(guarantee()).getByRole('heading', { name: 'A cheap handyman is a gamble.' }),
+      ).toHaveFocus();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it.each([
+    ['home', 'vetted', 'Who’s coming into your home?'],
+    ['neutral', 'vetted', 'Who’s coming to do the work?'],
+    ['letting', 'vetted', 'Who’s going into your tenant’s home?'],
+    ['agent', 'vetted', 'Chasing contractors for their papers?'],
+    ['business', 'vetted', 'Liability on your premises?'],
+  ] as const)('asks the %s questions in the order the quote sets', async (fears, first, fear) => {
+    show(expressView({ trust }, { presentation: { fears, guaranteeOrder: [first, 'tidy_up'] } }));
+    await ready();
+    expect(cards().map((card) => card.querySelector('p')!.textContent)).toEqual([fear, expect.any(String)]);
+    expect(cards()[1]).toHaveTextContent('We tidy up and take away the debris from the job when we finish.');
+  });
+
+  it('makes the new promises, and evenings or weekends only where the quote carries them', async () => {
+    show();
+    await ready();
+    expect(guarantee()).toHaveTextContent(
+      'If we ever have to cancel, you get a full refund of your deposit.',
+    );
+    expect(guarantee()).not.toHaveTextContent(/evenings or weekends/);
+    cleanup();
+    show(expressView({}, { presentation: { fears: 'business', guaranteeOrder: ['out_of_hours_business'] } }));
+    await ready();
+    expect(guarantee()).toHaveTextContent('We can work evenings or weekends, so you need not close.');
+  });
+
+  it('claims insurance and a DBS check only from what the business has set', async () => {
+    show(expressView({ trust }));
+    await ready();
+    expect(cardTitled('Insured and DBS-checked.')).toHaveTextContent(
+      '£2M public liability. Everyone we send is DBS checked.',
+    );
+    cleanup();
+    show(expressView({ trust: { insured: '£2M public liability' } }));
+    await ready();
+    expect(cardTitled('Insured.')).toHaveTextContent('£2M public liability.');
+    expect(guarantee()).not.toHaveTextContent(/DBS/);
+    cleanup();
+    show(expressView({ trust: { identity: 'Everyone we send is DBS checked' } }));
+    await ready();
+    expect(cards()).toHaveLength(6);
+    expect(guarantee()).not.toHaveTextContent(/Insured|DBS/);
   });
 });
 
@@ -423,13 +516,13 @@ describe('the business’s example work', () => {
     expect(within(price).getByText('· underwritten by AXA').parentElement).toHaveTextContent(
       /^£2M public liability · underwritten by AXA$/,
     );
-    expect(screen.getByText('You’re covered').parentElement).toHaveTextContent(
-      /^You’re covered£2M public liability, underwritten by AXA\.$/,
+    const insured = cardTitled('Insured.');
+    expect(insured).toHaveTextContent('£2M public liability, underwritten by AXA.');
+    // The guarantee's card says the limit once, and the policy's period beside it.
+    expect(insured.textContent?.match(/£2M public liability/g)).toHaveLength(1);
+    expect(within(insured).getByRole('region', { name: 'Insurance details' })).toHaveTextContent(
+      'Policy period: 4 Jan 2026 to 4 Dec 2027',
     );
-    // The guarantee section's cover uses the same words, and says the limit once.
-    const details = screen.getByRole('region', { name: 'Insurance details' });
-    expect(details).toHaveTextContent('£2M public liability, underwritten by AXA');
-    expect(details.textContent?.match(/£2M public liability/g)).toHaveLength(1);
   });
 
   it('shows the team on the price card in the business’s order, with no claim per person, and hides it while empty', async () => {
@@ -2794,7 +2887,7 @@ describe('the job detail and what booking means', () => {
     const promises = within(protection).getAllByRole('listitem');
     expect(promises.map((item) => item.textContent)).toEqual([
       'Fixed priceFixed price, agreed before we start',
-      '12-month guaranteeNot right? We fix it free for 12 months',
+      'Handy GuaranteeNot right? We fix it free for 12 months',
       'Insured£5M insured, underwritten by Example Mutual',
     ]);
     expect(protection.querySelectorAll('svg.lucide')).toHaveLength(4); // three icons and the fold's chevron
