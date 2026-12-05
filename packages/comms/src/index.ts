@@ -263,6 +263,7 @@ export {
   type HandymanNoticeKind,
   type NoticeResult,
 } from './handyman-notice';
+export { gatherHandymanNoticeCards } from './handyman-whatsapp-card';
 export {
   detectOptOut,
   isBareAcknowledgement,

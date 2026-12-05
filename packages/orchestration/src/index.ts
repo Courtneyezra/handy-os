@@ -221,6 +221,7 @@ export {
   type WorkGalleryRefusal,
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
+export { closeRetiredCards } from './retired-cards';
 export {
   approveUnsentQuote,
   closeUnsentQuote,

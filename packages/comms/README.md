@@ -231,7 +231,8 @@ another way:
 - the words of `agent.desk` and `system.case_router`, which never go by SMS to a number that has
   never texted (ruling 34), go by email where the customer gave an address, approved copy that no
   text can carry among them;
-- anything else is recorded as a failed send, which raises Ben's `message_unsent` card, and no
+- anything else is recorded as a failed send, which raises Ben's `message_unsent` card (for a notice
+  to a handyman, [his one card](#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts)), and no
   provider is asked. A person's own words that would meet a shut window are refused as
   `window_shut` instead, so they are told at once.
 
@@ -244,6 +245,16 @@ number is refused and they left an address (`formReachOf` in `@handy-os/desk`). 
 `src/sms-policy.test.ts`, the quote delivery tests in
 [`price-writer.test.ts`](../quoting/src/price-writer.test.ts) and
 [`webhooks.test.ts`](../../apps/api/src/webhooks.test.ts).
+
+## A handyman whose number is not on WhatsApp (`src/handyman-whatsapp-card.ts`)
+
+An undelivered job notice raises no card of its own where WhatsApp has refused the handyman's
+number: he has one `message_unsent` card, named for him and holding no job, however many notices
+fail. It closes when any notice to him is reported delivered. Any other fault keeps a card for that
+notice. A card raised for a single notice to such a number is closed by `closeRetiredCards`
+(`@handy-os/orchestration`, on the worker's clock), which raises the one card unless a notice has
+reached him since. Proved by `src/handyman-whatsapp-card.test.ts` and
+[`retired-cards.test.ts`](../orchestration/src/retired-cards.test.ts).
 
 ## Masked numbers (WP6)
 

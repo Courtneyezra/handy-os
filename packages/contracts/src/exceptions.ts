@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { ROUTER_ESCALATIONS } from './router';
 import { URGENCY_LEVELS } from './agent-tools';
+import { systemActor } from './actors';
 
 /**
  * What can need a person at the desk:
@@ -85,12 +86,29 @@ export const isNoteItem = (item: {
 /** How the refusal on a `message_unsent` card begins when the message was a notice to the handyman. */
 export const HANDYMAN_NOTICE_REFUSAL = 'handyman_notice_';
 
+/** The refusal on the one card for a handyman whose number is not on WhatsApp. */
+export const HANDYMAN_NOT_ON_WHATSAPP = `${HANDYMAN_NOTICE_REFUSAL}not_on_whatsapp`;
+
+/**
+ * Cards of the retired offers to one handyman at a time: nothing raises them, and an open one is
+ * closed by `RETIRED_CARDS_ACTOR`.
+ */
+export const RETIRED_OFFER_CARD_REASONS = {
+  unassigned: ['offers_ran_out', 'offers_expired', 'awaiting_handyman_days'],
+  held: ['accepted_offer_review'],
+} as const;
+
+/** Who closes the cards today's rules would not raise. Activity lists what it closed. */
+export const RETIRED_CARDS_ACTOR = systemActor('retired_cards');
+
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
  * `awaiting_handyman_days`: before 18 Nov 2026, a handyman fit the job but had opened no working days,
- * so the offer was held unsent. Nothing raises it now (he accepts by picking his days); it stays for
- * the cards already raised, as does `no_offers`. The queue watches it (`WATCH_UNASSIGNED_REASONS`).
+ * so the offer was held unsent. Nothing raises it now (he accepts by picking his days). The queue
+ * watches an open one (`WATCH_UNASSIGNED_REASONS`) until the system closes it with the other retired
+ * offer cards (`RETIRED_OFFER_CARD_REASONS`). Nothing raises `no_offers` now either; it stays for the
+ * cards already raised.
  */
 export const UNASSIGNED_REASONS = [
   'offers_ran_out',
@@ -409,7 +427,11 @@ export const EXCEPTION_CONTEXT = {
      */
     overspendPence: pence.optional(),
   }),
-  message_unsent: z.strictObject({ refusal: reasonWord }),
+  message_unsent: z.strictObject({
+    refusal: reasonWord,
+    /** On the one card for a handyman whose number is not on WhatsApp: it is about him, not a job. */
+    handymanPartyId: id.optional(),
+  }),
   call_to_reconcile: z.strictObject({ callId: id }),
   /** The total of the quote the customer was asked to accept, and what they had already paid. */
   below_paid: z.strictObject({ proposedTotalPence: pence, paidPence: pence }),
@@ -591,6 +613,7 @@ export const exceptionKey = {
   refund: (subjectId: string) => `refund:${subjectId}`,
   receiptToCheck: (documentId: string) => `receipt_to_check:${documentId}`,
   messageUnsent: (key: string) => `message_unsent:${key}`,
+  handymanNotOnWhatsApp: (partyId: string) => `message_unsent:handyman_not_on_whatsapp:${partyId}`,
   callToReconcile: (callId: string) => `call_to_reconcile:${callId}`,
   belowPaid: (versionId: string) => `below_paid:${versionId}`,
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,

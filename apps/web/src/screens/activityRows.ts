@@ -14,6 +14,7 @@ import {
   type HomeQuietQuote,
 } from '@handy-os/contracts';
 import { dayWords, spanLabel } from '../lib/format';
+import { aboutHandyman } from './deskFaces';
 import { isGrave, rowWord, stackTitle, type LanedStack } from './deskStacks';
 import { quietWords } from './quietWords';
 
@@ -64,6 +65,8 @@ export const DONE_WORDS: Record<HomeDone['kind'], (name: string | null) => strin
   set_off: (name) => `${name ?? 'Handyman'} set off`,
   arrived: (name) => `${name ?? 'Handyman'} arrived`,
   finished: (name) => `${name ?? 'Handyman'} finished`,
+  offer_card_closed: () => 'System closed offer card',
+  notice_card_closed: () => 'System closed notice card',
 };
 
 /** What pressing a row puts in front of Ben. */
@@ -153,17 +156,25 @@ function stackEntry(
   return {
     title,
     about: join(
-      title === first.customerName ? (first.job ? first.job.area : 'New enquiry') : first.customerName,
+      aboutHandyman(first)
+        ? 'Handyman'
+        : title === first.customerName
+          ? first.job
+            ? first.job.area
+            : 'New enquiry'
+          : first.customerName,
       rowWord(stack),
     ),
-    stage: !first.job
-      ? 'new'
-      : flow
-        ? flow.stage
-        : jobs.rows.get(first.job.jobId)?.bookedDay
-          ? 'booked'
-          : 'else',
-    holder: job?.holder ?? null,
+    stage: aboutHandyman(first)
+      ? 'else'
+      : !first.job
+        ? 'new'
+        : flow
+          ? flow.stage
+          : jobs.rows.get(first.job.jobId)?.bookedDay
+            ? 'booked'
+            : 'else',
+    holder: aboutHandyman(first) ? first.customerName : (job?.holder ?? null),
     since: first.since,
     waitingSince: times[0]!,
     lastAt,

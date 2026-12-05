@@ -6,8 +6,8 @@
  * and queue items that need him. Beside it are the quotes that have gone quiet (`quote_quiet`),
  * watched for him with nothing to decide. The same read carries the team board (each handyman's
  * Monday to Friday, the customer price booked this week, and his live customers, with the jobs nobody
- * holds apart) and what happened lately: what the system did on its own, the enquiries, the
- * customers' messages and calls, and the handymen's visits.
+ * holds apart) and what happened lately: what the system did on its own, the cards it closed, the
+ * enquiries, the customers' messages and calls, and the handymen's visits.
  *
  * The Pipeline tab's cards (`./pipeline.ts`) are in the same answer.
  *
@@ -33,6 +33,7 @@ import {
   isUuid,
   isWatchItem,
   QUOTE_QUIET_WATCH_DAYS,
+  RETIRED_CARDS_ACTOR,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -559,6 +560,41 @@ async function doneForYou(scope: BusinessScope, now: Date): Promise<Source> {
   };
 }
 
+/** The cards the system closed because today's rules would not raise them. */
+async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> {
+  const { exceptions } = schema;
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      kind: exceptions.kind,
+      jobId: exceptions.jobId,
+    })
+    .from(events)
+    .innerJoin(
+      exceptions,
+      and(eq(exceptions.businessId, events.businessId), eq(exceptions.id, events.subjectId)),
+    )
+    .where(
+      and(inWindow(scope, now), eq(events.type, 'exception.resolved'), eq(events.actor, RETIRED_CARDS_ACTOR)),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => ({
+      id: row.id,
+      seq: row.seq,
+      at: row.at,
+      kind: row.kind === 'message_unsent' ? 'notice_card_closed' : 'offer_card_closed',
+      jobId: row.jobId,
+      customerPartyId: null,
+      handymanPartyId: null,
+    })),
+  };
+}
+
 /** New enquiries, and the handymen setting off, arriving and finishing. */
 async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
   const rows = await scope.tx
@@ -714,6 +750,7 @@ async function latestOf(
 ): Promise<{ done: HomeDone[]; doneSince: string | null }> {
   const sources = [
     await doneForYou(scope, now),
+    await closedBySystem(scope, now),
     await jobSteps(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];

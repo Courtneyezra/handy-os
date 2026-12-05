@@ -301,6 +301,16 @@ once they no longer rent the home from the landlord who would pay. A price alrea
 the card when the landlord tries to pay after that: it stays while the home is not theirs, and Close
 puts it away without declining the quote.
 
+## Cards the system closes
+
+`closeRetiredCards` (`src/retired-cards.ts`, run each minute by the worker) closes open cards
+today's rules would not raise: those of the retired offers to one handyman at a time
+(`RETIRED_OFFER_CARD_REASONS`), and those raised for each undelivered notice to a handyman whose
+number is not on WhatsApp, which
+[his one card](../comms/README.md#a-handyman-whose-number-is-not-on-whatsapp-srchandyman-whatsapp-cardts)
+replaces. Activity lists each as closed by the system. Proved by `src/retired-cards.test.ts` and
+`apps/api/src/retired-cards.test.ts`.
+
 ## Suggested days (WP5)
 
 `suggestSlots(scope, { handymanPartyId, place, tier, windowDays, jobMinutes }, now, { vroom })`
