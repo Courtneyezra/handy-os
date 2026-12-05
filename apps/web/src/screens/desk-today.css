@@ -872,6 +872,14 @@
 .hs-bens-desk .hb-writer p {
   margin: 0;
 }
+.hs-bens-desk .hb-writer blockquote {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--desk-line-1);
+  border-radius: 10px;
+}
 .hs-bens-desk .hb-thread > .hb-writer {
   flex: none;
   padding: 10px 14px 14px;
@@ -1811,6 +1819,13 @@
     align-self: stretch;
     height: calc(100dvh - 250px);
     min-height: 360px;
+  }
+  /* A message shown whole under the chat is tall: the chat grows rather than lose its messages. */
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) {
+    height: auto;
+  }
+  .hs-bens-desk .hb-thread:has(.hb-writer blockquote) .hb-thread-body {
+    min-height: 110px;
   }
   .hs-bens-desk .hb-foot {
     height: 40px;

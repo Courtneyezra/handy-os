@@ -209,6 +209,13 @@ utility template, configured the same way
 (`{ "visit_running_late_v1": { "id": "<approved HX ContentSid>", "approved": true } }`); until Meta
 approves it the same words go by SMS.
 
+A paid customer with no day, whose WhatsApp window has shut and who has no email, can be sent the
+pick-a-day link from their chat on Ben's desk with the `pick_day_ask_v1` utility template
+(`PICK_DAY_TEMPLATE`), with a **Pick your day** button to the quote link, which Meta approved on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the desk says why nothing can be sent and offers no message.
+
 When extra or changed work waits for the customer's answer, they are asked on WhatsApp: inside their
 window as free text naming the change, the new total and the quote link. Once it has shut the ask uses
 the `extra_work_ask_v1` utility template, with a **See the change** button to the same link, which Meta

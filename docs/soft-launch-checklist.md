@@ -97,7 +97,7 @@ Verified approved in the business's Twilio account: the first six on 14 Nov 2026
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
 (approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
 `quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
-`landlord_repair_price_v1` on 5 Dec 2026. They are "proposed" purposes in code
+`landlord_repair_price_v1` and `pick_day_ask_v1` on 5 Dec 2026. They are "proposed" purposes in code
 (`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
 only with `"approved": true`.
 
@@ -118,7 +118,8 @@ only with `"approved": true`.
   "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true },
   "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true },
   "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true },
-  "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true }
+  "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true },
+  "pick_day_ask_v1": { "id": "HX4b670fe0a1271dd4fd9ccca0c835a633", "approved": true }
 }
 ```
 
@@ -165,6 +166,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `extra_work_ask_v1` (extra or changed work waiting for the customer's answer, with a **See the
   change** button) is **approved by Meta as utility**. A map without it sends the ask by SMS to a
   customer outside their window.
+- `pick_day_ask_v1` (a paid customer with no day, whom Ben's own words cannot reach, with a **Pick
+  your day** button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it
+  only once the release that knows the purpose is live; a map without it offers Ben no such message.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
