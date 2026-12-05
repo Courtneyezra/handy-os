@@ -76,17 +76,23 @@ export function useWidening(window: QuotePageView['window'], client: QuoteClient
 
 export type Widening = ReturnType<typeof useWidening>;
 
-export function WindowNote({
+interface NoteProps {
+  window: QuotePageView['window'];
+  datesEmpty: boolean;
+  className?: string;
+}
+
+/** The note where nothing else on the page widens. */
+export function WindowNote({ client, ...props }: NoteProps & { client: QuoteClient }) {
+  return <SharedWindowNote {...props} widening={useWidening(props.window, client)} />;
+}
+
+export function SharedWindowNote({
   window,
   datesEmpty,
   widening,
   className = '',
-}: {
-  window: QuotePageView['window'];
-  datesEmpty: boolean;
-  widening: Widening;
-  className?: string;
-}) {
+}: NoteProps & { widening: Widening }) {
   if (!window) return null;
   const line = windowLine(window);
   const { target } = widening;

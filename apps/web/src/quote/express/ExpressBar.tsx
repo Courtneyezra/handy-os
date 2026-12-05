@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
-import { useWidening, WindowNote, type Widening } from '../WindowNote';
+import { SharedWindowNote, useWidening, type Widening } from '../WindowNote';
 import {
   choiceShort,
   dateOf,
@@ -250,7 +250,7 @@ function Panel({
           Done
         </button>
       </div>
-      {searched && <WindowNote window={searched} datesEmpty={datesEmpty} widening={widening} />}
+      {searched && <SharedWindowNote window={searched} datesEmpty={datesEmpty} widening={widening} />}
 
       {state.availability &&
         noDayOnOffer(state.availability.tiers, state.availability.dates) &&
