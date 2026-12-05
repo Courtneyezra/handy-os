@@ -221,6 +221,13 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   handymanPayBps: 10_000,
 };
 
+const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
+  readyToPay: true,
+  extrasOffered: 'one_then_after',
+  dayPreset: 'soonest_cheaper',
+  priorityRow: true,
+};
+
 /**
  * How the customer's quote page is set out (docs/handover/quote-express): which A/B tests are
  * running, the ready-to-pay sheet, and whether the wallet sheet offers the visit day. Nothing in it
@@ -231,13 +238,6 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
  * link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
  * makes the wallet ask for a delivery address too; it stays off until that has been tried on a phone.
  */
-const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
-  readyToPay: true,
-  extrasOffered: 'one_then_after',
-  dayPreset: 'soonest_cheaper',
-  priorityRow: true,
-};
-
 export const QuotePageConfigSchema = z.strictObject({
   walletVisitDays: z.boolean().default(false),
   checkout: QuoteCheckoutSettings.default(DEFAULT_CHECKOUT),

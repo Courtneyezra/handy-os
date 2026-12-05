@@ -532,6 +532,7 @@ test('Book slides the booking sheet up while the page steps back, and closing pu
   const top = async () => Math.round((await body.boundingBox())!.y);
 
   await book.tap();
+  await expect(page.getByRole('dialog', { name: 'Book your visit' })).toBeVisible();
   await expect(body).toHaveCSS('animation-name', 'ex-sheet');
   // At rest the sheet leaves a strip of the page above it, and the page there has shrunk.
   await expect.poll(top).toBe(44);

@@ -353,7 +353,7 @@ describe('a window with no day on the calendar and later dates free', () => {
     laterDates: true,
   };
   /** Nothing in the window but the tiers named, and a client that widens to the whole quote. */
-  async function narrow(keeping: readonly string[]) {
+  async function narrow(keeping: readonly string[], options: { wallet?: FakeWallet } = {}) {
     const welcomeGift = undefined;
     const page = sheetView({
       welcomeGift,
@@ -366,7 +366,7 @@ describe('a window with no day on the calendar and later dates free', () => {
         ),
       },
     });
-    const shown = show(page);
+    const shown = show(page, options);
     shown.api.client.widenWindow = async () => {
       shown.api.page = sheetView({
         welcomeGift,
@@ -391,9 +391,37 @@ describe('a window with no day on the calendar and later dates free', () => {
     await user.click(within(footer()).getByRole('button', { name: 'Later dates' }));
     await waitFor(() => expect(visit()).toHaveTextContent('Wed 14 Oct'));
   });
+
+  // The kept measurements: a wallet counts as shown only when its button is the footer's.
+  it('counts the wallet as shown only once its button takes the footer from the later dates', async () => {
+    const { user, api } = await narrow([], { wallet: fakeWallet('apple') });
+    const later = within(footer()).getByRole('button', { name: 'Later dates' });
+    await act(async () => {});
+    expect(reported(api, 'wallet_shown')).toEqual([]);
+    await user.click(later);
+    await waitFor(() => expect(reported(api, 'wallet_shown')).toHaveLength(1));
+  });
 });
 
 describe('what the server refuses, and a card that is declined', () => {
+  it('puts the wallet away when the refusal leaves no day to book at all', async () => {
+    const { api, wallet } = await onWallet();
+    const walletPlace = () => footer().querySelector('.ex-foot-pay > div')!;
+    expect(walletPlace()).not.toHaveAttribute('inert');
+    api.refuse = 'slot_unavailable';
+    api.page = sheetView({
+      dates: [],
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        dateTiers: EXPRESS_VIEW.quote!.dateTiers.map((t) => ({ ...t, days: [] })),
+      },
+    });
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => void (await wallet.handlers!.onApprove(undefined)));
+    await waitFor(() => expect(footerButton()).toHaveTextContent(/Message us|No dates online/));
+    expect(walletPlace()).toHaveAttribute('inert');
+  });
+
   it('shows a day just taken in the sheet, in the page’s words', async () => {
     const card = fakeCard();
     const { user, api } = await onCardFields(card);
@@ -499,7 +527,7 @@ describe('by keyboard and screen reader', () => {
     expect(reported(api, 'review_left')).toEqual([expect.objectContaining({ via: 'close' })]);
   });
 
-  it('reports the wallet shown once for each opening', async () => {
+  it('reports the wallet shown when its button is the footer’s', async () => {
     const { api } = await onWallet();
     await waitFor(() => expect(reported(api, 'wallet_shown')).toHaveLength(1));
   });

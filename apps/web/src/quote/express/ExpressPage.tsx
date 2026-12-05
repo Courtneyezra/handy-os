@@ -671,16 +671,22 @@ export function ExpressPage({
     returnTo.current = opener.current;
     setReview(false);
   };
-  // wallet_shown: the wallet's own button is on the sheet, ready to pay, once per opening.
-  const walletOnSheet =
+  // wallet_shown: the wallet's own button is there ready to pay; `track` keeps it to one record a
+  // version. The ready-to-pay sheet decides what its footer shows, so it reports its own.
+  const countWallet = useCallback(
+    (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
+    [track],
+  );
+  const walletOnReview =
+    !sheetSettings &&
     review &&
     !addressNeeded &&
     walletOffered &&
     Boolean(walletKind) &&
-    (sheetSettings ? !cardChosen && !view.checkout : !(priorityChosen && !state.earlyStart));
+    !(priorityChosen && !state.earlyStart);
   useEffect(() => {
-    if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
-  }, [walletOnSheet, walletKind, track]);
+    if (walletOnReview && walletKind) countWallet(walletKind);
+  }, [walletOnReview, walletKind, countWallet]);
 
   // ---- the record of where booking got to
   useEffect(() => {
@@ -1097,6 +1103,7 @@ export function ExpressPage({
                   ) : null
                 }
                 walletKind={walletKind}
+                onWalletShown={countWallet}
                 cardChosen={cardChosen}
                 onCardChosen={(chosen) => {
                   setBlocked(null);

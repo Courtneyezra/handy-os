@@ -196,6 +196,8 @@ export interface CheckoutSheetProps {
   /** The device wallet's own button, where the page offers one. `walletKind` is undefined until heard. */
   wallet: ReactNode;
   walletKind: WalletKind | null | undefined;
+  /** The wallet's own button has become the footer's. Stable across renders, or it counts again. */
+  onWalletShown: (kind: WalletKind) => void;
   /** The customer asked for the card over the wallet. */
   cardChosen: boolean;
   onCardChosen: (chosen: boolean) => void;
@@ -311,7 +313,14 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
     !props.cardChosen &&
     !props.address &&
     !checkoutOpen &&
+    !props.noDays &&
     !showLater;
+  // Counted from here, so that only a wallet the footer really shows is counted.
+  const shownKind = showWallet && !leaving ? props.walletKind : null;
+  const { onWalletShown } = props;
+  useEffect(() => {
+    if (shownKind) onWalletShown(shownKind);
+  }, [shownKind, onWalletShown]);
   const showFields =
     props.cardPath === 'fields' &&
     !props.address &&
