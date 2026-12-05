@@ -249,7 +249,7 @@ export async function liveAssigneeOf(scope: BusinessScope, jobId: string): Promi
   return row?.contractorPartyId ?? null;
 }
 
-interface Reach {
+export interface Reach {
   channel: MessageChannel | null;
   address: string | null;
   /** Shut only for WhatsApp, and only when her last message is outside the 24 hours. */
@@ -260,7 +260,7 @@ interface Reach {
 }
 
 /** Where a message can go, from the addresses and the turns. A WhatsApp address is never invented. */
-async function reachOf(scope: BusinessScope, partyId: string, now: Date): Promise<Reach> {
+export async function reachOf(scope: BusinessScope, partyId: string, now: Date): Promise<Reach> {
   const addresses = await addressesOfParty(scope, partyId);
   const phone = addresses.find((address) => address.kind === 'phone_e164');
   const email = addresses.find((address) => address.kind === 'email');
@@ -405,7 +405,7 @@ async function quoteFigures(scope: BusinessScope, jobId: string) {
   ];
 }
 
-function fileFor(input: {
+export function fileFor(input: {
   customerPartyId: string;
   customerName: string;
   jobStage: JobStage;

@@ -9,6 +9,7 @@ import { STOP_LIFT_REASONS, type StopLiftReason, type ThreadView } from '@handy-
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
 import { usePost, useRoute } from '../api/hooks';
+import { ChatWriter, type Asked } from './ChatWriter';
 import { ConversationThread } from './ConversationThread';
 
 export function ThreadControl({
@@ -16,11 +17,14 @@ export function ThreadControl({
   conversationId,
   compact = false,
   takeLabel = 'Take over',
+  writeTo,
 }: {
   jobId?: string;
   conversationId?: string;
   compact?: boolean;
   takeLabel?: string;
+  /** Ben's box under the messages, to the customer of this name. */
+  writeTo?: { name: string; asked?: Asked | undefined } | undefined;
 }) {
   const byJob = useRoute('deskJobThread', { jobId: jobId ?? '' }, { enabled: !!jobId && !conversationId });
   const byConversation = useRoute(
@@ -39,6 +43,14 @@ export function ThreadControl({
   return (
     <>
       {!compact && <ConversationThread conversationId={thread.conversationId} />}
+      {writeTo && (
+        <ChatWriter
+          key={thread.conversationId}
+          conversationId={thread.conversationId}
+          jobId={jobId}
+          {...writeTo}
+        />
+      )}
       <div className="hs-row" aria-label="The thread">
         {thread.held ? (
           <Chip tone="a">{thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}</Chip>

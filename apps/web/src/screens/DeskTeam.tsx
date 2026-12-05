@@ -35,6 +35,7 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { Failed, Loading } from '../ui/states';
 import { DiaryRow } from './DeskAvailability';
 import { exceptionLabel } from './DeskExceptions';
+import { usePhoneWidth } from './deskPanels';
 import { Dot } from './DeskRails';
 import { gapWords, jobsStanding, loginWords, tradesWords, ukDay, type JobsStanding } from './handymanWords';
 import { BLOCKER_WORDS } from './JobMoney';
@@ -669,6 +670,7 @@ function DetailsTab({
 }) {
   const people = useRoute('deskHandymen');
   const diary = useRoute('handymanAvailability', { partyId }, { enabled: canEdit });
+  const phone = usePhoneWidth();
   const person = people.data?.people.find((each) => each.partyId === partyId);
   if (!person)
     return people.isPending ? (
@@ -737,7 +739,7 @@ function DetailsTab({
             about={bankWords(person)}
             href="/desk/handymen"
           />,
-          ...(person.mobile
+          ...(phone && person.mobile
             ? [
                 <li key="mobile">
                   <a href={`tel:${person.mobile}`} className="dtm-line">

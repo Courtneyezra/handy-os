@@ -2059,6 +2059,8 @@ export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
   dateChangeAsked: z.literal(true).optional(),
+  /** Paid, and the job has no day: the customer picks one from `dates`, at the price already paid. */
+  pickDay: z.literal(true).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -2731,6 +2733,8 @@ export const QUOTE_PAGE_ROUTES = {
    * the next one out. Answers the view.
    */
   widenWindow: '/public/v1/quotes/:token/window',
+  /** POST a `DateChangeChoice`: a paid customer whose job has no day books one. Answers the view. */
+  pickDay: '/public/v1/quotes/:token/day',
   holdDateChange: '/public/v1/quotes/:token/date-change/hold',
   confirmDateChange: '/public/v1/quotes/:token/date-change/confirm',
   /** POST a `QuoteChoicePriceRequest`: what the lines kept come to at a tier. Reads only. Answers `QuoteChoicePrice`. */

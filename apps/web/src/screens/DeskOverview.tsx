@@ -31,6 +31,7 @@ import {
   NeedCard,
   type DeskCardTarget,
 } from './DeskCard';
+import type { WriteAsk } from './ChatWriter';
 import { SettingsToCosign } from './DeskExceptions';
 import type { Opens } from './activityRows';
 import { DeskPipeline } from './DeskPipeline';
@@ -67,6 +68,8 @@ export function DeskOverview() {
   const [note, setNote] = useState<DeskCardTarget | null>(null);
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [talking, setTalking] = useState(false);
+  // A card's button opened the chat: on whose, which may be an older card's job, and for which card.
+  const [write, setWrite] = useState<(WriteAsk & { key: string; n: number }) | null>(null);
   const focusRef = useRef(false);
   const [focusToken, setFocusToken] = useState(0);
   const focus = { ref: focusRef, token: focusToken };
@@ -100,7 +103,13 @@ export function DeskOverview() {
   const noteStack =
     note?.kind === 'note' ? [...stacks, ...notes].find((one) => one.key === note.key) : undefined;
   const talk = note ? conversationOf(noteStack) : top && !top.gone ? conversationOf(stack) : null;
-  const beside = talking ? talk : null;
+  const shown = note ? (note.kind === 'note' ? note.key : undefined) : top?.key;
+  const ready = write && write.key === shown ? write : null;
+  const beside = talking ? (ready ?? talk) : null;
+  const shut = () => {
+    setTalking(false);
+    setWrite(null);
+  };
 
   const asked = () => {
     focusRef.current = true;
@@ -114,13 +123,13 @@ export function DeskOverview() {
   const openCard = (key: string) => {
     asked();
     setNote(null);
-    if (key !== top?.key) setTalking(false);
+    if (key !== top?.key) shut();
     pile.show(key);
   };
   const openRow = (opens: Opens) => {
     if (opens.kind === 'card') openCard(opens.key);
     else {
-      if (opens.kind === 'note') setTalking(false);
+      if (opens.kind === 'note') shut();
       openNote(opens);
     }
   };
@@ -149,7 +158,7 @@ export function DeskOverview() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (panel) setPanel(null);
-      else if (beside) setTalking(false);
+      else if (beside) shut();
       else if (note) setNote(null);
     };
     document.addEventListener('keydown', onKey);
@@ -199,9 +208,16 @@ export function DeskOverview() {
       refundLimitPence={queue.data?.refundLimitPence}
       conversationOpen={!!beside}
       focus={focus}
-      onConversation={() => setTalking(!beside)}
+      onConversation={() => {
+        setWrite(null);
+        setTalking(!beside);
+      }}
+      onWrite={(ask) => {
+        setWrite((last) => ({ ...ask, key, n: (last?.n ?? 0) + 1 }));
+        setTalking(true);
+      }}
       onAside={() => {
-        setTalking(false);
+        shut();
         on.aside();
       }}
       onDone={on.done}
@@ -266,7 +282,13 @@ export function DeskOverview() {
       {narrow && !note && failures}
       <div className="hb-table">
         {!(narrow && beside) && card}
-        {beside && <ConversationSide of={beside} onClose={() => setTalking(false)} />}
+        {beside && (
+          <ConversationSide
+            of={beside}
+            asked={ready ? { purpose: ready.purpose, n: ready.n } : undefined}
+            onClose={shut}
+          />
+        )}
       </div>
       {/* The place of the box where Ben will ask the desk to act. */}
       <div className="hb-foot" aria-hidden="true" />

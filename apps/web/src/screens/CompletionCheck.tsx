@@ -3,12 +3,15 @@
  * each of its three faces offers what would let the job be invoiced, and the card goes when that
  * happens. An unhappy customer comes first, then another card holding the job, then missing proof.
  */
-import type {
-  CompletionAction,
-  CompletionCard,
-  ExceptionItem,
-  HeldException,
-  RefundReason,
+import {
+  completionCheckFaceOf,
+  type CompletionAction,
+  type CompletionCard,
+  type CompletionCheckFace,
+  type DeskReadyPurpose,
+  type ExceptionItem,
+  type HeldException,
+  type RefundReason,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, KeyValue } from '@handy-os/ui';
@@ -20,30 +23,26 @@ import { CallButton, useRing } from './CallButton';
 import { Lines, Panel, Said, usePhoneWidth, type Fact } from './deskPanels';
 import { RefundReasonPicker } from './PayoutReversal';
 
-type Face = 'unhappy' | 'held' | 'unchecked';
-
 /** Narrowed by reason too, so a `false` answer leaves the other held cards in the caller's type. */
 export const isCompletionCheck = (
   item: ExceptionItem,
 ): item is HeldException & { reason: 'completion_validation_failed' } =>
   item.kind === 'held' && item.reason === 'completion_validation_failed';
 
-function faceOf(item: HeldException): Face {
-  if (item.completionFailures?.includes('customer_not_happy')) return 'unhappy';
-  return item.completion?.otherCard ? 'held' : 'unchecked';
-}
-
 /** The card, where its refund is Ben's to give: an unhappy check that is not with the founder. */
 export const unhappyCheckOf = (item: ExceptionItem): HeldException | undefined =>
-  isCompletionCheck(item) && faceOf(item) === 'unhappy' && item.assignee !== 'founder' ? item : undefined;
+  isCompletionCheck(item) && completionCheckFaceOf(item) === 'unhappy' && item.assignee !== 'founder'
+    ? item
+    : undefined;
 
-const FACE_LABELS: Record<Face, string> = {
+export const COMPLETION_CHECK_LABELS: Record<CompletionCheckFace, string> = {
   unhappy: 'Not happy with the work',
   held: 'Held by another card',
   unchecked: 'Finish not checked',
 };
 
-export const completionCheckLabel = (item: HeldException): string => FACE_LABELS[faceOf(item)];
+export const completionCheckLabel = (item: HeldException): string =>
+  COMPLETION_CHECK_LABELS[completionCheckFaceOf(item)];
 
 const firstName = (name: string) => name.split(' ')[0] ?? name;
 
@@ -91,7 +90,7 @@ const otherWords = (other: NonNullable<CompletionCard['otherCard']>) =>
 
 /** What the card says, once, for its own screen and for the Today screen's layout. */
 function saidBy(item: HeldException, now: Date) {
-  const face = faceOf(item);
+  const face = completionCheckFaceOf(item);
   const card = item.completion;
   const { customer, handyman } = namesOf(item);
   const due = card?.invoiceDuePence;
@@ -260,6 +259,7 @@ export function CompletionCheckActions({
   slim,
   older,
   onSaid,
+  onWrite,
 }: {
   item: HeldException;
   /** In the Today screen's layout, where the top card's refund sits under the card's More. */
@@ -267,8 +267,10 @@ export function CompletionCheckActions({
   older: boolean;
   /** What a step that takes the card away did, for a screen that outlives it. */
   onSaid?: (words: string) => void;
+  /** Opens the customer's chat with the words asking them to confirm. */
+  onWrite: (purpose: DeskReadyPurpose) => void;
 }) {
-  const face = faceOf(item);
+  const face = completionCheckFaceOf(item);
   const card = item.completion;
   const { customer, handyman } = namesOf(item);
   const act = usePost('deskCompletionAction', { exceptionId: item.id }, ['deskExceptions']);
@@ -328,7 +330,13 @@ export function CompletionCheckActions({
             >
               {handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman'}
             </Button>
+            {item.job && (
+              <Button variant="ghost" block={false} onClick={() => onWrite('confirm_work')}>
+                Ask {customer} to confirm
+              </Button>
+            )}
             {item.job &&
+              phone &&
               (slim ? (
                 <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
                   Call {customer}
@@ -345,7 +353,7 @@ export function CompletionCheckActions({
         )}
         {face === 'unchecked' && (
           <>
-            {card?.handyman?.mobile && (!slim || phone) && (
+            {card?.handyman?.mobile && phone && (
               <a href={`tel:${card.handyman.mobile}`} className="hs-btn hs-btn-ghost">
                 Call {handyman}
               </a>

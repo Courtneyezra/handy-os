@@ -119,6 +119,13 @@ of the agreed charge through later versions. The API records answers in the chec
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
 
+## Paid with no date, and Ben writing
+
+| Rule                                                                                                                                                                                                                                                                                                    | Where                                                         | Proof                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| A paid job waiting on Ben's `paid_without_date` card gives its page `pickDay` and the days on offer; `POST /public/v1/quotes/:token/day` books one at the price already paid (`slot_unavailable` for a day gone, `no_day_needed` when none is wanted)                                                   | `src/quote-page.ts`, `packages/orchestration/src/paid-day.ts` | `src/quote-page.test.ts` ("lets a paid customer with no day book another"), `src/picks-journeys.test.ts` |
+| Ben reads whether he can write (`GET /v1/desk/threads/:conversationId/writing`), sends his own words (`POST …/messages`) and asks for a card button's ready words (`POST /v1/desk/jobs/:jobId/ready-words`), which carry the customer's job page link where they ask for something there (`desk.reply`) | `src/desk-writing.ts`, `packages/comms/src/desk-writing.ts`   | `src/desk-writing.test.ts`                                                                               |
+
 ## Landlords, homes and tenants
 
 Ben's routes (`LANDLORD_ROUTES` in `@handy-os/contracts`; reads need `desk.view_all`, changes
