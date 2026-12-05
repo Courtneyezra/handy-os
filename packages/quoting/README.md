@@ -331,12 +331,12 @@ quote link go to the customer; the visit, its calls and its messages go to the t
 (`jobContactPartyId` in `@handy-os/db`). The gate refuses any system message with a price or a quote link
 to the tenant.
 
-- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`),
-  and a price left unsent for that says so on Ben's card. The desk asks for them on its own turn; where
-  the [quote watch](../orchestration/README.md#a-quote-never-sent) approves a price that waits on them,
-  it asks the tenant once (`TENANT_DAYS_ASK_LINE`). The page offers only those days and parts of
-  days, with no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of
-  them. When none can be booked, Ben has a card. The one exception is an emergency within a landlord
+- The link waits until the tenant has said which days they are in (`recordTenantDays`, `src/tenant-quote.ts`).
+  The desk asks for them on its own turn; where the
+  [quote watch](../orchestration/README.md#a-quote-never-sent) approves a price that waits on them, it
+  asks the tenant once (`TENANT_DAYS_ASK_LINE`). The page offers only those days and parts of days, with
+  no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of them. When
+  none can be booked, Ben has a card. The one exception is an emergency within a landlord
   plan's emergency limit: it waits for no tenant day, is booked with the first handyman free, the
   landlord is sent the link with the booked notice, and its visit can move to any day.
 - The page names the home and shows the tenant's photos of the job.
