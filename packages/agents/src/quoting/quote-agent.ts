@@ -921,8 +921,9 @@ export async function runQuoteAgent(
           : QUOTE_AGENT_SYSTEM,
         user: userPrompt(input, catalogue, past, prior),
         schema: input.foundWork ? foundWorkOutputSchema : quoteAgentOutputSchema,
-        // An answer cut off at this cap is unreadable and drafts nothing. One job takes about 500
-        // tokens, and a re-price writes every job on the standing quote again.
+        // The cap holds the model's thinking as well as its answer: over the gateway, medium effort
+        // gives Claude half of it to think in. An answer cut off at the cap is unreadable and drafts
+        // nothing, and a re-price writes every job on the standing quote again.
         maxTokens: 8000,
       });
     const ask = async () => {

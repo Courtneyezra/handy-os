@@ -502,8 +502,9 @@ async function quoteThrough(
     'Thread, oldest first (the newest turn is marked >>):',
     threadFor(file, turn),
   ].join('\n');
-  // A re-price writes every job on the standing quote again, about 150 tokens each, and an answer
-  // cut off at the cap is unreadable.
+  // A re-price writes every job on the standing quote again, and an answer cut off at the cap is
+  // unreadable. The cap holds the model's thinking too: over the gateway, medium effort gives
+  // Claude half of it to think in.
   const maxTokens = reprice ? 4000 : 1500;
   const res = await client.structured({
     role: 'specialist',
