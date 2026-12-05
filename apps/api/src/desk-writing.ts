@@ -1,9 +1,16 @@
 /**
  * Ben writes to a customer: whether his typed words can go, the send (`sendDeskMessage` in
  * @handy-os/comms), and the words a card's button puts ready. Ready words are only ever put in his
- * box: nothing here sends them.
+ * box: nothing sends them but his Send. Where nothing typed can reach a paid customer with no day,
+ * the approved pick-a-day message is offered and sent on his press.
  */
-import { sendDeskMessage, readDeskWriting, type Providers } from '@handy-os/comms';
+import {
+  readDeskWriting,
+  readPickDayMessage,
+  sendDeskMessage,
+  sendPickDayMessage,
+  type Providers,
+} from '@handy-os/comms';
 import {
   API_ROUTES,
   exceptionKey,
@@ -39,6 +46,21 @@ const NO_LINK = 'There is no customer page to link to for this job.';
 const TENANTS_CHAT =
   'This chat is with the tenant, who is never sent the price or the link. Write to the landlord from their own chat.';
 
+/** Their page offers a day to pick: the one thing a pick-a-day link is sent for. */
+const hasDayToPick = async (scope: BusinessScope, jobId: string, now: Date) =>
+  !!(await paidDayPicker(scope, jobId, now))?.dates.length;
+
+/** A new link to the quote's page; null while no quote page is served or the job has no quote. */
+async function quoteLinkToken(
+  scope: BusinessScope,
+  jobId: string,
+  by: Actor,
+  quoteLinkUrl: DeskWritingDeps['quoteLinkUrl'],
+) {
+  const quote = quoteLinkUrl && (await loadQuoteForJob(scope, jobId));
+  return quote ? (await createQuoteLink(scope, { quoteId: quote.quoteId, by })).token : null;
+}
+
 /** The words ready for a card's button, with the customer's own link. Null when the job is unknown. */
 export async function readyWords(
   scope: BusinessScope,
@@ -66,14 +88,12 @@ export async function readyWords(
     );
 
   const link = async (anchor = '') => {
-    const quote = quoteLinkUrl && (await loadQuoteForJob(scope, jobId));
-    if (!quoteLinkUrl || !quote) return null;
-    const { token } = await createQuoteLink(scope, { quoteId: quote.quoteId, by });
-    return `${quoteLinkUrl(token)}${anchor}`;
+    const token = await quoteLinkToken(scope, jobId, by, quoteLinkUrl);
+    return token ? `${quoteLinkUrl!(token)}${anchor}` : null;
   };
 
   if (purpose === 'pick_day') {
-    if (!(await paidDayPicker(scope, jobId, now))?.dates.length)
+    if (!(await hasDayToPick(scope, jobId, now)))
       return none('Their page offers no day to pick for this job now.');
     const url = await link('#pick-day');
     return url
@@ -116,9 +136,19 @@ export function mountDeskWriting<E extends { Variables: { principal: Principal }
     if (!isUuid(conversationId) || (jobId !== undefined && !isUuid(jobId)))
       return refuse(c, 404, 'not_found');
     const principal = c.get('principal');
-    const view = await withBusiness(deps.db, principal, (scope) =>
-      readDeskWriting(scope, { conversationId, ...(jobId ? { jobId } : {}) }, principal.partyId, deps.now()),
-    );
+    const view = await withBusiness(deps.db, principal, async (scope) => {
+      const now = deps.now();
+      const typed = await readDeskWriting(
+        scope,
+        { conversationId, ...(jobId ? { jobId } : {}) },
+        principal.partyId,
+        now,
+      );
+      if (!typed?.blocked || !jobId || !deps.providers || !deps.quoteLinkUrl) return typed;
+      if (!(await hasDayToPick(scope, jobId, now)) || !(await loadQuoteForJob(scope, jobId))) return typed;
+      const pickDay = await readPickDayMessage(scope, { conversationId, jobId }, principal.partyId, now);
+      return pickDay ? { ...typed, pickDay } : typed;
+    });
     return view ? c.json(writing.response.parse(view)) : refuse(c, 404, 'not_found');
   });
 
@@ -139,6 +169,35 @@ export function mountDeskWriting<E extends { Variables: { principal: Principal }
       { providers: deps.providers, now: deps.now },
     );
     return result.outcome === 'absent' ? refuse(c, 404, 'not_found') : c.json(send.response.parse(result));
+  });
+
+  const pickDay = API_ROUTES.deskSendPickDay;
+  app.post(pickDay.path, async (c) => {
+    if (!allowed(c, pickDay.anyOf)) return refuse(c, 403, 'forbidden');
+    if (!deps.providers) return refuse(c, 503, 'unavailable');
+    const conversationId = c.req.param('conversationId') ?? '';
+    if (!isUuid(conversationId)) return refuse(c, 404, 'not_found');
+    const body = pickDay.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(c, 400, 'invalid');
+    const principal = c.get('principal');
+    const { jobId, requestId } = body.data;
+    const by = partyActor(principal.partyId);
+    const result = await sendPickDayMessage(
+      deps.db,
+      principal,
+      {
+        conversationId,
+        jobId,
+        operatorPartyId: principal.partyId,
+        requestId,
+        linkToken: async (scope) =>
+          (await hasDayToPick(scope, jobId, deps.now()))
+            ? quoteLinkToken(scope, jobId, by, deps.quoteLinkUrl)
+            : null,
+      },
+      { providers: deps.providers, now: deps.now },
+    );
+    return c.json(pickDay.response.parse(result));
   });
 
   const words = API_ROUTES.deskReadyWords;

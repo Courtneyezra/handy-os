@@ -7,7 +7,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { customerInputSequence, receiveMessage, sendMessage } from '@handy-os/comms';
+import { and, eq } from 'drizzle-orm';
+import { customerInputSequence, receiveMessage, sendMessage, setApprovedTemplates } from '@handy-os/comms';
 import { createCaseFile, loadCaseFile } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
@@ -26,7 +27,7 @@ import {
   systemActor,
   type DeskReadyPurpose,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -40,6 +41,7 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
+import { recordTenantDays } from '@handy-os/quoting';
 import { createApp } from './app';
 import {
   seedFixtureCustomer,
@@ -236,6 +238,26 @@ const alsoReachedBy = (partyId: string, address: { kind: 'email' | 'phone_e164';
   withBusiness(t.db, seeded.first, (scope) =>
     addIdentifier(scope, { partyId, address, source: 'test', by: TEST }),
   );
+
+/**
+ * A customer who paid and has no day: her hold ran out, another customer took the morning, and then
+ * her payment's news landed. It is 11:25 in the UK, and nothing sent so far is counted.
+ */
+async function paidWithNoDay() {
+  const job = await quoted();
+  const reference = await startPaying(job.token);
+  clock = minutesOn(21);
+  const other = await quoted(job.handyman);
+  const quick = await startPaying(other.token);
+  payments.settlePayment(quick, minutesOn(22));
+  clock = minutesOn(23);
+  await tellOfPayment(quick);
+  payments.settlePayment(reference, minutesOn(19.5));
+  clock = minutesOn(25);
+  await tellOfPayment(reference);
+  providers.messaging.sent.length = 0;
+  return job;
+}
 
 describe('Ben’s own words', () => {
   it('go once by WhatsApp inside her window, as typed and unchecked', async () => {
@@ -483,19 +505,7 @@ describe('Ben’s own words', () => {
 
 describe('the words a card’s button puts ready', () => {
   it('give a paid customer with no day the link that books one, and nothing once she has', async () => {
-    const job = await quoted();
-    const reference = await startPaying(job.token);
-    // Her hold runs out, another customer takes the morning, and then her payment's news lands.
-    clock = minutesOn(21);
-    const other = await quoted(job.handyman);
-    const quick = await startPaying(other.token);
-    payments.settlePayment(quick, minutesOn(22));
-    clock = minutesOn(23);
-    await tellOfPayment(quick);
-    payments.settlePayment(reference, minutesOn(19.5));
-    clock = minutesOn(25);
-    await tellOfPayment(reference);
-    providers.messaging.sent.length = 0;
+    const job = await paidWithNoDay();
 
     expect(await readyWords(job.jobId, 'pick_day')).toEqual({
       words: `Hi Cara, your payment is in but your job has no day yet, sorry. Pick one here: ${API}${quoteLinkPath(job.token)}#pick-day`,
@@ -534,5 +544,188 @@ describe('the words a card’s button puts ready', () => {
     expect((await readyWords(job.jobId, 'confirm_work')).words).toBe(
       `Hi Cara, are you happy with the work now? You can confirm on your job page: ${API}${quoteLinkPath(job.token)}`,
     );
+  });
+});
+
+// HAO-371: a paid customer with no day, whose WhatsApp window is shut and who has no email, can be
+// sent the pick-a-day link as an approved utility template.
+describe('the approved pick-a-day message', () => {
+  const SID = 'HX00000000000000000000000000000371';
+  const approve = () =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setApprovedTemplates(scope, { pick_day_ask_v1: { id: SID, approved: true } }, TEST),
+    );
+  const sendPickDay = async (conversationId: string, jobId: string, requestId: string = randomUUID()) => {
+    const response = await desk(API_ROUTES.deskSendPickDay.path.replace(':conversationId', conversationId), {
+      jobId,
+      requestId,
+    });
+    expect(response.status).toBe(200);
+    return DeskSendResult.parse(await response.json());
+  };
+  const templates = () =>
+    providers.messaging.sent.flatMap((wire) =>
+      wire.channel === 'whatsapp' && wire.to === HER_PHONE && wire.template?.id === SID
+        ? [wire.template]
+        : [],
+    );
+  /** Paid, no day, and her last WhatsApp message a day and more old. */
+  async function shutWindow(channel: 'whatsapp' | 'sms' = 'whatsapp') {
+    const job = await paidWithNoDay();
+    const conversationId = await customerWrites(job.customer, channel);
+    clock = minutesOn(26 * 60);
+    providers.messaging.sent.length = 0;
+    return { ...job, conversationId };
+  }
+  const words =
+    'Hi Cara, we have your payment for fix the tap and put up shelves, but it has no day booked yet, sorry. Pick the day that suits you on your job page. Any questions, just reply here.';
+
+  it('goes once, in Ben’s name, with a link that books her day', async () => {
+    await approve();
+    const job = await shutWindow();
+    const caseId = await olderCase(job, job.conversationId);
+    expect(await writing(job.conversationId, job.jobId)).toEqual({
+      channel: null,
+      blocked: 'WhatsApp is closed until Cara writes again. Your words cannot go by text instead.',
+      pickDay: { words, button: 'Pick your day' },
+    });
+    expect(templates()).toEqual([]);
+
+    const requestId = randomUUID();
+    const first = await sendPickDay(job.conversationId, job.jobId, requestId);
+    expect(first).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    expect(await sendPickDay(job.conversationId, job.jobId, requestId)).toEqual(first);
+    expect(templates()).toHaveLength(1);
+    const { variables } = templates()[0]!;
+    expect(variables).toMatchObject({ '1': 'Cara', '2': 'fix the tap and put up shelves' });
+
+    const read = await desk(API_ROUTES.deskThread.path.replace(':conversationId', job.conversationId));
+    const thread = ConversationThreadView.parse(await read.json());
+    expect(thread.messages.filter((m) => m.body === words)).toEqual([
+      expect.objectContaining({ direction: 'outbound', writer: expect.objectContaining({ kind: 'human' }) }),
+    ]);
+    expect((await caseOf(caseId)).turns.filter((turn) => turn.body === words)).toHaveLength(1);
+
+    // The button's address ends in the token sent: that page books the day.
+    const token = variables!['3']!;
+    expect((await customerPost('pickDay', token, { day: THU, slot: 'pm' })).status).toBe(200);
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toBeUndefined();
+    expect(await sendPickDay(job.conversationId, job.jobId)).toMatchObject({ outcome: 'blocked' });
+    expect(templates()).toHaveLength(1);
+  });
+
+  // The tenant-repair rule: a tenant is never sent the price or the link, which go to whoever pays.
+  it('is offered on a tenant’s repair in the paying landlord’s chat, never the tenant’s', async () => {
+    await approve();
+    const job = await shutWindow();
+    const tenant = await seedFixtureCustomer(t.db, seeded.first, 'Maya Example');
+    const tenantPhone = '+447700900642';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await addIdentifier(scope, {
+        partyId: tenant,
+        address: { kind: 'phone_e164', value: tenantPhone },
+        source: 'test',
+        by: TEST,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: tenant })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: TEST,
+        subjectId: job.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `desk-writing-test:tenant:${job.jobId}`,
+        jobId: job.jobId,
+      });
+      // A tenant's repair offers only days the tenant gave.
+      await recordTenantDays(scope, { jobId: job.jobId, days: [{ day: THU, slot: 'pm' }], by: TEST });
+    });
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: tenantPhone,
+        to: seeded.first.businessPhone,
+        body: 'The tap is still dripping.',
+        providerMessageId: `SM${randomUUID()}`,
+      },
+      { now: () => minutesOn(25) },
+    );
+    const [theirs] = await t.admin<{ id: string }>('select id from conversations where party_id = $1', [
+      tenant,
+    ]);
+    providers.messaging.sent.length = 0;
+
+    expect(await writing(theirs!.id, job.jobId)).toEqual({
+      channel: null,
+      blocked: 'WhatsApp is closed until Maya writes again. Your words cannot go by text instead.',
+    });
+    expect(await sendPickDay(theirs!.id, job.jobId)).toMatchObject({ outcome: 'blocked' });
+    expect(providers.messaging.sent).toEqual([]);
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toEqual({
+      words,
+      button: 'Pick your day',
+    });
+  });
+
+  it('is offered to a customer who has only texted', async () => {
+    await approve();
+    const job = await shutWindow('sms');
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toEqual({
+      words,
+      button: 'Pick your day',
+    });
+    expect(await sendPickDay(job.conversationId, job.jobId)).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+    });
+    expect(templates()).toHaveLength(1);
+  });
+
+  it('is neither offered nor sent until Meta’s approval of it is configured', async () => {
+    const job = await shutWindow();
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toBeUndefined();
+    expect(await sendPickDay(job.conversationId, job.jobId)).toEqual({
+      outcome: 'blocked',
+      explanation: 'The pick-a-day message cannot be sent now. Check the chat to see what can go.',
+    });
+    expect(toHer()).toEqual([]);
+  });
+
+  it('gives way to Ben’s own words wherever they can go', async () => {
+    await approve();
+    const job = await paidWithNoDay();
+    const conversationId = await customerWrites(job.customer);
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'whatsapp', blocked: null });
+    clock = minutesOn(26 * 60);
+    await alsoReachedBy(job.customer, { kind: 'email', value: 'cara@example.invalid' });
+    expect(await writing(conversationId, job.jobId)).toEqual({ channel: 'email', blocked: null });
+    providers.messaging.sent.length = 0;
+    expect(await sendPickDay(conversationId, job.jobId)).toMatchObject({ outcome: 'blocked' });
+    expect(templates()).toEqual([]);
+  });
+
+  it('is not for a job that is not waiting for a day, or a customer who asked for no contact', async () => {
+    await approve();
+    const unpaid = await quoted();
+    const unpaidChat = await customerWrites(unpaid.customer);
+    clock = minutesOn(26 * 60);
+    expect((await writing(unpaidChat, unpaid.jobId)).pickDay).toBeUndefined();
+    expect(await sendPickDay(unpaidChat, unpaid.jobId)).toMatchObject({ outcome: 'blocked' });
+
+    await reset();
+    clock = NOW;
+    await approve();
+    const job = await shutWindow();
+    const identifierId = await alsoReachedBy(job.customer, { kind: 'email', value: 'cara@example.invalid' });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordOptOut(scope, { identifierId, partyId: job.customer, scope: 'all', by: TEST }),
+    );
+    expect((await writing(job.conversationId, job.jobId)).pickDay).toBeUndefined();
+    expect(await sendPickDay(job.conversationId, job.jobId)).toMatchObject({ outcome: 'blocked' });
+    expect(templates()).toEqual([]);
   });
 });
