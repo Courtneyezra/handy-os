@@ -99,20 +99,8 @@ describe("the quote page's presentation", () => {
   // release's answers; refusing them would show "We could not load your quote" until reloaded.
   it('reads a page from a newer release whose presentation has fields it does not know', () => {
     const shown = quotePagePresentationOf(directives);
-    // The guarantee's promise order and worried questions, as the release that adds them sets them
-    // out for a landlord's quote.
-    const newer = {
-      guaranteeOrder: [
-        'put_right',
-        'pay_after',
-        'invoice_record',
-        'fixed_price',
-        'vetted',
-        'tidy_up',
-        'refund_if_we_cancel',
-      ],
-      fears: 'letting',
-    };
+    // Two set-out choices no release makes yet, as a newer one might add them.
+    const newer = { priceLayout: 'by_room', proofOrder: ['proof_of_work', 'vetting'] };
     const read = QuotePageView.safeParse(page({ presentation: { ...shown, ...newer } }));
     expect(read.success).toBe(true);
     expect(read.data!.quote!.presentation).toEqual(shown);

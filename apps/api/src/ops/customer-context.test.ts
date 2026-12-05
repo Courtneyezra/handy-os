@@ -269,19 +269,10 @@ it('shows Ben a case whose receipt a newer release kept with fields this one doe
     const kept = structuredClone(
       recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key: 'newer' }),
     );
-    // The guarantee's promise order and worried questions, as the release that adds them keeps them
-    // for a landlord's quote.
+    // Two set-out choices no release makes yet, as a newer one might keep them.
     Object.assign(held.file.context!.presentations!.at(-1)!.directives, {
-      guaranteeOrder: [
-        'put_right',
-        'pay_after',
-        'invoice_record',
-        'fixed_price',
-        'vetted',
-        'tidy_up',
-        'refund_if_we_cancel',
-      ],
-      fears: 'letting',
+      priceLayout: 'by_room',
+      proofOrder: ['proof_of_work', 'vetting'],
     });
     await saveCaseFile(scope, held, { by, now: NOW });
     return kept;

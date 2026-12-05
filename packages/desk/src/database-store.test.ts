@@ -729,20 +729,8 @@ describe("a quote version's presentation for the customer's page", () => {
       recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key });
       const receipt = held.file.context!.presentations!.find((r) => r.id === `presentation:${key}`)!;
       receipt.quoteVersionId = versionId;
-      // The guarantee's promise order and worried questions, as the release that adds them keeps
-      // them for a landlord's quote.
-      Object.assign(receipt.directives, {
-        guaranteeOrder: [
-          'put_right',
-          'pay_after',
-          'invoice_record',
-          'fixed_price',
-          'vetted',
-          'tidy_up',
-          'refund_if_we_cancel',
-        ],
-        fears: 'letting',
-      });
+      // Two set-out choices no release makes yet, as a newer one might keep them.
+      Object.assign(receipt.directives, { priceLayout: 'by_room', proofOrder: ['proof_of_work', 'vetting'] });
       await saveQuotePresentation(scope, held, held.file, receipt, TEST);
     });
     expect(await shown(jobId, [versionId])).toEqual({ ...standardQuotePresentation(), detail: 'detailed' });
