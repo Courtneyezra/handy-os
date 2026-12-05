@@ -211,7 +211,7 @@ const NOBODY = 'No handyman fits this job yet, so the quote waits. It is on your
 const NOT_GONE = {
   retrying: (name: string) => `The message to ${name} has not gone yet. It is tried again by itself.`,
   undeliverable: (name: string) =>
-    `The message to ${name} could not be delivered. Check how to reach them, then press Send again.`,
+    `The message to ${name} could not be delivered. Check how to reach them, then press Send to ${name} again.`,
 };
 
 /** Why the message was refused, in Ben's words. */
@@ -229,7 +229,7 @@ const REFUSED: Partial<Record<NonNullable<ManualQuoteSent['refusal']>, (name: st
 function refusedWords(name: string, refusal: ManualQuoteSent['refusal']) {
   const why = refusal && REFUSED[refusal]?.(name);
   return why
-    ? `The message to ${name} could not be sent: ${why}. Press Send again once that has changed.`
+    ? `The message to ${name} could not be sent: ${why}. Press Send to ${name} again once that has changed.`
     : NOT_GONE.undeliverable(name);
 }
 
@@ -377,7 +377,11 @@ function Editor({
       of={{ name: start.customer.name, jobId, conversationId: undefined }}
       onClose={narrow ? () => setTalking(false) : undefined}
       closeLabel="Back to quote"
-      pending={view === 'check' && !sent ? priced?.message : undefined}
+      pending={
+        view === 'check' && !sent && priced?.message
+          ? { words: priced.message, button: `Send to ${name}` }
+          : undefined
+      }
       photos
     />
   );

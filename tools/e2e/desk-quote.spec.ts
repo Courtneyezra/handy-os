@@ -34,7 +34,7 @@ test('Ben quotes a job from New quote, checks it and sends it, on iPhone', async
   const send = card.getByRole('button', { name: 'Send to Quinn', exact: true });
   await expect(send).toBeEnabled();
   await card.getByRole('button', { name: 'Message', exact: true }).tap();
-  await expect(conversation.getByText('Goes when you press Send')).toBeVisible();
+  await expect(conversation.getByText('Goes when you press Send to Quinn')).toBeVisible();
   await attach('the message before it goes');
   await conversation.getByRole('button', { name: 'Back to quote' }).tap();
   await attach('checking the quote');

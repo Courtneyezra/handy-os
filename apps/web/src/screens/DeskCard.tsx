@@ -127,14 +127,20 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** A message not gone yet, with the words on the button that sends it: the box under a chat has a Send too. */
+export interface PendingMessage {
+  words: string;
+  button: string;
+}
+
 /** The last few messages, so Ben reads where the customer is without the whole thread. */
 function LastMessages({
   jobId,
   pending,
 }: {
   jobId: string;
-  /** A message not gone yet, drawn after the last one. */
-  pending?: string | undefined;
+  /** Drawn after the last one. */
+  pending?: PendingMessage | undefined;
 }) {
   const byJob = useRoute('deskJobThread', { jobId });
   const conversationId = byJob.data?.conversationId ?? '';
@@ -142,8 +148,8 @@ function LastMessages({
   const [all, setAll] = useState(false);
   const waiting = pending && (
     <div className="hq-pending">
-      <Message from="ai" meta="Goes when you press Send">
-        {pending}
+      <Message from="ai" meta={`Goes when you press ${pending.button}`}>
+        {pending.words}
       </Message>
     </div>
   );
@@ -730,7 +736,7 @@ export function ConversationSide({
   /** Left out where the card beside it always keeps the conversation. */
   onClose?: (() => void) | undefined;
   closeLabel?: string;
-  pending?: string | undefined;
+  pending?: PendingMessage | undefined;
   /** Whether the job's photos sit under the thread, where the card beside does not show them. */
   photos?: boolean;
 }) {

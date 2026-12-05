@@ -244,7 +244,7 @@ describe('making a quote', () => {
     await card();
     expect(screen.queryByRole('button', { name: 'Send to Taylor' })).not.toBeInTheDocument();
     await checkIt();
-    expect(await screen.findByText('Goes when you press Send')).toBeInTheDocument();
+    expect(await screen.findByText('Goes when you press Send to Taylor')).toBeInTheDocument();
     expect(screen.getByText('Within 48 hours')).toBeInTheDocument();
     expect(bodies(view.calls, '/send')).toHaveLength(0);
     const send = screen.getByRole('button', { name: 'Send to Taylor' });
@@ -409,8 +409,18 @@ describe('checking a quote', () => {
   });
 
   it.each([
-    ['undeliverable', undefined, 'Not delivered', /could not be delivered. Check how to reach them/],
-    ['undeliverable', 'opted_out', 'Not delivered', /could not be sent: Taylor asked not to be contacted/],
+    [
+      'undeliverable',
+      undefined,
+      'Not delivered',
+      /could not be delivered. Check how to reach them, then press Send to Taylor again/,
+    ],
+    [
+      'undeliverable',
+      'opted_out',
+      'Not delivered',
+      /could not be sent: Taylor asked not to be contacted. Press Send to Taylor again/,
+    ],
     ['retrying', undefined, 'Not delivered yet', /has not gone yet. It is tried again by itself/],
   ] as const)(
     'does not call a quote sent when its message is %s (%s), and keeps Send',
