@@ -19,7 +19,7 @@ import {
   type StopLiftReason,
   type ThreadView,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobContactPartyId, schema, type BusinessScope } from '@handy-os/db';
 import {
   readJobEvents,
   allContactStops,
@@ -80,7 +80,7 @@ async function conversationOfJob(scope: BusinessScope, jobId: string): Promise<s
     .from(jobs)
     .innerJoin(
       conversations,
-      and(eq(conversations.businessId, jobs.businessId), eq(conversations.partyId, jobs.customerPartyId)),
+      and(eq(conversations.businessId, jobs.businessId), eq(conversations.partyId, jobContactPartyId)),
     )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .orderBy(desc(conversations.createdAt), desc(conversations.id))

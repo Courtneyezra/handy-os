@@ -800,6 +800,20 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'It clears itself when the quote is sent',
           ],
         };
+      if (item.reason === 'no_bookable_dates' && item.tenantsRepair)
+        return {
+          happened: (
+            <p>
+              A landlord opened the price for a tenant’s repair, and none of the tenant’s days can be booked.
+            </p>
+          ),
+          stopped:
+            'The landlord cannot book until one can: the days have passed, are full, or are too short.',
+          options: [
+            'Ask the tenant for other days',
+            'Or open one of their days with a handyman who can do it',
+          ],
+        };
       if (item.reason === 'no_bookable_dates')
         return {
           happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
@@ -844,6 +858,7 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     month: 'long',
   });
   const sendable = SENDABLE_UNSENT_QUOTE_STATES.includes(quote.state);
+  const sent = quote.state === 'sent_not_their_home';
   const stopped = {
     ready: quote.handymanName
       ? `${quote.handymanName} holds this job. The customer has not been sent this price. Sending approves it in your name.`
@@ -856,11 +871,19 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     sent_back: 'The handyman sent it back to be redrafted, so it cannot be sent as it is.',
     work_changed: 'The work changed after it was priced, so it cannot be sent as it is.',
     job_ended: 'The job is finished or closed, so it cannot be sent.',
+    not_their_home:
+      'This is a tenant’s repair, and the tenant no longer rents this home from the landlord who would pay. It cannot be sent.',
+    awaiting_days:
+      'This is a tenant’s repair, and the price waits until the tenant says when they are in. It cannot be sent yet.',
+    sent_not_their_home:
+      'This is a tenant’s repair. The tenant no longer rents this home from the landlord who was sent the price, so their page takes no payment. If they try to pay, it says our team will be in touch.',
   }[quote.state];
   return {
     happened: (
       <div className="hs-stack">
-        <p>This quote was drafted on {drafted} and has not been sent.</p>
+        <p>
+          This quote was drafted on {drafted} and {sent ? 'has been sent' : 'has not been sent'}.
+        </p>
         <ul>
           {quote.lines.map((line, index) => (
             <li key={index}>
@@ -886,7 +909,9 @@ function unsentQuoteContext(quote: UnsentQuote | undefined): Context {
     stopped,
     options: [
       ...(sendable ? ['Send the quote to the customer'] : []),
-      'Close it without sending: the job stays open and the customer hears nothing',
+      sent
+        ? 'Close this card once you have been in touch: nothing is sent from here'
+        : 'Close it without sending: the job stays open and the customer hears nothing',
     ],
   };
 }
@@ -1236,7 +1261,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
 function unsentQuoteChoices(quote: UnsentQuote | undefined): Action[] {
   if (!quote) return [];
   const close: Action = {
-    label: 'Close without sending',
+    label: quote.state === 'sent_not_their_home' ? 'Close, I have been in touch' : 'Close without sending',
     key: 'resolveException',
     body: { resolution: 'declined' },
   };
@@ -1308,13 +1333,14 @@ function notSentWords(why: string | null, first: string): string {
 /** The one line a press is answered with. The card itself leaves the queue. */
 function saidOf(item: ExceptionItem, next: Action): string {
   const first = firstName(item.customerName);
+  const payer = firstName(item.payerName ?? item.customerName);
   if ('reply' in next.body || (next.sendsReply && carries(next, 'approved')))
     return `Reply sent to ${first}.`;
   if (carries(next, 'sent'))
-    return item.kind === 'held' ? `The quote is on its way to ${first}.` : 'Saved. It is off your list.';
-  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${first}.`;
+    return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
+  if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
-    return `${poundsLabel(item.amountPence)} is on its way back to ${first}.`;
+    return `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';
@@ -1546,7 +1572,7 @@ export function ExceptionCard({
             onSaid?.(
               toFounder
                 ? 'Sent to the founder.'
-                : `${poundsLabel(refundPence)} is on its way back to ${firstName(item.customerName)}.`,
+                : `${poundsLabel(refundPence)} is on its way back to ${firstName(item.payerName ?? item.customerName)}.`,
             ),
           )
           .catch(() => setFailed(true));

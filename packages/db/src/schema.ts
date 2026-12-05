@@ -34,6 +34,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   type CustomerTimeframe,
+  type TenantDay,
   type HandymanSceneSlot,
   type ImageVariants,
   ACTOR_PATTERN,
@@ -669,6 +670,13 @@ export const jobs = pgTable(
     scope: jsonb('scope').notNull().default({}),
     scopeVersion: integer('scope_version').notNull().default(1),
     customerTimeframe: jsonb('customer_timeframe').$type<CustomerTimeframe>(),
+    /**
+     * Set on a tenant's repair once it is the landlord's to pay for: the tenant, whom Handy talks to
+     * about the visit, while `customerPartyId` is the landlord (contracts' `tenant-repair.ts`).
+     */
+    tenantPartyId: uuid('tenant_party_id'),
+    /** When the tenant said they are in: the only days such a repair is offered. */
+    tenantDays: jsonb('tenant_days').$type<TenantDay[]>(),
     stage: text('stage', { enum: JOB_STAGES }).notNull().default('enquiry'),
     /** The handyman's last tap: on my way, arrived, complete. Null until he sets off. */
     progressStep: text('progress_step', { enum: PROGRESS_STEPS }),
@@ -688,6 +696,8 @@ export const jobs = pgTable(
     within('jobs_objective_fk', [t.businessId, t.objectiveId], [objectives.businessId, objectives.id]),
     within('jobs_property_fk', [t.businessId, t.propertyId], [properties.businessId, properties.id]),
     within('jobs_customer_party_fk', [t.businessId, t.customerPartyId], [parties.businessId, parties.id]),
+    within('jobs_tenant_party_fk', [t.businessId, t.tenantPartyId], [parties.businessId, parties.id]),
+    index('jobs_tenant_idx').on(t.businessId, t.tenantPartyId),
     index('jobs_property_idx').on(t.businessId, t.propertyId),
     index('jobs_customer_idx').on(t.businessId, t.customerPartyId),
     oneOf('jobs_stage_check', t.stage, JOB_STAGES),

@@ -66,6 +66,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
+  A tenant's repair keeps to the days the tenant gave, in either diary.
   The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
   claim as sold keeps them, so the founder's week still counts a Let us pick booking.
   Proved by the picks journeys and the quote page's tests.
@@ -286,14 +287,19 @@ Ben's two choices, through the exceptions resolve route:
   that fails can be pressed again. Once the gate refuses the version's link, or every keyed try has
   failed, the card offers only Close.
 - **Close** (`closeUnsentQuote`). The version is declined, nothing is sent and the job stays open.
-  Where no approved price is left, the cards waiting for that price close.
+  Where no approved price is left, the cards waiting for that price close. A tenant's repair price
+  that has already gone is the exception: only its card closes.
 
 A quote a handyman once sent back, one priced before the work changed, one on a finished or closed job
 and one for a customer with no phone number or email address cannot be sent. Nor can one on a job
 nobody holds while no vetted handyman covers its trades, accreditations and area (`eligibleForJob` in
 `@handy-os/scheduling`, the check the price writer makes before Handy's price goes out;
 [nobody to take it](#customer-picks-and-what-proves-each)): Send returns once one does. Proved by
-`apps/api/src/unsent-quotes.test.ts`.
+`apps/api/src/unsent-quotes.test.ts`. A [tenant's repair](../quoting/README.md#a-tenants-repair) cannot
+be sent either while its tenant has not said when they are in (the approved price goes once they do) or
+once they no longer rent the home from the landlord who would pay. A price already sent comes back to
+the card when the landlord tries to pay after that: it stays while the home is not theirs, and Close
+puts it away without declining the quote.
 
 ## Suggested days (WP5)
 

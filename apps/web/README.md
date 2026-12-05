@@ -475,6 +475,9 @@ behind a header above the card. The top bar switches between three views, **Card
   can take, then everything else. Settings to co-sign come first. One customer's cards fold into one
   card, across her jobs and conversations (a card that names no customer folds by its job, then its
   conversation), in the place of its most urgent card, newest first, the older ones folded.
+- **A tenant's repair**: a card is in the tenant's name, whose chat and calls it opens. Its lines
+  about the quote, paying, refunds and confirming the work name the landlord, and no button takes
+  the money or the price to the tenant.
 - **One layout** for every card and opened job, at both widths: a label and the waiting time; the
   job, customer and area; one line saying what Ben decides; up to three facts; panels holding the
   thing itself; and its buttons, each press answered with one line. An opened job adds a stage track.
@@ -580,7 +583,8 @@ To look at the desk with a believable morning on it, run the preview API from
 ## Ben's landlords
 
 **Landlords** (`/desk/landlords`, under More) lists each landlord with their homes, open repairs, when
-Ben last spoke to them and whether to ring them now, those due first. **Add landlord** takes a name, a
+Ben last spoke to them and whether to ring them now: first those who have left a tenant's repair price
+unanswered, then those otherwise due. **Add landlord** takes a name, a
 mobile and whether they manage homes for owners. A landlord's page (`/desk/landlords/:landlordId`) adds
 homes (one, or a pasted list) and tenants, records a tenant moving out on a second press, shows the
 repairs there, keeps Ben's notes (**I spoke to them** moves their next call) and makes the link to their

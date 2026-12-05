@@ -93,6 +93,7 @@ import {
   eligibleForJob,
   jobNeeds,
   daysNeeded,
+  keptToTenantDays,
   quoteDiary,
   holdSlot,
   loadJobBooking,
@@ -442,12 +443,12 @@ export async function picksDiary(
       byDay.set(day, held);
     }
   }
-  return {
+  return keptToTenantDays(scope, jobId, {
     dates: [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) })),
     nextWorkingDay,
-  };
+  });
 }
 
 /** The days an eligible handyman's diary could start the job, soonest first: Handy's price's days. */
@@ -468,26 +469,29 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const kept = version.lines.filter((line) => line.status !== 'declined');
   const diary = await picksDiary(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
   const [job] = await scope.tx
-    .select({ timeframe: jobs.customerTimeframe })
+    .select({ timeframe: jobs.customerTimeframe, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-  const window = customerWindow(job?.timeframe ?? null, ukDay(now));
+  // On a tenant's repair the days they gave are the window.
+  const window = customerWindow(job?.tenantPartyId ? null : (job?.timeframe ?? null), ukDay(now));
   const inside = (day: string | null) => day !== null && (window.whole || day <= window.through);
   const dates = diary.dates.filter((date) => inside(date.day));
   // Each tier as the page reads it (apps/api's `recordedQuoteChoices.tiersOf`): Pick a Day's bands
   // count only once the version has priced one.
-  const tiers = (flexOptionsOf(version.flexOptions)?.tiers ?? []).map(({ routeBands, days, ...option }) => {
-    const banded = routeBanded({ routeBands, pricedBands: option.pricedBands });
-    return {
-      ...option,
-      ...(banded ? { routeBands } : {}),
-      days: days.map(({ date, routeReason, band }) => ({
-        date,
-        routeReason,
-        ...(banded && band ? { band: { ...band, label: routeBandLabel(band) } } : {}),
-      })),
-    };
-  });
+  const tiers = (job?.tenantPartyId ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
+    ({ routeBands, days, ...option }) => {
+      const banded = routeBanded({ routeBands, pricedBands: option.pricedBands });
+      return {
+        ...option,
+        ...(banded ? { routeBands } : {}),
+        days: days.map(({ date, routeReason, band }) => ({
+          date,
+          routeReason,
+          ...(banded && band ? { band: { ...band, label: routeBandLabel(band) } } : {}),
+        })),
+      };
+    },
+  );
   return {
     dates,
     tiers,

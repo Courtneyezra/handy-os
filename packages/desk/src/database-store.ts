@@ -25,7 +25,7 @@ import {
   type Actor,
   type QuotePagePresentation,
 } from '@handy-os/contracts';
-import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { widerUrgency } from '@handy-os/domain';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
@@ -668,7 +668,7 @@ export async function hasQuotedOrInvoicedJob(scope: BusinessScope, partyId: stri
     .where(
       and(
         eq(jobs.businessId, scope.businessId),
-        eq(jobs.customerPartyId, partyId),
+        jobInvolves(partyId),
         or(
           inArray(jobs.stage, QUOTED_STAGES),
           exists(

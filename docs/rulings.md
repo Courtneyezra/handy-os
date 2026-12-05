@@ -156,6 +156,12 @@ Revised 4 Dec 2026 (captain): next come home visits, twice a year, the first off
 home room by room, with the alarms and any damp, and does up to an hour of small fixes. The tenant has at least 24
 hours' written notice. The landlord gets a report with photos, as a link until their signed-in page exists, and
 anything bigger becomes a price for them.
+Revised 4 Dec 2026 (captain): the repairs are built. A tenant's repair becomes their landlord's job before it is
+priced: the landlord gets the price, approves it and pays the deposit, and paying books a day the tenant said they are
+in. The tenant never sees a price and the handyman deals with them about the visit. Handy's price goes with no check
+unless it is big or complex. A landlord who has not answered is reminded after two hours and the next morning, then
+listed for Ben to ring. In an emergency the tenant gets the safety steps and the landlord is told at once. A landlord's
+spending limit and saved card are still parked.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
@@ -506,6 +512,8 @@ such, and their tenants are known as tenants. Their own enquiries are still trea
 two-party repair is built.
 Revised 4 Dec 2026 (captain): the homes a property manager is kept with are visited twice a year as a landlord's are,
 and the property manager gets the report and the prices for anything found.
+Revised 4 Dec 2026 (captain): the two-party repair is built (see 26). A landlord's or property manager's own enquiry is
+still treated as a customer's.
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers

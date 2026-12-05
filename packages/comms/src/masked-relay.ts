@@ -24,6 +24,7 @@
  */
 import { systemActor, type Actor } from '@handy-os/contracts';
 import {
+  jobContactPartyId,
   enqueueJob,
   schema,
   withBusiness,
@@ -81,7 +82,7 @@ export async function openJobMaskedSession(
 ): Promise<MaskedSession | null> {
   await lockMasking(scope);
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId })
+    .select({ customerPartyId: jobContactPartyId })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job) return null;

@@ -19,6 +19,7 @@ import type {
   LeadTool,
   StateConfigEntry,
   HouseRules,
+  TenantDay,
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge, HandymanRoster, TenantHome } from '@handy-os/desk';
 import type { Coverage } from '@handy-os/domain';
@@ -135,6 +136,20 @@ export interface LeadCase {
   whosePlaceSaid?: boolean;
   /** Set for a tenant who has written from their own number: the home or homes they rent. */
   homes?: TenantHome[];
+  /** Set once this job is a repair the tenant's landlord pays for. */
+  tenantRepair?: { priceSentToLandlord: boolean };
+  /** Set for a landlord writing while a price for a tenant's repair waits for their yes. */
+  landlordRepairs?: Array<{
+    quoteRef: string;
+    title: string;
+    home: string;
+    tenantIn: string;
+    days: TenantDay[];
+    /** Its reminders are not over and its price lock has not lapsed. */
+    chased: boolean;
+    /** Where the repair's quote link stands; absent where nothing holds it back. */
+    link?: LeadQuoteRef['link'];
+  }>;
 
   releasedQuestion?: {
     itemId: string;
@@ -355,6 +370,8 @@ export interface LeadPorts {
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */
   quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
+  /** Whether the job is a tenant's repair on the record now: drafting its quote hands it to the landlord. */
+  tenantsRepair?(): Promise<boolean>;
   /**
    * Sends the job's approved quote whose link has not gone, now, as this turn's reply (the founder,
    * 26 Nov 2026: the quote message is the lead's own reply on the turn it goes, composed to the

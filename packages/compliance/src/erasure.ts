@@ -17,6 +17,8 @@
  * Where the job's own records hold free text, the line is drawn by whose words they are and what
  * the kept record needs:
  *
+ *   goes   the days a tenant said they were in, on the repairs they reported, which are theirs as
+ *          much as their landlord's: everything below applies to those jobs too.
  *   goes   the job's title and the words of its scope (summary, and each line's title, detail,
  *          assumptions and exclusions): the customer's description of their home and the work,
  *          taken down before anything was sold. The lines keep their ids and categories.
@@ -259,6 +261,10 @@ async function openRequest(
   return { requestId, partyIds };
 }
 
+/** The jobs they pay for, and the repairs they reported as a tenant, whose words are theirs too. */
+const jobsOf = (partyIds: string[]) =>
+  or(inArray(schema.jobs.customerPartyId, partyIds), inArray(schema.jobs.tenantPartyId, partyIds));
+
 async function eligibility(
   scope: BusinessScope,
   partyIds: string[],
@@ -267,7 +273,7 @@ async function eligibility(
   const work = await tx
     .select({ id: jobs.id, stage: jobs.stage })
     .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)))
+    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds)))
     .orderBy(jobs.id)
     .for('update');
   const people = await tx
@@ -461,7 +467,7 @@ async function completeRequest(
   const jobRows = await tx
     .select({ id: jobs.id, propertyId: jobs.propertyId, objectiveId: jobs.objectiveId })
     .from(jobs)
-    .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)));
+    .where(and(eq(jobs.businessId, businessId), jobsOf(partyIds)));
   const theirJobs = ids(jobRows);
   await count('jobs', theirJobs, (id) => redactJob(scope, id, how));
 
@@ -495,7 +501,15 @@ async function completeRequest(
   const posts = await tx
     .select({ id: feedPosts.id })
     .from(feedPosts)
-    .where(and(eq(feedPosts.businessId, businessId), inArray(feedPosts.customerPartyId, partyIds)));
+    .where(
+      and(
+        eq(feedPosts.businessId, businessId),
+        or(
+          inArray(feedPosts.customerPartyId, partyIds),
+          theirJobs.length ? inArray(feedPosts.jobId, theirJobs) : undefined,
+        ),
+      ),
+    );
   await count('feed_posts', ids(posts), (id) => redactFeedPost(scope, id, how));
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 

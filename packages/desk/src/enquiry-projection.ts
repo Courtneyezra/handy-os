@@ -1,6 +1,6 @@
 /** Confirmed enquiry facts become the job's service property and work, before pricing queues offers. */
 import { PostalAddress, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
 import { formContextProven, isReady, type CaseFile } from './case-file';
@@ -70,7 +70,7 @@ async function lastEventOn(
 async function placeServiceProperty(
   scope: BusinessScope,
   input: {
-    job: { id: string; propertyId: string | null; customerPartyId: string };
+    job: { id: string; propertyId: string | null; customerPartyId: string; tenantPartyId: string | null };
     postcode: string;
     address: Record<string, string>;
     location: EnquiryLocation | null;
@@ -99,7 +99,7 @@ async function placeServiceProperty(
     previous?.postcode === postcode &&
     (!Object.keys(address).length ||
       (sameDoor(previous.address as Record<string, string>, address) &&
-        (await liveTenanciesOf(scope, input.job.customerPartyId)).some((t) => t.propertyId === previous.id)))
+        (await liveTenanciesOf(scope, contactOfJob(input.job))).some((t) => t.propertyId === previous.id)))
   )
     address = previous.address as Record<string, string>;
   const dedupeKey = Object.keys(address).length

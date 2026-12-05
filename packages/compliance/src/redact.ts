@@ -284,13 +284,18 @@ function redactScopeWords(jobScope: Record<string, unknown>): {
 export async function redactJob(scope: BusinessScope, jobId: string, how: Redaction): Promise<boolean> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
   const [job] = await scope.tx
-    .select({ timeframe: schema.jobs.customerTimeframe, scope: schema.jobs.scope })
+    .select({
+      timeframe: schema.jobs.customerTimeframe,
+      scope: schema.jobs.scope,
+      tenantDays: schema.jobs.tenantDays,
+    })
     .from(schema.jobs)
     .where(mine)
     .for('update');
   if (!job) return false;
   const words = redactScopeWords(job.scope as Record<string, unknown>);
   if (
+    !job.tenantDays &&
     (!job.timeframe || job.timeframe.label === ERASED_WORDS) &&
     !Object.hasOwn(words.scope, 'originalCustomerTimeframe') &&
     !words.changed
@@ -302,6 +307,7 @@ export async function redactJob(scope: BusinessScope, jobId: string, how: Redact
     .update(schema.jobs)
     .set({
       scope: remaining,
+      tenantDays: null,
       customerTimeframe: job.timeframe ? { ...job.timeframe, label: ERASED_WORDS } : null,
     })
     .where(mine);

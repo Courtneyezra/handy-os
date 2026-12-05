@@ -7,6 +7,7 @@ import type { QuoteFollowUpStep } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { dayThreeFollowUpDue, firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
+import { queueLandlordReminders } from './tenant-quote';
 
 const { conversations, turns } = schema;
 
@@ -37,6 +38,20 @@ export async function queueQuoteFollowUps(
     )
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.anchorTurnId)));
   if (!anchor || anchor.direction !== 'outbound') return;
+  // A landlord answering for a tenant's repair has reminders of their own; the tenant is never chased.
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId, tenantPartyId: schema.jobs.tenantPartyId })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
+  if (job?.tenantPartyId) {
+    if (anchor.partyId === job.customerPartyId)
+      await queueLandlordReminders(
+        scope,
+        { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at },
+        now,
+      );
+    return;
+  }
   if (anchor.channel !== 'whatsapp' && anchor.channel !== 'email') return;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;

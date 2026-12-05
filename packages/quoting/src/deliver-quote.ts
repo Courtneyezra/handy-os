@@ -65,8 +65,8 @@ import {
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
-import { leadReplyChannel, resolveException } from '@handy-os/desk';
-import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
+import { leadReplyChannel, raiseException, resolveException } from '@handy-os/desk';
+import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
   schema,
@@ -77,6 +77,7 @@ import {
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
+import { landlordQuoteOf, landlordQuoteWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -252,6 +253,9 @@ export function quoteTextWords(
   const words = facts.instant ? QUOTE_READY_SMS_BODY : APPROVED_TEMPLATES.quote_ready_link!.body;
   return words.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => slots[Number(slot) - 1]!);
 }
+
+/** What a landlord's text calls the job: the home it is at, shortened to fit a slot of approved copy. */
+const landlordTextJob = (home: string): string => `the repair at ${home}`.slice(0, SMS_SLOT_MAX);
 
 /** WhatsApp's bold marks, taken out for an email. */
 const unmarked = (body: string) => body.replace(/\*([^*\n]+)\*/g, '$1');
@@ -485,6 +489,23 @@ async function deliverQuoteLink(
   return outcome;
 }
 
+/** Ben's card for a tenant's repair price whose home is no longer the payer's, sent or not. */
+export async function raiseRepairHomeGone(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'id' | 'jobId' | 'createdAt'>,
+  at?: Date,
+): Promise<void> {
+  await raiseException(scope, {
+    key: exceptionKey.quoteNotSent(version.id),
+    kind: 'held',
+    reason: 'quote_not_sent',
+    jobId: version.jobId,
+    context: { unsentQuote: { versionId: version.id, draftedAt: version.createdAt.toISOString() } },
+    by: systemActor('quote'),
+    ...(at ? { at } : {}),
+  });
+}
+
 async function tryQuoteLink(
   db: Database,
   context: BusinessContext,
@@ -519,6 +540,15 @@ async function tryQuoteLink(
       !(await assessSkuAutoSend(scope, version, false)).eligible
     )
       return null;
+    // The home on a tenant's repair may no longer be the payer's: Ben's, with nothing sent.
+    if (!(await repairLandlordStands(scope, input.jobId))) {
+      await raiseRepairHomeGone(scope, version, input.now);
+      return null;
+    }
+    // A tenant's repair waits for the days they are in: the landlord is told them with the price,
+    // and the page offers no other.
+    const landlord = await landlordQuoteOf(scope, input.jobId);
+    if (landlord && !landlord.days.length) return null;
     // Validated before creating a durable quote token.
     const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;
@@ -554,6 +584,7 @@ async function tryQuoteLink(
     );
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
     return {
+      landlord,
       callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
@@ -596,22 +627,27 @@ async function tryQuoteLink(
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.
   const { reach } = prepared;
-  const fallback = quoteFallbackWords(facts);
+  const { landlord } = prepared;
+  const landlordWords = landlord && landlordQuoteWords({ firstName, job: prepared.job, ...landlord, link });
+  const fallback = landlordWords ?? quoteFallbackWords(facts);
   const composed =
-    input.compose && reach.channel === 'whatsapp'
+    !landlord && input.compose && reach.channel === 'whatsapp'
       ? await input.compose(facts).catch(() => fallback)
       : fallback;
   const body = composed.includes(link) ? composed : fallback;
   // The email and the text stay fixed words.
-  const emailBody = unmarked(quoteReadyWords(facts));
-  const textBody = quoteTextWords(facts);
+  const emailBody = unmarked(landlordWords ?? quoteReadyWords(facts));
+  // A landlord may let several homes, so the fixed words name this one where they name the job.
+  const about = landlord ? landlordTextJob(landlord.home) : prepared.job;
+  const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
   // Outside her window, with an instant price: the proposed template, once approved and configured.
-  const closedWindowTemplate = prepared.instant
-    ? {
-        id: QUOTE_READY_TEMPLATE,
-        variables: { '1': firstName ?? '', '2': prepared.job ?? '', '3': prepared.token },
-      }
-    : undefined;
+  const closedWindowTemplate =
+    prepared.instant || landlord
+      ? {
+          id: QUOTE_READY_TEMPLATE,
+          variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
+        }
+      : undefined;
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),

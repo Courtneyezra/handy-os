@@ -100,7 +100,7 @@ export type LandlordLinkView = z.infer<typeof LandlordLinkView>;
 export const LandlordDoneView = z.object({ ok: z.literal(true) });
 export type LandlordDoneView = z.infer<typeof LandlordDoneView>;
 
-export const LANDLORD_CALL_WHYS = ['joined', 'first_repair', 'quarterly'] as const;
+export const LANDLORD_CALL_WHYS = ['unanswered_price', 'joined', 'first_repair', 'quarterly'] as const;
 
 export const LandlordRing = z.object({
   why: z.enum(LANDLORD_CALL_WHYS),

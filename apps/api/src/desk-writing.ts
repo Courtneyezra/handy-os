@@ -14,7 +14,7 @@ import {
   type DeskReadyPurpose,
   type DeskReadyWords,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { jobContactPartyId, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { openException } from '@handy-os/desk';
 import { can, type Principal } from '@handy-os/identity';
 import { paidDayPicker } from '@handy-os/orchestration';
@@ -36,6 +36,8 @@ export interface DeskWritingDeps {
 const poundsOf = (pence: number) => (pence % 100 === 0 ? `£${pence / 100}` : `£${(pence / 100).toFixed(2)}`);
 
 const NO_LINK = 'There is no customer page to link to for this job.';
+const TENANTS_CHAT =
+  'This chat is with the tenant, who is never sent the price or the link. Write to the landlord from their own chat.';
 
 /** The words ready for a card's button, with the customer's own link. Null when the job is unknown. */
 export async function readyWords(
@@ -46,15 +48,17 @@ export async function readyWords(
 ): Promise<DeskReadyWords | null> {
   const { jobId, purpose, by } = input;
   const [job] = await scope.tx
-    .select({ name: parties.displayName })
+    .select({ name: parties.displayName, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
-    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobContactPartyId)))
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job) return null;
   const hi = `Hi ${greetingFirstName(job.name) ?? 'there'}`;
   const ready = (words: string): DeskReadyWords => ({ words, why: null });
   const none = (why: string): DeskReadyWords => ({ words: null, why });
 
+  // A tenant's repair opens the tenant's chat: every other purpose speaks of money or its link.
+  if (job.tenantPartyId && purpose !== 'cannot_do') return none(TENANTS_CHAT);
   if (purpose === 'cannot_do') return ready(`${hi}, sorry, none of our handymen can take this job on.`);
   if (purpose === 'price_late')
     return ready(

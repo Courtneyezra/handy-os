@@ -109,7 +109,7 @@ import {
   vatWithin,
   type EnvelopeResult,
 } from '@handy-os/domain';
-import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { can, handRepairToLandlord, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import {
   closeCheckoutsOfVersion,
   noteReplacedPaidVersion,
@@ -2548,6 +2548,7 @@ export async function startManualQuote(
     const checked = validateQuoteEdit(input.edit, []);
     if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
     const requestKey = createHash('sha256').update(JSON.stringify(checked.edit)).digest('hex');
+    await handRepairToLandlord(scope, { jobId: input.jobId, by: partyActor(input.byPartyId) });
     const job = await manualJob(scope, input.jobId);
     const [existing] = await scope.tx
       .select({ id: quotes.id })

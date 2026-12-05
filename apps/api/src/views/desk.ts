@@ -27,7 +27,7 @@ import {
   type UnassignedException,
   type UnassignedReason,
 } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
   can,
@@ -53,6 +53,7 @@ import {
   instantFastTrackPrice,
   keepAnEyeOf,
   loadCurrentQuoteVersions,
+  landlordQuoteOf,
   loadQuoteVersion,
 } from '@handy-os/quoting';
 import { invoiceBalance } from '@handy-os/money';
@@ -260,11 +261,13 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (!version) continue;
     const totalPence = (await instantFastTrackPrice(scope, version)).totalPence;
     const dearestTotalPence = await dearestPickPence(scope, version);
+    const landlord = await landlordQuoteOf(scope, version.jobId);
     reviews.set(row.key, {
       versionId: quoteVersionId,
       reasons,
       totalPence,
       ...(dearestTotalPence > totalPence ? { dearestTotalPence } : {}),
+      ...(landlord && !landlord.days.length ? { awaitingTenantDays: true } : {}),
       // The open either-or options follow the lines: his pass sends them too, and he may change them.
       lines: [
         ...version.lines,
@@ -445,6 +448,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(quoteLines.position);
     if (lines.length) markedLines.set(row.key, lines.map(namedOnCard));
   }
+  const payers = await tenantRepairPayers(scope, jobIds);
+  const tenantsDays = new Set(
+    open.flatMap((row) =>
+      row.reason === 'no_bookable_dates' && row.jobId && payers.has(row.jobId) ? [row.key] : [],
+    ),
+  );
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
@@ -484,14 +493,39 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
             ...completionOnCard(item, completionViews, handymen),
+            ...(tenantsDays.has(item.id) ? { tenantsRepair: true } : {}),
           }
         : item.kind === 'found_work'
           ? { ...item, ...foundCard(found.get(item.id), names) }
           : item.kind === 'outside_guardrails' && markedLines.has(item.id)
             ? { ...item, lines: markedLines.get(item.id) }
             : item,
-    );
+    )
+    .map((item) => {
+      const payerName = item.job ? payers.get(item.job.jobId) : undefined;
+      return payerName ? { ...item, payerName } : item;
+    });
 };
+
+/** The landlord's name on each of these jobs that is a repair a tenant reported, by job. */
+async function tenantRepairPayers(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (!jobIds.length) return new Map();
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, name: parties.displayName })
+    .from(jobs)
+    .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.id, [...jobIds]),
+        isNotNull(jobs.tenantPartyId),
+      ),
+    );
+  return new Map(rows.map((row) => [row.jobId, row.name]));
+}
 
 /** The facts each failed completion check's card shows, by job, read as the cards are. */
 async function completionCards(
@@ -1107,7 +1141,7 @@ export async function deskErasurePerson(scope: BusinessScope, identifier: string
   const [total] = await scope.tx
     .select({ value: count() })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.customerPartyId, match.partyId)));
+    .where(and(eq(jobs.businessId, scope.businessId), jobInvolves(match.partyId)));
   const contacts = await addressesOfParty(scope, match.partyId);
   return {
     person: {

@@ -139,14 +139,13 @@ not live in. A tenant lives there and gives access.
 
 **Needs.** Approvals, reporting and access; the property's history and its costs.
 
-**Built: homes and tenants.** Ben keeps landlords and property managers on the desk's **Landlords**
-page: their homes, who rents each, the repairs on record there, his notes, and who to ring next (after
-joining, after the first finished repair, then every three months). The page raises no card. A landlord
-can also add homes and tenants, one at a time or as a pasted list, through a link that needs no sign-in
-and lasts 30 days. A tenant is welcomed once, told that their landlord sees their repair messages, and
-never pays. When they write or ring from their own number the desk knows them, their home and its past
-repairs; a price for their home waits for Ben to check it. A tenant who has moved out is an ordinary
-customer again. A known phone number is always the same person.
+**Built: homes and tenants.** Ben keeps landlords and property managers on the desk's **Landlords** page:
+their homes, who rents each, the repairs on record there, his notes, and who to ring next (after joining,
+after the first finished repair, then every three months). The page raises no card. A landlord can also
+add homes and tenants, one at a time or as a pasted list, through a link that needs no sign-in and lasts
+30 days. A tenant is welcomed once, told that their landlord sees their repair messages, and never pays.
+When they write or ring from their own number the desk knows them, their home and its past repairs. A
+tenant who has moved out is an ordinary customer again. A known phone number is always the same person.
 
 **Built: home visits.** Each landlord's home has a visit twice a year. The first is offered at joining:
 the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
@@ -157,9 +156,27 @@ monoxide alarms and any damp; it cannot be finished with anything missed. Fixes 
 each with a photo before and after. The landlord is texted a link to the report, and anything that needs
 work is priced by Handy from the handyman's note and photo and sent as any quote is.
 
-**Not built.** A tenant's repair sent to their landlord to approve and pay, a signed-in landlord's page
-and the monthly fee. Until the fee is built every landlord's home is offered visits, and the visit has
-no price and no pay rule of its own. A landlord's or letting agent's own enquiries are treated as any
+**Built: a tenant's repair.** The tenant reports a problem and says which days they are in. Their
+landlord is the job's customer: the price, its link, the deposit and the receipts go to the landlord, and
+the tenant is never sent a price. Paying on the quote page books one of the tenant's days. The tenant
+hears when it is approved, booked and done, and the handyman's calls and messages go to them. The
+landlord hears when it is booked, and may move the visit only to another of the tenant's days. When it
+is finished the landlord is sent their link, to see the photos, confirm the work and pay what is left. A
+landlord who writes back about the price is answered by Handy from that repair's quote; a change to
+the work, another day or anything about the tenant goes to Ben. If none of the tenant's days can be
+booked, it is on Ben's list too. A tenant who no longer rents the home from that landlord stops the
+price and the payment: a landlord who still tries to pay is told our team will be in touch, and Ben
+has a card. Arranging access
+and the photo report are included. Handy's price goes
+with no check unless it is big or complex. A landlord who has not answered is reminded after two hours
+and again the next morning, then leads Ben's list to ring. In an emergency the tenant gets the safety
+steps and the landlord is told at once. One reported only through the web form stays the tenant's own
+job, which Ben checks before a price goes.
+
+**Not built.** A landlord's spending limit and saved card, so nothing is booked without the landlord
+paying; a signed-in landlord's page; and the monthly fee. A tenant cannot move a booked repair to another
+day themselves. Until the fee is built every landlord's home is offered visits, and the visit has no price
+and no pay rule of its own. A landlord's or letting agent's own enquiries are treated as any
 customer's.
 
 **V1 must never**

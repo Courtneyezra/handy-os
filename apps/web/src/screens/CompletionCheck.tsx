@@ -74,7 +74,9 @@ const stillHolds = (failures: readonly string[]): string => {
 };
 
 const namesOf = (item: HeldException) => ({
-  customer: firstName(item.customerName),
+  // On a tenant's repair it is the landlord who confirms the work, and the tenant who is rung.
+  customer: firstName(item.payerName ?? item.customerName),
+  contact: firstName(item.customerName),
   handyman: item.completion?.handyman ? firstName(item.completion.handyman.name) : null,
 });
 
@@ -272,10 +274,10 @@ export function CompletionCheckActions({
 }) {
   const face = completionCheckFaceOf(item);
   const card = item.completion;
-  const { customer, handyman } = namesOf(item);
+  const { customer, contact, handyman } = namesOf(item);
   const act = usePost('deskCompletionAction', { exceptionId: item.id }, ['deskExceptions']);
   const phone = usePhoneWidth();
-  const ring = useRing({ jobId: item.job?.jobId }, customer);
+  const ring = useRing({ jobId: item.job?.jobId }, contact);
   const [chosen, setChosen] = useState('');
   const [said, setSaid] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -330,7 +332,8 @@ export function CompletionCheckActions({
             >
               {handyman ? `Ask ${handyman} to fix it` : 'Give it to a handyman'}
             </Button>
-            {item.job && (
+            {/* This writes in the card's chat, which on a tenant's repair is not who confirms. */}
+            {item.job && !item.payerName && (
               <Button variant="ghost" block={false} onClick={() => onWrite('confirm_work')}>
                 Ask {customer} to confirm
               </Button>
@@ -339,10 +342,10 @@ export function CompletionCheckActions({
               phone &&
               (slim ? (
                 <Button variant="ghost" block={false} disabled={ring.busy} onClick={ring.ring}>
-                  Call {customer}
+                  Call {contact}
                 </Button>
               ) : (
-                <CallButton jobId={item.job.jobId} label={`Call ${customer}`} hint={false} />
+                <CallButton jobId={item.job.jobId} label={`Call ${contact}`} hint={false} />
               ))}
           </>
         )}

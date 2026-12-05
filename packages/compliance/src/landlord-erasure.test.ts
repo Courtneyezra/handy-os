@@ -1,11 +1,11 @@
 /**
- * Erasing a landlord or a tenant. The intent is change 1 of the approved landlord plan (homes) under
- * the standing erasure rule: a verified request removes what identifies the person, ends what hangs
+ * Erasing a landlord or a tenant. The intent is changes 1 and 2 of the approved landlord plan (homes,
+ * tenant repairs) under the standing erasure rule: a verified request removes what identifies the person, ends what hangs
  * on them and keeps the record. An embedded Postgres; everyone here is invented, on Ofcom's drama
  * numbers.
  */
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -21,6 +21,8 @@ import {
   noteLandlord,
   partyForTypedPhone,
 } from '@handy-os/identity';
+import { recordTenantDays } from '@handy-os/quoting';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eraseParty } from './erasure';
 
@@ -68,6 +70,45 @@ async function aLetHome(n: number) {
   });
 }
 
+/** A repair a tenant reported, now closed: the landlord its customer, with the days the tenant gave. */
+async function aFinishedRepair(landlordPartyId: string, tenantPartyId: string) {
+  return withBusiness(t.db, business, async (scope) => {
+    const objectiveId = randomUUID();
+    await scope.tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId: scope.businessId,
+      title: 'Rehang the back door',
+      requestedByPartyId: tenantPartyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: writing.by,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `test:objective:${objectiveId}`,
+    });
+    const jobId = randomUUID();
+    await scope.tx.insert(schema.jobs).values({
+      id: jobId,
+      businessId: scope.businessId,
+      objectiveId,
+      customerPartyId: landlordPartyId,
+      tenantPartyId,
+      stage: 'closed',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: writing.by,
+      subjectId: jobId,
+      payload: { objectiveId, stage: 'closed' },
+      idempotencyKey: `test:job:${jobId}`,
+      jobId,
+    });
+    await recordTenantDays(scope, { jobId, days: [{ day: '2026-10-22', slot: 'am' }], by: writing.by });
+    return jobId;
+  });
+}
+
 const erase = (partyId: string) =>
   eraseParty(
     t.db,
@@ -96,6 +137,21 @@ describe('erasing from a let home', () => {
     expect(
       await withBusiness(t.db, business, (scope) => landlordOfLink(scope, home.token, now)),
     ).toMatchObject({ id: home.landlordId });
+  });
+
+  it('takes the days and the words off a repair the erased tenant reported, which the landlord paid for', async () => {
+    const home = await aLetHome(3);
+    const jobId = await aFinishedRepair(home.partyId, home.tenantPartyId);
+
+    expect(await erase(home.tenantPartyId)).toMatchObject({ outcome: 'erased' });
+
+    const [job] = await rows<{ tenant_days: unknown; title: string }>(
+      `select j.tenant_days, o.title from jobs j
+         join objectives o on o.business_id = j.business_id and o.id = j.objective_id where j.id = $1`,
+      jobId,
+    );
+    expect(job!.tenant_days).toBeNull();
+    expect(job!.title).not.toContain('back door');
   });
 
   it('stops an erased landlord’s link, removes Ben’s words about them and ends their tenancies', async () => {

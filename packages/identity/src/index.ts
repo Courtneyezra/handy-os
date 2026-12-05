@@ -99,6 +99,8 @@ export {
   addTenant,
   businessOfLandlordLink,
   endTenancy,
+  handRepairToLandlord,
+  repairLandlordStands,
   homesOf,
   issueLandlordLink,
   LANDLORD_LINK_DAYS,

@@ -29,7 +29,7 @@ customer reply since its source turn prevents sending and leaves the card open. 
 ## A person's own words from the desk
 
 `readDeskWriting` and `sendDeskMessage` (`src/desk-writing.ts`) are Ben's box under a customer's
-chat. His words go through `sendMessage` as `desk.human_reply` and are held to
+chat, and under the tenant's on a repair a tenant reported. His words go through `sendMessage` as `desk.human_reply` and are held to
 `checkPersonMessage` (`packages/desk`): no content checks, the channel's own rules (rulings 43, 145
 and 185). A text cannot carry them, so they go inside the WhatsApp window, read from every message
 recorded from the customer, or by email, which also stands in for a shut window; otherwise, or
@@ -351,6 +351,18 @@ and `apps/api/src/landlords.test.ts`.
 When a tenant writes or rings, the desk records on the conversation that they rent, the home and what has
 been repaired there (`noteTenantHome` in `@handy-os/desk`), only once they have used their own number:
 a number typed into the web form proves nothing. Proved by `apps/worker/src/tenant-intake.test.ts`.
+
+On a tenant's repair the landlord is the job's customer and the tenant its contact: the visit's notices,
+calls and messages go to the tenant, and money messages to the landlord. The handyman's job thread and
+inbox show the tenant's conversation alone. The gate refuses a system
+message carrying a price or a quote link to that tenant, or to anyone once the tenant no longer rents the
+home from the landlord who would pay. Once it is booked the tenant is told, and the landlord once for the
+job (`booking.confirmed.landlord`, `@handy-os/scheduling`), whether or not the tenant's message went. When
+the handyman finishes, the tenant is asked whether everything works and the landlord is sent their
+link once, to confirm and pay (`landlord.finished_notice`, `@handy-os/orchestration`). When
+a tenant reports an emergency their landlord is told at once, once a conversation a day, and a notice
+that fails is tried again (`apps/worker/src/landlord-reminder.ts`). Each has fixed words registered in `src/sms-policy.ts`.
+Proved by `apps/api/src/tenant-repair-booking.test.ts` and `apps/worker/src/tenant-repair.test.ts`.
 
 ## The call-first flow (WP2)
 

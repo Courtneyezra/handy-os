@@ -93,6 +93,8 @@ import {
   type CallStatus,
 } from '@handy-os/contracts';
 import {
+  jobInvolves,
+  jobContactPartyId,
   appendEvent,
   enqueueJob,
   schema,
@@ -409,7 +411,7 @@ async function bridgeContactAllowed(scope: BusinessScope, row: Bridge): Promise<
   if (!row.contractorPartyId) return true;
   if (!row.jobId || !row.customerPartyId || !row.conversationId) return false;
   const [job] = await scope.tx
-    .select({ customerPartyId: jobs.customerPartyId, stage: jobs.stage, closedAt: jobs.closedAt })
+    .select({ customerPartyId: jobContactPartyId, stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)));
   if (!job || job.customerPartyId !== row.customerPartyId) return false;
@@ -931,7 +933,7 @@ export async function placeAssignedCall(
       const staff = can(principal, 'desk.reply');
       if (!staff && !can(principal, 'customers.contact_assigned')) return { ok: false, reason: 'forbidden' };
       const [job] = await scope.tx
-        .select({ id: jobs.id, customerPartyId: jobs.customerPartyId })
+        .select({ id: jobs.id, customerPartyId: jobContactPartyId })
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
         .limit(1);
@@ -1140,11 +1142,7 @@ export async function placeBenCall(
         .select({ id: jobs.id })
         .from(jobs)
         .where(
-          and(
-            eq(jobs.businessId, scope.businessId),
-            eq(jobs.id, jobId),
-            eq(jobs.customerPartyId, conversation.partyId),
-          ),
+          and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId), jobInvolves(conversation.partyId)),
         );
       if (!job) return { ok: false as const, reason: 'not_found' as const };
     }
@@ -1700,7 +1698,7 @@ export async function beginOfficeDial(
             and(
               eq(jobs.businessId, scope.businessId),
               eq(jobs.id, conversation.jobId),
-              eq(jobs.customerPartyId, customerPartyId),
+              jobInvolves(customerPartyId),
             ),
           );
         jobId = job?.id ?? null;
@@ -2611,7 +2609,7 @@ export async function beginInboundCall(
             and(
               eq(jobs.businessId, scope.businessId),
               isNull(jobs.closedAt),
-              eq(jobs.customerPartyId, customerPartyId),
+              eq(jobContactPartyId, customerPartyId),
               notInArray(jobs.stage, [...FINISHED_STAGES]),
             ),
           )
@@ -2651,7 +2649,7 @@ export async function beginInboundCall(
             .where(
               and(
                 eq(jobs.businessId, scope.businessId),
-                eq(jobs.customerPartyId, customerPartyId),
+                eq(jobContactPartyId, customerPartyId),
                 ...(pinned ? [eq(jobs.id, pinned.jobId)] : []),
               ),
             )

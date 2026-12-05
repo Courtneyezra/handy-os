@@ -4414,6 +4414,81 @@ describe('the state of the customer’s quote link', () => {
   });
 });
 
+// Change 2 of the approved landlord plan (tenant repairs): the tenant never sees a price, so a change
+// they ask for is spoken of as their landlord's quote, never as a quote or link of their own.
+describe('a change to the work on a tenant’s repair', () => {
+  const lines = (change: NonNullable<LeadCase['quote']>['change']) =>
+    quoteLinkLines({
+      quote: { ref: 'q1', status: 'sent', change },
+      tenantRepair: { priceSentToLandlord: true },
+    }).join('\n');
+
+  it('is offered as an update to the landlord’s quote, and once made goes to the landlord', () => {
+    expect(lines('confirm')).toContain('Shall we update the quote for your landlord?');
+    expect(lines('updated')).toContain('goes to their landlord, never to them');
+    for (const change of ['confirm', 'updated', 'unchanged'] as const)
+      expect(lines(change)).not.toMatch(/same link|goes to them|shall we update your quote/i);
+  });
+
+  it('never has a reply tell the tenant a new price will be sent to them', () => {
+    const refusal = hiddenQuoteRefusal(
+      { ref: 'q1', status: 'sent', link: 'repricing' },
+      'Please try the same link again.',
+      true,
+    );
+    expect(refusal).toContain('the new one will go to their landlord');
+  });
+});
+
+// The captain's choice at review of tenant repairs: Handy answers a landlord's reply about a repair price.
+describe('a landlord’s reply about a repair price', () => {
+  const REPAIR = {
+    quoteRef: 'q9',
+    title: 'Rehang the back door',
+    home: '14 Elm Road, Beeston, NG9 2AB',
+    tenantIn: 'Tuesday 8 December, morning',
+    days: [{ day: '2026-12-08', slot: 'am' as const }],
+    chased: true,
+  };
+  const context = (link?: 'repricing' | 'frozen') =>
+    toolContext(
+      leadCase({
+        thread: thread(['customer', 'Which repair is that, and when are they in?']),
+        landlordRepairs: [{ ...REPAIR, ...(link ? { link } : {}) }],
+      }),
+      { ports: { knowledge: () => [], readQuote: async () => null } },
+    );
+  const tools = [...configFor('chat_scoping').tools, 'read_quote' as const];
+  const send = (text: string) => runLeadTool('send_message', { text, template: null }, tools, context());
+
+  it.each([
+    'Is it the repair at 14 Elm Road you mean?',
+    'It is the back door at 14 Elm Road, Beeston, NG9 2AB.',
+    'Your tenant is in on Tuesday 8 December, morning.',
+  ])('names the home by its numbered address and the days the tenant gave: %s', async (text) => {
+    expect((await send(text)).refused).toBeUndefined();
+  });
+
+  it.each([
+    'Your tenant is in on Wednesday 9 December.',
+    'Your tenant is in on Tuesday afternoon.',
+    'We will be there at 14:00 on Tuesday.',
+    'The visit to 14 Elm Road is at 14.',
+  ])('still refuses any other day or time: %s', async (text) => {
+    expect((await send(text)).refused).toMatch(/date or time the diary did not give/);
+  });
+
+  it.each(['repricing', 'frozen'] as const)(
+    'calls the change on a %s quote their tenant’s, never theirs',
+    async (link) => {
+      const read = await runLeadTool('read_quote', { quote_ref: 'q9' }, tools, context(link));
+      expect(read.refused).toBeUndefined();
+      const { note } = read.result as { note: string };
+      expect(note).toContain('a change their tenant asked for');
+    },
+  );
+});
+
 describe('check_area: the service area’s one coverage check (the founder, 26 Nov 2026)', () => {
   const ports = {
     knowledge: () => [],

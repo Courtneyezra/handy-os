@@ -14,7 +14,14 @@ import {
   type DeskSendResult,
   type DeskWritingView,
 } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  jobInvolves,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   allContactStops,
   CaseFileConflictError,
@@ -68,7 +75,10 @@ async function caseOf(scope: BusinessScope, target: DeskWritingTarget): Promise<
   return row ? loadCaseFile(scope, row.id) : null;
 }
 
-/** Whether these words can go and how. Null when the conversation or the job is not its customer's. */
+/**
+ * Whether these words can go and how. Null when the conversation or the job is not that of its
+ * customer, or of the tenant who reported it.
+ */
 async function decide(
   scope: BusinessScope,
   target: DeskWritingTarget,
@@ -87,10 +97,12 @@ async function decide(
   if (!customer) return null;
   if (target.jobId) {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
+      .select({ id: jobs.id })
       .from(jobs)
-      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, target.jobId)));
-    if (job?.customerPartyId !== customer.partyId) return null;
+      .where(
+        and(eq(jobs.businessId, scope.businessId), eq(jobs.id, target.jobId), jobInvolves(customer.partyId)),
+      );
+    if (!job) return null;
   }
   const first = greetingFirstName(customer.name);
   const Who = first ?? 'The customer';

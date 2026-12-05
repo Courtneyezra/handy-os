@@ -1343,7 +1343,8 @@ Phase 4 adds multi-trade jobs that depend on each other. A job with two lines, l
 still one visit in V1.
 
 Phase 5 adds landlords and property managers, one change at a time. Built so far:
-[homes and tenants, and home visits](docs/personas.md#landlords-and-tenants). Finished work is recorded on the property,
+[homes and tenants, home visits, and a tenant's repair approved and paid by their landlord](docs/personas.md#landlords-and-tenants).
+Finished work is recorded on the property,
 and no screen assumes one person is always the asker, the approver, the payer and the person at home.
 
 ## 6. Open product questions

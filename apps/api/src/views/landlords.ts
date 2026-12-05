@@ -21,6 +21,7 @@ import {
   repairsAtHomes,
   type HomeRepair,
 } from '@handy-os/identity';
+import { unansweredLandlordSince } from '@handy-os/quoting';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { deskHomeVisits, landlordOpenVisit } from './home-visits';
 
@@ -95,6 +96,7 @@ async function summary(scope: BusinessScope, landlord: Landlord, name: string, n
     joinedAt: landlord.createdAt,
     firstRepairDoneAt: await firstRepairDone(scope, repairs),
     lastSpokeAt,
+    unansweredSince: await unansweredLandlordSince(scope, landlord.partyId, now),
   });
   const row: LandlordRow = {
     landlordId: landlord.id,
