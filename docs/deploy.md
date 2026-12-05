@@ -216,6 +216,13 @@ approved on 4 Dec 2026. It is configured in `comms.approved_templates` as its en
 [soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
 entry the longer words go by SMS.
 
+A tenant's repair price goes to the landlord. Outside the landlord's window it uses the
+`landlord_repair_price_v1` utility template (`LANDLORD_PRICE_TEMPLATE`): the tenant's home, the job and
+the days the tenant is in, with a **See the price** button to the landlord's link. Meta approved it on
+5 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; without that
+entry the landlord gets `quote_ready_picks_v3`, naming the home as the job.
+
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`), or the office
