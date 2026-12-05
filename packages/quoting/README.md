@@ -125,9 +125,10 @@ answers whether it went, with the gate's reason where it refused it; the queue's
 (`sendQuoteLinkAgain`, up to `QUOTE_LINK_PRESSED_SLOTS` keyed tries). Where a person has taken the
 customer's conversation over, the quote goes as that operator's own message (`desk.human_reply`) in
 the words the card showed, not composed. The gate's rules for a person's message then apply: outside
-the WhatsApp window the approved `quote_ready_link` template goes. A text is the approved quote-ready
-words whoever sends them, on the same reason to text as the system's quote link: a refused number or
-one that texts in; a person's own free messages are never texted by this. A message of the customer's
+the WhatsApp window the approved `quote_ready_link` template goes, except to a landlord, who gets the
+template their [tenant's repair](#a-tenants-repair) names where it is configured. A text is the
+approved quote-ready words whoever sends them, on the same reason to text as the system's quote link: a
+refused number or one that texts in; a person's own free messages are never texted by this. A message of the customer's
 that arrived since the price was made stops a send, which answers why it waits. A live Feed post
 follows the work quoted. The headline
 and explanation of the standing quote are kept while its jobs are the same.

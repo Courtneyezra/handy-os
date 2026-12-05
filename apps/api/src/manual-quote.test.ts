@@ -15,6 +15,9 @@ import {
   ManualQuoteSent,
   ManualQuoteStartView,
   QUOTE_PAGE_ROUTES,
+  APPROVED_TEMPLATE_SETTING,
+  LANDLORD_PRICE_TEMPLATE,
+  QUOTE_READY_TEMPLATE,
   partyActor,
   systemActor,
   type ManualQuoteJob,
@@ -629,6 +632,54 @@ it('checks and sends a tenant’s repair as the landlord’s quote, which waits 
   );
   expect(await sendLinks(jobId)).toBe(queued + 1);
 });
+
+// Intent: main's rule that "outside the window the landlord gets their own template", naming their
+// tenant's home, held where Ben has taken the landlord's conversation over and sends as himself.
+it.each([
+  [LANDLORD_PRICE_TEMPLATE, '+447700900192', '+447700900193'],
+  [QUOTE_READY_TEMPLATE, '+447700900194', '+447700900195'],
+])(
+  'sends a landlord Ben holds, outside the window, the approved %s naming the home',
+  async (purpose, tenantPhone, landlordPhone) => {
+    await vettedHandyman();
+    const jobId = await tenantRepair(tenantPhone, landlordPhone);
+    const sid = `HX${'7'.repeat(32)}`;
+    const by = systemActor('test');
+    const approve = (value: Record<string, unknown>) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value, by }),
+      );
+    const { providers, send } = await checkedSend(jobId);
+    await send();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      recordTenantDays(scope, { jobId, days: [{ day: '2026-10-13', slot: 'am' }], by, at: NOW }),
+    );
+    const [job] = await t.admin<{ customer_party_id: string }>(
+      'select customer_party_id from jobs where id = $1',
+      [jobId],
+    );
+    await takeOver(job!.customer_party_id);
+    await approve({ [purpose]: { approved: true, id: sid } });
+    try {
+      const result = await send();
+      expect(result.delivery).toBe('sent');
+      const home = `${landlordPhone.slice(-2)} Test Road, Beeston, NG9 2AB`;
+      expect(providers.messaging.sent).toEqual([
+        expect.objectContaining({
+          template: {
+            id: sid,
+            variables: expect.objectContaining({ '2': expect.stringContaining(home.split(',')[0]!) }),
+          },
+        }),
+      ]);
+      expect(await quoteTurns(jobId)).toEqual([
+        { approver: partyActor(seeded.first.parties.operator), template_id: sid },
+      ]);
+    } finally {
+      await approve({});
+    }
+  },
+);
 
 // Intent: the approved plan's "If the customer writes while Ben is working, the check step shows the
 // new message before he sends", where the conversation about the job is a tenant's.

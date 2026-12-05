@@ -731,15 +731,14 @@ async function tryQuoteLink(
   const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
   // Outside the window: a landlord's own template where it is configured; otherwise, with an instant
   // price or for a landlord, the quote-ready template, once approved and configured.
-  const closedWindowTemplate = bens
-    ? undefined
-    : (prepared.landlordTemplate ??
-      (prepared.instant || landlord
-        ? {
-            id: QUOTE_READY_TEMPLATE,
-            variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
-          }
-        : undefined));
+  const closedWindowTemplate =
+    prepared.landlordTemplate ??
+    (prepared.instant || landlord
+      ? {
+          id: QUOTE_READY_TEMPLATE,
+          variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
+        }
+      : undefined);
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
@@ -812,16 +811,31 @@ async function tryQuoteLink(
     const first = await sendMessage(
       db,
       context,
-      { ...base, ...(closedWindowTemplate ? { closedWindowTemplate } : {}), idempotencyKey: keys.text },
+      {
+        ...base,
+        ...(closedWindowTemplate && !bens ? { closedWindowTemplate } : {}),
+        idempotencyKey: keys.text,
+      },
       deps,
     );
     if (first.outcome !== 'refused' || first.reason !== 'window_shut') return [first, body];
+    // The gate gives a person's message no template of its own for a shut window, and
+    // `quote_ready_link` does not name the home: Ben's send to a landlord names theirs here.
+    const landlords =
+      bens &&
+      landlord &&
+      closedWindowTemplate &&
+      (await withBusiness(db, context, (scope) =>
+        resolveApprovedTemplate(scope, closedWindowTemplate, prepared.customerPartyId),
+      ))
+        ? closedWindowTemplate
+        : null;
     const approved = await sendMessage(
       db,
       context,
       {
         ...base,
-        template: {
+        template: landlords ?? {
           id: 'quote_ready_link',
           variables: { '1': prepared.name, '2': link },
         },
