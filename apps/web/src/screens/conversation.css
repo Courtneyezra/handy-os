@@ -16,6 +16,18 @@
   background: var(--amber-100);
   color: var(--slate-900);
 }
+.th-delivery {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.hs-msg.th-lost {
+  border: 1px dashed var(--bad);
+}
+.th-lost .th-delivery {
+  color: var(--bad);
+}
 
 .th-call {
   align-self: stretch;
@@ -87,6 +99,12 @@
 .hs-bens-desk .hs-msg.th-human {
   background: var(--desk-warn-dim);
   color: var(--desk-fg-1);
+}
+.hs-bens-desk .hs-msg.th-lost {
+  border: 1px dashed var(--desk-danger);
+}
+.hs-bens-desk .th-lost .th-delivery {
+  color: var(--desk-danger);
 }
 .hs-bens-desk .th-call {
   border-color: var(--desk-line-1);

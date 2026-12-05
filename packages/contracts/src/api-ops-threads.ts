@@ -95,6 +95,13 @@ export const ThreadCall = z.object({
 });
 export type ThreadCall = z.infer<typeof ThreadCall>;
 
+/**
+ * Why an outbound message cannot be read as having gone. `part`: a reply sent as several messages,
+ * some of which went.
+ */
+export const ThreadUndelivered = z.enum(['sending', 'unconfirmed', 'part', 'failed']);
+export type ThreadUndelivered = z.infer<typeof ThreadUndelivered>;
+
 export const ConversationThreadView = ThreadView.extend({
   why: ThreadWhy.optional(),
   messages: z.array(
@@ -111,6 +118,8 @@ export const ConversationThreadView = ThreadView.extend({
        * link rides only in that button, so the words alone would read as sent without it.
        */
       button: z.string().optional(),
+      /** Left out when the message went, and on one that came in. */
+      undelivered: ThreadUndelivered.optional(),
     }),
   ),
 });

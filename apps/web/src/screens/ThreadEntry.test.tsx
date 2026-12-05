@@ -92,6 +92,25 @@ it('puts each writer’s name and kind on their message', async () => {
   }
 });
 
+// A message that never went read like any other.
+it('says on a message that it has not gone, or may not have', async () => {
+  const { region } = await conversation([
+    message('turn-1', 'human', 'Ben', 'I have your key.'),
+    { ...message('turn-2', 'agent', 'Handy', 'Is it the spout?'), undelivered: 'sending' },
+    { ...message('turn-3', 'human', 'Ben', 'See you at nine.'), undelivered: 'unconfirmed' },
+    { ...message('turn-4', 'agent', 'Handy', 'Thanks. Any photos?'), undelivered: 'part' },
+    { ...message('turn-5', 'human', 'Ben', 'The tap is fitted.'), undelivered: 'failed' },
+  ]);
+  const said = async (body: string) =>
+    (await region.findByText(body, { exact: false })).closest('.hs-msg')!.textContent!.split(body)[1];
+  const when = await said('I have your key.');
+  expect(when).not.toMatch(/deliver|confirm|send/i);
+  expect(await said('Is it the spout?')).toBe(`Sending${when}`);
+  expect(await said('See you at nine.')).toBe(`Not confirmed: it may not have arrived${when}`);
+  expect(await said('Thanks. Any photos?')).toBe(`Only part of this was delivered${when}`);
+  expect(await said('The tap is fitted.')).toBe(`Not delivered${when}`);
+});
+
 it('shows a call short, and its transcript named line by line when asked', async () => {
   const { region, summaryAsked } = await conversation([call('A visit this week was discussed.')]);
   const element = within(await region.findByRole('region', { name: 'Call: Ben and Priya' }));

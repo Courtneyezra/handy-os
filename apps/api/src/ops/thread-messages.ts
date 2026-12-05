@@ -1,4 +1,5 @@
 /** A conversation's messages as the desk reads them: who wrote each, and each call as one element. */
+import { undeliveredOf } from '@handy-os/comms';
 import {
   greetingFirstName,
   PROPOSED_TEMPLATES,
@@ -67,6 +68,8 @@ export async function threadMessages(
       approver: turns.approver,
       sender: partyIdentifiers.partyId,
       templateId: turns.templateId,
+      status: turns.status,
+      receipts: turns.deliveryReceipts,
     })
     .from(turns)
     .leftJoin(
@@ -178,6 +181,10 @@ export async function threadMessages(
     .map((turn) => {
       const template = turn.row?.templateId;
       const button = template ? PROPOSED_TEMPLATES[template]?.buttons?.[0]?.text : undefined;
+      const undelivered =
+        turn.row?.direction === 'outbound' && turn.channel !== 'call'
+          ? undeliveredOf(turn.row.status, turn.row.receipts)
+          : undefined;
       return {
         id: turn.id,
         at: turn.at,
@@ -186,6 +193,7 @@ export async function threadMessages(
         writer: writerOf(turn),
         ...(turn.channel === 'call' ? { call: callOf(turn) } : {}),
         ...(button ? { button } : {}),
+        ...(undelivered ? { undelivered } : {}),
       };
     });
 }

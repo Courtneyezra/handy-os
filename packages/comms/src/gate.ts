@@ -71,6 +71,7 @@ import {
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
+  type ThreadUndelivered,
   type TurnStatus,
   type WhatsAppFailure,
   quoteLinkSendKeys,
@@ -2195,14 +2196,35 @@ export async function sendTurnsByKey(
       {
         turnId: row.turnId,
         at: row.at,
-        status: row.receipts.some((receipt) => receipt.bubble !== undefined)
-          ? (row.status as TurnStatus)
-          : row.receipts.some((receipt) => receipt.status === 'delivered')
-            ? 'delivered'
-            : (row.status as TurnStatus),
+        status: sendStatusOf(row.status, row.receipts),
       },
     ]),
   );
+}
+
+/** A send that arrived on an earlier attempt is delivered, whatever became of the attempt after it. */
+function sendStatusOf(status: TurnStatus, receipts: readonly Receipt[]): TurnStatus {
+  if (receipts.some((receipt) => receipt.bubble !== undefined)) return status;
+  return receipts.some((receipt) => receipt.status === 'delivered') ? 'delivered' : status;
+}
+
+/** Why an outbound turn cannot be read as having gone; undefined when it went. */
+export function undeliveredOf(
+  status: TurnStatus,
+  receipts: readonly Receipt[],
+): ThreadUndelivered | undefined {
+  const reached = sendStatusOf(status, receipts);
+  if (reached === 'pending') return 'sending';
+  if (reached === 'unknown') return 'unconfirmed';
+  if (reached !== 'failed') return undefined;
+  // One failed bubble fails the turn. A `pending:` bubble was never taken by the provider.
+  const went = receipts.some(
+    (receipt) =>
+      receipt.bubble !== undefined &&
+      receipt.status !== 'failed' &&
+      !receipt.deliveryId.startsWith('pending:'),
+  );
+  return went ? 'part' : 'failed';
 }
 
 interface RecordedSend {
