@@ -20,6 +20,7 @@ import { ProviderSendError, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATE_SETTING,
+  LANDLORD_PRICE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
   QUOTE_WAIT_NO_HANDYMAN_LINE,
   systemActor,
@@ -43,7 +44,7 @@ import {
 import { createFakePaymentProvider } from '@handy-os/money';
 import { readUnsentQuote, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
-import { setQuotingSetting, unansweredLandlordSince } from '@handy-os/quoting';
+import { findQuoteLinkForJob, setQuotingSetting, unansweredLandlordSince } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -296,6 +297,27 @@ const moveJob = (jobId: string, propertyId: string) =>
       jobId,
     });
   });
+
+/** Name a job's work, as the enquiry's projection does from its scoped lines. */
+const retitle = async (jobId: string, title: string) => {
+  const job = await jobOf(jobId);
+  await withBusiness(t.db, business, async (scope) => {
+    await scope.tx
+      .update(schema.objectives)
+      .set({ title })
+      .where(
+        and(eq(schema.objectives.businessId, scope.businessId), eq(schema.objectives.id, job.objectiveId)),
+      );
+    await appendEvent(scope, {
+      type: 'objective.enquiry_projected',
+      actor: by,
+      subjectId: job.objectiveId,
+      payload: {},
+      idempotencyKey: `tenant-repair-test:retitled:${jobId}`,
+      jobId,
+    });
+  });
+};
 
 describe("a tenant's repair price", () => {
   it('waits for the days the tenant is in, then reaches only the landlord, who is reminded twice and then listed to ring', async () => {
@@ -834,6 +856,50 @@ describe("a landlord's message about which home it is", () => {
 
     expect(sentTo(repair.landlordPhone)).toEqual([
       expect.stringContaining(`the repair at ${repair.address.split(',')[0]}`),
+    ]);
+  }, 120_000);
+
+  // The landlord is told, in words Meta approved for them, what the fixed words inside their window
+  // say: whose repair, at which home, and the days it can be booked on.
+  it("sends a landlord outside their window their own approved words: the tenant's home, the job and their days", async () => {
+    goTo(Date.parse('2027-03-15T10:00:00Z'));
+    const LANDLORD_SID = `HX${'6'.repeat(32)}`;
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: {
+          [QUOTE_READY_TEMPLATE]: { approved: true, id: `HX${'5'.repeat(32)}` },
+          [LANDLORD_PRICE_TEMPLATE]: { approved: true, id: LANDLORD_SID },
+        },
+        by,
+      }),
+    );
+    const repair = await aReportedRepair();
+    // The title the desk gives the job from its scoped line, as the enquiry's projection writes it.
+    await retitle(repair.jobId, 'Rehang the back door');
+    await price(repair.jobId);
+    await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-03-18 am'));
+    await runUntil(new Date(Date.now() + 60_000));
+
+    const link = await withBusiness(t.db, business, (scope) => findQuoteLinkForJob(scope, repair.jobId));
+    const toLandlord = providers.messaging.sent.filter((message) =>
+      message.to.endsWith(repair.landlordPhone),
+    );
+    expect(toLandlord).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        template: {
+          id: LANDLORD_SID,
+          variables: {
+            '1': 'Robin',
+            '2': repair.address,
+            '3': 'rehang the back door',
+            '4': 'Thursday 18 March 2027, morning',
+            '5': link!.token,
+          },
+        },
+        body: `Hi Robin, this is Handy Services. Your tenant at ${repair.address} has reported a repair, and the price for rehang the back door is ready. You can approve it and pay the deposit on the link. Your tenant is in on Thursday 18 March 2027, morning. Any questions, just reply here.`,
+      }),
     ]);
   }, 120_000);
 });

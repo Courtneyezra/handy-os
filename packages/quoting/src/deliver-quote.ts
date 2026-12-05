@@ -20,7 +20,9 @@ import { instantPriceOf } from './picks';
  * Once her 24-hour window has shut, the gate sends the proposed quote-ready template
  * (`quote_ready_picks_v3`, for a quote with an instant price) once it is approved and configured;
  * until then, or for a quote without one, the approved `quote_ready_link` template goes (Meta
- * requires a template there).
+ * requires a template there). A landlord paying for a tenant's repair is sent their own template
+ * instead (`landlord_repair_price_v1`: the tenant, the home and the days), once it is configured;
+ * until then the quote-ready one, naming the home.
  *
  * A customer who texts, or whose number WhatsApp has refused (`notOnWhatsApp`), gets the approved
  * quote-ready words by SMS (`quoteTextWords`), never the composed ones. One with no phone, who wrote
@@ -47,6 +49,7 @@ import {
   QUOTE_LINK_SLOTS,
   QUOTE_READY_SMS_BODY,
   QUOTE_READY_TEMPLATE,
+  LANDLORD_PRICE_TEMPLATE,
   APPROVED_TEMPLATES,
   greetingFirstName,
   systemActor,
@@ -62,6 +65,7 @@ import {
   slotKey,
   SMS_SLOT_MAX,
   customerInputSequence,
+  resolveApprovedTemplate,
   type Providers,
   type SendResult,
 } from '@handy-os/comms';
@@ -77,7 +81,7 @@ import {
 } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
-import { landlordQuoteOf, landlordQuoteWords } from './tenant-quote';
+import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -583,14 +587,33 @@ async function tryQuoteLink(
       ),
     );
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
+    const topic = jobTopic(objective?.title);
+    const landlordTemplate = landlord?.home
+      ? {
+          id: LANDLORD_PRICE_TEMPLATE,
+          variables: {
+            '1': greetingFirstName(customer?.name ?? '') ?? '',
+            '2': landlord.home,
+            '3': topic ?? '',
+            '4': tenantDayWords(landlord.days),
+            '5': link.token,
+          },
+        }
+      : null;
     return {
       landlord,
+      // Asked here because the gate takes one template for a shut window: where Meta has not approved
+      // the landlord's own, the quote-ready one still names the home, which `quote_ready_link` would not.
+      landlordTemplate:
+        landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
+          ? landlordTemplate
+          : null,
       callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,
       name: customer?.name ?? '',
-      job: jobTopic(objective?.title),
+      job: topic,
       instant,
       start:
         instant && input.pageStart
@@ -640,14 +663,16 @@ async function tryQuoteLink(
   // A landlord may let several homes, so the fixed words name this one where they name the job.
   const about = landlord ? landlordTextJob(landlord.home) : prepared.job;
   const textBody = quoteTextWords(landlord ? { ...facts, job: about, instant: true } : facts);
-  // Outside her window, with an instant price: the proposed template, once approved and configured.
+  // Outside the window: a landlord's own template where it is configured; otherwise, with an instant
+  // price or for a landlord, the quote-ready template, once approved and configured.
   const closedWindowTemplate =
-    prepared.instant || landlord
+    prepared.landlordTemplate ??
+    (prepared.instant || landlord
       ? {
           id: QUOTE_READY_TEMPLATE,
           variables: { '1': firstName ?? '', '2': about ?? '', '3': prepared.token },
         }
-      : undefined;
+      : undefined);
   const deps = {
     providers: input.providers,
     ...(input.now ? { now: () => input.now as Date } : {}),
