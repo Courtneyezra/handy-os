@@ -20,11 +20,11 @@ import {
   type HandymanProfileGap,
 } from '@handy-os/contracts';
 import { profilePhotoUrls, sceneUrls, type ObjectStore } from '@handy-os/orchestration';
-import { standingWeek } from '@handy-os/scheduling';
+import { standingWeek, type StandingWeek } from '@handy-os/scheduling';
 import { absoluteObjectUrl } from '../object-url';
 import { businessLines } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { addressesOfParty, loginStates } from '@handy-os/identity';
+import { addressesOfParty, loginStates, type PartyIdentifier } from '@handy-os/identity';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 const {
@@ -102,11 +102,8 @@ export async function deskHandymen(
 
   const partyIds = rows.map((row) => row.partyId);
   const logins = await loginStates(scope, partyIds, now);
-  const addresses = new Map(
-    await Promise.all(
-      partyIds.map(async (partyId) => [partyId, await addressesOfParty(scope, partyId)] as const),
-    ),
-  );
+  const addresses = new Map<string, PartyIdentifier[]>();
+  for (const partyId of partyIds) addresses.set(partyId, await addressesOfParty(scope, partyId));
   const taxProfiles = partyIds.length
     ? await scope.tx
         .select({ partyId: contractorTaxProfiles.partyId })
@@ -157,11 +154,8 @@ export async function deskHandymen(
 
   const photoUrls = await profilePhotoUrls(scope, partyIds, media.photos);
   const scenes = await sceneUrls(scope, partyIds, media.photos);
-  const weeks = new Map(
-    await Promise.all(
-      partyIds.map(async (partyId) => [partyId, (await standingWeek(scope, partyId, now)).state] as const),
-    ),
-  );
+  const weeks = new Map<string, StandingWeek['state']>();
+  for (const partyId of partyIds) weeks.set(partyId, (await standingWeek(scope, partyId, now)).state);
 
   const people = rows.map((row) => {
     const cis = latest.get(row.partyId);

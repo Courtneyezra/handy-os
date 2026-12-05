@@ -42,7 +42,7 @@ import {
   isInServiceArea,
   loadCaseFile,
   recordScopeAmendment,
-  scopeReadPending,
+  anyScopeReadPending,
   completeScopeRead,
   requiresScopeReview,
   approvedScopeJobIds,
@@ -209,8 +209,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       withBusiness(db, context, async (scope) => {
         await (deps.assertReviewCurrent ?? deps.assertCurrent)?.(scope);
         const ids = turn.burst ?? [turn.id];
-        if (!(await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean))
-          return { holdId: null, handoff: false };
+        if (!(await anyScopeReadPending(scope, ids))) return { holdId: null, handoff: false };
         if (route.scopeAmendment) await recordScopeAmendment(scope, ids);
         const selected = (await readHeldTurn(scope, ids[0]!))?.attributedJobId;
         if (selected) {
@@ -467,7 +466,8 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .orderBy(asc(schema.events.seq));
         if (sources.length !== (turn.burst ?? [turn.id]).length) return null;
         const ids = sources.map((source) => source.id);
-        const reads = await Promise.all(ids.map((id) => communicationOf(scope, id)));
+        const reads = [];
+        for (const id of ids) reads.push(await communicationOf(scope, id));
         if (reads.some((read) => !read)) return null;
         const preference = reads.findLast(
           (read) => read?.verdict?.kind === 'call_only' || read?.verdict?.kind === 'calls_allowed',
@@ -498,7 +498,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           threshold: reads.at(-1)!.threshold,
           unsure: !preference && reads.at(-1)!.unsure,
           scopeAmendment: reads.some((read) => read?.scopeAmendment),
-          scopeReadPending: (await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean),
+          scopeReadPending: await anyScopeReadPending(scope, ids),
         };
       }),
     commitCommunication: (_file, turn, kind) =>

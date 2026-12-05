@@ -639,11 +639,9 @@ function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[
  * so the page cannot say how records are kept or who is vetted when nobody recorded it.
  */
 async function proofOnPage(scope: BusinessScope): Promise<QuotePageView['proof']> {
-  const [invoiceRecords, proofOfWork, vetting] = await Promise.all([
-    readMoneySetting(scope, 'proof.invoice_records'),
-    readMoneySetting(scope, 'proof.proof_of_work'),
-    readMoneySetting(scope, 'invoice.dbs'),
-  ]);
+  const invoiceRecords = await readMoneySetting(scope, 'proof.invoice_records');
+  const proofOfWork = await readMoneySetting(scope, 'proof.proof_of_work');
+  const vetting = await readMoneySetting(scope, 'invoice.dbs');
   const proof = {
     ...(invoiceRecords ? { invoice_records: invoiceRecords } : {}),
     ...(proofOfWork ? { proof_of_work: proofOfWork } : {}),
@@ -1065,12 +1063,10 @@ async function pageImageKey(
 }
 
 async function trustOnPage(scope: BusinessScope, now: Date): Promise<QuotePageView['trust']> {
-  const [identity, insured, rating, policy] = await Promise.all([
-    readMoneySetting(scope, 'invoice.dbs'),
-    readMoneySetting(scope, 'invoice.insured'),
-    readMoneySetting(scope, 'invoice.review_summary'),
-    readMoneySetting(scope, 'insurance.policy'),
-  ]);
+  const identity = await readMoneySetting(scope, 'invoice.dbs');
+  const insured = await readMoneySetting(scope, 'invoice.insured');
+  const rating = await readMoneySetting(scope, 'invoice.review_summary');
+  const policy = await readMoneySetting(scope, 'insurance.policy');
   const today = ukDay(now);
   const insurance = policy && policy.validFrom <= today && today <= policy.validUntil ? policy : undefined;
   const trust = {

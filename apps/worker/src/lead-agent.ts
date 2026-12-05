@@ -582,24 +582,22 @@ export function leadAgentFor(
           houseRules: await readHouseRules(scope),
         };
         const waiting = await repairsAwaitingLandlord(scope, owner.partyId, now());
-        if (waiting.length)
-          leadCase = {
-            ...leadCase,
-            landlordRepairs: await Promise.all(
-              waiting.map(async (repair) => {
-                const standing = await quoteLinkStandingOf(scope, repair.jobId, now(), []);
-                return {
-                  quoteRef: repair.quoteId,
-                  title: repair.title,
-                  home: repair.home,
-                  tenantIn: tenantDayWords(repair.days),
-                  days: repair.days,
-                  chased: repair.chased,
-                  ...(standing.standing !== 'none' ? { link: standing.standing } : {}),
-                };
-              }),
-            ),
-          };
+        if (waiting.length) {
+          const landlordRepairs: NonNullable<typeof leadCase.landlordRepairs> = [];
+          for (const repair of waiting) {
+            const standing = await quoteLinkStandingOf(scope, repair.jobId, now(), []);
+            landlordRepairs.push({
+              quoteRef: repair.quoteId,
+              title: repair.title,
+              home: repair.home,
+              tenantIn: tenantDayWords(repair.days),
+              days: repair.days,
+              chased: repair.chased,
+              ...(standing.standing !== 'none' ? { link: standing.standing } : {}),
+            });
+          }
+          leadCase = { ...leadCase, landlordRepairs };
+        }
         if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
         const jobId = leadCase.jobId;
         const [job] = await scope.tx
