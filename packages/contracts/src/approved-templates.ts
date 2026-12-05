@@ -295,7 +295,7 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   tenant_welcome_v1        a new tenant's welcome, saying their landlord sees their repair messages;
  *                            until it is approved the welcome waits, and nothing else is sent
  *   landlord_repair_price_v1 a tenant's repair price is ready for the landlord, naming the home and
- *                            the tenant's days; until it is approved the quote-ready copy goes
+ *                            the tenant's days; until it is configured the quote-ready copy goes
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -423,8 +423,8 @@ export const PROPOSED_TEMPLATES: Readonly<
    * A tenant's repair price is ready for the landlord who pays for it, for a window that has shut.
    * {{1}} their first name, {{2}} the home, {{3}} the job's title, {{4}} the days the tenant is in;
    * the button's {{5}} is the quote link's token. Never a figure. Inside the window the longer fixed
-   * words go instead (`landlordQuoteWords` in @handy-os/quoting). Until it is approved and
-   * configured, the quote-ready copy goes with the home as its job.
+   * words go instead (`landlordQuoteWords` in @handy-os/quoting). Until it is configured, the
+   * quote-ready copy goes with the home as its job. Approved by Meta as utility on 5 Dec 2026.
    */
   [LANDLORD_PRICE_TEMPLATE]: {
     body: 'Hi {{1}}, this is Handy Services. Your tenant at {{2}} has reported a repair, and the price for {{3}} is ready. You can approve it and pay the deposit on the link. Your tenant is in on {{4}}. Any questions, just reply here.',

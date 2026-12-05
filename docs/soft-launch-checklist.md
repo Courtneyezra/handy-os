@@ -95,10 +95,11 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 
 Verified approved in the business's Twilio account: the first six on 14 Nov 2026, the other four on
 1 Dec 2026, when production's setting held all ten. `quote_reminder_day3_v1` was added that day
-(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, and `visit_running_late_v1`,
-`quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026. They are "proposed"
-purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default id, and the
-setter takes one only with `"approved": true`.
+(approved by Meta as marketing), `week_confirm_v1` on 3 Dec 2026, `visit_running_late_v1`,
+`quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
+`landlord_repair_price_v1` on 5 Dec 2026. They are "proposed" purposes in code
+(`packages/contracts/src/approved-templates.ts`): they have no default id, and the setter takes one
+only with `"approved": true`.
 
 ```json
 {
@@ -116,7 +117,8 @@ setter takes one only with `"approved": true`.
   "visit_running_late_v1": { "id": "HX42ccad21909f7d33a44d90faeb696133", "approved": true },
   "quote_ready_picks_v3": { "id": "HX50fde028635103eea4520420206ac8de", "approved": true },
   "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true },
-  "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true }
+  "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true },
+  "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true }
 }
 ```
 
@@ -139,6 +141,10 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   a map that names either.
 - `tenant_welcome_v1` (a new tenant's welcome) is **approved by Meta as utility**. With a map without it,
   tenants' welcomes wait and none is lost.
+- `landlord_repair_price_v1` (a tenant's repair price for the landlord, with a **See the price**
+  button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it only once the
+  release that knows the purpose is live; a map without it sends a landlord outside their window
+  `quote_ready_picks_v3`, with the home as its job.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
