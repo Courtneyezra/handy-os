@@ -132,6 +132,41 @@ interface JobRead {
   mediaAnalysis: string[];
   /** From the handyman's base to the property in a straight line; null when either is unknown. */
   travelDistanceMiles: number | null;
+  /** The lines of the version being redrafted; none on a first draft. */
+  sourceLines: PriorLines;
+}
+
+type PriorLines = NonNullable<Awaited<ReturnType<typeof priorAttempt>>>['lines'];
+
+/**
+ * A re-price's reading names the jobs afresh (line_1, line_2), and a drafter answers under those
+ * names. The reading copies a job's title where the customer left it alone, so such a job goes to the
+ * drafter under its key on the standing quote: what is kept for it, Ben's price first, is found by
+ * that key. Jobs sharing a title pair in order, and only where both sides hold as many.
+ */
+function underStandingKeys<T extends { lineKey?: string; title: string }>(
+  intake: readonly T[],
+  prior: PriorLines,
+): T[] {
+  const name = (title: string) => title.trim().replace(/\s+/g, ' ').toLowerCase();
+  const standing = prior.filter((line) => !line.insteadOf);
+  const keys = intake.map((line, index) => {
+    const title = name(line.title);
+    const read = intake.filter((other) => name(other.title) === title);
+    const held = standing.filter((other) => name(other.description) === title);
+    return read.length === held.length
+      ? held[intake.slice(0, index).filter((other) => name(other.title) === title).length]?.lineKey
+      : undefined;
+  });
+  const claimed = new Set(keys.filter((key) => key !== undefined));
+  const taken = new Set([...intake, ...prior].map((line) => line.lineKey));
+  let next = 1;
+  return intake.map((line, index) => {
+    if (keys[index]) return { ...line, lineKey: keys[index] };
+    if (!line.lineKey || !claimed.has(line.lineKey)) return line;
+    while (taken.has(`new-${next}`)) next++;
+    return { ...line, lineKey: `new-${next++}` };
+  });
 }
 
 /** At most this many media descriptions reach the agent, the latest kept. */
@@ -248,6 +283,7 @@ async function readJob(
       handyman,
       category,
       mediaAnalysis: await mediaAnalysisOf(scope, input.jobId),
+      sourceLines: prior?.lines ?? [],
       travelDistanceMiles: await travelMilesOf(scope, handyman, {
         latitude: job.latitude ?? null,
         longitude: job.longitude ?? null,
@@ -353,7 +389,8 @@ export async function draftWithQuoteAgent(
         (l) => typeof l.title === 'string',
       )
     : [];
-  const intakeLines = input.intakeLines ?? scopeLines;
+  const read = input.intakeLines ?? scopeLines;
+  const intakeLines = input.keepIfUnchanged ? underStandingKeys(read, job.sourceLines) : read;
   const run = await runQuoteAgent(
     {
       brief: {
