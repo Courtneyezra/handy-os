@@ -25,6 +25,7 @@ import {
   REFUND_REASONS,
   ESCALATIONS,
   EXCEPTION_URGENCY,
+  HANDYMAN_NOT_ON_WHATSAPP,
   HANDYMAN_NOTICE_REFUSAL,
   NOTE_HOLD_REASONS,
   exceptionKey,
@@ -1382,6 +1383,22 @@ export const raiseMessageUnsent = (
     reason: 'message_unsent',
     context: { refusal: input.refusal },
     key: exceptionKey.messageUnsent(input.key),
+    by: input.by,
+    at: input.at,
+  });
+
+/** The one card for a handyman whose number is not on WhatsApp, however many notices it stops. */
+export const raiseHandymanNotOnWhatsApp = (
+  scope: BusinessScope,
+  input: { partyId: string; conversationId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: null,
+    conversationId: input.conversationId,
+    kind: 'message_unsent',
+    reason: 'message_unsent',
+    context: { refusal: HANDYMAN_NOT_ON_WHATSAPP, handymanPartyId: input.partyId },
+    key: exceptionKey.handymanNotOnWhatsApp(input.partyId),
     by: input.by,
     at: input.at,
   });

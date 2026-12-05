@@ -41,7 +41,12 @@ import {
   sendTenantWelcomes,
 } from '@handy-os/comms';
 import { sweepRetention } from '@handy-os/compliance';
-import { configuredVroom, videoForReading, watchUnsentQuotes } from '@handy-os/orchestration';
+import {
+  closeRetiredCards,
+  configuredVroom,
+  videoForReading,
+  watchUnsentQuotes,
+} from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
@@ -361,6 +366,14 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
+  const retiredCards = startDeskLoop(
+    () =>
+      closeRetiredCards(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retired cards' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
   // Retries an older worker discarded, or that ended with nobody told, go on Ben's queue. Repeated,
   // because during a deploy the older worker is still claiming after this one has started.
   const lostRetries = startDeskLoop(
@@ -391,6 +404,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
+    const retiredCardsStopped = retiredCards.stop();
     const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
@@ -402,6 +416,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         stallWatchStopped,
         waitingNoticesStopped,
         unsentQuotesStopped,
+        retiredCardsStopped,
         creditWatchStopped,
         lostRetriesStopped,
       ])

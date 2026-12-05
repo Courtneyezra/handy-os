@@ -950,6 +950,11 @@ export const MessageUnsentException = z.object({
   kind: z.literal('message_unsent'),
   /** Why it did not arrive: a word, never the message. */
   reason: reasonWord,
+  /**
+   * Set on the card for a handyman whose number is not on WhatsApp. It has no job, and its
+   * `customerName` is the handyman's.
+   */
+  handymanPartyId: id.optional(),
 });
 export type MessageUnsentException = z.infer<typeof MessageUnsentException>;
 

@@ -103,6 +103,7 @@ import {
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
+import { cardIfNotOnWhatsApp, noticeReachedHandyman, recipientOf } from './handyman-whatsapp-card';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { carriesSomeoneElsesContact } from './personal-contact';
@@ -1784,6 +1785,10 @@ async function noteUndelivered(
   },
 ): Promise<void> {
   if (!input.sender) return;
+  if (input.sender === 'system.handyman_notice') {
+    const to = await recipientOf(scope, input.turnId);
+    if (to && (await cardIfNotOnWhatsApp(scope, { ...to, by: input.by }))) return;
+  }
   const refusal = input.refusal && EXCEPTION_REASON.test(input.refusal) ? input.refusal : 'delivery_failed';
   await raiseMessageUnsent(scope, {
     jobId: input.jobId,
@@ -2339,6 +2344,7 @@ async function noteReport(
       channel,
       occurredAt: now,
     });
+    await noticeReachedHandyman(scope, turn, systemGate, now);
     return { outcome: 'unchanged', turnId: turn.id };
   }
   if (prior?.status === 'failed' && report.status === 'failed') {
@@ -2439,6 +2445,7 @@ async function noteReport(
         by: systemGate,
         at: now,
       });
+      await noticeReachedHandyman(scope, turn, systemGate, now);
     } else if (report.status === 'delivered') {
       await appendEvent(scope, {
         type: 'turn.delivery_receipt_reconciled',

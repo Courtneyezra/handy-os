@@ -265,8 +265,16 @@ export function faceLabel(item: ExceptionItem): string {
   }
 }
 
-/** A card about money with no customer, or a fault of the desk itself, has nobody to chat to or ring. */
+/** The card for a handyman whose number is not on WhatsApp: it is named for him, and has no job. */
+export const aboutHandyman = (item: ExceptionItem): boolean =>
+  item.kind === 'message_unsent' && !!item.handymanPartyId;
+
+/**
+ * A card about money with no customer, a fault of the desk itself, or a handyman, has no customer to
+ * chat to or ring.
+ */
 export const hasNoCustomer = (item: ExceptionItem): boolean =>
+  aboutHandyman(item) ||
   (item.kind === 'unallocated_payment' && !item.job) ||
   (item.kind === 'held' &&
     ['withheld_call', 'desk_model_unavailable', 'call_pool_unconfigured'].includes(item.reason));
@@ -487,6 +495,20 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
           'resolution' in next.body && next.body.resolution === 'checked' ? 'It matches' : undefined,
       };
     case 'message_unsent': {
+      if (item.handymanPartyId)
+        return {
+          ...base,
+          decision: `${first} is not getting job notices`,
+          facts: [
+            { label: 'Handyman', value: item.customerName },
+            { label: 'Since', value: dayTimeLabel(item.since) },
+            { label: 'Why', value: 'Not on WhatsApp' },
+          ],
+          panels: <Panel title="What it was">{happened}</Panel>,
+          way: { kind: 'handyman', label: `Call ${first}`, partyId: item.handymanPartyId },
+          rename: (next) =>
+            'resolution' in next.body && next.body.resolution === 'sent' ? `Done, ${first} knows` : undefined,
+        };
       const toHandyman = item.reason.startsWith(HANDYMAN_NOTICE_REFUSAL);
       const who = toHandyman ? handyman : first;
       return {

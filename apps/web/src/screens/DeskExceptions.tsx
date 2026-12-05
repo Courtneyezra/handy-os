@@ -28,7 +28,7 @@ import { Link } from 'wouter';
 import { useRing } from './CallButton';
 import type { Asked, WriteAsk } from './ChatWriter';
 import { CallFollowUp, callBridgeOf } from './CallFacts';
-import { faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
+import { aboutHandyman, faceOf, firstName, hasNoCustomer, useCardData, type Way } from './deskFaces';
 import { Decision, Facts, Said, usePhoneWidth } from './deskPanels';
 import {
   CompletionCheckActions,
@@ -326,6 +326,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         options: ['Mark it checked'],
       };
     case 'message_unsent':
+      if (item.handymanPartyId)
+        return {
+          happened: (
+            <p>
+              Job notices to {item.customerName} cannot be delivered: their number is not on WhatsApp. This
+              card closes when a notice reaches them.
+            </p>
+          ),
+          stopped: 'They may not have seen job updates.',
+          options: ['Call them and tell them what is waiting in their app'],
+        };
       if (item.reason === 'photo_request_window_shut')
         return {
           happened: (
@@ -1456,7 +1467,8 @@ export function ExceptionCard({
   const customer = firstName(item.customerName);
   const writable = !hasNoCustomer(item) && (!!item.job || !!threadId);
   const writeTo = writable ? { name: customer, asked } : undefined;
-  const thread = item.job ? (
+  // His own thread is not a customer's to take over or write on.
+  const thread = aboutHandyman(item) ? null : item.job ? (
     <ThreadControl jobId={item.job.jobId} writeTo={writeTo} />
   ) : threadId ? (
     <ThreadControl conversationId={threadId} writeTo={writeTo} />
@@ -1733,12 +1745,18 @@ export function ExceptionCard({
       label={label}
       title={
         <h2 className="hs-big">
-          {item.job ? <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link> : 'No job yet'}
+          {item.job ? (
+            <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
+          ) : aboutHandyman(item) ? (
+            item.customerName
+          ) : (
+            'No job yet'
+          )}
         </h2>
       }
       detail={
         <>
-          For {item.customerName}
+          {aboutHandyman(item) ? 'Handyman' : `For ${item.customerName}`}
           {item.assignee === 'founder' ? <Chip tone="s">With the founder</Chip> : null}
         </>
       }

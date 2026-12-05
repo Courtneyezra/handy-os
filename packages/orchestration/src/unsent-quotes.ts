@@ -19,6 +19,7 @@
  *   closeUnsentQuote     Ben's Close: the quote is declined and nothing is sent
  */
 import {
+  RETIRED_OFFER_CARD_REASONS,
   exceptionKey,
   partyActor,
   QUOTE_UNSENT_AFTER_HOURS,
@@ -77,8 +78,6 @@ const { exceptions, jobs, quotes, quoteVersions } = schema;
 export const UNSENT_QUOTES = systemActor('unsent_quotes');
 const REASON = 'quote_not_sent';
 const HOUR = 60 * 60_000;
-/** Unassigned cards raised by offering a draft to one handyman at a time: sending the price answers them. */
-const OFFER_CHAIN_REASONS = ['offers_ran_out', 'offers_expired', 'awaiting_handyman_days'];
 const ENDED: readonly string[] = ENDED_JOB_STAGES;
 
 export interface UnsentQuoteStanding {
@@ -379,7 +378,8 @@ async function sendAsHandysPrice(
   if (!(await sendHandyPrice(scope, version.id, now)))
     throw new StaleQuoteVersionError(version.id, version.status, 'sent');
   const unassigned = await openException(scope, exceptionKey.unassigned(jobId));
-  if (unassigned && OFFER_CHAIN_REASONS.includes(unassigned.reason))
+  // Sending the price answers a card of the retired offers that the clock has not closed yet.
+  if (unassigned && (RETIRED_OFFER_CARD_REASONS.unassigned as readonly string[]).includes(unassigned.reason))
     await resolveException(scope, {
       key: exceptionKey.unassigned(jobId),
       resolution: 'cleared',
