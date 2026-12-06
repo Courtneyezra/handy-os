@@ -2863,7 +2863,7 @@ export type DayStopState = (typeof DAY_STOP_STATES)[number];
 export const SuggestedDayStop = z.object({
   /** Null on a home visit, which is not a job. */
   jobId: id.nullable(),
-  /** Set on a home visit. Its `payPence` is 0: nothing records what a visit pays. */
+  /** Set on a home visit. Its `payPence` is what finishing the visit earns him. */
   visitId: id.optional(),
   title: z.string(),
   area: z.string().nullable(),

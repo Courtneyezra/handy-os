@@ -56,12 +56,7 @@ export function SuggestedDay() {
       <PageTitle
         // The route shows his next packed day, which is not always today: say which it is.
         title={view.day === ukToday(now) ? 'Today' : 'Your next day'}
-        about={
-          // A day of home visits alone has no pay to set against the aim.
-          stops.length > 0 && !stops.some(isJob)
-            ? `${dayLabel(view.day)}.`
-            : `${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`
-        }
+        about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
       />
       {stops.length > 0 && (
         <DayBar
@@ -100,7 +95,7 @@ export function SuggestedDay() {
               return {
                 time: timeLabel(stop.startAt, now),
                 title: stop.title,
-                ...(isJob(stop) ? { pay: `Your pay ${formatPence(stop.payPence)}` } : {}),
+                pay: `Your pay ${formatPence(stop.payPence)}`,
                 meta: [minutesLabel(stop.durationMinutes), stop.area].filter(Boolean).join(' · '),
                 chip:
                   stop.state === 'offer'

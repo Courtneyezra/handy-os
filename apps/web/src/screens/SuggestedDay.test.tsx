@@ -153,8 +153,9 @@ describe('the suggested day', () => {
     expect(screen.getByText('2h 50m free from 3:10pm')).toBeInTheDocument();
   });
 
-  // The intent: home visits appear in the handyman's Today tab.
-  it('shows a booked home visit among the day’s stops, with no pay, and a way to open it', async () => {
+  // The intent: home visits appear in the handyman's Today tab. A follow-up intent: what a booked visit
+  // pays shows on it and counts in the day's total against the aim, as a job's does.
+  it('shows a booked home visit among the day’s stops, with its pay and a way to open it', async () => {
     const visitId = '44444444-4444-4444-8444-444444444444';
     const visit = {
       jobId: null,
@@ -167,14 +168,14 @@ describe('the suggested day', () => {
       startAt: '2026-10-12T08:00:00.000Z',
       durationMinutes: 120,
       driveMinutesBefore: 0,
-      payPence: 0,
+      payPence: 6_000,
     };
     renderApp({
       answers: {
         ...ME,
         ...answer('handymanDay', {
           ...populated,
-          totalPayPence: 0,
+          totalPayPence: 6_000,
           jobCount: 1,
           workMinutes: 120,
           stops: [visit],
@@ -187,7 +188,8 @@ describe('the suggested day', () => {
       `/visits/${visitId}`,
     );
     expect(screen.getByText('2h · Beeston NG9')).toBeInTheDocument();
-    expect(screen.queryByText(/Your pay|£/)).not.toBeInTheDocument();
+    expect(screen.getByText('Your pay £60.00')).toBeInTheDocument();
+    expect(screen.getByText('Monday 12 October. £60.00 towards £200.00.')).toBeInTheDocument();
   });
 
   it('says the day is clear, and the way back to his work and his working days', async () => {
