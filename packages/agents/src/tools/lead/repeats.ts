@@ -111,7 +111,9 @@ export function repeatedPhrasing(
     .filter(Boolean);
   const isFixed = (bubble: string) => set.some((line) => `${plain(bubble)} `.startsWith(`${line} `));
   const bubbles = bubblesIn(text);
-  const sent = new Set(ours.flatMap((m) => bubblesIn(m.text)).map(plain));
+  // The record keeps a sent reply's bubbles on single line breaks, so each line of ours is a message
+  // sent (a live run of scenario 204, 6 Dec 2026: the quote link sent again as a bubble of its own).
+  const sent = new Set(ours.flatMap((m) => [...bubblesIn(m.text), ...m.text.split('\n')]).map(plain));
   const again = bubbles.find(
     (bubble) => bubble.length <= SHORT_MESSAGE_CHARS && !isFixed(bubble) && sent.has(plain(bubble)),
   );

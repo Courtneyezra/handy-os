@@ -56,6 +56,20 @@ describe('a reply that repeats ours', () => {
     expect(refused.refused).toMatch(/is a message you have sent already/);
   });
 
+  // The record keeps a sent reply's bubbles on single line breaks (a live run of scenario 204,
+  // 6 Dec 2026: the quote link went again as a bubble of its own the turn after it went).
+  it('is refused for a bubble sent again from a reply of several bubbles, as the record keeps it', () => {
+    const link = 'https://conversations.example.invalid/q/o9psCEjLQIigTQzAdOlxAwxnzlM';
+    const earlier = `Not yet. You're booked once you pay the deposit on your link, and you pick your day there too.\n${link}`;
+    expect(
+      repeatedPhrasing(
+        [{ from: 'agent', text: earlier }],
+        `We can't confirm that from here, and you're not booked in yet.\n\n${link}`,
+        [],
+      ),
+    ).toBe(`"${link}" is a message you have sent already in this conversation`);
+  });
+
   it.each([
     ['an opening older than our last two replies', 'Lovely, that helps a lot.'],
     ['a fresh opening', 'That helps, a single mixer is simple enough.'],
