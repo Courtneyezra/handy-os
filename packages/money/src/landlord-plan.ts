@@ -18,7 +18,14 @@ import {
   type LandlordPlanNotice,
   type LandlordPlanRefusal,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  appendEvent,
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { raisePlanPaymentFailed, resolveException } from '@handy-os/desk';
 import { daysAfter, leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { homesOf, landlordById } from '@handy-os/identity';
@@ -131,7 +138,12 @@ export async function queuePlanNotice(
 ): Promise<void> {
   await enqueueJob(
     scope,
-    { type: 'landlord_plan.notice', payload: { planId, notice }, dedupeKey: `landlord_plan.${notice}:${key}`, runAt: at },
+    {
+      type: 'landlord_plan.notice',
+      payload: { planId, notice, key },
+      dedupeKey: `landlord_plan.${notice}:${key}`,
+      runAt: at,
+    },
     at,
   );
 }
@@ -192,7 +204,12 @@ async function voidCharge(scope: BusinessScope, chargeId: string, by: Actor, at:
     idempotencyKey: `landlord_charge.voided:${chargeId}`,
     occurredAt: at,
   });
-  await resolveException(scope, { key: exceptionKey.planPaymentFailed(chargeId), resolution: 'cleared', by, at });
+  await resolveException(scope, {
+    key: exceptionKey.planPaymentFailed(chargeId),
+    resolution: 'cleared',
+    by,
+    at,
+  });
 }
 
 async function endPlan(
@@ -202,7 +219,14 @@ async function endPlan(
 ): Promise<void> {
   await scope.tx
     .update(landlordPlans)
-    .set({ status: 'ended', endReason: input.reason, endedAt: input.at, endsOn: input.endsOn, cardPage: null, cardPageExpiresAt: null })
+    .set({
+      status: 'ended',
+      endReason: input.reason,
+      endedAt: input.at,
+      endsOn: input.endsOn,
+      cardPage: null,
+      cardPageExpiresAt: null,
+    })
     .where(planIs(scope, plan.id));
   await appendEvent(scope, {
     type: 'landlord_plan.ended',
@@ -217,8 +241,59 @@ async function endPlan(
     for (const charge of await planCharges(scope, plan.id))
       if (charge.status === 'due' || charge.status === 'failed')
         await voidCharge(scope, charge.id, input.by, input.at);
-  if (input.reason !== 'not_completed')
+  await forgetCard(scope, plan.id, input.at);
+  if (input.reason !== 'not_completed' && input.reason !== 'erased')
     await queuePlanNotice(scope, plan.id, 'ended', plan.id, input.at);
+}
+
+/** The saved card is kept only while the plan runs or still owes: after that nothing could use it. */
+async function forgetCard(scope: BusinessScope, planId: string, at: Date) {
+  const plan = await lockPlan(scope, planId);
+  if (plan.status !== 'ended' || !plan.cardMethod || owedCharge(await planCharges(scope, planId))) return;
+  await scope.tx
+    .update(landlordPlans)
+    .set({ cardCustomer: null, cardMethod: null, cardBrand: null, cardLast4: null })
+    .where(planIs(scope, planId));
+  await appendEvent(scope, {
+    type: 'landlord_plan.card_forgotten',
+    actor: BILLING,
+    subjectId: planId,
+    payload: {},
+    idempotencyKey: `landlord_plan.card_forgotten:${planId}:${at.getTime()}`,
+    occurredAt: at,
+  });
+}
+
+/**
+ * End everything a landlord who asked to be erased has on the plan: nothing more is taken, a month
+ * still owed is dropped and the saved card is let go.
+ */
+export async function endPlansForErasure(
+  scope: BusinessScope,
+  input: { landlordId: string; by: Actor; now: Date },
+): Promise<void> {
+  const theirs = await scope.tx
+    .select({ id: landlordPlans.id })
+    .from(landlordPlans)
+    .where(
+      and(eq(landlordPlans.businessId, scope.businessId), eq(landlordPlans.landlordId, input.landlordId)),
+    );
+  for (const { id } of theirs) {
+    const plan = await lockPlan(scope, id);
+    if (plan.status !== 'ended') {
+      await endPlan(scope, plan, {
+        reason: 'erased',
+        endsOn: ukDate(input.now),
+        by: input.by,
+        at: input.now,
+      });
+      continue;
+    }
+    for (const charge of await planCharges(scope, id))
+      if (charge.status === 'due' || charge.status === 'failed')
+        await voidCharge(scope, charge.id, input.by, input.now);
+    await forgetCard(scope, id, input.now);
+  }
 }
 
 /**
@@ -238,15 +313,13 @@ export async function startPlan(
 ): Promise<{ planId: string; chargeId: string }> {
   const agreement = input.agreement ?? LANDLORD_AGREEMENT;
   if (!agreement.approvedOn) throw new LandlordPlanRefusedError('joining_closed');
-  if (input.agreementVersion !== agreement.version)
-    throw new LandlordPlanRefusedError('agreement_changed');
+  if (input.agreementVersion !== agreement.version) throw new LandlordPlanRefusedError('agreement_changed');
   const landlord = await landlordById(scope, input.landlordId);
   if (!landlord) throw new LandlordPlanRefusedError('no_plan');
   const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
   const homes = [...new Set(input.propertyIds)];
   if (!homes.length) throw new LandlordPlanRefusedError('no_homes');
-  if (!homes.every((propertyId) => held.has(propertyId)))
-    throw new LandlordPlanRefusedError('unknown_home');
+  if (!homes.every((propertyId) => held.has(propertyId))) throw new LandlordPlanRefusedError('unknown_home');
   const before = await planOfLandlord(scope, landlord.id);
   if (before?.status === 'active') throw new LandlordPlanRefusedError('already_on_plan');
   if (before?.status === 'joining')
@@ -299,8 +372,10 @@ export async function openCardPage(
   const cards = cardsOf(money.provider);
   const asked = await withBusiness(money.db, money.context, async (scope) => {
     const plan = await lockPlan(scope, input.planId);
-    if (plan.status === 'ended') throw new LandlordPlanRefusedError('no_plan');
-    return { plan, owed: owedCharge(await planCharges(scope, plan.id)) };
+    const owed = owedCharge(await planCharges(scope, plan.id));
+    // A plan that was left can still owe a month; one that ended otherwise owes nothing.
+    if (plan.status === 'ended' && !owed) throw new LandlordPlanRefusedError('no_plan');
+    return { plan, owed };
   });
   const page = await cards.openPage({
     idempotencyKey: `plan-card:${asked.plan.id}:${randomUUID()}`,
@@ -349,7 +424,8 @@ export async function settleCharge(
   if (charge.status === 'paid' || charge.status === 'refunded')
     return charge.providerReference === input.reference ? 'already' : 'unwanted';
   if (charge.status === 'void') return 'unwanted';
-  if (input.pence !== charge.pence) throw new Error(`a landlord charge of ${charge.pence}p was paid ${input.pence}p`);
+  if (input.pence !== charge.pence)
+    throw new Error(`a landlord charge of ${charge.pence}p was paid ${input.pence}p`);
 
   const accounting = await loadVatAccounting(scope);
   const vatPence = chargesVat(accounting) ? vatInGross(charge.pence, TODAYS_VAT_RATE_BPS.standard) : 0;
@@ -407,6 +483,7 @@ export async function settleCharge(
     });
     await queuePlanNotice(scope, plan.id, 'joined', plan.id, input.at);
   }
+  await forgetCard(scope, plan.id, input.at);
   return 'paid';
 }
 
@@ -474,8 +551,10 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
         occurredAt: now,
       });
     if (outcome.status !== 'complete' || !outcome.card) return false;
-    // A page left open from a plan that has since ended saves nothing, and its money goes back.
-    if (plan.status === 'ended') return outcome.payment !== null;
+    // A page left open from a plan that has since ended and owes nothing saves no card, and its money
+    // goes back.
+    if (plan.status === 'ended' && !(plan.endReason === 'left' && outcome.chargeId))
+      return outcome.payment !== null;
     const saved = await saveCard(scope, plan, outcome, now);
     if (!outcome.payment || !outcome.chargeId) {
       if (saved) await retryOwed(scope, plan.id, now);
@@ -679,7 +758,12 @@ export async function refundCancelledFees(money: PlanMoney, now: Date): Promise<
       });
       await scope.tx
         .update(landlordCharges)
-        .set({ status: 'refunded', refundReference: result.reference, refundedAt: now, refundEntryId: entryId })
+        .set({
+          status: 'refunded',
+          refundReference: result.reference,
+          refundedAt: now,
+          refundEntryId: entryId,
+        })
         .where(chargeIs(scope, charge.id));
       await appendEvent(scope, {
         type: 'landlord_charge.refunded',
@@ -789,7 +873,11 @@ export async function leavePlan(
 /** The months after joining a reminder goes: every six, and one before the first year ends. */
 export function reminderMonthDue(monthsIn: number): number | null {
   const months = [LANDLORD_PLAN.minimumMonths - 1];
-  for (let month = LANDLORD_PLAN.reminderEveryMonths; month <= monthsIn; month += LANDLORD_PLAN.reminderEveryMonths)
+  for (
+    let month: number = LANDLORD_PLAN.reminderEveryMonths;
+    month <= monthsIn;
+    month += LANDLORD_PLAN.reminderEveryMonths
+  )
     if (month !== LANDLORD_PLAN.minimumMonths) months.push(month);
   return months.filter((month) => month <= monthsIn).sort((a, b) => b - a)[0] ?? null;
 }
@@ -837,7 +925,8 @@ export async function runLandlordPlanClock(money: PlanMoney, now: Date): Promise
       failures.push(error);
     }
   };
-  const inScope = <T>(run: (scope: BusinessScope) => Promise<T>) => withBusiness(money.db, money.context, run);
+  const inScope = <T>(run: (scope: BusinessScope) => Promise<T>) =>
+    withBusiness(money.db, money.context, run);
 
   // A completed card page whose webhook never came, and one that has expired.
   const pages = await inScope((scope) =>

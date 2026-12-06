@@ -103,7 +103,12 @@ export async function homeVisitPaidFor(
   const [row] = await scope.tx
     .select({ id: homeVisits.id })
     .from(homeVisits)
-    .where(and(visitIs(scope, visit.id), paidFor(homeVisits.businessId, homeVisits.landlordId, homeVisits.propertyId)));
+    .where(
+      and(
+        visitIs(scope, visit.id),
+        paidFor(homeVisits.businessId, homeVisits.landlordId, homeVisits.propertyId),
+      ),
+    );
   return row !== undefined;
 }
 

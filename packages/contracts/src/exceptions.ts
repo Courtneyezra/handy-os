@@ -31,7 +31,8 @@ import { systemActor } from './actors';
  *   payout_failed        the bank refused a handyman's payout, or what it sent is not what the ledger holds
  *   escalation           the case router sent a message to Ben before any reply beyond an acknowledgement:
  *                        low confidence, a complaint, safety or legal content, or an urgent job (PRD 2)
- *   payment_failed       a customer's card or bank payment failed after they paid at the checkout
+ *   payment_failed       a customer's card or bank payment failed after they paid at the checkout, or a
+ *                        month of a landlord's plan failed every try of their saved card
  *   anomaly              the money on a job broke a rule no single posting can see (`ANOMALY_CHECKS`)
  *   held                 something else the desk held for a person
  */

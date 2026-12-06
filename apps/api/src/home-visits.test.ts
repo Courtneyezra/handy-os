@@ -29,10 +29,12 @@ import { withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore, setMoneySetting } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { sendHomeVisitLateNotice, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   bookDueHomeVisits,
+  planHomeVisits,
   sendHomeVisitNotices,
   sendHomeVisitReport,
   setStandingDay,
@@ -141,8 +143,11 @@ let serial = 300;
 const mobile = () => `07700 900${serial++}`;
 const e164 = (typed: string) => `+44${typed.replace(/\s/g, '').slice(1)}`;
 
-/** A landlord with one tenanted home, added by Ben. */
-async function aLetHome(line: string) {
+/**
+ * A landlord with one tenanted home, and an empty one where asked for, added by Ben and paid for on the
+ * landlord plan.
+ */
+async function aLetHome(line: string, { alsoEmpty = false } = {}) {
   const landlordPhone = mobile();
   const tenantPhone = mobile();
   const { landlordId } = await ok<{ landlordId: string }>(
@@ -152,12 +157,29 @@ async function aLetHome(line: string) {
       kind: 'landlord',
     }),
   );
-  await ok(
+  const { propertyId } = await ok<{ propertyId: string }>(
     call('ben', 'POST', path('deskAddHome', { landlordId }), {
       address: `${line} Test Road, Beeston, NG9 2AB`,
       ownerName: null,
       tenants: [{ name: 'Sam Example', mobile: tenantPhone }],
     }),
+  );
+  const propertyIds = [propertyId];
+  if (alsoEmpty)
+    propertyIds.push(
+      (
+        await ok<{ propertyId: string }>(
+          call('ben', 'POST', path('deskAddHome', { landlordId }), {
+            address: `${line}b Test Road, Beeston, NG9 2AB`,
+            ownerName: null,
+            tenants: [],
+          }),
+        )
+      ).propertyId,
+    );
+  await joinedPlan(t.db, seeded.first, { landlordId, propertyIds, at: clock });
+  await withBusiness(t.db, seeded.first, (scope) =>
+    planHomeVisits(scope, systemActor('home-visits-test'), clock),
   );
   return { landlordId, landlordPhone: e164(landlordPhone), tenantPhone: e164(tenantPhone) };
 }
@@ -423,9 +445,9 @@ describe('a home’s visits', () => {
 });
 
 /** A first visit on the morning of `day`, finished with every room photographed and all found good. */
-async function aFinishedVisit(line: string, day: string) {
+async function aFinishedVisit(line: string, day: string, homes?: { alsoEmpty: boolean }) {
   clock = NOW;
-  const home = await aLetHome(line);
+  const home = await aLetHome(line, homes);
   const { visitId } = (await homeOf(home.landlordId)).visits.open!;
   await ok(call('ben', 'POST', path('deskBookVisit', { visitId }), { day, slot: 'am' }));
   await notices();
@@ -566,18 +588,11 @@ describe('erasing someone whose home was visited', () => {
   ])(
     'removes the photos and words of a visit when its $who is erased',
     async ({ who, line, day, next: nextDay }) => {
-      const done = await aFinishedVisit(line, day);
+      const done = await aFinishedVisit(line, day, { alsoEmpty: who === 'landlord' });
       const dueLater = (await homeOf(done.landlordId)).visits.open!.visitId;
       // Booked ahead: the landlord's second home's first visit, or the visited home's next one.
       let booked = dueLater;
       if (who === 'landlord') {
-        await ok(
-          call('ben', 'POST', path('deskAddHome', { landlordId: done.landlordId }), {
-            address: `${line}b Test Road, Beeston, NG9 2AB`,
-            ownerName: null,
-            tenants: [],
-          }),
-        );
         const homes = await ok<ApiResponse<'deskLandlord'>>(
           call('ben', 'GET', path('deskLandlord', { landlordId: done.landlordId })),
         );

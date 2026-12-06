@@ -60,7 +60,7 @@ CREATE TABLE "landlord_plans" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "landlord_plans_business_id_id_pk" PRIMARY KEY("business_id","id"),
 	CONSTRAINT "landlord_plans_status_check" CHECK ("landlord_plans"."status" in ('joining', 'active', 'ended')),
-	CONSTRAINT "landlord_plans_end_reason_check" CHECK ("landlord_plans"."end_reason" in ('cooling_off', 'left', 'not_completed')),
+	CONSTRAINT "landlord_plans_end_reason_check" CHECK ("landlord_plans"."end_reason" in ('cooling_off', 'left', 'not_completed', 'erased')),
 	CONSTRAINT "landlord_plans_agreed_by_check" CHECK ("landlord_plans"."agreed_by" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'),
 	CONSTRAINT "landlord_plans_state_check" CHECK (("landlord_plans"."status" <> 'active' or "landlord_plans"."joined_on" is not null) and ("landlord_plans"."status" <> 'joining' or "landlord_plans"."joined_on" is null) and ("landlord_plans"."status" = 'ended') = ("landlord_plans"."ended_at" is not null) and ("landlord_plans"."ended_at" is null) = ("landlord_plans"."end_reason" is null)),
 	CONSTRAINT "landlord_plans_limits_check" CHECK ("landlord_plans"."spending_limit_pence" >= 0 and "landlord_plans"."emergency_limit_pence" >= 0)

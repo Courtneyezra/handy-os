@@ -31,6 +31,8 @@
  *   goes   a home visit's notes, added room names and photos, for the landlord and for whoever rented
  *          the home when it was made; the landlord's booked visits leave the diary and their report
  *          links stop.
+ *   goes   an erased landlord's saved card, with their plan: it ends at once, nothing more is taken
+ *          and a month still owed is dropped. What they paid stays with the ledger.
  *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
  *          every amount on the version: this is what was sold and for how much, the same record the
  *          invoice carries, kept six years.
@@ -64,6 +66,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { endTenancy, revokeLandlordLink } from '@handy-os/identity';
+import { endPlansForErasure } from '@handy-os/money';
 import { revokeVisitReportLink, unbookHomeVisit } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
@@ -677,7 +680,10 @@ async function completeRequest(
       .from(landlords)
       .where(and(eq(landlords.businessId, businessId), inArray(landlords.partyId, partyIds))),
   );
-  for (const landlordId of theirLandlords) await revokeLandlordLink(scope, { landlordId, by: ask.by });
+  for (const landlordId of theirLandlords) {
+    await revokeLandlordLink(scope, { landlordId, by: ask.by });
+    await endPlansForErasure(scope, { landlordId, by: ask.by, now: ask.now });
+  }
   const theirTenancies = await tx
     .select({ id: tenancies.id, tenantPartyId: tenancies.tenantPartyId })
     .from(tenancies)

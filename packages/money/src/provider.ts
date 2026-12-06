@@ -390,7 +390,10 @@ export function createFakePaymentProvider(
   const refunds = new Map<string, ProviderRefund>();
   const byKey = new Map<string, string>();
   const checkoutOf = new Map<string, string>();
-  const pages = new Map<string, CardPageOutcome & { amountPence: number; customerRef: string | null; expiresAt: Date }>();
+  const pages = new Map<
+    string,
+    CardPageOutcome & { amountPence: number; customerRef: string | null; expiresAt: Date }
+  >();
   const charges: { reference: string; about: SavedCardAbout; amountPence: number; at: Date }[] = [];
   let cardsDecline: CardDeclineReason | null = null;
   let payoutsFail = false;
@@ -528,7 +531,8 @@ export function createFakePaymentProvider(
     declineCards(reason) {
       cardsDecline = reason;
     },
-    cardCharges: () => charges.map(({ reference, about, amountPence }) => ({ reference, about, amountPence })),
+    cardCharges: () =>
+      charges.map(({ reference, about, amountPence }) => ({ reference, about, amountPence })),
     ...(options.walletPublishableKey
       ? {
           wallet: {

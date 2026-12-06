@@ -66,6 +66,7 @@ import {
   createUnavailablePaymentProvider,
   s3ObjectStore,
   documentStoreFromObjectStore,
+  runLandlordPlanClock,
 } from '@handy-os/money';
 import { scheduleBookingReminders, scheduleWeekNudges } from '@handy-os/scheduling';
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
@@ -90,6 +91,7 @@ const UNSENT_QUOTE_WATCH_INTERVAL_MS = 60_000;
 const TENANT_WELCOME_INTERVAL_MS = 60_000;
 const CREDIT_WATCH_INTERVAL_MS = 5 * 60_000;
 const HOME_VISIT_INTERVAL_MS = 60_000;
+const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -196,6 +198,8 @@ export function workerComposition(
     scoping: {
       describe,
     },
+    /** What the landlord plans' clock takes each month's fee through. */
+    payments,
     handlers: queueHandlers({
       db,
       leadNudges,
@@ -234,7 +238,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } =
+  const { providers, bridge, media, voiceNotes, files, scoping, payments, handlers, materialsImport } =
     workerComposition(
       handle.db,
       config,
@@ -336,6 +340,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     HOME_VISIT_INTERVAL_MS,
   );
+  // Landlords' plans: each month raised and taken from the saved card, retries, leaving and reminders.
+  const landlordPlans = startDeskLoop(
+    () =>
+      runLandlordPlanClock({ db: handle.db, context, provider: payments }, new Date()).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'landlord plans' }, error),
+      ),
+    LANDLORD_PLAN_INTERVAL_MS,
+  );
   // Retention: hourly, and a no-op until the business switches `compliance.retention_enabled` on.
   const retention = startDeskLoop(
     () =>
@@ -425,6 +438,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const retentionStopped = retention.stop();
     const tenantWelcomesStopped = tenantWelcomes.stop();
     const homeVisitsStopped = homeVisits.stop();
+    const landlordPlansStopped = landlordPlans.stop();
     const stallWatchStopped = stallWatch.stop();
     const waitingNoticesStopped = waitingNotices.stop();
     const callCardsStopped = callCards.stop();
@@ -438,6 +452,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         deskStopped,
         retentionStopped,
         tenantWelcomesStopped,
+        landlordPlansStopped,
         homeVisitsStopped,
         stallWatchStopped,
         waitingNoticesStopped,

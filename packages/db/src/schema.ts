@@ -3057,10 +3057,7 @@ export const landlordPlans = pgTable(
       'landlord_plans_state_check',
       sql`(${t.status} <> 'active' or ${t.joinedOn} is not null) and (${t.status} <> 'joining' or ${t.joinedOn} is null) and (${t.status} = 'ended') = (${t.endedAt} is not null) and (${t.endedAt} is null) = (${t.endReason} is null)`,
     ),
-    check(
-      'landlord_plans_limits_check',
-      sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`,
-    ),
+    check('landlord_plans_limits_check', sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`),
   ],
 );
 
@@ -3127,7 +3124,11 @@ export const landlordCharges = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
-    within('landlord_charges_plan_fk', [t.businessId, t.planId], [landlordPlans.businessId, landlordPlans.id]),
+    within(
+      'landlord_charges_plan_fk',
+      [t.businessId, t.planId],
+      [landlordPlans.businessId, landlordPlans.id],
+    ),
     within(
       'landlord_charges_entry_fk',
       [t.businessId, t.ledgerEntryId],

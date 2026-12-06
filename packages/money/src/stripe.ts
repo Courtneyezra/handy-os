@@ -253,8 +253,15 @@ export function createStripePaymentProvider(options: {
       return {
         ...about,
         status: 'complete',
-        card: { customerRef: customer, methodRef: method.id, brand: method.card.brand, last4: method.card.last4 },
-        payment: paid ? { reference: paid.id, amountPence: paid.amount_received, at: succeededAt(paid) } : null,
+        card: {
+          customerRef: customer,
+          methodRef: method.id,
+          brand: method.card.brand,
+          last4: method.card.last4,
+        },
+        payment: paid
+          ? { reference: paid.id, amountPence: paid.amount_received, at: succeededAt(paid) }
+          : null,
       };
     },
     async charge(request) {
@@ -299,7 +306,8 @@ export function createStripePaymentProvider(options: {
       if (!charge || typeof charge !== 'object') throw new Error('Stripe payment has no charge to refund');
       let existing: Stripe.Refund | null = null;
       for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 }))
-        if (refund.metadata?.attempt === request.idempotencyKey && refund.status !== 'failed') existing = refund;
+        if (refund.metadata?.attempt === request.idempotencyKey && refund.status !== 'failed')
+          existing = refund;
       const refund =
         existing ??
         (await stripe.refunds.create(

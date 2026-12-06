@@ -57,6 +57,8 @@ export interface LandlordDeps {
   publicSiteOrigin?: string;
   /** Staging: only these test numbers may be given to anyone. */
   stagingAllowlist?: StagingAllowlist;
+  /** The landlord agreement in force, where it is not the one in `@handy-os/contracts`: tests only. */
+  agreement?: { version: number; approvedOn: string | null };
   now?: () => Date;
 }
 

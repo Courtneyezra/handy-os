@@ -110,7 +110,7 @@ export const LANDLORD_AGREEMENT: {
 export const LANDLORD_PLAN_STATUSES = ['joining', 'active', 'ended'] as const;
 export type LandlordPlanStatus = (typeof LANDLORD_PLAN_STATUSES)[number];
 
-export const LANDLORD_PLAN_END_REASONS = ['cooling_off', 'left', 'not_completed'] as const;
+export const LANDLORD_PLAN_END_REASONS = ['cooling_off', 'left', 'not_completed', 'erased'] as const;
 export type LandlordPlanEndReason = (typeof LANDLORD_PLAN_END_REASONS)[number];
 
 /**
@@ -143,8 +143,13 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
     'Hi {{1}}, we still could not take the monthly payment for your landlord plan. Please change your card here: {{2}} Someone at Handy will be in touch.',
   reminder:
     'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
-  ended: 'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
+  ended:
+    'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
 };
+
+/** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
+export const LANDLORD_BOOKED_WORDS =
+  'Hi {{1}}, the repair your tenant reported was within your limit, so we have booked it and taken the {{3}} deposit from your saved card. See the price and the booking here: {{2}}';
 
 /**
  * Why a plan change was refused (422):

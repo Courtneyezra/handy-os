@@ -436,6 +436,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         ],
       };
     case 'payment_failed':
+      if (item.stage === 'plan')
+        return {
+          happened: (
+            <p>
+              The monthly fee of {poundsLabel(item.amountPence)} on the customer’s landlord plan was tried
+              three times and failed.
+            </p>
+          ),
+          stopped: 'Nothing is booked without asking them until it is paid.',
+          options: ['Contact them to change their card', 'It clears itself when the month is paid'],
+        };
       return {
         happened: (
           <p>

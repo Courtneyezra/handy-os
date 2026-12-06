@@ -59,7 +59,10 @@ import {
   lapseOffer,
   sendGapAsk,
   raiseIfNothingToBook,
+  bookWithinLandlordLimit,
+  sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
+  sendLandlordPlanNotice,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -327,6 +330,30 @@ export function queueHandlers({
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the landlord's emergency notice has no transport configured");
       return sendLandlordEmergencyNotice(db, work, now, { gate });
+    },
+    'landlord_plan.notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord plan's notice has no transport configured");
+      return sendLandlordPlanNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
+    },
+    'landlord_plan.auto_book': (work, now) =>
+      bookWithinLandlordLimit(
+        { db, context: { businessId: work.businessId }, provider: payments },
+        work.payload,
+        now,
+      ),
+    'landlord_plan.booked_notice': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the landlord's booking notice has no transport configured");
+      return sendLandlordBookedNotice(db, { businessId: work.businessId }, work.payload, {
+        ...gate,
+        now: () => now,
+        ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+      });
     },
     'landlord.finished_notice': (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);

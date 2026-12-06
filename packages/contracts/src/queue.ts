@@ -378,9 +378,16 @@ export const QUEUE_REGISTRY = {
   'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
   /** Tell a landlord the repair their tenant reported is finished (orchestration `landlord-notice.ts`). */
   'landlord.finished_notice': { payload: z.strictObject({ jobId: id }) },
-  /** Tell a landlord something about their plan (orchestration `landlord-plan-notice.ts`). */
+  /** Tell a landlord something about their plan (orchestration `landlord-notice.ts`). */
   'landlord_plan.notice': {
-    payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES) }),
+    /** `key` names the occasion, so each is told once. */
+    payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES), key: z.string().min(1) }),
+  },
+  /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
+  'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /** Tell a landlord a repair was booked within their limit and its deposit taken. */
+  'landlord_plan.booked_notice': {
+    payload: z.strictObject({ jobId: id, depositPence: z.number().int().positive() }),
   },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
