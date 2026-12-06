@@ -751,6 +751,102 @@ describe('the quote agent', () => {
 });
 
 /**
+ * The goal: "A drafted quote never silently loses a piece of work the intake read from the
+ * conversation". Seen with the real drafter on invented text: a mixer tap and a TV mount came back
+ * as the tap's line alone, its headline still promising both. Invented jobs.
+ */
+describe('every job the customer described is on the draft', () => {
+  const TAP_AND_TV = [
+    { lineKey: 'line_1', title: 'Replace kitchen mixer tap', category: 'plumbing_minor' },
+    { lineKey: 'line_2', title: 'Mount 55 inch TV on living room wall', category: 'tv_mounting' },
+  ];
+  const TAP: QuoteAgentOutput['lines'][number] = {
+    line_key: 'line_1',
+    description: 'Replace kitchen mixer tap',
+    hours: 1.5,
+    materials: [{ ref: 'sku:mixer-tap-chrome', quantity: 1 }],
+    confidence: 0.8,
+    category: 'plumbing_minor',
+    not_included: [],
+    assumptions: [],
+  };
+  const TV: QuoteAgentOutput['lines'][number] = {
+    line_key: 'line_2',
+    description: 'Mount customer-supplied 55 inch TV',
+    hours: 1.5,
+    materials: [],
+    confidence: 0.8,
+    category: 'tv_mounting',
+    not_included: [],
+    assumptions: ['The customer has the bracket'],
+  };
+  const TAP_ONLY: QuoteAgentOutput = {
+    lines: [TAP],
+    open_questions: [],
+    no_catalogue_match: [],
+    explanation: 'We will replace your kitchen mixer tap and mount your 55 inch TV on the living room wall.',
+    headline: 'Tap swapped and TV mounted',
+    job_top_line: 'Kitchen mixer tap replaced and 55 inch TV wall mounted',
+  };
+
+  it('asks again, naming the job its answer left out, and drafts every job', async () => {
+    const answers = [TAP_ONLY, { ...TAP_ONLY, lines: [TAP, TV] }];
+    const client = new FakeModelClient({ specialist: () => answers.shift()! });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: TAP_AND_TV },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]!.user).toContain(
+      'Your last answer left out work the customer described: line_2 "Mount 55 inch TV on living room wall".',
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.draft!.lines.map((line) => [line.lineKey, line.description])).toEqual([
+      ['line_1', 'Replace kitchen mixer tap'],
+      ['line_2', 'Mount customer-supplied 55 inch TV'],
+    ]);
+  });
+
+  it('drafts nothing when the second answer leaves the job out too', async () => {
+    const client = new FakeModelClient({ specialist: () => TAP_ONLY });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines: TAP_AND_TV },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(run.draft).toBeNull();
+    expect(run.error).toBe('the answer left out a job the customer described');
+  });
+
+  // The drafter is told a TV mount is one line that holds its cable work: that is not a job left out.
+  it('takes the TV mount line as holding the cable job the customer described beside it', async () => {
+    const client = new FakeModelClient({
+      specialist: () => ({
+        ...TAP_ONLY,
+        lines: [TAP, { ...TV, assumptions: ['Cables hidden in surface trunking'] }],
+      }),
+    });
+    const run = await runQuoteAgent(
+      {
+        brief: {},
+        handyman: 'party:h',
+        address: null,
+        intakeLines: [
+          ...TAP_AND_TV,
+          { lineKey: 'line_3', title: 'Hide the cables in trunking', category: 'tv_mounting' },
+        ],
+      },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(1);
+    expect(run.draft!.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
+  });
+});
+
+/**
  * The founder's pricing decisions of November 2026, as a draft is settled in code: a TV mount's cable
  * work and bracket sit on the TV line, counted items are the time for one times the count, a line
  * saying we supply materials carries their cost or is asked about, and words that settle a category

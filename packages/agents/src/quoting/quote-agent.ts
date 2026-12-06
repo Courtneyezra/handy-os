@@ -1,4 +1,4 @@
-import { lineCovers } from '../job-coverage';
+import { jobWords, lineCovers } from '../job-coverage';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -485,6 +485,48 @@ function typedWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): stri
     'Draft one line for each separate piece of work in those words, however short they are. Never repeat work already listed, and change or remove none of it: replaces is null and removed_lines is empty.',
     'Every piece of work gets its line now, with what you allow for written as assumptions. open_questions here are for the office to check before sending: never hold a line back for an answer.',
   ];
+}
+
+/**
+ * The jobs the customer described that an answer gives no line. The real drafter has answered a tap
+ * and a TV mount with the tap's line alone while its headline still promised both (6 Dec 2026).
+ *
+ * A job is carried by a line that keeps its key or names its work (`lineCovers`); a TV's cable work
+ * or bracket, by the line that mounts the TV, which is told to hold them. A job none carries is paired
+ * with a line that carries no job at all: the drafter's own words for it. When more are uncarried
+ * than such lines, which one each line stands for cannot be told, so every uncarried job is named.
+ */
+function droppedJobs(
+  intake: NonNullable<QuoteAgentInput['intakeLines']>,
+  lines: QuoteAgentOutput['lines'],
+): Array<{ lineKey: string; title: string }> {
+  const jobs = intake.map((line, index) => ({
+    lineKey: line.lineKey ?? `intake-${index + 1}`,
+    title: line.title,
+    category: line.category ?? '',
+    // A title that names no work ("General repairs") is read with its detail, as `lostLines` reads it.
+    work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
+  }));
+  const keys = new Set(jobs.map((job) => job.lineKey));
+  const names = (line: QuoteAgentOutput['lines'][number], job: (typeof jobs)[number]) =>
+    lineCovers({ title: line.description, detail: null }, job.work);
+  const mount = lines.find((line) => mountsTv(line.description));
+  const onTheMount = (job: (typeof jobs)[number]) =>
+    !!mount &&
+    tvExtraLines([
+      { category: 'tv_mounting', description: mount.description },
+      { category: job.category, description: job.title },
+    ]).has(1);
+  const uncarried = jobs.filter(
+    (job) => !onTheMount(job) && !lines.some((line) => line.line_key === job.lineKey || names(line, job)),
+  );
+  const spare = lines.filter(
+    (line) =>
+      !line.instead_of?.trim() &&
+      !(line.line_key && keys.has(line.line_key)) &&
+      !jobs.some((job) => names(line, job)),
+  );
+  return uncarried.length > spare.length ? uncarried.map(({ lineKey, title }) => ({ lineKey, title })) : [];
 }
 
 function foundWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
@@ -1071,6 +1113,9 @@ export async function runQuoteAgent(
       !!input.foundWork && namesAsbestos(JSON.stringify(answer).replace(/\\[nrt]/g, ' '));
     const unanswered = (output: QuoteAgentOutput) =>
       (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
+    // The handyman's clarification may rule work out, and the drafter is told to drop it then.
+    const dropped = (output: QuoteAgentOutput) =>
+      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines);
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.
@@ -1089,9 +1134,21 @@ export async function runQuoteAgent(
       }
     }
     const left = res.output ? unanswered(res.output) : [];
-    if (left.length) {
+    const lost = res.output ? dropped(res.output).filter((job) => !left.includes(job.lineKey)) : [];
+    if (left.length || lost.length) {
       res = await ask(
-        `Your last answer gave no line under: ${named(prior, left)}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
+        [
+          ...(left.length
+            ? [
+                `Your last answer gave no line under: ${named(prior, left)}. Each is quoted on its own: answer each under its line_key, take its work out of every other line, and judge all of these lines by what has been said since.`,
+              ]
+            : []),
+          ...(lost.length
+            ? [
+                `Your last answer left out work the customer described: ${lost.map((job) => `${job.lineKey} "${job.title}"`).join('; ')}. Draft every piece of work the customer described, each of these under its line_key with its own time, materials and steps; the explanation, headline and job_top_line describe only the work on the lines.`,
+              ]
+            : []),
+        ].join('\n'),
       );
       // Stored without it, the job would be charged inside another line or not at all.
       if (res.output && unanswered(res.output).length)
@@ -1100,6 +1157,14 @@ export async function runQuoteAgent(
           toolCalls,
           record: res.record,
           error: 'the answer left a job on the standing quote without its own line',
+        };
+      // Stored without it, the customer would be quoted for less than the work the quote describes.
+      if (res.output && dropped(res.output).length)
+        return {
+          draft: null,
+          toolCalls,
+          record: res.record,
+          error: 'the answer left out a job the customer described',
         };
     }
     if (!res.output)
