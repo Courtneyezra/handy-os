@@ -814,7 +814,9 @@ below names the test or journey that proves it.
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
 - **Without repeating itself.** The instructions name no stock words: the reply varies how it opens
   and finds its own warm words. `send_message` also refuses a reply that opens as either of our last
-  two did (one word of acknowledgement, or the first three words) or that sends a message of ours
+  two replies did (one word of acknowledgement, or the first three words; the message that took her
+  quote is not a reply, so live scenario 220's "Yes" after it is read against the two before it) or
+  that sends a message of ours
   again that is at most 80 characters, each line of an earlier reply counting as one, so the link
   sent again as a bubble of its own is caught ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
   templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
@@ -931,9 +933,10 @@ back to the frozen link.
   waits while that question is open
   ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). `send_message`
   refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`). The change
-  is ours, never Ben's: `flag_human` for it is refused once a turn, so something beside it that Ben
-  must decide, such as work we do not do (ruling 271), still goes (live scenario 139 flagged
-  "awaiting their yes").
+  is ours, never Ben's: `flag_human` for it, as `other`, `question_for_ben` or `customer_request`, is
+  refused once a turn, so something beside it that Ben must decide, such as work we do not do
+  (ruling 271), still goes (live scenario 139 flagged "awaiting their yes", in one run as a customer
+  request).
 - **Work she adds after the quote is recorded, and never called unchanged** (HAO-527, 6 Dec 2026).
   The router's change reading names the jobs the turn adds (`scopeAmendment.added`); the desk keeps
   them with the asked turn (`CaseFile.requoteChange`). The router reads her answer against that
