@@ -21,6 +21,7 @@
  * Where the model fails, or its words are still refused after the retries, the short fixed message
  * goes (`quoteFallbackWords`: the greeting, the link and the sign-off). Nothing is held for Ben.
  */
+import { QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { sentencesOf, withoutDashPunctuation } from '@handy-os/desk';
 import {
   instantWhenWords,
@@ -120,7 +121,9 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   // words are the business's, said as written.
   const prose = approved.reduce(
     (rest, sentence) => rest.replace(approvedSentencePattern(sentence, 'g'), ' '),
-    withoutLink.replace(facts.callLine ?? '\u0000', ' '),
+    withoutLink
+      .replace(facts.callLine ?? '\u0000', ' ')
+      .replace(facts.spoke ? QUOTE_SPOKE_LINE : '\u0000', ' '),
   );
   if (RE_MONEY.test(prose))
     problems.push('no price, deposit or money of any kind: the prices are on the quote');
@@ -133,6 +136,8 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
     problems.push('promise no time or day: never when a handyman will look, price or come');
   if (RE_QUOTE_COMING.test(prose))
     problems.push('the quote is this message: never say it is coming, on its way or will follow');
+  if (facts.spoke && !body.includes(QUOTE_SPOKE_LINE))
+    problems.push(`after the greeting, say exactly: "${QUOTE_SPOKE_LINE}"`);
   if (facts.callLine) {
     if (!body.includes(facts.callLine)) problems.push(`end with the call line exactly: "${facts.callLine}"`);
   } else if (RE_CALL.test(prose)) problems.push('do not mention a call, a ring or the phone');
@@ -166,11 +171,12 @@ export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a
 
 Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
 1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
-2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
-3. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
-4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
-5. Only when "callLine" is given: that line, word for word, after the link.
-6. Sign off with "Handy Services" on its own last line.
+2. Only when "spoke" is true (they have already spoken to us on the phone): next, on its own line, "${QUOTE_SPOKE_LINE}" word for word, and nothing else about the call.
+3. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
+4. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
+5. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
+6. Only when "callLine" is given: that line, word for word, after the link.
+7. Sign off with "Handy Services" on its own last line.
 
 Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything else: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. The approved words are the one exception to this paragraph: they go exactly as written, whatever they hold. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
 
@@ -186,6 +192,7 @@ function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[])
     updated: facts.updated,
     link: facts.link,
     callLine: facts.callLine,
+    ...(facts.spoke ? { spoke: true } : {}),
     answer: facts.answer?.trim() || null,
     ...(approved.length ? { approvedWords: approved } : {}),
     ...(problems.length ? { problems } : {}),
@@ -240,6 +247,7 @@ export async function composeQuoteMessage(
     const text = withoutDashPunctuation(result.output.message, [
       facts.link,
       facts.callLine ?? '',
+      facts.spoke ? QUOTE_SPOKE_LINE : '',
       ...approvedSentencesIn(facts),
     ])
       .replace(/\r\n/g, '\n')

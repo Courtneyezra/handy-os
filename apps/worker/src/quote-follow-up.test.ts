@@ -51,7 +51,9 @@ import {
   approveForPicks,
   deliverQuoteNow,
   draftAgentQuote,
+  followUpOffersCall,
   loadQuoteForJob,
+  loadQuoteVersion,
   quoteQuietness,
   recordQuotePageInteraction,
   requeueQuoteFollowUps,
@@ -231,10 +233,10 @@ async function newJob(customerPartyId: string) {
 }
 
 /** A job of this customer's, priced through the engine and approved as Handy's price. */
-async function approvedQuote(customerPartyId: string) {
+async function approvedQuote(customerPartyId: string, minutes = 60) {
   const jobId = await newJob(customerPartyId);
   return withBusiness(t.db, business, async (scope) => {
-    await priceTestJob(scope, jobId);
+    await priceTestJob(scope, jobId, minutes);
     const quote = (await loadQuoteForJob(scope, jobId))!;
     const versionId = quote.current!.id;
     if (!(await approveForPicks(scope, versionId, now()))) throw new Error('the quote was not approved');
@@ -444,6 +446,8 @@ const words = {
     `${greeting}, any questions about your quote? Just reply here and we'll help.\n\n👉 See your quote: ${link}`,
   book: (greeting: string, link: string) =>
     `${greeting}, if anything got in the way of booking, just reply here and we'll help.\n\n👉 See your quote: ${link}`,
+  call: (greeting: string, link: string) =>
+    `${greeting}, if it would help to talk your quote through, just reply here and we'll give you a ring.\n\n👉 See your quote: ${link}`,
   second: (greeting: string, link: string) =>
     `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
 };
@@ -658,6 +662,85 @@ describe('which first line goes', () => {
       ['book', at(customer.day, '12:30')],
     ]);
     expect(customer.heard()[0]!.body).toBe(words.book('Hi Alex', customer.link));
+  });
+});
+
+describe('the first follow-up from the call threshold', () => {
+  const setThreshold = (pence: number) =>
+    withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: pence, by: systemActor('test') }),
+    );
+  const opened = async (customer: Customer) => {
+    clock += 20 * MINUTE;
+    await onThePage(customer, 'quote_opened');
+    await runUntil(at(customer.day, '12:00'));
+  };
+  const total = async (customer: Customer) =>
+    withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteVersion(scope, customer.versionId))!.totalPence,
+    );
+
+  it('offers a call once to a customer who opened a quote of that price and has not spoken to us', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await setThreshold(10_000);
+    expect(await total(customer)).toBeGreaterThanOrEqual(10_000);
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.call('Hi Alex', customer.link)]);
+    expect((await followedUp(customer))[0]!.line).toBe('call');
+    await runUntil(at(customer.day, '12:00', 1));
+    expect(customer.heard().map((m) => m.body)[1]).toBe(words.second('Morning Alex', customer.link));
+  });
+
+  it('keeps the plain offer of help just under the threshold', async () => {
+    const customer = await quotedCustomer();
+    await setThreshold(200_000);
+    expect(await total(customer)).toBeLessThan(200_000);
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.opened('Hi Alex', customer.link)]);
+  });
+
+  it('offers no call to a customer who has already spoken to us', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await setThreshold(10_000);
+    expect(await total(customer)).toBeGreaterThanOrEqual(10_000);
+    await withBusiness(t.db, business, async (scope) => {
+      const bridgeId = randomUUID();
+      await scope.tx.insert(schema.bridgeCalls).values({
+        id: bridgeId,
+        businessId: scope.businessId,
+        direction: 'outbound',
+        status: 'completed',
+        whisper: '',
+        customerPartyId: customer.partyId,
+        durationSeconds: 45,
+      });
+      await appendEvent(scope, {
+        type: 'bridge.noted',
+        actor: systemActor('test'),
+        subjectId: bridgeId,
+        payload: {},
+        idempotencyKey: `test-call:${bridgeId}`,
+      });
+    });
+    await opened(customer);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.opened('Hi Alex', customer.link)]);
+  });
+});
+
+describe('a call turned down', () => {
+  it('is never offered again by a follow-up (ruling 250)', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 240) });
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'calls.offer_threshold_pence', value: 10_000, by: systemActor('test') }),
+    );
+    const offered = (declinedCall: boolean) =>
+      withBusiness(t.db, business, (scope) =>
+        followUpOffersCall(scope, { partyId: customer.partyId, totalPence: 24_000, declinedCall }),
+      );
+    expect(await offered(false)).toBe(true);
+    expect(await offered(true)).toBe(false);
   });
 });
 

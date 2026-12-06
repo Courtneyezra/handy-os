@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE } from '@handy-os/contracts';
+import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE, QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { quoteFallbackWords, type QuoteMessageFacts } from '@handy-os/quoting';
 import { composeQuoteMessage, quoteMessageProblems, QUOTE_MESSAGE_SYSTEM } from './quote-message';
 import { FakeModelClient } from './models/clients';
@@ -41,6 +41,14 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     );
     expect(quoteMessageProblems(good.replace('👋', '🙂'), facts).join()).toMatch(/only these emojis/);
     expect(quoteMessageProblems(good.replace('\n\nHandy Services', ''), facts).join()).toMatch(/sign off/);
+  });
+
+  it('picks up from an earlier call with its own line, and refuses a call line beside it', () => {
+    const spoke = { ...facts, spoke: true };
+    const picked = good.replace('Hi Mira 👋', `Hi Mira 👋\n\n${QUOTE_SPOKE_LINE}`);
+    expect(quoteMessageProblems(picked, spoke)).toEqual([]);
+    expect(quoteMessageProblems(good, spoke).join()).toMatch(/good to speak/);
+    expect(quoteFallbackWords({ ...spoke, callLine: null })).toContain(`\n\n${QUOTE_SPOKE_LINE}\n\n`);
   });
 
   it('needs the link exactly as given, and the greeting by first name', () => {
