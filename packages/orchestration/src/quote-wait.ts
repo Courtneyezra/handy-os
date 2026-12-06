@@ -16,7 +16,8 @@
  *   no_handyman      no handyman fits the job yet: the customer is told we will come back to them,
  *                    nothing more is promised, and the quote goes once somebody fits.
  *   review           a price held for Ben's check (his `quote_review` card): one a tenant would be
- *                    sent, or one held from when big or complex ones were. A no-promise line, whatever
+ *                    sent, a restarted draft (Ben reads it and presses Send), or one held from when
+ *                    big or complex ones were. A no-promise line, whatever
  *                    the hour (ruling 273).
  *
  * A desk reply carries the no_handyman line itself; where none did, `sendAvailabilityNotice` says

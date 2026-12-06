@@ -81,6 +81,7 @@ import {
   quoteLinkWasSent,
   quoteLinksWereSent,
   recordHonouredBelowFloor,
+  reviewOf,
   sendHandyPrice,
   StaleQuoteVersionError,
   type QuoteVersionView,
@@ -325,7 +326,11 @@ async function checkNoLongerRaised(scope: BusinessScope, card: OpenRow): Promise
   if (card.reason === 'check_first') return true;
   if (card.reason === 'quote_review') {
     const { review } = card.context as RetiringContext;
-    return !review || !(await heldForTenantsHome(scope, review.quoteVersionId));
+    if (!review) return true;
+    // A restarted draft is held for Ben to read and press Send; endReviewHold leaves it held, so its card stays.
+    const held = await loadQuoteVersion(scope, review.quoteVersionId);
+    if (held && reviewOf(held.pricing)?.reasons.includes('restarted')) return false;
+    return !(await heldForTenantsHome(scope, review.quoteVersionId));
   }
   // None of a tenant's days to book is still the operator's.
   return card.reason === 'no_bookable_dates' && !(await isTenantsRepair(scope, card.jobId!));

@@ -235,8 +235,8 @@ async function expectSent(jobId: string, versionId: string) {
   expect(await reviewCards(jobId)).toEqual([]);
 }
 
-describe('a big or complex price goes at once', () => {
-  it('sends a draft over the money line, with no card', async () => {
+describe('a price goes at once, whatever its size', () => {
+  it('sends a draft priced past £500 at once, with no hold, card or reason', async () => {
     const jobId = await newJob();
     const { versionId } = await draft(jobId, BIG);
     expect((await versionOf(versionId)).totalPence).toBeGreaterThanOrEqual(50_000);
@@ -411,7 +411,7 @@ describe('the operator decides a price held from before', () => {
     expect(await reviewCards(jobId)).toHaveLength(1);
   });
 
-  it('holds their change again, even under the money line, until they pass the new price', async () => {
+  it('holds their change again until they pass the new price', async () => {
     const jobId = await newJob();
     const { versionId } = await heldFromBefore(jobId);
     const before = await versionOf(versionId);
@@ -422,7 +422,6 @@ describe('the operator decides a price held from before', () => {
     });
     expect(changed.versionId).not.toBe(versionId);
     expect(changed.totalPence).toBeLessThan(before.totalPence);
-    expect(changed.totalPence).toBeLessThan(50_000);
     const next = await versionOf(changed.versionId);
     expect(next).toMatchObject({ status: 'draft', approvedBy: null });
     expect(next.lines.map((each) => each.lineKey)).toEqual(['line-1']);
