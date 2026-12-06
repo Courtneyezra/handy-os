@@ -156,23 +156,26 @@ describe('postEntry', () => {
 
 describe('the database holds the ledger whatever code writes to it', () => {
   /** Write an entry round postEntry, with its events, so only the ledger's own guard can object. */
-  const bypass = (scope: BusinessScope, entryId: string, postings: Array<['debit' | 'credit', number]>) =>
-    Promise.all(
-      postings.map(async ([direction, amountPence]) => {
-        const id = randomUUID();
-        await scope.tx.execute(
-          sql`insert into ledger_postings (id, business_id, entry_id, account, direction, amount_pence)
-              values (${id}, ${scope.businessId}, ${entryId}, 'sales', ${direction}, ${amountPence})`,
-        );
-        await appendEvent(scope, {
-          type: 'ledger.posting_recorded',
-          actor: TEST,
-          subjectId: id,
-          payload: { entryId, account: 'sales', direction, amountPence },
-          idempotencyKey: `test:${id}`,
-        });
-      }),
-    );
+  const bypass = async (
+    scope: BusinessScope,
+    entryId: string,
+    postings: Array<['debit' | 'credit', number]>,
+  ) => {
+    for (const [direction, amountPence] of postings) {
+      const id = randomUUID();
+      await scope.tx.execute(
+        sql`insert into ledger_postings (id, business_id, entry_id, account, direction, amount_pence)
+            values (${id}, ${scope.businessId}, ${entryId}, 'sales', ${direction}, ${amountPence})`,
+      );
+      await appendEvent(scope, {
+        type: 'ledger.posting_recorded',
+        actor: TEST,
+        subjectId: id,
+        payload: { entryId, account: 'sales', direction, amountPence },
+        idempotencyKey: `test:${id}`,
+      });
+    }
+  };
   const header = async (scope: BusinessScope) => {
     const id = randomUUID();
     await scope.tx.execute(
