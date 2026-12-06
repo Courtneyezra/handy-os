@@ -13,7 +13,6 @@ import { SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { instantFastTrackPrice } from './picks';
 import { quoteAsPicked } from './price-writer';
-import { loadReviewLinePence } from './quote-agent-settings';
 import { longestPickMinutes, type QuoteVersionView } from './quotes';
 
 const { caseFiles, jobs, properties, quotes, quoteVersions } = schema;
@@ -39,8 +38,6 @@ export const awaitsRelease = (version: { status: string; pricing: unknown }): bo
 
 /** What a version is judged on, beside what it carries itself. */
 interface ReviewFacts {
-  pricePence: number;
-  moneyLinePence: number;
   /** The job's scope, whose lines are the separate jobs asked for. */
   jobScope: unknown;
   /** The turns of the job's newest conversation. */
@@ -74,11 +71,11 @@ async function atTenantsHome(scope: BusinessScope, jobId: string): Promise<boole
   );
 }
 
-function judge(version: QuoteVersionView, { jobScope, turns, ...price }: ReviewFacts): ReviewReason[] {
+function judge(version: QuoteVersionView, { jobScope, turns, tenantHome }: ReviewFacts): ReviewReason[] {
   const asked = (jobScope as { lines?: unknown } | null | undefined)?.lines;
   const lines = version.lines.filter((line) => line.status !== 'declined');
   return reviewReasons({
-    ...price,
+    ...(tenantHome ? { tenantHome } : {}),
     lines,
     onSiteMinutes: longestPickMinutes(lines, version.alternatives),
     dayMinutes: SLOT_CAPACITY_MIN.full_day,
@@ -106,16 +103,15 @@ async function picksOf(scope: BusinessScope, version: QuoteVersionView): Promise
   return picks;
 }
 
-/** Every reason any pick of the version gives, each pick judged at the price `priceOf` reads. */
+/** Every reason any pick of the version gives. */
 async function reasonsOfPicks(
   scope: BusinessScope,
   version: QuoteVersionView,
-  facts: Omit<ReviewFacts, 'pricePence'>,
-  priceOf: (pick: QuoteVersionView) => Promise<number>,
+  facts: ReviewFacts,
 ): Promise<ReviewReason[]> {
   const found = new Set<ReviewReason>();
   for (const pick of await picksOf(scope, version))
-    for (const reason of judge(pick, { ...facts, pricePence: await priceOf(pick) })) found.add(reason);
+    for (const reason of judge(pick, facts)) found.add(reason);
   return QUOTE_REVIEW_REASONS.filter((reason) => found.has(reason));
 }
 
@@ -135,17 +131,11 @@ export async function quoteReviewReasons(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   const conversation = await caseFileOfJob(scope, version.jobId);
   const facts = {
-    moneyLinePence: await loadReviewLinePence(scope),
     jobScope: job?.scope,
     turns: conversation?.file.turns ?? [],
     tenantHome: await atTenantsHome(scope, version.jobId),
   };
-  return reasonsOfPicks(
-    scope,
-    version,
-    facts,
-    async (pick) => (await instantFastTrackPrice(scope, pick)).totalPence,
-  );
+  return reasonsOfPicks(scope, version, facts);
 }
 
 /**
@@ -160,8 +150,6 @@ export async function foundWorkReviewReasons(
 ): Promise<ReviewReason[]> {
   const lines = version.lines.filter((line) => addedLineKeys.includes(line.lineKey));
   return reviewReasons({
-    pricePence: lines.reduce((sum, line) => sum + line.linePence, 0),
-    moneyLinePence: await loadReviewLinePence(scope),
     lines,
     onSiteMinutes: longestPickMinutes(lines, []),
     dayMinutes: SLOT_CAPACITY_MIN.full_day,
@@ -237,7 +225,6 @@ export async function keepAnEyeOf(
   if (!asked.length) return out;
   // Read for all the jobs together: the desk asks about its whole list at once.
   const jobIds = asked.map((job) => job.jobId);
-  const moneyLinePence = await loadReviewLinePence(scope);
   const scopes = new Map(
     (
       await scope.tx
@@ -286,16 +273,13 @@ export async function keepAnEyeOf(
   );
   for (const { jobId, customerPartyId } of asked) {
     const version = versions.get(jobId);
-    // A held price keeps the verdict it was held on. Any other is judged on its own totals: one that
-    // the booking fees took over the line was held.
+    // A held price keeps the verdict it was held on. Any other is judged as it stands now.
     const priced = version
       ? (reviewOf(version.pricing)?.reasons ??
-        (await reasonsOfPicks(
-          scope,
-          version,
-          { moneyLinePence, jobScope: scopes.get(jobId), turns: turnsOf.get(jobId) ?? [] },
-          async (pick) => pick.totalPence,
-        )))
+        (await reasonsOfPicks(scope, version, {
+          jobScope: scopes.get(jobId),
+          turns: turnsOf.get(jobId) ?? [],
+        })))
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');

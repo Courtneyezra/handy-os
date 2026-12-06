@@ -51,8 +51,6 @@ import {
   approveForPicks,
   deliverQuoteNow,
   draftAgentQuote,
-  DEFAULT_REVIEW_LINE_PENCE,
-  setQuotingSetting,
   loadQuoteForJob,
   quoteQuietness,
   recordQuotePageInteraction,
@@ -62,7 +60,7 @@ import {
   retryApprovedQuoteLink,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
-import { priceTestJob } from '@handy-os/quoting/testing';
+import { holdPriceForBen, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { startApprovedReplyNudges } from './lead-agent';
@@ -910,11 +908,7 @@ describe('a quote with a change waiting for Ben', () => {
     const arrived = await writesIn(customer.phone, asked);
     clock += 2 * MINUTE;
     // The changed price is over the line Ben checks first, so it waits for them.
-    const reviewLine = (pence: number) =>
-      withBusiness(t.db, business, (scope) =>
-        setQuotingSetting(scope, 'quoting.review_line_pence', pence, systemActor('test')),
-      );
-    await reviewLine(10_000);
+    await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, customer.jobId));
     await draftAgentQuote(
       t.db,
       business,
@@ -925,7 +919,6 @@ describe('a quote with a change waiting for Ben', () => {
       },
       now(),
     );
-    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     const answer = await weSay(customer, 'Yes, we are insured. Your updated quote is on its way.');
     // With their message covered by the reply, the quote on the link stands open beside the change.
     const { file } = openConversation(

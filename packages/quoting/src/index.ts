@@ -439,8 +439,6 @@ export {
   loadFastTrackConfig,
   loadFixedPriceCoverPercent,
   DEFAULT_FIXED_PRICE_COVER_PERCENT,
-  loadReviewLinePence,
-  DEFAULT_REVIEW_LINE_PENCE,
   DEFAULT_FAST_TRACK_CONFIG,
   FastTrackConfigSchema,
   type FastTrackConfig,

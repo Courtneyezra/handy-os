@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { partyActor } from '@handy-os/contracts';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -12,7 +12,8 @@ import {
 import { eraseParty, type FileEraser } from './erasure';
 import { keepInboundForRetry, retryInboundReceipt } from '@handy-os/comms';
 import { recordAgentDecision } from '@handy-os/desk';
-import { DEFAULT_REVIEW_LINE_PENCE, draftAgentQuote, setQuotingSetting } from '@handy-os/quoting';
+import { draftAgentQuote } from '@handy-os/quoting';
+import { holdPriceForBen } from '@handy-os/quoting/testing';
 import { ERASED_NAME, ERASED_WORDS } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
@@ -625,12 +626,8 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
       });
     });
-    const reviewLine = (pence: number) =>
-      withBusiness(t.db, seeded.first, (scope) =>
-        setQuotingSetting(scope, 'quoting.review_line_pence', pence, systemActor('test')),
-      );
     // Held for Ben's check, so the version is still a draft that takes a note.
-    await reviewLine(10_000);
+    await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, history.jobId));
     const draft = await draftAgentQuote(t.db, seeded.first, {
       jobId: history.jobId,
       pricedForPartyId: seeded.first.parties.contractor,
@@ -651,7 +648,6 @@ describe("the customer's words on the job's own records", () => {
       flexDays: {},
       attemptKey: `test:${history.jobId}`,
     });
-    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     // What a handyman wrote on a draft while he could still answer one: kept rows hold it.
     await withBusiness(t.db, seeded.first, async (scope) => {
       await scope.tx.execute(

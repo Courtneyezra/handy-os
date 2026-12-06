@@ -40,10 +40,9 @@ import {
   setQuotingSetting,
   setCostAssumptions,
   DEFAULT_COST_ASSUMPTIONS,
-  DEFAULT_REVIEW_LINE_PENCE,
   type FlexOptions,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen, letPriceGo } from '@handy-os/quoting/testing';
 import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
 import { quoteAgentTools } from '@handy-os/orchestration';
@@ -53,17 +52,18 @@ import { draftScopedQuote } from './quote-draft';
 import { scopeReprice } from './quote-reprice';
 import type { QueueWork } from './queue';
 
-/** A draft that waits: Handy's price goes as its draft lands unless it is over the line Ben checks first. */
-async function heldForBen<T>(db: TestDatabase['db'], business: SeededBusiness, drafting: () => Promise<T>) {
-  const reviewLine = (pence: number) =>
-    withBusiness(db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', pence, systemActor('test')),
-    );
-  await reviewLine(10_000);
+/** A draft that waits: Handy's price goes as its draft lands unless Ben checks the job first. */
+async function heldForBen<T>(
+  db: TestDatabase['db'],
+  business: SeededBusiness,
+  jobId: string,
+  drafting: () => Promise<T>,
+) {
+  await withBusiness(db, business, (scope) => holdPriceForBen(scope, jobId));
   try {
     return await drafting();
   } finally {
-    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
+    await withBusiness(db, business, (scope) => letPriceGo(scope, jobId));
   }
 }
 
@@ -308,7 +308,7 @@ describe('the WP5 journeys on the quote agent door', () => {
           explanation: 'Complete the invented fixing work.',
         }),
       });
-      const initial = await heldForBen(proofDb.db, proofBusiness, () =>
+      const initial = await heldForBen(proofDb.db, proofBusiness, jobId, () =>
         draftWithQuoteAgent(proofDb.db, proofBusiness, { jobId }, { client, vroom: null, now: () => NOW }),
       );
       const sourceId = initial.drafted!.versionId;
@@ -721,7 +721,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         priced: false,
       });
       await holdJob(jobId);
-      const first = await heldForBen(t.db, business, () =>
+      const first = await heldForBen(t.db, business, jobId, () =>
         draftAgentQuote(
           t.db,
           business,
@@ -883,7 +883,7 @@ describe('the WP5 journeys on the quote agent door', () => {
             }
           : output,
     });
-    const first = await heldForBen(t.db, business, () =>
+    const first = await heldForBen(t.db, business, jobId, () =>
       draftScopedQuote(
         t.db,
         business,
@@ -1783,7 +1783,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         jobId,
       });
     });
-    const draft = await heldForBen(t.db, business, () =>
+    const draft = await heldForBen(t.db, business, jobId, () =>
       draftAgentQuote(
         t.db,
         business,

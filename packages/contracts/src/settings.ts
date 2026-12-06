@@ -81,7 +81,6 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.price_band_percent': value('quoting'),
   'quoting.fast_track': value('quoting'),
   'quoting.fixed_price_cover_percent': value('quoting'),
-  'quoting.review_line_pence': value('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
@@ -245,13 +244,6 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'prices',
     label: 'Price card',
     keys: ['quoting.price_card', 'pricing.materials_margin_percent', 'quoting.emergency_rate'],
-    signer: 'founder',
-  },
-  {
-    id: 'review_line',
-    group: 'prices',
-    label: 'Price check line',
-    keys: ['quoting.review_line_pence'],
     signer: 'founder',
   },
   {

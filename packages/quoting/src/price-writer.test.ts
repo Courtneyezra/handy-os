@@ -65,9 +65,8 @@ import { QuoteEconomicsError, raiseQuoteEconomics } from './economics';
 import { handymanPayOf, payOf } from './pay';
 import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { draftQuoteFromIntake } from './route';
-import { DEFAULT_REVIEW_LINE_PENCE, setQuotingSetting } from './quote-agent-settings';
 import { loadPricingSettings, pricingSettingKey, type PricingSettings } from './settings';
-import { createFakeModel, createFakeRunner, type FakeModel } from './testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen, type FakeModel } from './testing';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -204,18 +203,13 @@ async function draftedJob(
   const jobId = await newJob(business, job);
   // Handy's price goes as its draft lands, so a draft that waits for a decision is one over the line
   // Ben checks first.
-  const reviewLine = (pence: number) =>
-    withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
-    );
-  if (heldForBen) await reviewLine(10_000);
+  if (heldForBen) await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, jobId));
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
     { jobId, intakeLines: intake },
     { llm, runner: goodRunner(), retryDelayMs: 0 },
   );
-  await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   return { jobId, ...drafted, llm };
 }
 
