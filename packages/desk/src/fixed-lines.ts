@@ -92,7 +92,8 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // admin has reviewed the `MISSED_CALL_LINE_ID` row. It is the one line that does promise to come
   // back, because the page requires it and a reminder on Ben's list keeps it (`§missed`, X39,
   // answer 162); it carries no timing word, and it is the any-admin class, so it never waits on Ben.
-  missed_call: "Sorry we missed your call, this is Handy Services. We'll call you back.",
+  missed_call:
+    "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.",
   // The two lines after a bridged call that did not connect (bridge/bridge-follow-up.ts; the
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
@@ -101,8 +102,10 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // "we're on a job", which tells the customer the same thing. No timing word, by his ruling: never
   // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
-  bridge_ben_missed: "Sorry, we're on a job at the moment and couldn't pick up. When suits for a call back?",
-  bridge_customer_missed: 'Sorry we missed you, when suits for a call? Or you can send photos here.',
+  bridge_ben_missed:
+    "Ben here from Handy Services. Sorry, I'm on a job at the moment and couldn't pick up. Reply here with what needs doing, or send me a few photos, and I'll ring you back.",
+  bridge_customer_missed:
+    "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.",
   // The one reply a message the case router sent to Ben first gets (PRD requirement 2; WP1): an
   // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
   // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.

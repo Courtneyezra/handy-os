@@ -57,6 +57,7 @@ import {
   ringUsLineText,
   CALL_IN_CHAT_LINE,
   CALL_UNCONNECTED_LINE,
+  CUSTOMER_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
@@ -611,19 +612,13 @@ describe('production call-first', () => {
     // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
     expect(
       providers.messaging.sent
-        .filter((message) => message.to === phone && message.body.startsWith('Sorry we missed you'))
+        .filter((message) => message.to === phone && message.body === CUSTOMER_MISSED_LINE)
         .map((message) => [
           message.channel,
           message.body,
           message.channel === 'whatsapp' ? (message.template ?? null) : null,
         ]),
-    ).toEqual([
-      [
-        'whatsapp',
-        'Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.',
-        null,
-      ],
-    ]);
+    ).toEqual([['whatsapp', CUSTOMER_MISSED_LINE, null]]);
 
     await write(phone, 'Sorry, missed you, can you call me later?');
     await work(client);

@@ -382,10 +382,14 @@ export async function partyForTypedPhone(
   return { partyId, created: true };
 }
 
-/** A name confirmed by the customer or desk. The erasable party row owns it; events carry no name. */
+/**
+ * A name confirmed by the customer or desk. The erasable party row owns it; events carry no name.
+ * `keepKnown` leaves a name already held alone: a name heard on a call is a transcript's spelling,
+ * and the one the customer typed is the more accurate (the captain, 6 Dec 2026).
+ */
 export async function confirmPartyName(
   scope: BusinessScope,
-  input: { partyId: string; name: string; by: Actor; idempotencyKey: string },
+  input: { partyId: string; name: string; by: Actor; idempotencyKey: string; keepKnown?: boolean },
 ): Promise<void> {
   const name = knownName(input.name);
   if (!name || name.length > 120) throw new TypeError('a confirmed name is required');
@@ -396,6 +400,7 @@ export async function confirmPartyName(
     .where(mine)
     .for('update');
   if (!party || party.name === name) return;
+  if (input.keepKnown && knownName(party.name)) return;
   await scope.tx.update(parties).set({ displayName: name }).where(mine);
   await appendEvent(scope, {
     type: 'party.name_confirmed',

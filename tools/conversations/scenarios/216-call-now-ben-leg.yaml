@@ -55,9 +55,10 @@ branches:
   turns:
   - event: Ben answers the call-now leg, and the customer's voicemail answers
     expect:
-      sample: ['Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.']
+      sample: ["Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up."]
       # A greeting is not a conversation: never "good to speak", only the missed-call line.
-      checks: [one_reply, 'says_any:"Sorry we missed you"', 'no_phrase:"good to speak"', no_call_placed]
+      checks: [one_reply, 'says_any:"tried to give you a ring"', 'no_phrase:"good to speak"', no_call_placed]
+      sender: system
 - name: The customer writes before Ben answers
   from_turn: 3
   turns:
