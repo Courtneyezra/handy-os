@@ -324,8 +324,9 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *                            until it is approved the welcome waits, and nothing else is sent
  *   landlord_repair_price_v1 a tenant's repair price is ready for the landlord, naming the home and
  *                            the tenant's days; until it is configured the quote-ready copy goes
- *   credit_alarm_v1          the owner and Ben are told the OpenRouter credit is low; until it is
- *                            configured the alarm reaches only someone whose window is open
+ *   credit_alarm_v1          the owner and Ben are told the OpenRouter credit is low (Meta filed it as
+ *                            marketing, 6 Dec 2026); until it is configured the alarm reaches only
+ *                            someone whose window is open
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -564,6 +565,8 @@ export const PROPOSED_TEMPLATES: Readonly<
    * The OpenRouter credit is low (ruling 198): {{1}} what is left, in dollars as `$8.69`. Sent to the
    * owner and Ben by `system.credit_alarm`, and only on WhatsApp (the captain, 6 Dec 2026: no text
    * message). Until it is configured the same words go as free text, and only inside a window.
+   * Approved by Meta as marketing on 6 Dec 2026. It stays utility here: the gate's marketing consent
+   * and opt-outs are a customer's, and the ruling wants the alarm unconditional.
    */
   [CREDIT_ALARM_TEMPLATE]: {
     body: "Handy's OpenRouter credit is down to {{1}}. When it runs out, Handy's AI stops. Top up: https://openrouter.ai/settings/credits",
