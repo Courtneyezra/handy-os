@@ -595,12 +595,14 @@
 
 .hs-mine-row > span:first-child {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
 .hs-mine .hs-mine-row .hs-btn {
   flex: none;
+  width: auto;
   min-height: var(--touch-target);
 }
 
