@@ -204,7 +204,9 @@ homes on the plan as it begins, one row for each plan and month, so no home is c
 provider also answers a repeated charge for the same row with the first. A declined card is tried
 again three and seven days after the first refusal, then goes to Ben, and no later month is raised
 until it is paid. Months that passed meanwhile are then raised and charged, the oldest first, one on each
-pass of the clock. A paid month is one `plan_fee` entry, its tax point the day the money arrived.
+pass of the clock, each for the homes it had (a month with none is passed over), and for a plan that was
+left, up to the day it ended, the saved card kept until they are paid. The plan page names them beside
+the month that failed. A paid month is one `plan_fee` entry, its tax point the day the money arrived.
 Cancelling within 14 days pays every month back; otherwise the plan ends with its first twelve months,
 or after them with the month already paid. A repair within the landlord's limit is booked and its
 deposit taken from the saved card through the same checkout the quote page uses. The saved card is

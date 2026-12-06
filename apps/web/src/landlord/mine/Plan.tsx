@@ -174,6 +174,12 @@ function Owed({ plan }: { plan: MyPlan }) {
           : 'Your card was tried three times. Someone at Handy will be in touch.'}
         {plan.status === 'active' && ' Until it is paid we ask you before booking any repair.'}
       </p>
+      {owed.later && (
+        <p>
+          {owed.later.months === 1 ? 'The month after it' : `The ${owed.later.months} months after it`} (
+          {pounds(owed.later.pence)}) will be taken from your card once it is paid.
+        </p>
+      )}
       <Button variant="hy" busy={card.pending} onClick={card.go}>
         Pay with another card
       </Button>

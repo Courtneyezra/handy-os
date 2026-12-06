@@ -29,7 +29,7 @@ import {
 import { raisePlanPaymentFailed, resolveException } from '@handy-os/desk';
 import { daysAfter, leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { homesOf, landlordById } from '@handy-os/identity';
-import { and, asc, desc, eq, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { ukDate } from './dates';
 import { credit, debit, postEntry } from './ledger';
 import type { CardPageOutcome, PaymentProvider, SavedCards } from './provider';
@@ -127,6 +127,60 @@ export async function chargeableHomes(scope: BusinessScope, plan: LandlordPlanRo
   if (!landlord) return [];
   const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
   return (await planHomeIds(scope, plan.id)).filter((propertyId) => held.has(propertyId));
+}
+
+/**
+ * The homes a month is charged for: those on the plan on its payment date, by the dates they were put
+ * on and taken off, and still the landlord's. A home added after that date is first charged for the
+ * month after it; one taken off on or before it is not charged for it.
+ */
+async function homesForMonth(
+  scope: BusinessScope,
+  plan: LandlordPlanRow,
+  periodStart: string,
+): Promise<string[]> {
+  const landlord = await landlordById(scope, plan.landlordId);
+  if (!landlord) return [];
+  const held = new Set((await homesOf(scope, landlord.partyId)).map((home) => home.propertyId));
+  const rows = await scope.tx
+    .select()
+    .from(landlordPlanHomes)
+    .where(and(eq(landlordPlanHomes.businessId, scope.businessId), eq(landlordPlanHomes.planId, plan.id)))
+    .orderBy(asc(landlordPlanHomes.addedAt), asc(landlordPlanHomes.id));
+  const on = rows.filter(
+    (row) => ukDate(row.addedAt) <= periodStart && (!row.removedAt || ukDate(row.removedAt) > periodStart),
+  );
+  return [...new Set(on.map((row) => row.propertyId))].filter((propertyId) => held.has(propertyId));
+}
+
+/**
+ * The months not yet raised that the plan owes as of `at`, oldest first, each with its own homes: every
+ * month since the last one raised, up to the current one, or up to the last before the day a plan that
+ * was left ended. A month with no homes is passed over, never charged later.
+ */
+export async function monthsToRaise(
+  scope: BusinessScope,
+  plan: LandlordPlanRow,
+  at: Date,
+): Promise<Array<{ periodNumber: number; periodStart: string; homes: string[] }>> {
+  if (!plan.joinedOn) return [];
+  let last: number;
+  if (plan.status === 'active') last = planPeriodAt(plan.joinedOn, ukDate(at));
+  else if (plan.status === 'ended' && plan.endReason === 'left' && plan.endsOn)
+    last = Math.min(planPeriodAt(plan.joinedOn, ukDate(at)), planPeriodAt(plan.joinedOn, plan.endsOn) - 1);
+  else return [];
+  const charges = await planCharges(scope, plan.id);
+  const owed: Array<{ periodNumber: number; periodStart: string; homes: string[] }> = [];
+  for (
+    let number = Math.max(0, ...charges.map((charge) => charge.periodNumber)) + 1;
+    number <= last;
+    number += 1
+  ) {
+    const periodStart = planPeriodStart(plan.joinedOn, number);
+    const homes = await homesForMonth(scope, plan, periodStart);
+    if (homes.length) owed.push({ periodNumber: number, periodStart, homes });
+  }
+  return owed;
 }
 
 export async function queuePlanNotice(
@@ -241,15 +295,24 @@ async function endPlan(
     for (const charge of await planCharges(scope, plan.id))
       if (charge.status === 'due' || charge.status === 'failed')
         await voidCharge(scope, charge.id, input.by, input.at);
-  await forgetCard(scope, plan.id, input.at);
+  await forgetCard(scope, plan.id, input.at, input.reason === 'erased');
   if (input.reason !== 'not_completed' && input.reason !== 'erased')
     await queuePlanNotice(scope, plan.id, 'ended', plan.id, input.at);
 }
 
-/** The saved card is kept only while the plan runs or still owes: after that nothing could use it. */
-async function forgetCard(scope: BusinessScope, planId: string, at: Date) {
+/**
+ * The saved card is kept only while the plan runs or still owes: after that nothing could use it. A
+ * plan that was left owes its months up to the day it ended, raised or not, so it keeps the card until
+ * they are paid; `erased` lets it go whatever is owed.
+ */
+async function forgetCard(scope: BusinessScope, planId: string, at: Date, erased = false) {
   const plan = await lockPlan(scope, planId);
-  if (plan.status !== 'ended' || !plan.cardMethod || owedCharge(await planCharges(scope, planId))) return;
+  if (plan.status !== 'ended' || !plan.cardMethod) return;
+  if (
+    !erased &&
+    (owedCharge(await planCharges(scope, planId)) || (await monthsToRaise(scope, plan, at)).length)
+  )
+    return;
   await scope.tx
     .update(landlordPlans)
     .set({ cardCustomer: null, cardMethod: null, cardBrand: null, cardLast4: null })
@@ -292,7 +355,7 @@ export async function endPlansForErasure(
     for (const charge of await planCharges(scope, id))
       if (charge.status === 'due' || charge.status === 'failed')
         await voidCharge(scope, charge.id, input.by, input.now);
-    await forgetCard(scope, id, input.now);
+    await forgetCard(scope, id, input.now, true);
   }
 }
 
@@ -891,37 +954,34 @@ export function reminderMonthDue(monthsIn: number): number | null {
 }
 
 /**
- * Move one running plan on to today: end it on its last day, raise the month that has begun and queue
- * a reminder that has fallen due.
+ * Move one running plan on to today: end it on its last day, raise the oldest month not yet raised and
+ * queue a reminder that has fallen due. A plan that was left goes on until the months it owes up to its
+ * last day are raised and paid.
  *
- * One month is raised at a time, the oldest not yet raised, and none while an earlier one is still
- * owed. A month that passed while a charge had run out of tries is therefore raised once that charge
- * is paid, a run of the clock after another, so the fee is taken for every month of the plan but never
- * for several at once.
+ * One month is raised at a time, and none while an earlier one is still owed. A month that passed while
+ * a charge had run out of tries is therefore raised once that charge is paid, a run of the clock after
+ * another, for the homes it had, so the fee is taken for every month of the plan but never for several
+ * at once.
  */
 async function advancePlan(scope: BusinessScope, planId: string, now: Date): Promise<void> {
-  const plan = await lockPlan(scope, planId);
-  if (plan.status !== 'active') return;
+  let plan = await lockPlan(scope, planId);
   const today = ukDate(now);
-  if (plan.endsOn && plan.endsOn <= today)
-    return endPlan(scope, plan, { reason: 'left', endsOn: plan.endsOn, by: BILLING, at: now });
-  const number = planPeriodAt(plan.joinedOn!, today);
-  const month = reminderMonthDue(number);
-  if (!plan.endsOn && month !== null && month === number)
-    await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
-  const charges = await planCharges(scope, plan.id);
-  if (owedCharge(charges)) return;
-  const next = Math.max(0, ...charges.map((charge) => charge.periodNumber)) + 1;
-  if (next > number) return;
-  const homes = await chargeableHomes(scope, plan);
-  if (!homes.length) return;
-  await raiseCharge(scope, plan, {
-    periodNumber: next,
-    periodStart: planPeriodStart(plan.joinedOn!, next),
-    homes,
-    tryOn: today,
-    at: now,
-  });
+  if (plan.status === 'active' && plan.endsOn && plan.endsOn <= today) {
+    await endPlan(scope, plan, { reason: 'left', endsOn: plan.endsOn, by: BILLING, at: now });
+    plan = await lockPlan(scope, planId);
+  }
+  const leftOwing = plan.status === 'ended' && plan.endReason === 'left' && plan.cardMethod !== null;
+  if (plan.status !== 'active' && !leftOwing) return;
+  if (plan.status === 'active') {
+    const number = planPeriodAt(plan.joinedOn!, today);
+    const month = reminderMonthDue(number);
+    if (!plan.endsOn && month !== null && month === number)
+      await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
+  }
+  if (owedCharge(await planCharges(scope, plan.id))) return;
+  const [next] = await monthsToRaise(scope, plan, now);
+  if (!next) return forgetCard(scope, plan.id, now);
+  await raiseCharge(scope, plan, { ...next, tryOn: today, at: now });
 }
 
 /**
@@ -954,7 +1014,19 @@ export async function runLandlordPlanClock(money: PlanMoney, now: Date): Promise
     scope.tx
       .select({ id: landlordPlans.id })
       .from(landlordPlans)
-      .where(and(eq(landlordPlans.businessId, scope.businessId), eq(landlordPlans.status, 'active'))),
+      .where(
+        and(
+          eq(landlordPlans.businessId, scope.businessId),
+          or(
+            eq(landlordPlans.status, 'active'),
+            and(
+              eq(landlordPlans.status, 'ended'),
+              eq(landlordPlans.endReason, 'left'),
+              isNotNull(landlordPlans.cardMethod),
+            ),
+          ),
+        ),
+      ),
   );
   for (const { id } of running) await attempt(() => inScope((scope) => advancePlan(scope, id, now)));
 

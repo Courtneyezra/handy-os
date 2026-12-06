@@ -319,6 +319,17 @@ describe('a landlord’s plan', () => {
     );
   });
 
+  it('tells a landlord whose card failed what is taken after the month that did not go through', async () => {
+    planPage({
+      ...onPlan,
+      owed: { pence: 6000, state: 'failed', nextTryOn: null, later: { months: 2, pence: 12_000 } },
+    });
+    expect(await screen.findByText('£60 has not gone through')).toBeVisible();
+    expect(
+      screen.getByText('The 2 months after it (£120) will be taken from your card once it is paid.'),
+    ).toBeVisible();
+  });
+
   it('is left only after the landlord is told what is paid back and says yes', async () => {
     const { calls } = planPage(onPlan);
     await userEvent.click(await screen.findByRole('button', { name: 'Leave the plan' }));

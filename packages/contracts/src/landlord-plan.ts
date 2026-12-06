@@ -190,8 +190,18 @@ export const MyPlan = z.object({
   /** Set once the landlord has asked to leave, or the plan has ended. */
   endsOn: day.nullable(),
   card: z.object({ brand: z.string(), last4: z.string() }).nullable(),
-  /** A monthly payment that has not arrived: still being retried, or out of tries. */
-  owed: z.object({ pence, state: z.enum(['retrying', 'failed']), nextTryOn: day.nullable() }).nullable(),
+  /**
+   * A monthly payment that has not arrived: still being retried, or out of tries. `later` is the months
+   * that passed behind it, which are taken once it is paid.
+   */
+  owed: z
+    .object({
+      pence,
+      state: z.enum(['retrying', 'failed']),
+      nextTryOn: day.nullable(),
+      later: z.object({ months: z.number().int(), pence }).nullable(),
+    })
+    .nullable(),
   spendingLimitPence: pence,
   emergencyLimitPence: pence,
   homes: z.array(z.object({ propertyId: id, address: z.string(), onPlan: z.boolean() })),

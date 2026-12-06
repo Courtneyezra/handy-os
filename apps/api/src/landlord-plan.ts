@@ -18,6 +18,7 @@ import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, can, homesOf, LandlordNotFoundError, type Principal } from '@handy-os/identity';
 import {
   chargeableHomes,
+  monthsToRaise,
   completeCardPage,
   LandlordPlanRefusedError,
   leavePlan,
@@ -96,6 +97,7 @@ export async function myPlan(
   }
 
   const owed = plan && plan.status !== 'joining' ? owedCharge(charges) : null;
+  const behind = plan && owed ? await monthsToRaise(scope, plan, now) : [];
   return MyPlan.parse({
     open: agreement.approvedOn !== null,
     monthlyFeePence: LANDLORD_PLAN.monthlyFeePence,
@@ -112,6 +114,15 @@ export async function myPlan(
             pence: owed.pence,
             state: owed.status === 'failed' ? 'failed' : 'retrying',
             nextTryOn: owed.tryOn,
+            later: behind.length
+              ? {
+                  months: behind.length,
+                  pence: behind.reduce(
+                    (sum, month) => sum + month.homes.length * LANDLORD_PLAN.monthlyFeePence,
+                    0,
+                  ),
+                }
+              : null,
           }
         : null,
     spendingLimitPence: plan?.spendingLimitPence ?? LANDLORD_PLAN.spendingLimitPence,

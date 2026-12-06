@@ -25,8 +25,10 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
+  runLandlordPlanClock,
   type FakePaymentProvider,
 } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
@@ -55,7 +57,7 @@ const appWith = (landlordAgreement?: { version: number; approvedOn: string | nul
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider(
         Object.fromEntries(
-          ['priya', 'handyman'].map((login) => [
+          ['priya', 'handyman', 'asha'].map((login) => [
             login,
             { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
           ]),
@@ -207,5 +209,46 @@ describe("a landlord's plan on their own page", () => {
       card: null,
       payments: [{ pence: 3000, status: 'refunded' }],
     });
+  });
+});
+
+describe('a plan whose payment is failing', () => {
+  it('shows the failed month with the months behind it that are taken once it is paid', async () => {
+    const writing = { by: BY, createdFrom: 'staff' as const };
+    const { landlordId, propertyId } = await scoped(async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Asha Example',
+        phone: '+447700900976',
+        kind: 'landlord',
+      });
+      await linkLogin(scope, { partyId: landlord.partyId, provider: 'clerk', subject: 'user_asha', by: BY });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '22 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      return { ...landlord, propertyId: home.propertyId };
+    });
+    await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: NOW, provider: payments });
+    payments.declineCards('insufficient_funds');
+    const money = { db: t.db, context: business, provider: payments };
+    for (const day of ['2027-01-04', '2027-01-07', '2027-01-11']) {
+      vi.setSystemTime(new Date(`${day}T10:00:00Z`));
+      await runLandlordPlanClock(money, new Date());
+    }
+    // February and March pass while January's £30 is out of tries.
+    vi.setSystemTime(new Date('2027-03-05T10:00:00Z'));
+    await runLandlordPlanClock(money, new Date());
+
+    const shown = await ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'asha' }));
+    expect(shown.owed).toEqual({
+      pence: 3000,
+      state: 'failed',
+      nextTryOn: null,
+      later: { months: 2, pence: 6000 },
+    });
+    vi.setSystemTime(NOW);
   });
 });

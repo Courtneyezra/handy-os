@@ -257,6 +257,84 @@ describe('the monthly charge', () => {
   });
 });
 
+describe('the months skipped while a payment was failing', () => {
+  const failFromNovember = async (plan: Plan) => {
+    plan.provider.declineCards('insufficient_funds');
+    for (const day of ['2026-11-07', '2026-11-10', '2026-11-14']) await clock(plan, day);
+    expect((await charges(plan.planId))[1]).toMatchObject({ status: 'failed' });
+  };
+  const payWithNewCard = async (plan: Plan, day: string) => {
+    plan.provider.declineCards(null);
+    now = on(day);
+    const { url } = await openCardPage(plan.money, {
+      planId: plan.planId,
+      successUrl: 'https://app.example.invalid/done',
+      cancelUrl: 'https://app.example.invalid/cancelled',
+      by: TEST,
+      now,
+    });
+    const page = url.slice(url.lastIndexOf('/') + 1);
+    plan.provider.completeCardPage(page, now, '1881');
+    await completeCardPage(plan.money, page, now);
+  };
+
+  it('are each charged for the homes they had, and a month with none is passed over', async () => {
+    const plan = await aPlan(2, 1);
+    await failFromNovember(plan);
+    const change = (propertyId: string, onPlan: boolean, day: string) =>
+      scoped((scope) =>
+        setPlanHome(scope, { planId: plan.planId, propertyId, onPlan, by: BY, now: on(day) }),
+      );
+    // No home from 7 December, and one added on 10 January: first charged on 7 February.
+    await change(plan.homes[0]!, false, '2026-11-20');
+    await change(plan.homes[1]!, true, '2027-01-10');
+
+    await payWithNewCard(plan, '2027-02-08');
+    for (let run = 0; run < 5; run += 1) await clock(plan, '2027-02-08');
+
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 3000, 'paid'],
+      ['2026-11-07', 3000, 'paid'],
+      ['2027-02-07', 3000, 'paid'],
+    ]);
+    expect(taken(plan.provider)).toEqual([3000, 3000, 3000]);
+    await balanced();
+  });
+
+  it('are still charged to a landlord who asked to leave, and the card goes once they are paid', async () => {
+    const plan = await aPlan(1);
+    await failFromNovember(plan);
+    await scoped((scope) =>
+      leavePlan(scope, { planId: plan.planId, leave: true, by: BY, now: on('2026-11-20') }),
+    );
+    await clock(plan, '2027-10-08');
+    expect(await planRow(plan.planId)).toMatchObject({ status: 'ended', endReason: 'left' });
+    expect(await charges(plan.planId)).toHaveLength(2);
+
+    await payWithNewCard(plan, '2027-10-08');
+    expect(await planRow(plan.planId)).toMatchObject({ cardLast4: '1881' });
+    for (let run = 0; run < 13; run += 1) await clock(plan, '2027-10-08');
+
+    expect((await months(plan.planId)).map(([start]) => start)).toEqual([
+      '2026-10-07',
+      '2026-11-07',
+      '2026-12-07',
+      '2027-01-07',
+      '2027-02-07',
+      '2027-03-07',
+      '2027-04-07',
+      '2027-05-07',
+      '2027-06-07',
+      '2027-07-07',
+      '2027-08-07',
+      '2027-09-07',
+    ]);
+    expect((await charges(plan.planId)).every((charge) => charge.status === 'paid')).toBe(true);
+    expect(await planRow(plan.planId)).toMatchObject({ cardLast4: null, cardMethod: null });
+    await balanced();
+  });
+});
+
 describe('money taken for a month no longer owed', () => {
   it('is given back when the plan ends while the card is being charged', async () => {
     const before = await held();
