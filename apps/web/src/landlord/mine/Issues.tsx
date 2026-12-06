@@ -83,7 +83,7 @@ function WishRow({ wish }: { wish: MyWish }) {
   const said = failed ? (WISH_REFUSALS[refusalOf(failed.error) ?? ''] ?? NOT_SAVED) : null;
   return (
     <li className="hs-stack">
-      <span>
+      <span className="hs-mine-issue">
         <b>{wish.title}</b>
         <span className="hs-mine-sub">{whoAndWhen(wish.tenant, wish.askedAt)}</span>
       </span>

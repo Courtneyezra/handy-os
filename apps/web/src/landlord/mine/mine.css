@@ -461,6 +461,11 @@
   color: var(--slate-600);
 }
 
+.hs-mine-issue {
+  display: flex;
+  flex-direction: column;
+}
+
 .hs-mine-big {
   font-size: 30px;
   font-weight: 800;
