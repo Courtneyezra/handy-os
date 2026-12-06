@@ -13,6 +13,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import {
   estimatedPayPence,
   FULL_DAY_WORK_MINUTES,
+  HOME_VISIT_PAY_PENCE,
   insertionScore,
   orderSuggestedDays,
   planDay,
@@ -475,8 +476,9 @@ async function loadOpenWork(
 }
 
 /**
- * His booked home visits as work on their days, for his own suggested day. Matching reads their time
- * off the resolver instead. Nothing records what a visit pays.
+ * His booked home visits as work on their days, for his own suggested day, each paying what Work shows
+ * it pays, so his day's total against the aim counts it as his week's pay does. Matching reads their
+ * time off the resolver instead.
  */
 async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): Promise<OpenJob[]> {
   const today = ukDay(now);
@@ -489,6 +491,7 @@ async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): 
       latitude: properties.latitude,
       longitude: properties.longitude,
       address: properties.address,
+      payPence: homeVisits.payPence,
     })
     .from(homeVisits)
     .innerJoin(
@@ -518,7 +521,7 @@ async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): 
         longitude: home.longitude,
         town: townOf(home.address),
         durationMinutes: visit.minutes,
-        payPence: 0,
+        payPence: home.payPence ?? HOME_VISIT_PAY_PENCE,
         state: 'accepted' as const,
         offerId: null,
         expiresAt: null,

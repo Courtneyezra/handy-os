@@ -509,10 +509,14 @@ describe('a booked visit beside the jobs', () => {
         title: 'Home visit',
         state: 'accepted',
         durationMinutes: 120,
-        payPence: 0,
+        payPence: 6000,
         booking: 'confirmed',
       })),
     );
+    // A follow-up intent: the Today tab counts what a booked visit pays in the day's total against
+    // the aim, as it does a job's. Nothing else is booked that day, so the total is the two visits.
+    expect(day.stops).toHaveLength(2);
+    expect(day.totalPayPence).toBe(12_000);
 
     const diary = await ok<ApiResponse<'handymanAvailability'>>(
       call('handyman', 'GET', path('handymanAvailability', { partyId: handyman() })),

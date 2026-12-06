@@ -113,7 +113,7 @@ tracker and the web form:
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
-  his jobs in visit order, the drive between them, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
+  his jobs and booked home visits in visit order, the drive between them, each one's pay, and his pay against the aim in words, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
   Each accepted stop opens its job sheet with a progress bar and next-step action: I'm on my way,
@@ -625,7 +625,7 @@ The landlord's desk page shows each home's next visit (its day, who makes it, wh
 been told), books, moves or unbooks it, lists finished ones with what needs work, and makes a new link
 to a report. A finished one links to its handyman's payment (`/desk/visits/:visitId`), which **Owed
 money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, on
-**Today** and on his calendars, and open at `/visits/:visitId`, where the checklist is answered one
+**Today**, whose day's pay against the aim counts it, and on his calendars, and open at `/visits/:visitId`, where the checklist is answered one
 room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
 visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
 before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
