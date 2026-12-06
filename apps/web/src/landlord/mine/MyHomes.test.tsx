@@ -76,6 +76,19 @@ const view: MyLandlordView = {
         },
       ],
       yearPence: 4300,
+      file: {
+        places: [
+          {
+            kind: 'stopcock',
+            where: 'Under the kitchen sink',
+            note: '',
+            updatedAt: '2026-12-01T09:00:00.000Z',
+          },
+        ],
+        inventory: [
+          { itemId: id(967), item: 'Boiler', make: 'Worcester', model: 'Greenstar 30i', year: 2019 },
+        ],
+      },
     },
     {
       propertyId: EMPTY_HOME,
@@ -84,6 +97,7 @@ const view: MyLandlordView = {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      file: { places: [], inventory: [] },
     },
   ],
   visits: [],
@@ -257,6 +271,7 @@ describe('a signed-in landlord’s homes', () => {
       openRepairs: 0,
       papers: [],
       yearPence: 0,
+      file: { places: [], inventory: [] },
     };
     const answers = {
       ...base,
@@ -282,6 +297,50 @@ describe('a signed-in landlord’s homes', () => {
         },
       }),
     ]);
+  });
+
+  it("shows the home file and saves where a thing is from the home's page", async () => {
+    const answers = { ...base, ...answer('myHomeSetPlace', { ok: true }) };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    expect(within(file).getByDisplayValue('Under the kitchen sink')).toBeInTheDocument();
+    expect(within(file).getByText('Boiler, Worcester Greenstar 30i, 2019')).toBeInTheDocument();
+    await userEvent.type(within(file).getByLabelText('Fuse box'), 'Hall cupboard');
+    await userEvent.click(within(file).getByRole('button', { name: 'Save Fuse box' }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/landlord/homes/${HOME}/places`,
+          body: { kind: 'fuse_box', where: 'Hall cupboard' },
+        }),
+      ]),
+    );
+  });
+
+  it('adds an inventory item with its make, model and year, and takes one off', async () => {
+    const answers = {
+      ...base,
+      ...answer('myHomeAddItem', { ok: true }),
+      ...answer('myHomeRemoveItem', { ok: true }),
+    };
+    const { calls } = renderApp({ answers, at: `/my-homes/homes/${HOME}` });
+    const file = await screen.findByLabelText('Home file', { selector: 'div' });
+    await userEvent.type(within(file).getByLabelText('Item'), 'Oven');
+    await userEvent.type(within(file).getByLabelText('Make'), 'Bosch');
+    await userEvent.type(within(file).getByLabelText('Year'), '2021');
+    await userEvent.click(within(file).getByRole('button', { name: 'Add to inventory' }));
+    await userEvent.click(within(file).getByRole('button', { name: 'Remove Boiler' }));
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.method === 'POST').map(({ path, body }) => ({ path, body })),
+      ).toEqual([
+        {
+          path: `/v1/landlord/homes/${HOME}/items`,
+          body: { item: 'Oven', make: 'Bosch', model: '', year: 2021 },
+        },
+        { path: `/v1/landlord/homes/${HOME}/items/${id(967)}/remove`, body: {} },
+      ]),
+    );
   });
 
   it('downloads the repair costs as a file a spreadsheet reads as text', async () => {

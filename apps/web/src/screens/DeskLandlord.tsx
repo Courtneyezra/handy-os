@@ -6,6 +6,7 @@ import {
   HOME_PAPER_KINDS,
   HOME_PAPER_MAX_BYTES,
   HOME_PAPER_TYPES,
+  HOME_PLACE_WORDS,
   type HomePaperKind,
   type LandlordHome,
   type LandlordInviteView,
@@ -17,6 +18,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { HomeFileEditor } from '../landlord/HomeFileEditor';
 import { AddHomeForm, PasteHomesForm, PersonFields, refusalWords } from '../landlord/HomeForms';
 import { PAPER_WORDS } from '../landlord/mine/words';
 import { uploadHomePaper } from '../lib/files';
@@ -282,6 +284,25 @@ function Home({ view, home, canManage }: { view: LandlordView; home: LandlordHom
       {canManage && <AddTenant landlordId={view.landlordId} home={home} />}
       <DeskHomeVisits visits={home.visits} address={home.address} canManage={canManage} />
       <Papers landlordId={view.landlordId} home={home} canManage={canManage} />
+      <details>
+        <summary>Home file</summary>
+        {canManage ? (
+          <HomeFileEditor
+            file={home.file}
+            params={{ landlordId: view.landlordId, propertyId: home.propertyId }}
+            routes={{ place: 'deskHomeSetPlace', add: 'deskHomeAddItem', remove: 'deskHomeRemoveItem' }}
+            changes={CHANGES}
+          />
+        ) : (
+          <ul>
+            {home.file.places.map((place) => (
+              <li key={place.kind}>
+                {HOME_PLACE_WORDS[place.kind]}: {place.where}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
     </li>
   );
 }

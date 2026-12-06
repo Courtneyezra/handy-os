@@ -21,6 +21,8 @@ export const AGENT_TOOLS = [
   'transition',
   'read_quote',
   'read_case_notes',
+  // Where things are in the customer's own home: stopcock, meters, fuse box, boiler, alarms.
+  'read_home_file',
   'record_response',
   'propose_slots',
   'flag_human',
@@ -46,6 +48,7 @@ export const TOOL_PRECONDITIONS = {
   read_quote: 'contact_identity',
   read_case_notes: 'contact_identity',
   record_home_issue: 'contact_identity',
+  read_home_file: 'contact_identity',
 } as const satisfies Partial<Record<AgentTool, string>>;
 export type ToolPrecondition = (typeof TOOL_PRECONDITIONS)[keyof typeof TOOL_PRECONDITIONS];
 

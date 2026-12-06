@@ -24,7 +24,13 @@ import { refundsOfJobs } from '@handy-os/desk';
 import { keptFromLandlord } from '@handy-os/domain';
 import { addressLine, homesOf, phonesOfParties, repairLandlordStands } from '@handy-os/identity';
 import { invoicePdfTokenOfJob } from '@handy-os/money';
-import { homeIssuesOf, papersOfLandlord, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import {
+  homeFileOf,
+  homeIssuesOf,
+  papersOfLandlord,
+  signDocumentRead,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { findQuoteLinkForJob, lastSentQuote, quoteLinkStandingOf } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
@@ -438,22 +444,25 @@ export async function myLandlord(
   const costs = await costsOf(scope, held);
   const papers = await currentPapers(scope, held, store, requestUrl, now);
   const thisYear = ukDay(now).slice(0, 4);
-  const homes: MyHome[] = [...held.addresses].map(([propertyId, address]) => ({
-    propertyId,
-    address,
-    tenants: held.lived
-      .filter((tenancy) => tenancy.propertyId === propertyId && !tenancy.endedAt)
-      .map((tenancy) => ({
-        name: tenancy.givenName || 'Tenant',
-        mobile: held.phones.get(tenancy.tenantPartyId) ?? null,
-      })),
-    openRepairs: repairs.filter((repair) => repair.propertyId === propertyId && repair.state !== 'done')
-      .length,
-    papers: papers.get(propertyId) ?? [],
-    yearPence: costs
-      .filter((cost) => cost.propertyId === propertyId && cost.paidOn.startsWith(thisYear))
-      .reduce((sum, cost) => sum + cost.amountPence, 0),
-  }));
+  const homes: MyHome[] = await Promise.all(
+    [...held.addresses].map(async ([propertyId, address]) => ({
+      propertyId,
+      address,
+      tenants: held.lived
+        .filter((tenancy) => tenancy.propertyId === propertyId && !tenancy.endedAt)
+        .map((tenancy) => ({
+          name: tenancy.givenName || 'Tenant',
+          mobile: held.phones.get(tenancy.tenantPartyId) ?? null,
+        })),
+      openRepairs: repairs.filter((repair) => repair.propertyId === propertyId && repair.state !== 'done')
+        .length,
+      papers: papers.get(propertyId) ?? [],
+      yearPence: costs
+        .filter((cost) => cost.propertyId === propertyId && cost.paidOn.startsWith(thisYear))
+        .reduce((sum, cost) => sum + cost.amountPence, 0),
+      file: await homeFileOf(scope, propertyId),
+    })),
+  );
   const [business] = await scope.tx
     .select({ name: businesses.tradingName })
     .from(businesses)

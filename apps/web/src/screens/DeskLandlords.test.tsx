@@ -29,6 +29,7 @@ const view: LandlordView = {
       movedOut: [],
       visits: { open: null, done: [] },
       papers: [],
+      file: { places: [], inventory: [] },
     },
   ],
   signIn: { state: 'none', expiresAt: null },

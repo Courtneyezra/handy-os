@@ -2494,6 +2494,21 @@ const readCaseNotes: LeadToolDef<Record<string, never>> = {
   },
 };
 
+const readHomeFile: LeadToolDef<Record<string, never>> = {
+  name: 'read_home_file',
+  description:
+    "Where things are in the customer's own home (stopcock, gas meter and shut-off, electricity meter, fuse box, boiler, alarms) and what is in it, as their landlord or Handy filed it. Use it when asked where something is. Only once the contact is proven. Say only what it returns; when it holds nothing, say we have nothing on file for that and never guess.",
+  input: z.strictObject({}),
+  precondition: 'contact_identity',
+  async run(_args, ctx) {
+    if (!ctx.ports.readHomeFile) return refuse('no home file reader is configured');
+    const homes = await ctx.ports.readHomeFile(ctx.leadCase.caseId);
+    if (!homes.length)
+      return ok({ homes: [], note: 'no home file is held for this person: say we have nothing on file' });
+    return ok({ homes });
+  },
+};
+
 const recordResponse: LeadToolDef<{ line_ids: string[]; response: 'accept' | 'decline' | 'question' }> = {
   name: 'record_response',
   description:
@@ -2743,6 +2758,7 @@ export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   transition,
   read_quote: readQuote,
   read_case_notes: readCaseNotes,
+  read_home_file: readHomeFile,
   record_response: recordResponse,
   propose_slots: proposeSlots,
   flag_human: flagHuman,

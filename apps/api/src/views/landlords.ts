@@ -22,7 +22,7 @@ import {
   repairsAtHomes,
   type HomeRepair,
 } from '@handy-os/identity';
-import { papersOfLandlord } from '@handy-os/orchestration';
+import { homeFileOf, papersOfLandlord } from '@handy-os/orchestration';
 import { unansweredLandlordSince } from '@handy-os/quoting';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { deskHomeVisits, landlordOpenVisit } from './home-visits';
@@ -173,8 +173,11 @@ export async function deskLandlord(
   const login = (await loginStates(scope, [landlord.partyId], now)).get(landlord.partyId);
   const papers = await papersOfLandlord(scope, landlord.id);
   const visits = new Map<string, DeskHomeVisits>();
-  for (const home of homes)
+  const files = new Map<string, Awaited<ReturnType<typeof homeFileOf>>>();
+  for (const home of homes) {
     visits.set(home.propertyId, await deskHomeVisits(scope, landlord.id, home.propertyId, now));
+    files.set(home.propertyId, await homeFileOf(scope, home.propertyId));
+  }
   return {
     ...row,
     mobile: phones.get(landlord.partyId) ?? null,
@@ -189,6 +192,7 @@ export async function deskLandlord(
         propertyId: home.propertyId,
         address: addresses.get(home.propertyId)!,
         visits: visits.get(home.propertyId)!,
+        file: files.get(home.propertyId)!,
         papers: papers
           .filter((paper) => paper.propertyId === home.propertyId)
           .map(({ paperId, kind, dueOn }) => ({ paperId, kind, dueOn })),

@@ -24,6 +24,7 @@ import {
   NoLandlordFormAddressError,
   type LandlordDeps,
   type LandlordWriter,
+  writeHomeFile,
 } from './landlords';
 import { absoluteObjectUrl } from './object-url';
 import { landlordOfParty, myLandlord, myRepair } from './views/landlord-page';
@@ -184,5 +185,39 @@ export function mountLandlordPage<E extends Env & { Variables: { principal: Prin
       store,
       deps,
     ),
+  );
+
+  const homeFile = (
+    landlordOf: (ask: Ask) => Promise<string>,
+    change: (ask: Ask) => Parameters<typeof writeHomeFile>[4],
+  ) => {
+    return async (ask: Ask) =>
+      writeHomeFile(db, ask.principal, await landlordOf(ask), ask.params.propertyId!, change(ask), deps);
+  };
+  const ownLandlord = async ({ principal }: Ask) => (await ownRecord(principal)).landlordId;
+  const deskLandlord = async ({ params }: Ask) => params.landlordId!;
+  post(
+    'myHomeSetPlace',
+    homeFile(ownLandlord, ({ body }) => ({ kind: 'place', request: body as never })),
+  );
+  post(
+    'myHomeAddItem',
+    homeFile(ownLandlord, ({ body }) => ({ kind: 'add', request: body as never })),
+  );
+  post(
+    'myHomeRemoveItem',
+    homeFile(ownLandlord, ({ params }) => ({ kind: 'remove', itemId: params.itemId! })),
+  );
+  post(
+    'deskHomeSetPlace',
+    homeFile(deskLandlord, ({ body }) => ({ kind: 'place', request: body as never })),
+  );
+  post(
+    'deskHomeAddItem',
+    homeFile(deskLandlord, ({ body }) => ({ kind: 'add', request: body as never })),
+  );
+  post(
+    'deskHomeRemoveItem',
+    homeFile(deskLandlord, ({ params }) => ({ kind: 'remove', itemId: params.itemId! })),
   );
 }

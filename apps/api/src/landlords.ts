@@ -6,6 +6,8 @@
 import {
   type AddHomeListRequest,
   type AddHomeRequest,
+  type AddItemRequest,
+  type SetPlaceRequest,
   type AddLandlordRequest,
   type AddPaperRequest,
   type LandlordBookVisitRequest,
@@ -40,7 +42,14 @@ import {
   revokeLoginsOf,
   type Principal,
 } from '@handy-os/identity';
-import { addPaper, preparePaper, type ObjectStore } from '@handy-os/orchestration';
+import {
+  addHomeItem,
+  addPaper,
+  preparePaper,
+  removeHomeItem,
+  setHomePlace,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import {
   bookHomeVisit,
   HomeVisitNotFoundError,
@@ -336,5 +345,29 @@ export async function filePaper(
       deps.now?.() ?? new Date(),
     ),
   );
+  return { ok: true as const };
+}
+
+/** Ben's or the landlord's write to a home's file: `landlordId` is whose home it must be. */
+export async function writeHomeFile(
+  db: Database,
+  principal: Principal,
+  landlordId: string,
+  propertyId: string,
+  change:
+    | { kind: 'place'; request: SetPlaceRequest }
+    | { kind: 'add'; request: AddItemRequest }
+    | { kind: 'remove'; itemId: string },
+  deps: LandlordDeps,
+) {
+  const by = partyActor(principal.partyId);
+  const now = deps.now?.() ?? new Date();
+  await withBusiness(db, principal, async (scope) => {
+    if (change.kind === 'place')
+      await setHomePlace(scope, { ...change.request, landlordId, propertyId, by }, now);
+    else if (change.kind === 'add')
+      await addHomeItem(scope, { ...change.request, landlordId, propertyId, by }, now);
+    else await removeHomeItem(scope, { landlordId, propertyId, itemId: change.itemId, by }, now);
+  });
   return { ok: true as const };
 }

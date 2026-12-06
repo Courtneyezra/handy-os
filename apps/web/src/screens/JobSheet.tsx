@@ -7,7 +7,13 @@
  * who has only been offered the job, whose job is not booked yet, or whose job is finished, is sent
  * no address, so there is none here to show.
  */
-import type { JobSheet as Sheet, OfferTrail, RefundReason } from '@handy-os/contracts';
+import {
+  HOME_PLACE_WORDS,
+  itemWords,
+  type JobSheet as Sheet,
+  type OfferTrail,
+  type RefundReason,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, Chip, Photos } from '@handy-os/ui';
 import { useState } from 'react';
@@ -195,6 +201,40 @@ function Address({ visit }: { visit: NonNullable<Sheet['visit']> }) {
             <b>Parking: </b>
             {visit.parkingNotes}
           </p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** Where things are in the home and what is in it, for whoever is standing in it. */
+function HomeFile({ file }: { file: NonNullable<Sheet['homeFile']> }) {
+  if (!file.places.length && !file.inventory.length) return null;
+  return (
+    <Card>
+      <div className="hs-stack" aria-label="Home file">
+        <p>
+          <b>Where things are</b>
+        </p>
+        <ul>
+          {file.places.map((place) => (
+            <li key={place.kind}>
+              {HOME_PLACE_WORDS[place.kind]}: {place.where}
+              {place.note ? ` (${place.note})` : ''}
+            </li>
+          ))}
+        </ul>
+        {file.inventory.length > 0 && (
+          <>
+            <p>
+              <b>In the home</b>
+            </p>
+            <ul>
+              {file.inventory.map((each) => (
+                <li key={each.itemId}>{itemWords(each)}</li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </Card>
@@ -401,6 +441,7 @@ export function JobSheet({
       {visit && (
         <Section title="The visit">
           <Address visit={visit} />
+          {sheet.data.homeFile && <HomeFile file={sheet.data.homeFile} />}
           {viewer === 'assigned' && (
             <div className="hs-row hs-visit-actions">
               {directionsHref(visit) && (

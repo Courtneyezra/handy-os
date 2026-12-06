@@ -322,6 +322,30 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       addedBy: SEED,
     });
     await record('home_paper.added', paperId, { propertyId, kind: 'gas_safety' });
+    const placeId = randomUUID();
+    await tx.insert(s.homePlaces).values({
+      id: placeId,
+      businessId,
+      landlordId,
+      propertyId,
+      kind: 'stopcock',
+      location: 'Under the kitchen sink, behind the bleach',
+      updatedBy: SEED,
+    });
+    await record('home_place.set', placeId, { propertyId, kind: 'stopcock' });
+    const itemId = randomUUID();
+    await tx.insert(s.homeItems).values({
+      id: itemId,
+      businessId,
+      landlordId,
+      propertyId,
+      item: 'Boiler',
+      make: 'Worcester',
+      model: 'Greenstar 30i',
+      year: 2019,
+      addedBy: SEED,
+    });
+    await record('home_item.added', itemId, { propertyId });
     const planId = randomUUID();
     await tx.insert(s.landlordPlans).values({
       id: planId,

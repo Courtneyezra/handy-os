@@ -73,7 +73,7 @@ import {
   takeThread,
 } from '@handy-os/desk';
 import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
-import { recordHomeIssue, vetHandyman } from '@handy-os/orchestration';
+import { addHomeItem, recordHomeIssue, setHomePlace, vetHandyman } from '@handy-os/orchestration';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -802,6 +802,126 @@ describe('the lead agent in the worker', () => {
     });
     leadCase.identity.proven = false;
     expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).refused).toMatch(
+      /identity is not proven/,
+    );
+  });
+
+  // Piece 4 of the approved landlord offer plan: the desk answers "where is the stopcock" from the
+  // home file of the home the person rents or manages, and from nobody else's.
+  it("reads a person's own home file only for a proven contact, and never another home's", async () => {
+    const by = systemActor('test');
+    const stored = await withBusiness(t.db, business, async (scope) => {
+      const held = await loadCaseFile(scope, business.caseFileId);
+      if (!held) throw new Error('missing seed case');
+      const [owner] = await scope.tx
+        .select({ partyId: schema.caseFiles.partyId })
+        .from(schema.caseFiles)
+        .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, held.file.id)));
+      const phone = (await phonesOfParties(scope, [owner!.partyId])).get(owner!.partyId)!;
+      const hers = await addLandlord(scope, {
+        by,
+        createdFrom: 'staff',
+        name: 'Home File Owner',
+        phone,
+        kind: 'landlord',
+      });
+      const home = await addHome(scope, {
+        by,
+        createdFrom: 'staff',
+        landlordId: hers.landlordId,
+        address: '2 Test Lane, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      await setHomePlace(
+        scope,
+        {
+          landlordId: hers.landlordId,
+          propertyId: home.propertyId,
+          kind: 'stopcock',
+          where: 'Under the stairs',
+          note: 'Turn clockwise',
+          by,
+        },
+        now(),
+      );
+      await addHomeItem(
+        scope,
+        {
+          landlordId: hers.landlordId,
+          propertyId: home.propertyId,
+          item: 'Boiler',
+          make: 'Vaillant',
+          model: 'ecoTEC',
+          year: 2018,
+          by,
+        },
+        now(),
+      );
+      const other = await addLandlord(scope, {
+        by,
+        createdFrom: 'staff',
+        name: 'Someone Else',
+        phone: '+447700900988',
+        kind: 'landlord',
+      });
+      const theirs = await addHome(scope, {
+        by,
+        createdFrom: 'staff',
+        landlordId: other.landlordId,
+        address: '9 Test Lane, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      await setHomePlace(
+        scope,
+        {
+          landlordId: other.landlordId,
+          propertyId: theirs.propertyId,
+          kind: 'stopcock',
+          where: 'In the garage',
+          note: '',
+          by,
+        },
+        now(),
+      );
+      return held;
+    });
+    const leadCase: LeadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'booked',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    const ctx: LeadToolContext = {
+      leadCase,
+      config: stateConfigMap().get('booked')!,
+      ports: leadAgentFor(t.db, business, now).ports(stored.file, leadCase),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+    };
+    expect((await runLeadTool('read_home_file', {}, ctx.config.tools, ctx)).result).toEqual({
+      homes: [
+        {
+          label: null,
+          places: [{ thing: 'Stopcock (water shut-off)', where: 'Under the stairs', note: 'Turn clockwise' }],
+          inventory: ['Boiler, Vaillant ecoTEC, 2018'],
+        },
+      ],
+    });
+    leadCase.identity.proven = false;
+    expect((await runLeadTool('read_home_file', {}, ctx.config.tools, ctx)).refused).toMatch(
       /identity is not proven/,
     );
   });
