@@ -1214,6 +1214,18 @@ async function leadTurn(
     )
       return postCallReminder(file, party, leadCase, lead, hooks, hooks.nudge, config.version, byText);
   }
+  // Past WhatsApp's 24 hours only an approved template may go (ruling 34), and none of them reminds
+  // a customer of our question truthfully: they say an answer is ready, that we are looking at their
+  // message, or that their enquiry came in. So the reminder is not sent and no model is asked for one.
+  if (config && hooks.nudge && !leadCase.window.open) {
+    const rationale = "WhatsApp's 24 hours have passed and no approved template reminds them of the question";
+    await lead.recordDecisions(
+      file,
+      { turnId: null, runId: hooks.runId, jobId: hooks.jobId, configVersion: config.version },
+      [{ action: 'turn.nudge_ineligible', tool: null, arguments: {}, autonomy: 'auto', rationale, step: 1 }],
+    );
+    return { result: null, sent: null, held: false, note: rationale };
+  }
   const turnRef = {
     turnId: loggedTurnId,
     runId: hooks.runId,

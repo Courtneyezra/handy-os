@@ -5,6 +5,7 @@ import {
   emergencySms,
   emergencyFollowupSms,
   notOnWhatsApp,
+  quoteFollowUpSms,
   quoteLinkSms,
   systemSms,
 } from './sms-policy';
@@ -940,13 +941,15 @@ async function decide(
     channel === 'sms' &&
     !!conversation?.conversationId &&
     (await emergencyFollowupSms(scope, body, message.sender, conversation.conversationId));
-  const quoteLink = quoteLinkSms(body, message.sender, message.quoteVersionId);
+  const quoteLink =
+    quoteLinkSms(body, message.sender, message.quoteVersionId) || quoteFollowUpSms(body, message.sender);
   if (
     channel === 'sms' &&
     !masked &&
     !answersSms &&
     (!smsApproved ||
-      // The quote link is WhatsApp's first: its text needs a refused number or one that texts us.
+      // The quote link and its follow-ups are WhatsApp's first: their text needs a refused number or
+      // one that texts us.
       ((!systemSms(message.sender) || quoteLink) &&
         !emergency &&
         !emergencyFollowup &&

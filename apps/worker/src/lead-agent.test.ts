@@ -10,7 +10,7 @@ import { addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
  * here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   leadCaseOf,
   loadStateConfigFile,
@@ -989,6 +989,44 @@ describe('a nudge falling due', () => {
     closeDuringGeneration = false;
     clock = Date.parse('2026-10-23T07:00:00Z');
     expect(await due(input)).toBe('sent');
+    expect(wiresTo(phone)).toHaveLength(2);
+  }, 120_000);
+  // A review of the follow-ups: the desk answers every day, so its reminders count and go at weekends too.
+  it('sends a working-hours nudge on a Saturday morning', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] },
+    });
+    // The tests after this one read the clock as they found it: a Saturday changes what a call offer says.
+    const was = clock;
+    onTestFinished(() => {
+      clock = was;
+    });
+    // Friday 23 October 2026, 4:52 PM in the UK.
+    clock = Date.parse('2026-10-23T15:52:00Z');
+    const deps = worker(client);
+    await writesIn(phone, 'My tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, deps);
+    const caseFileId = await openCaseOf(phone);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
+    const from = stored!.file.turns.findLast((t) => t.direction === 'outbound')!;
+    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
+    // Saturday, 8:52 AM in the UK.
+    clock = Date.parse('2026-10-24T07:52:00Z');
+    expect(
+      await due({
+        businessId: business.businessId,
+        caseFileId,
+        fromTurnId: from.id,
+        nudge: 1,
+        workingHoursOnly: true,
+      }),
+    ).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(2);
   }, 120_000);
   it('does not send when the customer replies while the nudge model is running', async () => {

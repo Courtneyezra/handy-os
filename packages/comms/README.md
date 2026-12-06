@@ -245,9 +245,10 @@ another way:
   `window_shut` instead, so they are told at once.
 
 The send that first meets the refusal, in the provider's answer or in a later delivery report, takes
-the same route on the same turn. An unknown outcome never moves to another channel. The quote link
-is sent as SMS only to a refused number or one that has texted; where a delivery report refuses a
-link that could not move on its own turn, it is
+the same route on the same turn. An unknown outcome never moves to another channel. The quote link,
+and the first two follow-ups to it in their approved words (`quoteFollowUpSms`), are sent as SMS
+only to a refused number or one that has texted; where a delivery report refuses a link that could
+not move on its own turn, it is
 [queued again](../quoting/README.md). A form lead's reply is planned by email where their
 number is refused and they left an address (`formReachOf` in `@handy-os/desk`). Proved by
 `src/sms-policy.test.ts`, the quote delivery tests in

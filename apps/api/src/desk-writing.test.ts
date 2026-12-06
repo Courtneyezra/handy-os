@@ -41,7 +41,7 @@ import {
   createFakePaymentProvider,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { recordTenantDays } from '@handy-os/quoting';
+import { deliverQuoteNow, recordTenantDays } from '@handy-os/quoting';
 import { createApp } from './app';
 import {
   seedFixtureCustomer,
@@ -437,6 +437,45 @@ describe('Ben’s own words', () => {
       explanation: why,
     });
     expect(toHer()).not.toContain('Hello');
+  });
+
+  // A review of the follow-ups found that hers stop once she writes, and his own answer started none.
+  it.each([
+    ['from the job', true],
+    ['from the chat alone', false],
+  ])('time her quote’s follow-ups again from his answer, sent %s', async (_, fromJob) => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    if (!fromJob) await olderCase(job, conversationId);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    clock = minutesOn(30);
+    await customerWrites(job.customer);
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts are included.',
+      requestId: randomUUID(),
+      ...(fromJob ? { jobId: job.jobId } : {}),
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    const queued = await t.admin<{ step: string; run_at: Date | string }>(
+      `select payload->>'step' as step, run_at from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2 order by run_at`,
+      [seeded.first.businessId, answer.turnId],
+    );
+    // His answer at 11:35 on Tuesday: two hours on, 9 AM Wednesday, and 10 AM Thursday, UK time.
+    expect(queued.map((row) => [row.step, new Date(row.run_at)])).toEqual([
+      ['first', new Date('2026-10-06T12:35:00Z')],
+      ['second', new Date('2026-10-07T08:00:00Z')],
+      ['day_three', new Date('2026-10-08T09:00:00Z')],
+    ]);
   });
 
   it('say why in words that read without a name', async () => {

@@ -15,7 +15,7 @@ import { fullPostcodesIn } from '@handy-os/desk';
 import { addressLine, repairLandlordStands } from '@handy-os/identity';
 import { ukDateWords } from '@handy-os/scheduling';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { FOLLOW_UP_LATE_LIMIT_MS, firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
+import { FOLLOW_UP_LATE_LIMIT_MS, firstFollowUpDue, nextMorningFollowUpDue } from './follow-up-times';
 import { BEFORE_BOOKING, loadPriceLock } from './quote-links';
 import { lastSentQuote } from './deliver-quote';
 
@@ -134,7 +134,7 @@ export async function queueLandlordReminders(
   now: Date,
 ): Promise<void> {
   const first = firstFollowUpDue(input.sentAt, null);
-  const due = { two_hours: first, next_morning: secondFollowUpDue(input.sentAt, first, null)! };
+  const due = { two_hours: first, next_morning: nextMorningFollowUpDue(input.sentAt, first) };
   for (const step of LANDLORD_REMINDER_STEPS)
     await enqueueJob(
       scope,
@@ -275,7 +275,7 @@ export async function unansweredLandlordSince(
   for (const { versionId } of waiting) {
     const sentAt = await priceSentAt(scope, versionId);
     if (!sentAt) continue;
-    const at = secondFollowUpDue(sentAt, firstFollowUpDue(sentAt, null), null)!.getTime();
+    const at = nextMorningFollowUpDue(sentAt, firstFollowUpDue(sentAt, null)).getTime();
     if (at <= now.getTime()) due.push(at);
   }
   return due.length ? new Date(Math.min(...due)) : null;
