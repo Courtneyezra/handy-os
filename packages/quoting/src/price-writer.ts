@@ -50,6 +50,7 @@ import {
 import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  STAGES_BEFORE_ACCEPTANCE,
   refuseProductionHost,
   type ManualQuotePreview,
   ManualQuoteRequest,
@@ -90,6 +91,7 @@ import {
 } from '@handy-os/db';
 import { sendStatusesByKey, whichJobHolds, customerInputSequence } from '@handy-os/comms';
 import {
+  titleUntitledJob,
   hasPendingQuoteInput,
   openException,
   quoteHeldForPerson,
@@ -2311,7 +2313,7 @@ export async function draftAgentQuote(
 
     const live = await liveVersions(scope, quote.id);
     const approvedBy = live.current?.status === 'approved' ? live.current.approvedBy : null;
-    const beforeAcceptance = BEFORE_ACCEPTANCE.includes(job.stage);
+    const beforeAcceptance = STAGES_BEFORE_ACCEPTANCE.includes(job.stage);
     // Handy's own price under customer picks, approved by the system before the customer has accepted
     // it, is redrafted like a draft: nobody stands behind it, and the redraft replaces it.
     const handyPrice = beforeAcceptance && approvedBy === PICKS_APPROVER;
@@ -2584,7 +2586,7 @@ export async function loadManualStanding(scope: BusinessScope, jobId: string) {
 
 /** Ben changes a quote until the customer accepts it. */
 export const manualQuoteOpen = (job: { stage: JobStage; closedAt: Date | null }): boolean =>
-  !job.closedAt && BEFORE_ACCEPTANCE.includes(job.stage);
+  !job.closedAt && STAGES_BEFORE_ACCEPTANCE.includes(job.stage);
 
 function assertManualOpen({ job }: ManualTarget) {
   if (!manualQuoteOpen(job)) throw new ManualQuoteConflictError();
@@ -3002,6 +3004,13 @@ async function manualVersion(
   const { settings } = await loadPricingSettings(scope);
   const vatRateBps = await vatRateFor(scope, settings);
   const versionId = randomUUID();
+  // A job Ben quotes before anyone described it is named by his work, which his message then says.
+  await titleUntitledJob(scope, {
+    jobId: job.id,
+    title: counted.map((line) => line.description).join('; '),
+    by,
+    key: versionId,
+  });
 
   let totals: PricedTotals;
   let pricing: Record<string, unknown>;
@@ -3679,7 +3688,7 @@ async function priceEdit(
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, base.jobId)))
       .for('update');
-    if (!job || !BEFORE_ACCEPTANCE.includes(job.stage))
+    if (!job || !STAGES_BEFORE_ACCEPTANCE.includes(job.stage))
       throw new StaleQuoteVersionError(base.id, 'superseded', 'a revision of a quote not yet booked');
   }
   const by = handys ? QUOTE_AGENT : partyActor(input.byPartyId);
@@ -4700,7 +4709,7 @@ export async function repriceableVersion(
   if (
     !row ||
     row.scopeVersion !== row.jobScopeVersion ||
-    !BEFORE_ACCEPTANCE.includes(row.stage) ||
+    !STAGES_BEFORE_ACCEPTANCE.includes(row.stage) ||
     (row.approvedBy !== PICKS_APPROVER && !(await approvedByLead(scope, jobId, row.approvedBy)))
   )
     return null;
@@ -5990,8 +5999,6 @@ export class QuoteAlreadyAcceptedError extends Error {
 }
 
 /** The stages at which a job's quote is still an offer. */
-const BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
-
 /**
  * The either-or options still open beside `lines`, each with the index of the line it would replace.
  * An option the customer has answered is left behind.
@@ -6175,7 +6182,8 @@ export async function reissueQuote(
       .select({ stage: jobs.stage })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, base.jobId)));
-    if (!job || !BEFORE_ACCEPTANCE.includes(job.stage)) throw new QuoteAlreadyAcceptedError(base.jobId);
+    if (!job || !STAGES_BEFORE_ACCEPTANCE.includes(job.stage))
+      throw new QuoteAlreadyAcceptedError(base.jobId);
     if ((await loadPriceLock(scope, base.id, now)).state !== 'lapsed') throw new QuoteNotLapsedError(base.id);
     const kind = nextReissue(base.reissueKind, input.ourDelay);
     if (!kind) throw new ReissueSpentError(base.id);

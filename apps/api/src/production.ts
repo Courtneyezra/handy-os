@@ -14,6 +14,7 @@ import {
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import { listenToEvents, openDatabase } from '@handy-os/db/production';
+import { postcodeDirectory } from '@handy-os/desk';
 import { createGooglePlacesLookup } from '@handy-os/identity';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
@@ -36,6 +37,8 @@ export interface ProductionAppOptions {
   fetch?: typeof fetch;
   /** Where the desk's live stream hears of changes; absent, the stream answers 503. */
   live?: LiveNotices;
+  /** `HANDY_POSTCODE_LOCATIONS`, as the worker reads it (`postcodeDirectory`). */
+  postcodeLocations?: string;
 }
 
 export function createProductionApp(
@@ -112,6 +115,7 @@ export function createProductionApp(
     photos,
     quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     ...(allow ? { stagingAllowlist: allow } : {}),
+    locatePostcode: postcodeDirectory(options.postcodeLocations),
     ...(payments ? { payments } : {}),
     providers,
     notices: { providers },
@@ -174,7 +178,10 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
     // reconnect and read everything again.
     () => hub.endAll(),
   );
-  const app = createProductionApp(config, handle.db, { live: hub });
+  const app = createProductionApp(config, handle.db, {
+    live: hub,
+    ...(env.HANDY_POSTCODE_LOCATIONS ? { postcodeLocations: env.HANDY_POSTCODE_LOCATIONS } : {}),
+  });
   const server = listenHttp(app, config.port);
   const stop = () => {
     listener.close();

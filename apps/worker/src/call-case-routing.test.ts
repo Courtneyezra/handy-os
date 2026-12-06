@@ -39,6 +39,8 @@ import {
   loadCaseFile,
   openEnquiryJob,
   resolveException,
+  startDeskQuote,
+  titleUntitledJob,
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -234,9 +236,10 @@ const callCards = (bridgeId: string) =>
   );
 
 /**
- * They ring the business number, Ben answers, and the recording's transcript comes back. A customer
- * whose job a handyman holds (`initialJobId`) would ring him, and nobody after him, so theirs is the
- * call back the office gets after ringing them a moment before.
+ * They ring the business number, Ben answers, and the recording's transcript comes back.
+ * `initialJobId` is the job the bridge names before anything is said: the one a handyman holds, or
+ * their only one. A handyman who holds it would be rung, and nobody after him, so such a call is made
+ * the call back the office gets after ringing them a moment before.
  */
 async function rings(
   phone: string,
@@ -336,6 +339,35 @@ describe('an inbound call goes through the case router before it is put on a job
     ]);
     expect(fence!.file.turns.some((turn) => turn.channel === 'call')).toBe(true);
     expect(tap!.file.turns.some((turn) => turn.channel === 'call')).toBe(false);
+  });
+
+  // Intent (the approved desk quoting plan, "A quote for someone new"): someone Ben quotes before they
+  // have been in touch is a customer of that job, so what they say on a call belongs to it.
+  it('puts the first call from someone Ben started a quote for on that job, and opens no other', async () => {
+    const phone = `+447700900${serial++}`;
+    const jobId = await withBusiness(t.db, business, async (scope) => {
+      const made = await startDeskQuote(scope, {
+        request: { who: 'new', name: 'Wren Example', phone, postcode: 'NG5 1AA' },
+        byPartyId: business.parties.operator,
+      });
+      if (made.outcome !== 'started') throw new Error(made.outcome);
+      await titleUntitledJob(scope, { jobId: made.jobId, title: 'tap repair', by: actor, key: 'call' });
+      return made.jobId;
+    });
+    const bridgeId = await rings(
+      phone,
+      '[Customer]: I am Wren. The postcode is NG9 2AB. It is about the tap repair you quoted.\n[Handyman]: Yes, we can do that in NG9 2AB.',
+      undefined,
+      jobId,
+    );
+    await work(client({ name: 'Wren', job: 'tap repair', evidence: 'tap repair' }));
+    expect(await bridgeJob(bridgeId)).toBe(jobId);
+    expect(
+      await t.admin(
+        'select j.id from jobs j join bridge_calls b on b.business_id = j.business_id and b.customer_party_id = j.customer_party_id where b.id = $1',
+        [bridgeId],
+      ),
+    ).toEqual([{ id: jobId }]);
   });
 
   it('sends separate follow-ups for two answered calls inside fifteen minutes', async () => {

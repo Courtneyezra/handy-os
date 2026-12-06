@@ -4,7 +4,8 @@
  * centres the system already holds (`POSTCODE_DISTRICT_POINTS`).
  */
 import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
-import { fullPostcodeIn, type EnquiryLocation } from '@handy-os/desk';
+import type { EnquiryLocation } from './enquiry-projection';
+import { fullPostcodeIn } from './lexicon';
 
 export function postcodeLocations(json: string | undefined): (postcode: string) => EnquiryLocation | null {
   const locations = new Map<string, EnquiryLocation>();
@@ -45,14 +46,14 @@ export function districtCentre(postcode: string): EnquiryLocation | null {
   return point ? { latitude: point.latitude, longitude: point.longitude, source: 'district' } : null;
 }
 
-/** How the worker places a postcode, and whether an operator's directory is behind it. */
+/** How a postcode is placed, and whether an operator's directory is behind it. */
 export type PostcodeDirectory = ((postcode: string) => EnquiryLocation | null) & {
   /** True when `HANDY_POSTCODE_LOCATIONS` is set. */
   readonly listed: boolean;
 };
 
 /**
- * The directory the worker runs with. A full postcode the operator listed is placed at its own
+ * The directory the processes run with. A full postcode the operator listed is placed at its own
  * point. Any other is placed at the centre of its postcode district, marked as approximate, so the
  * job is still offered automatically; this holds whether or not `HANDY_POSTCODE_LOCATIONS` is set.
  * A district with no point is not placed: priced work nobody can be placed for reaches Ben's

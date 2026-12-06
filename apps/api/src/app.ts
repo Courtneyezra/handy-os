@@ -63,6 +63,7 @@ import {
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
+import { type EnquiryLocation, startDeskQuote } from '@handy-os/desk';
 import {
   LandlordNotFoundError,
   LandlordRefusedError,
@@ -349,10 +350,12 @@ export interface AppOptions {
    */
   evalScoreboards?: ScoreboardSource | null;
   /**
-   * Staging's allowlist: a handyman Ben adds may be given only these test addresses. Absent (outside
-   * staging), any.
+   * Staging's allowlist: a handyman Ben adds, or a person he starts a quote for, may be given only
+   * these test addresses. Absent (outside staging), any.
    */
   stagingAllowlist?: StagingAllowlist;
+  /** Places the postcode Ben types for a new quote; absent, at the centre of its district. */
+  locatePostcode?: (postcode: string) => EnquiryLocation | null;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -432,6 +435,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
     quoteAgent,
+    locatePostcode,
   } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -994,6 +998,22 @@ export function createApp(options: AppOptions): Hono<Env> {
       withReceiptPhotos(scope, view, photos, requestUrl),
     ),
   );
+  app.post(API_ROUTES.deskStartQuote.path, async (c) => {
+    const route = API_ROUTES.deskStartQuote;
+    const principal = c.get('principal');
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return refuse(400, 'invalid');
+    const result = await withBusiness(auth.db, principal, (scope) =>
+      startDeskQuote(scope, {
+        request: parsed.data,
+        byPartyId: principal.partyId,
+        ...(locatePostcode ? { locate: locatePostcode } : {}),
+        ...(stagingAllowlist ? { allowedPhones: stagingAllowlist.phones } : {}),
+      }),
+    );
+    return c.json(route.response.parse(result));
+  });
   serve('deskManualQuote', async ({ scope, params }) =>
     isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId, !!quoteAgent) : null,
   );

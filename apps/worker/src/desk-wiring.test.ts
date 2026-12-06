@@ -39,6 +39,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  postcodeLocations,
   invariantViolations,
   listOpenExceptions,
   openCaseFileOf,
@@ -54,7 +55,6 @@ import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { TRANSCRIPT_WAIT_MS } from './post-call';
-import { postcodeLocations } from './postcode-locations';
 
 const TAP = 'leaking kitchen tap';
 const QUIET_MS = 8_000;

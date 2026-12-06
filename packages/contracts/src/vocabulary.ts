@@ -62,6 +62,23 @@ export const JOB_STAGES = [
 ] as const;
 export type JobStage = (typeof JOB_STAGES)[number];
 
+/** The stages before the customer accepts: a job at one of them can be quoted, or quoted again. */
+export const STAGES_BEFORE_ACCEPTANCE: readonly JobStage[] = ['enquiry', 'scoping', 'chat_scoping', 'quoted'];
+
+/**
+ * Why a quote cannot be started for the person typed: their number or postcode does not read as one,
+ * none of a past customer's jobs holds a postcode, the number is one of the team's, or staging does
+ * not list it.
+ */
+export const DESK_START_QUOTE_REFUSALS = [
+  'phone_invalid',
+  'postcode_invalid',
+  'postcode_needed',
+  'not_a_customer',
+  'not_allowed_in_staging',
+] as const;
+export type DeskStartQuoteRefusal = (typeof DESK_START_QUOTE_REFUSALS)[number];
+
 export const JOB_COMPLEXITIES = ['solo_light', 'solo_materials', 'multi_loose', 'multi_managed'] as const;
 export type JobComplexity = (typeof JOB_COMPLEXITIES)[number];
 
