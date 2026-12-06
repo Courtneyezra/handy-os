@@ -34,6 +34,7 @@ export {
   importStandingDay,
   setStandingDay,
   setTypedDay,
+  setTypedEvening,
   unblockDate,
   type StandingDay,
   type TypedDayInput,

@@ -1030,6 +1030,8 @@ export const availabilityPatterns = pgTable(
     startTime: text('start_time').notNull(),
     endTime: text('end_time').notNull(),
     isActive: boolean('is_active').notNull(),
+    /** The weekday's evening, switched on apart from its daytime (`is_active`): either, or both. */
+    evening: boolean('evening').notNull().default(false),
     /** Null only on a row nobody has vouched for (an import): it is not offered until someone does. */
     confirmedBy: text('confirmed_by'),
     confirmedAt: at('confirmed_at'),
@@ -1052,8 +1054,8 @@ export const availabilityPatterns = pgTable(
 );
 
 /**
- * One day a handyman typed in by hand: a holiday (`is_available` false) or a one-off day he can
- * work. It always wins over the standing week, including when it says no.
+ * One day a handyman typed in by hand: a day off, a one-off day he can work, or its evening alone.
+ * It always wins over the standing week, including when it says no.
  */
 export const availabilityExceptions = pgTable(
   'availability_exceptions',
@@ -1064,7 +1066,9 @@ export const availabilityExceptions = pgTable(
     /** The calendar day in the business's time zone. */
     day: date('day').notNull(),
     isAvailable: boolean('is_available').notNull(),
-    /** The hours he can work that day; null when the day is a no. */
+    /** That date's evening, apart from its daytime (`is_available`). */
+    evening: boolean('evening').notNull().default(false),
+    /** The hours he can work that day; null when the daytime is a no. */
     startTime: text('start_time'),
     endTime: text('end_time'),
     setBy: text('set_by').notNull(),

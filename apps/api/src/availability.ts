@@ -6,7 +6,7 @@
  * and `set_by` on a typed day, so a day is offered only once a named person has said it is right.
  *
  * Every write goes through `@handy-os/scheduling` (`setStandingDay`, `setTypedDay`,
- * `clearTypedDay`), each a row change and its event; the reads are the resolver's.
+ * `setTypedEvening`, `clearTypedDay`), each a row change and its event; the reads are the resolver's.
  */
 import {
   isUuid,
@@ -19,6 +19,7 @@ import {
 } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseDateClash } from '@handy-os/desk';
+import { daytimeHours } from '@handy-os/domain';
 import { can, loadPrincipal, type Principal } from '@handy-os/identity';
 import {
   addDays,
@@ -30,6 +31,7 @@ import {
   resolveDay,
   setStandingDay,
   setTypedDay,
+  setTypedEvening,
   standingWeek,
   vouchedWeek,
   ukDay,
@@ -193,6 +195,7 @@ async function viewOf(
     week: week.map((row) => ({
       dayOfWeek: row.dayOfWeek,
       isActive: row.isActive,
+      evening: row.evening,
       startTime: row.startTime,
       endTime: row.endTime,
       vouchedBy: row.confirmedBy ? (names.get(row.confirmedBy) ?? null) : null,
@@ -202,6 +205,7 @@ async function viewOf(
     typedDays: typed.map((row) => ({
       day: row.day,
       isAvailable: row.isAvailable,
+      evening: row.evening,
       startTime: row.startTime,
       endTime: row.endTime,
       setBy: names.get(row.setBy) ?? 'Handy',
@@ -215,6 +219,7 @@ async function viewOf(
       endTime: day.window?.endTime ?? null,
       morningMinutes: day.freeMinutes.am,
       afternoonMinutes: day.freeMinutes.pm,
+      eveningMinutes: day.eveningMinutes,
     })),
     bookings: booked,
     homeVisits: visits,
@@ -237,18 +242,21 @@ function daysShown(today: string): { monday: string; last: string } {
  */
 const halvesOf =
   (
-    week: ReadonlyArray<{ dayOfWeek: number; isActive: boolean; startTime: string; endTime: string }>,
+    week: ReadonlyArray<{
+      dayOfWeek: number;
+      isActive: boolean;
+      evening: boolean;
+      startTime: string;
+      endTime: string;
+    }>,
     diary: ReadonlyArray<{ day: string; window?: { startTime: string | null; endTime: string | null } }>,
   ) =>
   (day: string) => {
     const window = diary.find((item) => item.day === day)?.window;
     if (window?.startTime && window.endTime) return dayHalves(window);
     const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
-    return dayHalves(
-      usual?.isActive && usual.startTime < usual.endTime
-        ? { startTime: usual.startTime, endTime: usual.endTime }
-        : undefined,
-    );
+    const hours = usual?.isActive && usual.startTime < usual.endTime && daytimeHours(usual, usual.evening);
+    return dayHalves(hours || undefined);
   };
 
 /** His home visits on those days, booked or finished, each at the opening of its half. */
@@ -438,8 +446,9 @@ async function unclaimedHolds(scope: BusinessScope, partyId: string, today: stri
 }
 
 /**
- * The holds whose half a typed day's hours close while leaving the day open, which `clashesOf` does
- * not count. Read before the change is written.
+ * The holds whose half a change closes while leaving the day open, which `clashesOf` does not count:
+ * a typed day's new hours, or an evening switched on over hours that ran into it, which moves where
+ * the day is split. Read before the change is written.
  */
 async function halvesClosedUnder(
   scope: BusinessScope,
@@ -452,16 +461,26 @@ async function halvesClosedUnder(
   for (const { bookingId, jobId, days, slot } of holds) {
     const needed = slot === 'full_day' ? HALF_DAYS : [slot];
     for (const day of [...days].sort()) {
-      const typed = change.days?.find((row) => row.day === day && row.isAvailable);
-      if (!typed) continue;
+      const typed = change.days?.find((row) => row.day === day);
+      const usual = change.week?.find(
+        (row) => row.dayOfWeek === weekdayOf(day) && row.isActive && row.evening,
+      );
+      // A day typed off is `clashesOf`'s.
+      if (typed ? typed.isAvailable === false || (!typed.isAvailable && !typed.evening) : !usual) continue;
       const [open] = await capacityOverDays(
         scope,
         { contractorPartyId: partyId, from: day, days: 1, ignoreBookingId: bookingId, soldDays: days },
         now,
       );
-      if (!open?.window) continue;
+      if (!open?.window || (!typed && open.basis !== 'standing_pattern')) continue;
+      const hours = typed?.isAvailable
+        ? { startTime: typed.startTime!, endTime: typed.endTime! }
+        : typed
+          ? open.window
+          : usual!;
+      const kept = daytimeHours(hours, typed ? (typed.evening ?? open.eveningMinutes > 0) : true);
       const was = dayHalves(open.window);
-      const will = dayHalves({ startTime: typed.startTime!, endTime: typed.endTime! });
+      const will = kept ? dayHalves(kept) : { am: null, pm: null };
       if (!needed.some((half) => was[half] && !will[half])) continue;
       closed.push({ bookingId, jobId, day, slot, status: 'held' });
       break;
@@ -538,12 +557,14 @@ async function clashesOf(
   const typedOff = new Set(typed.filter((row) => !row.isAvailable).map((row) => row.day));
   const typedOn = new Set(typed.filter((row) => row.isAvailable).map((row) => row.day));
   const cleared = new Set(change.clearDays ?? []);
+  // A day that names only its evening leaves the daytime alone, so it shuts and opens nothing here.
+  const daytime = (change.days ?? []).filter((row) => row.isAvailable !== undefined);
   const keepOpen = [
-    ...[...typedOn].filter((day) => !cleared.has(day) && !(change.days ?? []).some((row) => row.day === day)),
-    ...(change.days ?? []).filter((row) => row.isAvailable).map((row) => row.day),
+    ...[...typedOn].filter((day) => !cleared.has(day) && !daytime.some((row) => row.day === day)),
+    ...daytime.filter((row) => row.isAvailable).map((row) => row.day),
   ];
   const days = [
-    ...(change.days ?? []).filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
+    ...daytime.filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
     ...[...cleared].filter((day) => {
       if (!typedOn.has(day)) return false;
       const weekday = weekdayOf(day);
@@ -595,7 +616,10 @@ export async function changeHandymanAvailability(
       throw new AvailabilityRefused('invalid', 'a day’s hours must end after they start');
   for (const row of change.days ?? []) {
     const hours = row.startTime !== undefined || row.endTime !== undefined;
-    if (!row.isAvailable && hours) throw new AvailabilityRefused('invalid', 'a day off has no hours');
+    if (row.isAvailable === undefined && (row.evening === undefined || hours))
+      throw new AvailabilityRefused('invalid', 'a day says its daytime, or only its evening');
+    if (row.isAvailable === false && hours)
+      throw new AvailabilityRefused('invalid', 'a day off has no hours');
     if (row.isAvailable && (!row.startTime || !row.endTime || !before(row.startTime, row.endTime)))
       throw new AvailabilityRefused('invalid', 'a working day has its hours, ending after they start');
   }
@@ -634,8 +658,9 @@ export async function changeHandymanAvailability(
   const by: Actor = partyActor(principal.partyId);
   for (const row of change.week ?? []) await setStandingDay(scope, { partyId, ...row, by }, now);
   for (const row of change.days ?? []) {
-    const { day, isAvailable, startTime, endTime } = row;
-    await setTypedDay(scope, { partyId, day, isAvailable, startTime, endTime, by }, now);
+    const { day, isAvailable, evening, startTime, endTime } = row;
+    if (isAvailable === undefined) await setTypedEvening(scope, { partyId, day, evening: evening!, by }, now);
+    else await setTypedDay(scope, { partyId, day, isAvailable, evening, startTime, endTime, by }, now);
   }
   for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
   // Moving it is the customer's choice of day: she is sent the date picker by itself, and the

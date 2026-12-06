@@ -15,7 +15,7 @@ claimed (paid, or still being paid for), or close its held half with a typed day
 `diaries.manage` decides that. The exception is a paid flexible job's held place, which the holder
 may shut with `clashes: 'move'`, or with `'keep'` where other work is shut too and stays: the hold
 moves, or the job is Ben's where nowhere takes it (`rehomeClaimHold` in `@handy-os/orchestration`).
-Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
+Writes record the caller's vouch through `setStandingDay`, `setTypedDay` or `setTypedEvening`. `clearTypedDay`
 records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
 The API behavior is covered by `apps/api/src/availability.test.ts`.
 
@@ -84,6 +84,26 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## Evenings
+
+A day can open its evening, 18:00 to 21:00 (`SLOT_TIMES.evening`, 180 minutes), beside its daytime,
+on its own switch on each standing weekday (`availability_patterns.evening`) and each typed day
+(`availability_exceptions.evening`), off unless somebody switches it on. A weekday written without
+the switch keeps its own. A date typed as a working day without it keeps the evening the date has; a
+date typed off without it shuts the evening too. `setTypedEvening` switches one date's evening and
+types its daytime as it then stands.
+
+The resolver counts the evening only where the winning path, the typed day or else the standing week,
+has it on. A blocked date, a bank holiday the standing week would open, a lapsed week and a retired
+handyman shut it with the day, and today's goes at the afternoon's cut-off. With it on, the day's
+own hours count up to 18:00 (`daytimeHours` in `@handy-os/domain`), so no time is counted twice; that
+can move where a long day is split, and a handyman's own change that would close a held half this way
+is treated like any other that would. It is reported apart as `eveningMinutes`: it is in neither
+`offered` nor the free halves, a full day does not take it, and it is in no demand measurement. No
+booking slot names the evening, so nothing sells it. Proved by `src/capacity.test.ts`,
+`src/resolver.test.ts`, `apps/api/src/availability.test.ts` and
+`apps/api/src/picks-journeys.test.ts`.
+
 ## A confirmed week lapses (`src/standing-availability.ts`, `src/week-nudge.ts`)
 
 A usual weekday is offered only while its confirmation is recent: `availability.vouch_days`, 14
@@ -96,7 +116,8 @@ So a lapse stops new sales and neither reports a sold day shut nor moves it or i
 
 On `availability.nudge_weekday` (0, Sunday) at `availability.nudge_uk_time` (18:00 UK) the worker
 asks each vetted handyman with usual days whether they still stand. A WhatsApp reply of just "Yes"
-within seven days of the question confirms every usual day that is on, in his name at the moment he
+within seven days of the question confirms every usual day with its daytime or evening on, as it
+stands, in his name at the moment he
 sent it, and he is told so. Any other words go on to be read as any message from him is. A lapsed
 week can also be confirmed at any time with **Confirm these days** on the
 [working-days panel](../../apps/web/README.md#working-days-panel), by the handyman or by Ben. The

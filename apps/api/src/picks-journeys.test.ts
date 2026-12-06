@@ -1925,7 +1925,7 @@ describe('a paid instant job keeps its day', () => {
   const changeDay = async (
     job: Pick<HerJob, 'changeOwnDiary'>,
     who: string,
-    day: { day: string; isAvailable: boolean; startTime?: string; endTime?: string },
+    day: { day: string; isAvailable?: boolean; evening?: boolean; startTime?: string; endTime?: string },
     clashes?: 'keep' | 'move',
   ) => {
     const answer = await job.changeOwnDiary(who, { days: [day], ...(clashes ? { clashes } : {}) });
@@ -1963,7 +1963,14 @@ describe('a paid instant job keeps its day', () => {
     ]);
     expect(await claimsOf(job.jobId)).toEqual([{ status: 'open', urgent: false, booking: null }]);
     expect((await job.ownDiary('Dev')).typedDays.filter((typed) => typed.day === AFTER_THE_BAR)).toEqual([]);
+    // Approved plan for evening work: with the evening on, a day's own hours count only up to 6pm. Hours
+    // from midday into the evening hold a morning only until then, so switching it on would close it.
+    const late = { day: AFTER_THE_BAR, isAvailable: true, startTime: '12:00', endTime: '21:00' };
+    wait(1);
+    expect(await changeDay(job, 'Dev', late)).toEqual({ saved: true, clashes: [] });
+    expect(await changeDay(job, 'Dev', { day: AFTER_THE_BAR, evening: true })).toEqual(refusedAs('to_claim'));
     // The other half is theirs to close.
+    wait(1);
     const morningOnly = { day: AFTER_THE_BAR, isAvailable: true, startTime: '08:00', endTime: '12:00' };
     expect(await changeDay(job, 'Dev', morningOnly)).toEqual({ saved: true, clashes: [] });
   }, 300_000);
