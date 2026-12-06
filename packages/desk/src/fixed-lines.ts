@@ -403,7 +403,8 @@ export function asksIfRealPerson(body: string): boolean {
 /**
  * The follow-ups to a quote link, word for word as the founder approved them (30 Nov 2026; the second
  * on 1 Dec 2026: it promises no silence, because the day-3 reminder follows it). Which of
- * the first three goes follows how far the customer got on the quote page; none says we saw it. No
+ * the first three goes follows how far the customer got on the quote page, and `call`, from £300 for
+ * one who has not spoken to us, offers a call once instead of the last two; none says we saw it. No
  * figure, day, time, handyman's name or word on who priced the quote, in the "we" voice (ruling
  * 269). The greeting reads "Hi there" without a first name; `morning` opens the second with
  * "Morning" when it goes before noon. `byText` leaves the pointing hand off: one emoji makes a text
@@ -418,6 +419,7 @@ export function quoteFollowUpWords(
     unopened: "just checking your quote came through OK. It's all on the link, and you can book it there.",
     opened: "any questions about your quote? Just reply here and we'll help.",
     book: "if anything got in the way of booking, just reply here and we'll help.",
+    call: "if it would help to talk your quote through, just reply here and we'll give you a ring.",
     second: "your quote's still there whenever you're ready. Just reply if you need us.",
   }[line];
   const pointer = input.byText ? '' : '👉 ';
