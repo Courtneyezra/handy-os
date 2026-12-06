@@ -15,6 +15,11 @@
  * A call about quoted work that asks for a change to it is settled first, and gets no follow-up
  * (./call-change.ts).
  *
+ * The follow-up asks for media only on strict criteria (`videoAskFits`): Ben asked for it on the
+ * call, or the job is still being scoped with nothing from the customer that shows it and no ask
+ * made yet. Otherwise nothing is sent and nobody gets a card: the customer already has a written
+ * thread with us, a quote or an ask on it.
+ *
  * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
  *
  * No card for a call the desk can follow up (the captain, 5 Dec 2026). An unclear call, one whose
@@ -26,7 +31,7 @@
  * its card is the missed call's (@handy-os/comms `checkMissedCall`).
  */
 import { randomUUID } from 'node:crypto';
-import { readCompletedCall, type ModelClient } from '@handy-os/agents';
+import { mediaDeclined, mediaReceived, readCompletedCall, type ModelClient } from '@handy-os/agents';
 import {
   callFile,
   confirmedBenFacts,
@@ -60,6 +65,7 @@ import {
   answered,
   ask,
   askedUnanswered,
+  everAsked,
   regulatedMatch,
   fullPostcodeIn,
   landPersonMessage,
@@ -72,6 +78,7 @@ import {
   recordRun,
   saveCaseFile,
   setStage,
+  type CaseFile,
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
@@ -184,8 +191,11 @@ export function jobTitle(job: string): string | null {
   return /^[A-Z][a-z]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
 }
 
-/** Only Ben's affirmative media request can justify copy saying it was discussed. */
-function followupPurpose(transcript: string): string {
+/**
+ * The follow-up that carries the media Ben asked for on the call, or null when he asked for none.
+ * Only his affirmative request can justify copy saying it was discussed.
+ */
+function benAskedPurpose(transcript: string): string | null {
   const requests = transcript
     .split('\n')
     .filter((line) => /^\s*\[?(?:Ben|Handyman)\]?:/i.test(line))
@@ -203,8 +213,24 @@ function followupPurpose(transcript: string): string {
   if (requests.some((sentence) => /\bvideos?\b/i.test(sentence))) return '1_contact_generic';
   if (requests.some((sentence) => /\b(?:photos?|pictures?|pics?)\b/i.test(sentence)))
     return 'post_call_followup_v1';
-  // This verified template requests evidence without claiming a discussion that is absent.
-  return 'video_request';
+  return null;
+}
+
+/**
+ * Whether a follow-up Ben did not ask for on the call may ask for a video (rulings 154, 265 and
+ * 282; the captain, 6 Dec 2026: "Asking for a video messages are not generic and need to have
+ * strict critera on when"): only while the job is still being scoped, nothing they have sent
+ * shows it, they have not turned it down and the desk has not asked already. A case that fails
+ * any of these already has a written thread with us, which is what ruling 158's message after
+ * every answered call is for, so nothing is sent.
+ */
+export function videoAskFits(file: CaseFile): boolean {
+  return (
+    (file.stage === 'first_contact' || file.stage === 'scoping') &&
+    !mediaReceived(file) &&
+    !mediaDeclined(file) &&
+    !everAsked(file, 'media')
+  );
 }
 
 /** The post-call follow-up in Ben's own words, keeping each template's meaning (rulings 89, 154, 173). */
@@ -567,8 +593,12 @@ export async function handleCallTurn(
       context,
       async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
     );
-    const basePurpose =
-      prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
+    const benAsked = prepared.voicemail || generic ? null : benAskedPurpose(prepared.transcript);
+    // Nothing goes when Ben asked for nothing and a video ask does not fit: the call stays on the
+    // case for the desk, with no card, since Ben was on it.
+    const quiet = !benAsked && !videoAskFits(held.file);
+    // The approved `video_request` asks for evidence without claiming a discussion that is absent.
+    const basePurpose = benAsked ?? 'video_request';
     // What the message may say of them: the call's reading, or with no words only the name on record.
     const recordedName = knownName(held.file.parties[0]!.name);
     const about = facts
@@ -583,7 +613,8 @@ export async function handleCallTurn(
     // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
     // in our own words inside the window, and outside it only once Meta has approved the template
     // and the business configured it; until then the approved `video_request` goes as before.
-    const title = basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
+    const title =
+      !quiet && basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
     const variant =
       title &&
       (freeform ||
@@ -608,7 +639,7 @@ export async function handleCallTurn(
             jobPhrase(about.job),
           );
     const sent =
-      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
+      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped || quiet
         ? null
         : await sendMessage(
             db,
@@ -657,7 +688,9 @@ export async function handleCallTurn(
         contact?.control === 'handyman' &&
         (!held.jobId || (await liveJobsOf(scope, held.partyId)).some((job) => job.jobId === held.jobId));
       const canScope =
-        !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp);
+        !!contact &&
+        !handymansJob &&
+        (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp || quiet);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
@@ -698,6 +731,7 @@ export async function handleCallTurn(
       const handOver = !generic && !stopped;
       if (generic) {
         const carriedOn =
+          quiet ||
           sent?.outcome === 'sent' ||
           humanFollowedUp ||
           contact?.control === 'human' ||
