@@ -57,7 +57,7 @@ Keep Cloudflare's proxy **off** for this record:
 Two more sets of records go on the same zone, and none of them replaces a record the old app uses. If a name one of them asks for already exists, stop and ask before changing it.
 
 - **Clerk.** The production Clerk instance is created for `my.handyservices.app`. Clerk's dashboard lists the records it needs on its Domains page; add each exactly as shown, **DNS only**: Clerk's own check fails behind a proxy.
-- **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on, so never add one to a name that already receives mail: `handyservices.app` itself receives the staff's Google Workspace mail. The desk's mailbox is on a domain Resend both sends from and receives for, so it lives on a subdomain such as `mail.handyservices.app` (see [The desk's mailbox](#the-desks-mailbox)).
+- **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on. `handyservices.app` receives its mail at Resend: its one MX record is Resend's receiving record, so mail to every address at the domain reaches Resend, and the desk keeps only mail for its own mailbox (see [The desk's mailbox](#the-desks-mailbox)).
 
 ## The public website
 
@@ -299,9 +299,9 @@ off. If neither can be told, or the balance cannot be read, the worker logs an e
 
 ### The desk's mailbox
 
-`RESEND_FROM_EMAIL` is the desk's mailbox: the desk sends from it, and customers write to it. It must be on a domain verified in Resend for sending and receiving, with Resend's receiving MX record on that name; mail to a domain whose MX points elsewhere never reaches the desk.
+`RESEND_FROM_EMAIL` is the desk's mailbox: the desk sends from it, and customers write to it. Production's is `hello@handyservices.app`. It must be on a domain verified in Resend for sending and receiving, with Resend's receiving MX record as that name's lowest-priority MX; mail to a domain whose MX points elsewhere never reaches the desk.
 
-Each conversation can be given its own form of the mailbox, `hello+k3f8q2rm@mail.handyservices.app`: the desk gives it when a customer asks how to email us, and asks a texting customer to email their video there, since a text reaches the business number with no photo or video on it. Mail sent to it from an address nobody holds joins that customer's conversation. Receiving is catch-all on the domain, so these addresses need no setup.
+Each conversation can be given its own form of the mailbox, `hello+k3f8q2rm@handyservices.app`: the desk gives it when a customer asks how to email us, and asks a texting customer to email their video there, since a text reaches the business number with no photo or video on it. Mail sent to it from an address nobody holds joins that customer's conversation. Receiving is catch-all on the domain, so these addresses need no setup.
 
 Production and staging share one Resend account, and Resend sends every email the account receives to every webhook subscribed to `email.received`. Give each environment its own mailbox on the receiving domain (`hello@` for production, `staging@` for staging): each answers 200 to mail for the other's mailbox and keeps nothing of it, and staging checks the recipient before its sender allowlist.
 
