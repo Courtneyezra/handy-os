@@ -468,6 +468,7 @@ if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
 }
 // The desk's live stream, fed as production feeds it: from the database's own notices.
 const liveHub = createNoticeHub();
+let liveDown = false;
 await listenOn(database, EVENT_CHANNEL, (payload) => {
   const notice = parseNotice(payload);
   if (notice) liveHub.publish(notice);
@@ -528,6 +529,18 @@ const server = serve({
     const url = new URL(request.url);
     const door = await onboarding(request, url);
     if (door) return door;
+    // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
+    if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
+      liveDown = true;
+      liveHub.endAll();
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/__e2e/live/restore' && request.method === 'POST') {
+      liveDown = false;
+      return Response.json({ ok: true });
+    }
+    if (liveDown && url.pathname === '/v1/desk/live')
+      return Response.json({ error: 'down' }, { status: 503 });
     // Records one change in the business, as any command would, for a spec to watch arrive live.
     if (url.pathname === '/__e2e/live/poke' && request.method === 'POST') {
       await withBusiness(database.db, business, async (scope) => {
