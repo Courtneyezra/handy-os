@@ -1,6 +1,6 @@
 {
-  "id": "e02ef78f-5c7c-4d64-9603-ad15998b6064",
-  "prevId": "0a40af45-fcaf-477e-aba6-878a0fbe7d7e",
+  "id": "995e4613-71ac-419b-8351-f7c49212e791",
+  "prevId": "e02ef78f-5c7c-4d64-9603-ad15998b6064",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4654,7 +4654,7 @@
       "checkConstraints": {
         "events_subject_table_check": {
           "name": "events_subject_table_check",
-          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'home_visits', 'home_visit_checks')"
+          "value": "\"events\".\"subject_table\" in ('businesses', 'parties', 'party_identifiers', 'memberships', 'role_assignments', 'login_identities', 'properties', 'objectives', 'jobs', 'tasks', 'task_dependencies', 'offers', 'assignments', 'contractor_profiles', 'contractor_rate_cards', 'availability_patterns', 'availability_exceptions', 'blocked_dates', 'settings', 'travel_times', 'consents', 'documents', 'conversations', 'turns', 'case_files', 'exceptions', 'sender_identities', 'calls', 'bridge_calls', 'ledger_entries', 'ledger_postings', 'invoices', 'payments', 'payouts', 'payout_runs', 'payout_recipients', 'cis_verifications', 'cis_statements', 'contractor_tax_profiles', 'self_billing_agreements', 'contractor_agreements', 'skus', 'quotes', 'quote_versions', 'quote_lines', 'quote_line_materials', 'quote_links', 'quote_price_locks', 'bookings', 'checkouts', 'job_completions', 'extra_work', 'estimate_adjustments', 'erasure_requests', 'decision_rationales', 'state_config', 'masked_sessions', 'material_imports', 'knowledge_base_entries', 'knowledge_base_versions', 'setting_versions', 'setting_proposals', 'feed_posts', 'feed_guesses', 'feed_reactions', 'feed_comments', 'job_offers', 'job_claims', 'picks_alerts', 'gap_offers', 'inbound_receipts', 'landlords', 'landlord_notes', 'tenancies', 'home_papers', 'home_visits', 'home_visit_checks', 'landlord_plans', 'landlord_plan_homes', 'landlord_charges')"
         },
         "events_channel_check": {
           "name": "events_channel_check",
@@ -8827,6 +8827,242 @@
       },
       "isRLSEnabled": false
     },
+    "public.landlord_charges": {
+      "name": "landlord_charges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_number": {
+          "name": "period_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_start": {
+          "name": "period_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pence": {
+          "name": "pence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "homes": {
+          "name": "homes",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'due'"
+        },
+        "declines": {
+          "name": "declines",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "first_declined_on": {
+          "name": "first_declined_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "try_on": {
+          "name": "try_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trying_since": {
+          "name": "trying_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_reference": {
+          "name": "provider_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ledger_entry_id": {
+          "name": "ledger_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_reference": {
+          "name": "refund_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refunded_at": {
+          "name": "refunded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_entry_id": {
+          "name": "refund_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "landlord_charges_business_id_businesses_id_fk": {
+          "name": "landlord_charges_business_id_businesses_id_fk",
+          "tableFrom": "landlord_charges",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_charges_plan_fk": {
+          "name": "landlord_charges_plan_fk",
+          "tableFrom": "landlord_charges",
+          "tableTo": "landlord_plans",
+          "columnsFrom": [
+            "business_id",
+            "plan_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_charges_entry_fk": {
+          "name": "landlord_charges_entry_fk",
+          "tableFrom": "landlord_charges",
+          "tableTo": "ledger_entries",
+          "columnsFrom": [
+            "business_id",
+            "ledger_entry_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_charges_refund_entry_fk": {
+          "name": "landlord_charges_refund_entry_fk",
+          "tableFrom": "landlord_charges",
+          "tableTo": "ledger_entries",
+          "columnsFrom": [
+            "business_id",
+            "refund_entry_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "landlord_charges_business_id_id_pk": {
+          "name": "landlord_charges_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "landlord_charges_period_key": {
+          "name": "landlord_charges_period_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "business_id",
+            "plan_id",
+            "period_number"
+          ]
+        },
+        "landlord_charges_payment_key": {
+          "name": "landlord_charges_payment_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "business_id",
+            "provider",
+            "provider_reference"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "landlord_charges_status_check": {
+          "name": "landlord_charges_status_check",
+          "value": "\"landlord_charges\".\"status\" in ('due', 'failed', 'paid', 'refunded', 'void')"
+        },
+        "landlord_charges_pence_check": {
+          "name": "landlord_charges_pence_check",
+          "value": "\"landlord_charges\".\"pence\" > 0"
+        },
+        "landlord_charges_paid_check": {
+          "name": "landlord_charges_paid_check",
+          "value": "(\"landlord_charges\".\"status\" in ('paid', 'refunded')) = (\"landlord_charges\".\"paid_at\" is not null) and (\"landlord_charges\".\"paid_at\" is null) = (\"landlord_charges\".\"ledger_entry_id\" is null) and (\"landlord_charges\".\"paid_at\" is null) = (\"landlord_charges\".\"provider_reference\" is null) and (\"landlord_charges\".\"status\" = 'refunded') = (\"landlord_charges\".\"refunded_at\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.landlord_notes": {
       "name": "landlord_notes",
       "schema": "",
@@ -8928,6 +9164,375 @@
         "landlord_notes_noted_by_check": {
           "name": "landlord_notes_noted_by_check",
           "value": "\"landlord_notes\".\"noted_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.landlord_plan_homes": {
+      "name": "landlord_plan_homes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "property_id": {
+          "name": "property_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "landlord_plan_homes_live_key": {
+          "name": "landlord_plan_homes_live_key",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "property_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"landlord_plan_homes\".\"removed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "landlord_plan_homes_business_id_businesses_id_fk": {
+          "name": "landlord_plan_homes_business_id_businesses_id_fk",
+          "tableFrom": "landlord_plan_homes",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_plan_homes_plan_fk": {
+          "name": "landlord_plan_homes_plan_fk",
+          "tableFrom": "landlord_plan_homes",
+          "tableTo": "landlord_plans",
+          "columnsFrom": [
+            "business_id",
+            "plan_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_plan_homes_property_fk": {
+          "name": "landlord_plan_homes_property_fk",
+          "tableFrom": "landlord_plan_homes",
+          "tableTo": "properties",
+          "columnsFrom": [
+            "business_id",
+            "property_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "landlord_plan_homes_business_id_id_pk": {
+          "name": "landlord_plan_homes_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.landlord_plans": {
+      "name": "landlord_plans",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "landlord_id": {
+          "name": "landlord_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'joining'"
+        },
+        "agreement_version": {
+          "name": "agreement_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agreed_at": {
+          "name": "agreed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agreed_by": {
+          "name": "agreed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "joined_on": {
+          "name": "joined_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_customer": {
+          "name": "card_customer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_method": {
+          "name": "card_method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_brand": {
+          "name": "card_brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_last4": {
+          "name": "card_last4",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_page": {
+          "name": "card_page",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_page_expires_at": {
+          "name": "card_page_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "spending_limit_pence": {
+          "name": "spending_limit_pence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "emergency_limit_pence": {
+          "name": "emergency_limit_pence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_on": {
+          "name": "ends_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "landlord_plans_live_key": {
+          "name": "landlord_plans_live_key",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "landlord_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"landlord_plans\".\"status\" <> 'ended'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "landlord_plans_landlord_idx": {
+          "name": "landlord_plans_landlord_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "landlord_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "landlord_plans_business_id_businesses_id_fk": {
+          "name": "landlord_plans_business_id_businesses_id_fk",
+          "tableFrom": "landlord_plans",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "landlord_plans_landlord_fk": {
+          "name": "landlord_plans_landlord_fk",
+          "tableFrom": "landlord_plans",
+          "tableTo": "landlords",
+          "columnsFrom": [
+            "business_id",
+            "landlord_id"
+          ],
+          "columnsTo": [
+            "business_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "landlord_plans_business_id_id_pk": {
+          "name": "landlord_plans_business_id_id_pk",
+          "columns": [
+            "business_id",
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "landlord_plans_status_check": {
+          "name": "landlord_plans_status_check",
+          "value": "\"landlord_plans\".\"status\" in ('joining', 'active', 'ended')"
+        },
+        "landlord_plans_end_reason_check": {
+          "name": "landlord_plans_end_reason_check",
+          "value": "\"landlord_plans\".\"end_reason\" in ('cooling_off', 'left', 'not_completed', 'erased')"
+        },
+        "landlord_plans_agreed_by_check": {
+          "name": "landlord_plans_agreed_by_check",
+          "value": "\"landlord_plans\".\"agreed_by\" ~ '^(party:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|agent:[a-z][a-z0-9_.-]{0,62}|system:[a-z][a-z0-9_.-]{0,62})$'"
+        },
+        "landlord_plans_state_check": {
+          "name": "landlord_plans_state_check",
+          "value": "(\"landlord_plans\".\"status\" <> 'active' or \"landlord_plans\".\"joined_on\" is not null) and (\"landlord_plans\".\"status\" <> 'joining' or \"landlord_plans\".\"joined_on\" is null) and (\"landlord_plans\".\"status\" = 'ended') = (\"landlord_plans\".\"ended_at\" is not null) and (\"landlord_plans\".\"ended_at\" is null) = (\"landlord_plans\".\"end_reason\" is null)"
+        },
+        "landlord_plans_limits_check": {
+          "name": "landlord_plans_limits_check",
+          "value": "\"landlord_plans\".\"spending_limit_pence\" >= 0 and \"landlord_plans\".\"emergency_limit_pence\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -9191,7 +9796,7 @@
       "checkConstraints": {
         "ledger_entries_kind_check": {
           "name": "ledger_entries_kind_check",
-          "value": "\"ledger_entries\".\"kind\" in ('customer_payment', 'unallocated_receipt', 'contractor_payout_due', 'contractor_payout_paid', 'provider_fee', 'provider_settlement', 'hmrc_payment', 'adjustment', 'contractor_payout_reversed', 'welcome_gift')"
+          "value": "\"ledger_entries\".\"kind\" in ('customer_payment', 'unallocated_receipt', 'contractor_payout_due', 'contractor_payout_paid', 'provider_fee', 'provider_settlement', 'hmrc_payment', 'adjustment', 'contractor_payout_reversed', 'welcome_gift', 'plan_fee', 'plan_fee_refund')"
         },
         "ledger_entries_recorded_by_check": {
           "name": "ledger_entries_recorded_by_check",
