@@ -221,7 +221,7 @@ const reasonsOf = async (versionId: string) => {
 
 /** A price held for the operator, as one drafted before big or complex ones were sent. */
 async function heldFromBefore(jobId: string, lines: Line[] = BIG, overrides: Partial<AgentDraftInput> = {}) {
-  const drafted = await draft(jobId, lines, { ...overrides, awaitingAnswers: true });
+  const drafted = await draft(jobId, lines, { surveyNeeded: true, ...overrides, awaitingAnswers: true });
   await holdAsBefore(t.db, business, drafted.versionId);
   return drafted;
 }
@@ -240,7 +240,7 @@ describe('a big or complex price goes at once', () => {
     const jobId = await newJob();
     const { versionId } = await draft(jobId, BIG);
     expect((await versionOf(versionId)).totalPence).toBeGreaterThanOrEqual(50_000);
-    expect(await reasonsOf(versionId)).toEqual(['over_money_line']);
+    expect(await reasonsOf(versionId)).toEqual([]);
     await expectSent(jobId, versionId);
     expect(await eventsOf(jobId, 'quote.version_held_for_review')).toEqual([]);
   });
@@ -536,12 +536,11 @@ describe('the keep-an-eye badge', () => {
     expect(await badgeOf(next, customer)).toEqual(['commercial']);
   });
 
-  // Either-or quote lines: the badge counts the dearer option while the customer may still keep it.
-  it('names a big job and a complex one, held and after they pass', async () => {
+  it('names a complex job, held and after they pass', async () => {
     const jobId = await newJob();
     const { versionId } = await heldFromBefore(jobId, BIG, { surveyNeeded: true });
-    expect(await badgeOf(jobId, business.parties.customer)).toEqual(['big', 'complex']);
+    expect(await badgeOf(jobId, business.parties.customer)).toEqual(['complex']);
     await releaseHeldPrice(t.db, business, { versionId, byPartyId: ben() });
-    expect(await badgeOf(jobId, business.parties.customer)).toEqual(['big', 'complex']);
+    expect(await badgeOf(jobId, business.parties.customer)).toEqual(['complex']);
   });
 });

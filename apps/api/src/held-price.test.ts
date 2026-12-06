@@ -145,6 +145,8 @@ async function heldPrice({
     attemptKey: `test:${jobId}:${randomUUID()}`,
     scopeConfident: true,
     scopeNote: 'Two doors to rehang.',
+    // A survey is what holds a price: its size alone does not.
+    surveyNeeded: true,
     awaitingAnswers: true,
   });
   await holdAsBefore(t.db, business, versionId, NOW);

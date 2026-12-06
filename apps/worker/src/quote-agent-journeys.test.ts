@@ -42,7 +42,7 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   type FlexOptions,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen, letPriceGo } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
 import { quoteAgentTools } from '@handy-os/orchestration';

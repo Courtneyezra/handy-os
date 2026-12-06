@@ -18,9 +18,9 @@ import { quoteReviewReasons } from './review';
 import { createSkuLookupFrom, type SkuLookup } from './sku';
 
 /**
- * A draft held for the operator's check under the £500 line, as a big price was before AI approval
- * sent them (`over_money_line`, which the vocabulary keeps so such a hold still reads). Draft it
- * with `awaitingAnswers`, so it has not gone.
+ * A draft held for the operator's check as one was before AI approval sent them: for the reasons it
+ * reads now, or `over_money_line` (the £500 check, kept in the vocabulary so such a hold still reads)
+ * when it reads none. Draft it with `awaitingAnswers`, so it has not gone.
  */
 export async function holdAsBefore(
   db: Database,
@@ -30,7 +30,8 @@ export async function holdAsBefore(
 ): Promise<void> {
   await withBusiness(db, business, async (scope) => {
     const version = (await loadQuoteVersion(scope, versionId))!;
-    await holdForReview(scope, version, ['over_money_line'], now);
+    const reasons = await quoteReviewReasons(scope, version);
+    await holdForReview(scope, version, reasons.length ? reasons : ['over_money_line'], now);
   });
 }
 
