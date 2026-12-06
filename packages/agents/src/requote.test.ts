@@ -55,7 +55,7 @@ describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
   const answer = (body: string) => turn('t3', 'inbound', body);
 
   // The recorded pending change is the ask for added work: the desk's wording is never matched (HAO-536).
-  it('takes a yes to any wording that asked for added work, and never a statement', () => {
+  it("takes a yes to added work whatever the desk's words were", () => {
     const yes = answer('Yes please');
     for (const ask of [
       'Do you want the mirror added to your quote?',
@@ -67,12 +67,13 @@ describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
     }
   });
 
-  it('reads "Shall we add the mirror to your quote?" as the desk asking', () => {
-    const file = pending(askedTurns('Shall we add the mirror to your quote?'));
-    expect(askedToUpdate(file, answer('x'))).toBe(true);
-    expect(
-      askedToUpdate(pending(askedTurns('Shall we update your quote to include the mirror?')), answer('x')),
-    ).toBe(true);
+  // A change that adds nothing is asked only by the desk's own words, so the pattern decides here.
+  it('reads "Shall we add the mirror to your quote?" as the desk asking where the change adds nothing', () => {
+    const none = (ask: string) =>
+      ({ ...pending(askedTurns(ask)), requoteChange: { added: [] } }) as unknown as CaseFile;
+    expect(askedToUpdate(none('Shall we add the mirror to your quote?'), answer('x'))).toBe(true);
+    expect(askedToUpdate(none('Shall we update your quote to include the mirror?'), answer('x'))).toBe(true);
+    expect(askedToUpdate(none('We can add the mirror once you send a photo.'), answer('x'))).toBe(false);
   });
 
   it('takes the router reading of her answer, which no word pattern reads', () => {
