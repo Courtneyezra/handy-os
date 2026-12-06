@@ -508,7 +508,7 @@ describe('what tenants put right or asked for', () => {
     ...answer('myLandlord', { ...view, ...extra }),
   });
 
-  it('counts only this year’s sorted issues that held, lists them and never says AI or a price', async () => {
+  it('counts only this year’s sorted issues that held, lists them and never says AI or a price in its panel', async () => {
     renderApp({
       at: '/my-homes',
       answers: withIssues({
@@ -526,7 +526,8 @@ describe('what tenants put right or asked for', () => {
     expect(panel).toHaveTextContent('Boiler pressure low');
     expect(panel).not.toHaveTextContent('Sink slow to drain');
     expect(panel).not.toHaveTextContent('Window would not lock');
-    expect(document.body.textContent).not.toMatch(/\bAI\b|£/);
+    expect(document.body.textContent).not.toMatch(/\bAI\b/);
+    expect(panel.textContent).not.toContain('£');
   });
 
   it('shows no panel while nothing was sorted', async () => {

@@ -242,7 +242,11 @@ export async function redactHomeVisitCheck(
 }
 
 /** A tenant's words on a home's issue or wish go; that it was reported, and when, stay with the home. */
-export async function redactHomeIssue(scope: BusinessScope, issueId: string, how: Redaction): Promise<boolean> {
+export async function redactHomeIssue(
+  scope: BusinessScope,
+  issueId: string,
+  how: Redaction,
+): Promise<boolean> {
   const [row] = await scope.tx
     .update(homeIssues)
     .set({ title: ERASED_WORDS, redactedAt: how.now })

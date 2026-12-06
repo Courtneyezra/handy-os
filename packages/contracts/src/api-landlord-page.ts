@@ -8,7 +8,13 @@
 import { z } from 'zod';
 import { LandlordBookVisitRequest, OpenVisit } from './api-home-visits';
 import { AddHomeRequest, HomeAddedView, LandlordDoneView } from './api-landlords';
-import { HOME_CHECK_KINDS, HOME_ISSUE_TITLE_MAX, HOME_CHECK_STATES, HOME_PAPER_KINDS, HOME_VISIT_SLOTS } from './vocabulary';
+import {
+  HOME_CHECK_KINDS,
+  HOME_ISSUE_TITLE_MAX,
+  HOME_CHECK_STATES,
+  HOME_PAPER_KINDS,
+  HOME_VISIT_SLOTS,
+} from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
