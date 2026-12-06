@@ -18,7 +18,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openEnquiryJob, raiseException } from '@handy-os/desk';
+import { INBOUND_MISSED_LINE, listOpenExceptions, openEnquiryJob, raiseException } from '@handy-os/desk';
 import {
   OFFICE_BUSY,
   beginInboundCall,
@@ -350,9 +350,7 @@ describe('the office on an inbound call', () => {
     await checkMissedCall(t.db, business, call.bridge.id, deps());
     expect(await callCards()).toEqual(['call_back_now']);
     // Their WhatsApp window is open: Ben's own words go, once.
-    expect(sentTo(phone).map((m) => m.body)).toContain(
-      "Sorry we missed your call. Reply here with what needs doing or some photos, or leave it and we'll ring you back.",
-    );
+    expect(sentTo(phone).map((m) => m.body)).toContain(INBOUND_MISSED_LINE);
   });
 });
 

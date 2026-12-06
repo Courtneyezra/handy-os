@@ -16,6 +16,7 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
+import { DEFAULT_CUSTOMER_MISSED_TEXT } from './call-settings';
 import { receiveMessage } from './inbound';
 import { sendMessage, deliveryReported } from './gate';
 import { withBusiness } from '@handy-os/db';
@@ -234,7 +235,7 @@ it.each([
     'system.invoice',
     'Your invoice INV-1 is ready. £25.00 has been paid and £100.00 is due by 20 October 2026. The VAT inside the balance is £16.67.',
   ],
-  ['system.call_bridge', 'Sorry we missed you, when suits for a call? Or you can send photos here.'],
+  ['system.call_bridge', DEFAULT_CUSTOMER_MISSED_TEXT],
   [
     'system.call_bridge',
     "Sorry, Test couldn't take your call just now. They've been told you rang and will ring you back.",

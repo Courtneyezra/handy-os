@@ -54,10 +54,10 @@ export const DEFAULT_RINGBACK_MINUTES = 10;
 export const DEFAULT_MIN_TALK_SECONDS = 20;
 /** The same words as the desk's missed-call line, until a row replaces them. */
 export const DEFAULT_MISSED_CALL_TEXT =
-  'Sorry we missed your call, this is Handy Services. We will call you back.';
+  "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.";
 /** The same words as the desk's line for a customer who missed a bridged call, until a row replaces them. */
 export const DEFAULT_CUSTOMER_MISSED_TEXT =
-  'Sorry we missed you, when suits for a call? Or you can send photos here.';
+  "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.";
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
 /** PRD requirement 5: Ben calls a new lead within 15 minutes in working hours. */
 export const DEFAULT_CALLBACK_TARGET_MINUTES = 15;
