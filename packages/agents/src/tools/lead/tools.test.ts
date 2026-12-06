@@ -799,6 +799,44 @@ describe('the guards', () => {
       /asks the hidden price detail/,
     );
     expect(await ask('Yes, we do wallpapering. How many walls is it?', papering)).toBeUndefined();
+    // A word naming the job itself is not the detail (golden 183: "the valve itself" on a radiator valve
+    // job asks where it leaks, not about an isolation valve).
+    const radiator = leadCase({
+      thread: thread([
+        'customer',
+        "Hiya, the radiator valve in the living room is dripping. It's the valve at the bottom of the radiator, not the boiler or anything gas",
+      ]),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'repair leaking radiator valve', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    expect(
+      await ask(
+        'Hi, this is Handy 👋 We can sort that for you.\n\nIs it dripping from the valve itself, or where it joins the pipe?',
+        radiator,
+      ),
+    ).toBeUndefined();
+    expect(
+      await ask(
+        'Hi, this is Handy 👋 We can sort that for you.\n\nIs there an isolation valve on the pipe to turn the water off?',
+        radiator,
+      ),
+    ).toMatch(/asks the hidden price detail/);
+    // Once the desk has asked about the job, the detail is the next step's to order: an answer given in
+    // words may not be on the brief yet (golden 209: "plenty of room under the sink", not yet recorded).
+    const answered = leadCase({
+      thread: thread(
+        ['customer', "Hi, can you replace my kitchen tap? I've bought a new mixer tap already"],
+        ['agent', 'Is the old one a mixer, or two separate taps?'],
+        ['customer', "It's a mixer, and there's plenty of room under the sink"],
+      ),
+      brief: tapBrief(),
+    });
+    expect(
+      await ask('Thanks. Is there a working isolation valve under the sink to turn the water off?', answered),
+    ).toBeUndefined();
     expect(
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',

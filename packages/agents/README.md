@@ -466,11 +466,13 @@ below names the test or journey that proves it.
   (including the exception for assumed details). A topic mention alone is not answer evidence.
   The hidden details are the taxonomy's optional fields, never a readiness gate:
   [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is still open
-  (asked, said or recorded) and the case names it (golden 209). It is asked only once scoping needs
-  nothing more in words: `send_message` refuses it while the gate still needs an answer, which the
-  photo would otherwise leave to be asked in place of the quote (live scenario 220). A question about
-  the job's size ("How many walls is it?") is the gate's own, never the hidden detail, though its
-  words may fit one (scripted scenario 155). Where it would
+  (asked, said or recorded) and the case names it (golden 209). It is never the desk's first question
+  about the job while the gate still needs an answer in words: `send_message` refuses it there, as the
+  photo would otherwise leave that answer to be asked in place of the quote (live scenario 220). After
+  that first question the next step orders the rest, since an answer given in words may not be on the
+  brief yet (golden 209). A question about the job's size ("How many walls is it?") is the gate's own,
+  never the hidden detail, though its words may fit one (scripted scenario 155), and so is one whose
+  only such word names the job itself ("the valve itself" on a radiator valve job; golden 183). Where it would
   be the one question before the quote and the video ask is still due, the video ask takes its
   place; once they answer the video ask with a photo or video, or once it was made after scoping
   needed nothing more, the detail is read from what they sent and never asked

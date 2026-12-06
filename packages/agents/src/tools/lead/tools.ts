@@ -1655,6 +1655,19 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
  */
 const RE_SIZE_ASK = /\bhow (?:many|much|big|large|long|wide|tall|high)\b|\bwhat size\b|\bmeasure/i;
 
+/**
+ * Whether a question fits a hidden detail's words on a word other than one naming the job itself. The
+ * details' words are broad (`\bvalves?\b`): on a radiator valve job, "Is it dripping from the valve
+ * itself, or where it joins the pipe?" asks where it leaks, not about an isolation valve (golden
+ * scenarios 183, 185 and 199).
+ */
+function asksHiddenDetail(question: string, askMatch: string, job: string): boolean {
+  const own = contentWords(job);
+  return [...question.matchAll(new RegExp(askMatch, 'gi'))].some((m) =>
+    [...contentWords(m[0])].some((word) => !own.has(word)),
+  );
+}
+
 /** A customer asking for their quote link, or saying they cannot find or open their quote. */
 const RE_LINK_ASKED =
   /\b(?:link|url)\b|\bresend\b|\bsend (?:it|that|the quote|me (?:it|the quote)) (?:again|over|through)\b|\bcan['’]?t (?:find|open|see|get into) (?:it|the quote|my quote)\b|\bwhere(?:['’]s| is) (?:my|the) quote\b/i;
@@ -2102,11 +2115,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${jobAsks[1]}" is a second question: your first reply asks the one question that matters most; ask the other once they have answered`,
       );
-    // The hidden price detail comes once scoping needs nothing more (ruling 268). Asked first, it left
-    // the gate's own question for after the photo, in place of the quote (a live run of scenario 220 on
-    // main, 6 Dec 2026: the isolation valve first, then access under the sink once the photo came).
+    // The hidden price detail is never the desk's first question about the job while scoping still
+    // needs a detail asked in words (ruling 268). Asked first, it left the gate's own question for after
+    // the photo, in place of the quote (a live run of scenario 220 on main, 6 Dec 2026: the isolation
+    // valve first, then access under the sink once the photo came). Once we have asked about the job,
+    // the next step orders the rest: an answer given in words may not be on the brief yet (golden 209).
+    const firstAsk = !c.thread.some((m) => m.from === 'agent' && jobDetailAsks(m.text).length);
     const inWords =
-      c.state === 'chat_scoping' && ctx.trigger !== 'scoped'
+      firstAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped'
         ? scopingStillNeeded(c).filter((f) => f.evidence !== 'photo')
         : [];
     const hiddenAsk = inWords.length
@@ -2114,7 +2130,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           (q) =>
             !RE_SIZE_ASK.test(q) &&
             hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c)).some((job) =>
-              job.fields.some((f) => f.askMatch && new RegExp(f.askMatch, 'i').test(q)),
+              job.fields.some((f) => f.askMatch && asksHiddenDetail(q, f.askMatch, job.job ?? '')),
             ),
         )
       : undefined;
