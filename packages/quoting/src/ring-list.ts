@@ -144,7 +144,7 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
       files.some((file) => file.callOffer?.state === 'declined') ||
       (await optOutsOfParty(scope, quote.customerPartyId)).some((optOut) => optOut.scope === 'call');
     const spoke = files.some((file) =>
-      file.parties.some((party) => party.role === 'customer' && hasRung(file, party)),
+      file.parties.some((party) => party.personId === quote.customerPartyId && hasRung(file, party)),
     );
     out.push({
       jobId: quote.jobId,

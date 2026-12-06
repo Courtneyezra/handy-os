@@ -301,7 +301,9 @@ describe("Ben's answer on a ring", () => {
     expect(await list('2026-12-15T08:10:00Z')).toEqual([]);
     expect(await answer()).toBe('closed');
     expect(
-      (await eventsOf('quote.ring_closed')).filter((row) => row.payload.jobId === quote.jobId),
+      (await eventsOf('quote.ring_closed')).filter(
+        (row) => (row.payload as { jobId: string }).jobId === quote.jobId,
+      ),
     ).toHaveLength(1);
   });
 
