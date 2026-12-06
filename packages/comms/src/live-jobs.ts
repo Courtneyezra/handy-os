@@ -54,6 +54,14 @@ export const LIVE_JOB_STAGES = [
   'verifying',
 ] as const satisfies readonly JobStage[];
 
+/** Stages from the customer's acceptance on: a handyman who leads such a job holds it, however he came to it. */
+export const ACCEPTED_JOB_STAGES = [
+  'accepted',
+  'scheduled',
+  'in_progress',
+  'verifying',
+] as const satisfies readonly JobStage[];
+
 /** Stages a job has ended in. A turn is never put on such a job, and its desk file is closed. */
 export const ENDED_JOB_STAGES = [
   'done',
@@ -152,8 +160,11 @@ export async function liveJobsOf(
         eq(jobs.businessId, scope.businessId),
         eq(jobContactPartyId, customerPartyId),
         inArray(jobs.stage, [...LIVE_JOB_STAGES]),
+        // A lead from the retired one-at-a-time offers, on a job the customer has not accepted, holds
+        // nothing: nobody offers any more, and the desk answers her.
+        or(isNull(assignments.offerId), inArray(jobs.stage, [...ACCEPTED_JOB_STAGES])),
         or(
-          inArray(jobs.stage, ['accepted', 'scheduled', 'in_progress', 'verifying']),
+          inArray(jobs.stage, [...ACCEPTED_JOB_STAGES]),
           exists(
             scope.tx
               .select({ id: events.id })

@@ -56,7 +56,6 @@ import {
   INBOUND_MISSED_LINE,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { priceTestJob } from '@handy-os/quoting/testing';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 
 const actor = systemActor('test');
@@ -234,26 +233,7 @@ async function withCases(labels: string[], handyman: boolean) {
       ids.push(jobId);
     }
     if (handyman) {
-      const offerId = randomUUID();
-      await priceTestJob(scope, ids[0]!);
-      await scope.tx.insert(schema.offers).values({
-        id: offerId,
-        businessId: scope.businessId,
-        jobId: ids[0]!,
-        contractorPartyId: business.parties.contractor,
-        rank: 1,
-        offeredAt: new Date(clock - 60_000),
-        expiresAt: new Date(clock + 60_000),
-        response: 'accepted',
-        respondedAt: new Date(clock),
-      });
-      await appendEvent(scope, {
-        type: 'offer.made',
-        actor,
-        subjectId: offerId,
-        payload: { jobId: ids[0]!, contractorPartyId: business.parties.contractor, rank: 1 },
-        idempotencyKey: `test:${offerId}`,
-      });
+      // A claim from the Feed, as handymen take jobs now: a lead from a retired offer holds no thread.
       const assignmentId = randomUUID();
       await scope.tx.insert(schema.assignments).values({
         id: assignmentId,
@@ -261,7 +241,6 @@ async function withCases(labels: string[], handyman: boolean) {
         jobId: ids[0]!,
         contractorPartyId: business.parties.contractor,
         role: 'lead',
-        offerId,
         assignedAt: new Date(clock - 30 * 60 * 1000),
       });
       await appendEvent(scope, {

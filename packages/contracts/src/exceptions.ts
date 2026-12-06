@@ -106,6 +106,9 @@ export const RETIRED_OFFER_CARD_REASONS = {
 /** Who closes the cards today's rules would not raise. Activity lists what it closed. */
 export const RETIRED_CARDS_ACTOR = systemActor('retired_cards');
 
+/** Who hands a customer's thread back to the desk when only a retired offer's handyman held it. */
+export const RETIRED_OFFER_THREADS_ACTOR = systemActor('retired_offer_threads');
+
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
