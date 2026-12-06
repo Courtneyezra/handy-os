@@ -70,7 +70,7 @@ import { scheduleBookingReminders, scheduleWeekNudges } from '@handy-os/scheduli
 import { registerCaseLifecycle } from './dbos/case-lifecycle';
 import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
-import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
+import { configureDbos, handOverDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { startHealthServer } from './health';
 import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
@@ -438,6 +438,8 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())
+        .then(() => handOverDbos(config.databaseUrl))
+        .catch((error: unknown) => reportFailure({ about: 'workflow runtime shutdown' }, error))
         .then(() => handle.close())
         .then(() => shutdownTelemetry())
         .then(() => process.exit(0));
