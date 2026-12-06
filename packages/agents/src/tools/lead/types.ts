@@ -572,6 +572,11 @@ export interface LeadToolState {
   /** The words refused for repeating ours are still in the staged reply: nothing was staged in their place. */
   refusedWordsStaged?: boolean;
   /**
+   * Set once a flag for Ben was refused because this turn's change to her quote is ours, which
+   * happens once a turn: a later flag is about something else Ben must decide.
+   */
+  changeFlagRefused?: boolean;
+  /**
    * The honest line for an address outside the business's service area, once a tool found it outside
    * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
    */

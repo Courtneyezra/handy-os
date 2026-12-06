@@ -139,7 +139,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
           ]
         : quote.change === 'confirm'
           ? [
-              'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming.',
+              'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming. The change is ours: flag nothing to Ben for it.',
             ]
           : [];
   const added = quote.updatePending

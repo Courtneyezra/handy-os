@@ -2626,6 +2626,21 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       return refuse(
         'flag only what Ben should know: asking the customer for the postcode, a photo, a video or a detail is your reply, so ask it there or later and flag nothing',
       );
+    // A change to the work on her quote is ours (the founder, 26 Nov 2026): asked about once and
+    // re-priced on her yes, with nothing on Ben's list unless the re-price cannot be done (a live run
+    // of scenario 139, 6 Dec 2026, flagged "Awaiting their yes to update quote"). Refused once a turn,
+    // so a matter beside it that is Ben's to decide, such as work we do not do (ruling 271), still goes.
+    const change = ctx.leadCase.quote?.change;
+    if (
+      change &&
+      (args.reason === 'other' || args.reason === 'question_for_ben') &&
+      !ctx.state.changeFlagRefused
+    ) {
+      ctx.state.changeFlagRefused = true;
+      return refuse(
+        `the change to their quote is ours, never Ben's: ${change === 'confirm' ? 'nothing is re-priced until they say yes, and their yes re-prices it, so answer them and ask once, in one line, whether to update their quote' : 'it was re-priced on this turn, so tell them where their price stands'}. Flag nothing for it; flag only something else Ben must decide, such as work we do not do (ruling 271)`,
+      );
+    }
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
       return refuse(
