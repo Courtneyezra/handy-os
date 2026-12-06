@@ -35,7 +35,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { openCaseFileOf, raiseUnassigned } from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf, raiseUnassigned } from '@handy-os/desk';
 import {
   addHome,
   addLandlord,
@@ -44,7 +44,7 @@ import {
   liveTenanciesOf,
   partyForTypedPhone,
 } from '@handy-os/identity';
-import { createFakePaymentProvider } from '@handy-os/money';
+import { createFakePaymentProvider, leavePlan, runLandlordPlanClock, setPlanLimits } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import { readUnsentQuote, readUnsentQuotes, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
@@ -919,7 +919,7 @@ describe("a landlord's message about which home it is", () => {
 
 describe("a tenant's repair within the limit on the landlord's plan", () => {
   /** A reported repair at a home whose landlord has joined the plan, with the starting limits. */
-  async function onThePlan(words?: string) {
+  async function onThePlan(words?: string, joinedDaysAgo = 0) {
     // A handyman whose diary is fresh at this date: one nobody has vouched for lately offers no day.
     const handyman = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: now() });
     await withBusiness(t.db, business, (scope) =>
@@ -962,10 +962,10 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     await joinedPlan(t.db, business, {
       landlordId: landlord!.id,
       propertyIds: [repair.propertyId],
-      at: now(),
+      at: new Date(Date.now() - joinedDaysAgo * 24 * HOUR),
       provider: payments,
     });
-    return repair;
+    return { ...repair, landlordId: landlord!.id };
   }
 
   /** Price the repair, as a scope the pricing agent is sure of, and let the worker run. */
@@ -1059,6 +1059,104 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(await locksOf(repair.jobId)).toBe(0);
   }, 120_000);
 
+  /** Ben's cards for an emergency a tenant wrote of. */
+  const urgentCards = async () =>
+    (await withBusiness(t.db, business, listOpenExceptions)).filter(
+      (card) => card.kind === 'escalation' && JSON.stringify(card.context).includes('urgent'),
+    );
+
+  const planIdOf = async (landlordId: string) =>
+    (
+      await withBusiness(t.db, business, (scope) =>
+        scope.tx
+          .select({ id: schema.landlordPlans.id })
+          .from(schema.landlordPlans)
+          .where(
+            and(
+              eq(schema.landlordPlans.businessId, scope.businessId),
+              eq(schema.landlordPlans.landlordId, landlordId),
+            ),
+          ),
+      )
+    )[0]!.id;
+
+  /** Days a job holds or has booked: a day let go after a declined card is none. */
+  const liveDays = async (jobId: string) =>
+    (
+      await t.admin<{ day: string }>(
+        "select to_char(first_day, 'YYYY-MM-DD') as day from bookings where business_id = $1 and job_id = $2 and status <> 'released'",
+        [business.businessId, jobId],
+      )
+    ).map((row) => row.day);
+
+  /** What a price the landlord is left to answer looks like: no booking, no deposit, no notice of one. */
+  const leftToTheLandlord = async (repair: Awaited<ReturnType<typeof onThePlan>>) => {
+    expect(await liveDays(repair.jobId)).toEqual([]);
+    expect(chargedFor(repair.jobId)).toEqual([]);
+    expect((await jobOf(repair.jobId)).stage).not.toBe('scheduled');
+    expect(sentTo(repair.landlordPhone).filter((body) => body.includes('booked it'))).toEqual([]);
+  };
+
+  it('asks the landlord when they have left the plan and no card is saved', async () => {
+    goTo(Date.parse('2027-06-07T10:00:00Z'));
+    const repair = await onThePlan();
+    const planId = await planIdOf(repair.landlordId);
+    await withBusiness(t.db, business, (scope) => leavePlan(scope, { planId, leave: true, by, now: now() }));
+    await pricedWithADay(repair, 9_000, '2027-06-10');
+
+    await leftToTheLandlord(repair);
+  }, 120_000);
+
+  it('asks the landlord while a month of the plan is unpaid', async () => {
+    goTo(Date.parse('2027-06-14T10:00:00Z'));
+    // Joined 35 days ago, so the second month fell due and the card was declined.
+    const repair = await onThePlan(undefined, 35);
+    payments.declineCards('insufficient_funds');
+    try {
+      await runLandlordPlanClock({ db: t.db, context: business, provider: payments }, now());
+    } finally {
+      payments.declineCards(null);
+    }
+    await pricedWithADay(repair, 9_000, '2027-06-17');
+
+    await leftToTheLandlord(repair);
+  }, 120_000);
+
+  it('asks the landlord when the bank declines the deposit', async () => {
+    goTo(Date.parse('2027-06-21T10:00:00Z'));
+    const repair = await onThePlan();
+    payments.declineCards('insufficient_funds');
+    try {
+      await pricedWithADay(repair, 9_000, '2027-06-24');
+    } finally {
+      payments.declineCards(null);
+    }
+
+    await leftToTheLandlord(repair);
+    expect(await jobOf(repair.jobId)).toMatchObject({ tenantDays: [{ day: '2027-06-24', slot: 'am' }] });
+  }, 120_000);
+
+  it('waits for the landlord, whatever the tenant wrote, when an emergency is over the emergency limit', async () => {
+    goTo(Date.parse('2027-06-28T10:00:00Z'));
+    const repair = await onThePlan('Water is pouring through my kitchen ceiling');
+    // The landlord keeps their emergency limit under the £180 price.
+    const planId = await planIdOf(repair.landlordId);
+    await withBusiness(t.db, business, (scope) =>
+      setPlanLimits(scope, {
+        planId,
+        spendingLimitPence: 5_000,
+        emergencyLimitPence: 10_000,
+        by,
+        now: now(),
+      }),
+    );
+    await priced(repair, 18_000);
+
+    await leftToTheLandlord(repair);
+    expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
+    expect(await urgentCards()).not.toEqual([]);
+  }, 120_000);
+
   it('books an emergency within the emergency limit for the next day, waiting for no tenant day', async () => {
     goTo(Date.parse('2027-05-10T10:00:00Z'));
     const repair = await onThePlan('Water is pouring through my kitchen ceiling');
@@ -1071,6 +1169,8 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(chargedFor(repair.jobId)).toHaveLength(1);
     const told = sentTo(repair.landlordPhone);
     expect(told.join('\n')).toContain('we have booked it and taken the £54.00 deposit from your saved card');
+    // Booking it by itself still leaves Ben's card for the emergency.
+    expect(await urgentCards()).not.toEqual([]);
 
     // With no tenant day to keep to, the landlord can still move the visit to any day with room.
     const picker = await withBusiness(t.db, business, (scope) =>

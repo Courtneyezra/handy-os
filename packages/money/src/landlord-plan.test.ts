@@ -137,6 +137,53 @@ const balanced = async () => {
 };
 
 describe('joining', () => {
+  it('leaves no paid plan and no charge when the card page is abandoned, and a new try closes it', async () => {
+    const landlord = await aLandlord(1);
+    const provider = createFakePaymentProvider({ now: () => now });
+    const money = { db: t.db, context: business, provider } as PlanMoney;
+    now = JOINED;
+    const { planId } = await scoped((scope) =>
+      startPlan(scope, {
+        landlordId: landlord.landlordId,
+        agreementVersion: LANDLORD_AGREEMENT.version,
+        propertyIds: landlord.homes,
+        by: BY,
+        now,
+      }),
+    );
+    await openCardPage(money, {
+      planId,
+      successUrl: 'https://app.example.invalid/done',
+      cancelUrl: 'https://app.example.invalid/cancelled',
+      by: TEST,
+      now,
+    });
+    // The page is never completed: two days pass, so the provider has let it lapse.
+    now = on('2026-10-09');
+    await runLandlordPlanClock(money, now);
+    await runLandlordPlanClock(money, now);
+
+    expect(await planRow(planId)).toMatchObject({ status: 'joining', cardMethod: null, cardPage: null });
+    expect(taken(provider)).toEqual([]);
+    expect((await charges(planId)).map((charge) => charge.status)).toEqual(['due']);
+    expect(await t.admin('select 1 from home_visits where landlord_id = $1', [landlord.landlordId])).toEqual(
+      [],
+    );
+
+    // Trying again closes the abandoned plan and opens a new one.
+    const again = await scoped((scope) =>
+      startPlan(scope, {
+        landlordId: landlord.landlordId,
+        agreementVersion: LANDLORD_AGREEMENT.version,
+        propertyIds: landlord.homes,
+        by: BY,
+        now,
+      }),
+    );
+    expect(await planRow(planId)).toMatchObject({ status: 'ended', endReason: 'not_completed' });
+    expect(await planRow(again.planId)).toMatchObject({ status: 'joining' });
+  });
+
   it('stays closed, with nothing kept, until the terms’ wording is approved', async () => {
     const landlord = await aLandlord(1);
     await expect(
@@ -431,6 +478,49 @@ describe('leaving', () => {
     });
     expect(taken(plan.provider)).toHaveLength(12);
     expect((await charges(plan.planId)).at(-1)).toMatchObject({ periodStart: '2027-09-07', status: 'paid' });
+    await balanced();
+  });
+
+  it('is the same once pressed twice: one end date, and the fee paid back once', async () => {
+    const later = await aPlan(1);
+    await leave(later, '2026-10-22');
+    await leave(later, '2026-10-23');
+    expect(await planRow(later.planId)).toMatchObject({ status: 'active', endsOn: '2027-10-07' });
+    expect(
+      await t.admin("select 1 from events where type = 'landlord_plan.leaving' and subject_id = $1", [
+        later.planId,
+      ]),
+    ).toHaveLength(1);
+
+    const early = await aPlan(1);
+    await leave(early, '2026-10-21');
+    await leave(early, '2026-10-21');
+    await refundCancelledFees(early.money, on('2026-10-21'));
+    await refundCancelledFees(early.money, on('2026-10-21'));
+    expect(await months(early.planId)).toEqual([['2026-10-07', 3000, 'refunded']]);
+    expect(taken(early.provider)).toEqual([3000]);
+  });
+
+  it('after the first year ends at the end of the month paid for, and takes nothing more', async () => {
+    const plan = await aPlan(1);
+    for (let month = 1; month <= 13; month += 1) {
+      const day = new Date(Date.UTC(2026, 9 + month, 7)).toISOString().slice(0, 10);
+      await clock(plan, day);
+    }
+    expect(taken(plan.provider)).toHaveLength(14);
+
+    await leave(plan, '2027-11-20');
+    expect(await planRow(plan.planId)).toMatchObject({ status: 'active', endsOn: '2027-12-07' });
+    await clock(plan, '2027-12-07');
+    await clock(plan, '2028-01-07');
+
+    expect(await planRow(plan.planId)).toMatchObject({
+      status: 'ended',
+      endReason: 'left',
+      cardMethod: null,
+    });
+    expect(taken(plan.provider)).toHaveLength(14);
+    expect((await charges(plan.planId)).at(-1)).toMatchObject({ periodStart: '2027-11-07', status: 'paid' });
     await balanced();
   });
 });

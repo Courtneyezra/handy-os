@@ -11,7 +11,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { meAs } from '../../test/fixtures';
-import { answer, renderApp } from '../../test/harness';
+import { answer, refusal, renderApp } from '../../test/harness';
 
 const id = (n: number) => `00000000-0000-4000-8000-000000000${n}`;
 const HINGE = id(961);
@@ -336,6 +336,37 @@ describe('a landlord’s plan', () => {
     expect(screen.getByText('Your plan ends today and we pay back £60.')).toBeVisible();
     expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Yes, leave' }));
+    await waitFor(() => expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([{ leave: true }]));
+  });
+
+  it('says plainly that the limits were not saved when saving fails', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: {
+        ...base,
+        ...answer('myPlan', onPlan),
+        'POST /v1/landlord/plan/limits': refusal(500, 'unavailable'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Save limits' }));
+    expect(await screen.findByText('That was not saved. Check your connection and try again.')).toBeVisible();
+  });
+
+  it('puts the card, the limits and leaving within reach of the keyboard on a joined plan', async () => {
+    const { calls } = planPage(onPlan);
+    const reach = async (name: string) => {
+      const target = await screen.findByRole('button', { name });
+      for (let presses = 0; presses < 60 && document.activeElement !== target; presses++)
+        await userEvent.tab();
+      expect(target).toHaveFocus();
+    };
+    await reach('Change card');
+    await reach('Save limits');
+    await reach('Leave the plan');
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByText('Your plan ends today and we pay back £60.')).toBeVisible();
+    await reach('Yes, leave');
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([{ leave: true }]));
   });
 });
