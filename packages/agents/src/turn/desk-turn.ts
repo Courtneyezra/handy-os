@@ -249,7 +249,7 @@ export interface DeskHooks {
    * so the reply says what is true.
    */
   repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
-  /** With `confirm`: the change added work, which her sent quote has no line for, so her link is not to be sent. */
+  /** With `confirm`: the change added work, which her sent quote has no line for, so the reply neither sends her link unasked nor says the price stands. */
   updatePending?: boolean;
   /**
    * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
@@ -1082,9 +1082,7 @@ async function leadTurn(
               : hooks.repriced === 'confirm'
                 ? {
                     change: 'confirm' as const,
-                    ...(hooks.updatePending && enriched.quote.link === 'open'
-                      ? { link: 'update_pending' as const }
-                      : {}),
+                    ...(hooks.updatePending ? { updatePending: true } : {}),
                   }
                 : {
                     // A tenant's repair has no link of theirs to open.

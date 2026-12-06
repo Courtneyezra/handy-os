@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CaseFile, Turn } from '@handy-os/desk';
-import { confirmsRequote, requoteConfirmedBy } from './requote';
+import { askedToUpdate, confirmsRequote, requoteConfirmedBy } from './requote';
 import { quoteGoneRefusal } from './tools/lead/tools';
 
 const turn = (id: string, direction: 'inbound' | 'outbound', body: string) =>
@@ -42,25 +42,48 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
 });
 
 describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
-  const file = {
-    turns: [
-      turn('t1', 'inbound', 'Could you also put a mirror up in the bathroom?'),
-      turn('t2', 'outbound', 'Shall we add the mirror to your quote?'),
-    ],
-    requoteAskedTurnId: 't1',
-    requoteChange: { added: ['put up a bathroom mirror'], withdrawn: [] },
-  } as unknown as CaseFile;
-  const answer = turn('t3', 'inbound', 'That would be great thanks');
+  const askedTurns = (ask: string) => [
+    turn('t1', 'inbound', 'Could you also put a mirror up in the bathroom?'),
+    turn('t2', 'outbound', ask),
+  ];
+  const pending = (turns: Turn[]) =>
+    ({
+      turns,
+      requoteAskedTurnId: 't1',
+      requoteChange: { added: ['put up a bathroom mirror'] },
+    }) as unknown as CaseFile;
+  const answer = (body: string) => turn('t3', 'inbound', body);
 
-  it('takes the router reading of her answer, which no word pattern reads', () => {
-    const asked = [...file.turns, answer];
-    expect(confirmsRequote({ ...file, turns: asked }, answer)).toBe(false);
-    expect(confirmsRequote({ ...file, turns: asked }, answer, 'yes')).toBe(true);
+  it('reads "Shall we add the mirror to your quote?" as the desk asking', () => {
+    const file = pending(askedTurns('Shall we add the mirror to your quote?'));
+    expect(askedToUpdate(file, answer('x'))).toBe(true);
+    expect(
+      askedToUpdate(pending(askedTurns('Shall we update your quote to include the mirror?')), answer('x')),
+    ).toBe(true);
   });
 
-  it('lets the change go on a no, even where a pattern would read a yes', () => {
-    const yesBut = turn('t3', 'inbound', 'Yes please, actually leave it for now');
-    expect(confirmsRequote({ ...file, turns: [...file.turns, yesBut] }, yesBut, 'no')).toBe(false);
+  it('takes the router reading of her answer, which no word pattern reads', () => {
+    const yes = answer('That would be great thanks');
+    const file = pending([...askedTurns('Shall we add the mirror to your quote?'), yes]);
+    expect(confirmsRequote(file, yes)).toBe(false);
+    expect(confirmsRequote(file, yes, 'yes')).toBe(true);
+  });
+
+  it('lets the change go on a no that the word patterns would read as a yes', () => {
+    const maybe = answer("Perfect, I'll think about it");
+    const file = pending([...askedTurns('Shall we update your quote?'), maybe]);
+    expect(confirmsRequote(file, maybe)).toBe(true);
+    expect(confirmsRequote(file, maybe, 'no')).toBe(false);
+  });
+
+  it('never re-prices on the router yes when the desk did not ask', () => {
+    const thanks = answer('Great, thanks');
+    const file = pending([
+      ...askedTurns('Your quote stands as it is, you supply the panel either way.'),
+      thanks,
+    ]);
+    expect(confirmsRequote(file, thanks, 'yes')).toBe(false);
+    expect(askedToUpdate(file, thanks)).toBe(false);
   });
 });
 
@@ -83,7 +106,7 @@ describe('quoteGoneRefusal', () => {
       ref: 'q',
       status: 'sent' as const,
       change: 'confirm' as const,
-      link: 'update_pending' as const,
+      updatePending: true,
     };
     expect(
       quoteGoneRefusal(waiting, "We've noted the mirror, and your price stays exactly as quoted."),

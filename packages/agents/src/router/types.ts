@@ -84,7 +84,7 @@ export const EXCEPTION_GRAVITY: Record<Exception, number> = {
 
 export interface Route extends Omit<RouterOutput, 'exception'> {
   communication?: RawRouterOutput['communication'];
-  scopeAmendment?: { words: string; added?: string[]; withdrawn?: string[] };
+  scopeAmendment?: { words: string; added?: string[] };
   /** Her answer to the desk's question whether to update her quote, as the reading judged it against the pending change. */
   requoteAnswer?: 'yes' | 'no';
   /** Continue, shift, a further job, or a new job on a conversation with no intent yet. */

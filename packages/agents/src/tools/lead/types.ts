@@ -97,9 +97,7 @@ export interface LeadQuoteRef {
    * @handy-os/quoting), read on every turn with the turn being answered left out:
    * `open` she can book and pay on it; `expired` its price lock lapsed and the page offers a
    * refresh; `repricing` it is being re-priced for a change she asked for and the new price will be
-   * sent to her here; `frozen` a person is checking a change before it opens again; `update_pending`
-   * she added work after the quote went and has been asked whether to update it, so the link still
-   * shows the quote without it; `accepted` it is
+   * sent to her here; `frozen` a person is checking a change before it opens again; `accepted` it is
    * booked. Absent where the host read no job: the link is spoken of as before.
    */
   link?: QuoteLinkState;
@@ -117,9 +115,15 @@ export interface LeadQuoteRef {
    * is sent to her here once it passes, so it may be said to be coming.
    */
   revising?: boolean;
+  /**
+   * With `change: 'confirm'`: the change adds work her sent quote has no line for, so her link still
+   * shows the quote without it. The reply does not send the link unasked, never says the price stands,
+   * and asks whether to update the quote.
+   */
+  updatePending?: boolean;
 }
 
-export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'update_pending' | 'accepted';
+export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';
 
 /** A link she can use now: open, or expired with its refresh. Never while it is re-priced or a person is checking. */
 export const linkIsUsable = (quote: LeadQuoteRef | null | undefined): boolean =>

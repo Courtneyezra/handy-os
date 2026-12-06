@@ -4377,9 +4377,11 @@ describe('the state of the customer’s quote link', () => {
       /goes to them as your reply on this turn[\s\S]*Never say the updated quote is coming/,
     );
     // Work she added after the quote went is not on her link until she says yes (HAO-527).
-    expect(quoteLinkLines(quoted('update_pending', 'confirm')).join('\n')).toMatch(
-      /WAITING FOR THEIR YES TO UPDATE[\s\S]*Never send them to the link/,
-    );
+    expect(
+      quoteLinkLines({
+        quote: { ref: 'q1', status: 'sent', link: 'expired', change: 'confirm', updatePending: true },
+      }).join('\n'),
+    ).toMatch(/added work:[\s\S]*do not send the link unless they ask for it[\s\S]*quote link: expired/);
     expect(renderCase(quoted('frozen'), 'inbound', configFor('quoted'))).toContain(
       'quote link: A PERSON IS CHECKING',
     );

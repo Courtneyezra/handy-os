@@ -750,7 +750,21 @@ it('records a job added after the quote, gives it a line, and re-prices it on he
   expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
 }, 600_000);
 
-it('holds an added job for a person when the re-price leaves it without a line, never "unchanged"', async () => {
+// Intent (HAO-536 review): a second job of the same kind as a quoted one (an outside tap beside the kitchen
+// tap) is still a job she named, and the kept tap line never stands in for it.
+it('records an added job of the same kind as a quoted one and gives it a line of its own', async () => {
+  const root = place('added-same-kind');
+  const exit = await conversationsMain(['--fake', '--only', '270'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+}, 600_000);
+
+it('holds an added job for a person when the quote agent leaves it without a line', async () => {
   const root = place('added-job-dropped');
   const scripted = scriptedClient();
   let drafts = 0;

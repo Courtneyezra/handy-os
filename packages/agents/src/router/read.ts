@@ -100,6 +100,7 @@ import { changeOfDetailsNet } from './nets/r4-change-of-details';
 import { invoiceNet } from './nets/r5-invoice';
 import { liveQuoteDatesNet } from './nets/r7-live-quote-dates';
 import { openBookingLanes } from './nets/r8-open-booking';
+import { askedToUpdate } from '../requote';
 import { conversationLines, ROUTER_SYSTEM, threadFor } from './prompt';
 import { routerOutputSchema } from './schema';
 import { EXCEPTION_GRAVITY, FIXED_LINE_OF_INTENT, type Route, type RouterOutput } from './types';
@@ -142,11 +143,11 @@ async function readRoute(
             .join('; ')}.`,
         ]
       : []),
-    ...(file.requoteChange && file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id
+    ...(askedToUpdate(file, turn)
       ? [
           `Pending: we asked her whether to update her quote for a change${
-            file.requoteChange.added.length ? ` adding ${file.requoteChange.added.join('; ')}` : ''
-          }${file.requoteChange.withdrawn.length ? ` taking off ${file.requoteChange.withdrawn.join('; ')}` : ''}. Read whether the marked turn answers that (requoteAnswer).`,
+            file.requoteChange?.added.length ? ` adding ${file.requoteChange.added.join('; ')}` : ''
+          }. Read whether the marked turn answers that (requoteAnswer).`,
         ]
       : []),
     `Full source input to classify: ${turn.body}`,

@@ -499,6 +499,7 @@ function typedWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): stri
 function droppedJobs(
   intake: NonNullable<QuoteAgentInput['intakeLines']>,
   lines: QuoteAgentOutput['lines'],
+  standingKeys: readonly string[] = [],
 ): Array<{ lineKey: string; title: string }> {
   const jobs = intake.map((line, index) => ({
     lineKey: line.lineKey ?? `intake-${index + 1}`,
@@ -508,7 +509,11 @@ function droppedJobs(
     work: jobWords(line.title).size ? line.title : `${line.title} ${line.detail ?? ''}`,
   }));
   const keys = new Set(jobs.map((job) => job.lineKey));
+  // On a re-price a quoted line kept as it was never names work she added: the kitchen tap's line does
+  // not carry a tap in the utility room.
+  const kept = new Set(standingKeys);
   const names = (line: QuoteAgentOutput['lines'][number], job: (typeof jobs)[number]) =>
+    !(kept.has(line.line_key ?? '') && !kept.has(job.lineKey)) &&
     lineCovers({ title: line.description, detail: null }, job.work);
   const mount = lines.find((line) => mountsTv(line.description));
   const onTheMount = (job: (typeof jobs)[number]) =>
@@ -1115,7 +1120,7 @@ export async function runQuoteAgent(
       (input.standingKeys ?? []).filter((key) => !output.lines.some((line) => line.line_key === key));
     // The handyman's clarification may rule work out, and the drafter is told to drop it then.
     const dropped = (output: QuoteAgentOutput) =>
-      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines);
+      prior?.clarification ? [] : droppedJobs(input.intakeLines ?? [], output.lines, input.standingKeys);
     let res = await ask();
     // The parts it could not match are searched by their own names, once; items it has not seen
     // are worth one more ask before a part is left as an allowance.

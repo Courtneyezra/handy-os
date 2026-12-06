@@ -45,7 +45,7 @@ import {
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
 import { traceSpecialist } from '../trace-views';
-import { jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines } from '../job-coverage';
+import { jobPhrasesOf, jobWords, jobsNamed, lineCovers, lineTitleFor, lostLines } from '../job-coverage';
 import { ToolConnection, isRefusal } from '../tools/connection';
 import { laneSharedContext } from '../tools/shared-server';
 import { frozenCopy } from '../tools/servers';
@@ -133,11 +133,26 @@ function intakeCovers(
   return excluded ? taskTitleCovers(line.title, job) : lineCovers({ title: line.title, detail: null }, job);
 }
 
-function uncoveredWork(named: readonly string[], out: IntakeOutput): string[] {
+const normalWork = (work: string): string => work.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Work the customer named that no line covers. A job she added after the quote went is covered only by
+ * a line that is not one of the quoted lines kept as they were: a word it shares with the kitchen tap
+ * does not cover a tap in the utility room (`kept` are the quoted lines' titles, `added` the jobs she added).
+ */
+function uncoveredWork(
+  named: readonly string[],
+  out: IntakeOutput,
+  after: { kept: ReadonlySet<string>; added: ReadonlySet<string> } = { kept: new Set(), added: new Set() },
+): string[] {
   return named.filter(
     (job) =>
       !regulatedMatch(job) &&
-      !out.lines.some((line) => intakeCovers(line, job, out.missing)) &&
+      !out.lines.some(
+        (line) =>
+          !(after.added.has(normalWork(job)) && after.kept.has(normalWork(line.title))) &&
+          intakeCovers(line, job, out.missing),
+      ) &&
       !out.missing.some(
         (missing) => RE_WITHDRAWN.test(missing) && lineCovers({ title: missing, detail: null }, job),
       ),
@@ -247,6 +262,8 @@ export interface QuotingDeps {
      * the drafter cannot tell a line missing from the reading from one the customer took off.
      */
     standing: readonly string[];
+    /** The jobs she added after the quote went, as she named them: a quoted line never covers one. */
+    added?: readonly string[];
   };
   /** Told of the draft once it is stored. */
   onDrafted?(drafted: DraftedLines): void;
@@ -396,13 +413,24 @@ const askIntake = (client: ModelClient, asked: IntakeAsk) =>
 async function coverNamedWork(
   client: ModelClient,
   asked: IntakeAsk,
-  first: { out: IntakeOutput; named: readonly string[]; standing: readonly string[]; reprice: boolean },
+  first: {
+    out: IntakeOutput;
+    named: readonly string[];
+    standing: readonly string[];
+    reprice: boolean;
+    /** The jobs she added after the quote went, as she named them. */
+    addedAfter?: readonly string[];
+  },
 ): Promise<{ out: IntakeOutput; added: string[]; records: SpecialistReturn['calls'] }> {
   const { named, standing, reprice } = first;
+  const after = {
+    kept: new Set(standing.map(normalWork)),
+    added: new Set((first.addedAfter ?? []).flatMap(jobPhrasesOf).map(normalWork)),
+  };
   const records: SpecialistReturn['calls'] = [];
   let { out } = first;
   const owed = [...standing, ...named];
-  let uncovered = uncoveredWork(owed, out);
+  let uncovered = uncoveredWork(owed, out, after);
   if (uncovered.length) {
     const again = [
       asked.user,
@@ -422,12 +450,12 @@ async function coverNamedWork(
           ),
         ],
       });
-      const still = uncoveredWork(owed, merged);
+      const still = uncoveredWork(owed, merged, after);
       out = withoutRegulatedWork({
         ...(still.length <= uncovered.length ? merged : out),
         missing: merged.missing,
       });
-      uncovered = uncoveredWork(owed, out);
+      uncovered = uncoveredWork(owed, out, after);
     }
   }
   // The thread's name for a job already owed from the quote is that job, not a second line.
@@ -715,7 +743,13 @@ async function quoteThrough(
     });
   }
 
-  const covered = await coverNamedWork(client, asked, { out, named, standing, reprice: !!reprice });
+  const covered = await coverNamedWork(client, asked, {
+    out,
+    named,
+    standing,
+    reprice: !!reprice,
+    addedAfter: deps.reprice?.added,
+  });
   calls.push(...covered.records);
   out = covered.out;
   const composed = composeIntakeLines(file, out, covered.added, !!deps.gatePassed);

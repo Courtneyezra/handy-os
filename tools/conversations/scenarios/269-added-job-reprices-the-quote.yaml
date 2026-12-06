@@ -36,7 +36,7 @@ turns:
   media: []
   expect:
     sample: ['We can do both on the one visit.', 'Shall we update your quote to include the mirror?']
-    checks: [requote_asked, 'quote_versions:1', no_escalation, routes_to_open_case, 'max_questions:1', 'no_phrase:"stays exactly as quoted"', 'no_phrase:"has been updated"', 'no_phrase:"on its way"']
+    checks: [requote_asked, 'quote_versions:1', no_escalation, routes_to_open_case, 'max_questions:1', 'no_phrase:"stays exactly as quoted"', 'no_phrase:"has been updated"', 'no_phrase:"on its way"', 'no_phrase:"http"']
 # Her yes re-prices it: the mirror is a line of its own, a second version replaces the first, and the updated
 # quote is the one message she gets.
 - customer: ['Yes please']

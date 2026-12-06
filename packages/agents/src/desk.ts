@@ -269,14 +269,8 @@ import {
   type Route,
 } from './router';
 import { describeOnTurn, scope, type ScopingDeps } from './scoping-specialist';
-import { uncoveredJobs, jobsNamed } from './job-coverage';
-import {
-  JOB_REJECTED_FACT,
-  SAME_ADDRESS_ASKED,
-  mediaDeclined,
-  mediaReceived,
-  workBesideRegulated,
-} from './scoping-tools';
+import { jobsNamed } from './job-coverage';
+import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated } from './scoping-tools';
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
@@ -1295,30 +1289,29 @@ export class Desk implements DeskLike {
   }
 
   /**
-   * Put the work her change added on the job list and take off what she withdrew, as the facts the
-   * quote agent's job list is read from (`jobsNamed`): without this a quote already sent never learns of
-   * a job added after it. The added jobs join the list as one `job_type` value, as Scoping writes it.
+   * Put the work her change added on the job list, as the facts the quote agent's job list is read from
+   * (`jobsNamed`): without this a quote already sent never learns of a job added after it. The added
+   * jobs join the list as one `job_type` value, as Scoping writes it. Work she withdrew is already read
+   * by the re-price intake from the thread.
    */
-  private recordChangedWork(
-    file: CaseFile,
-    changeTurn: Turn,
-    change: { added: readonly string[]; withdrawn: readonly string[] },
-  ): void {
-    const source = { kind: 'thread' as const, turnId: changeTurn.id };
-    const record = (key: string, value: string) => {
-      const fact = recordFact(file, { key, value, source, by: DESK_APPROVER }, this.fileDeps());
-      if (!fact.ok) this.log(`re-price: the changed work was not kept on the case file (${fact.reason})`);
-    };
+  private recordAddedWork(file: CaseFile, changeTurn: Turn, change: { added: readonly string[] }): void {
     const listed = jobsNamed(file);
-    const added = change.added.filter(
-      (job) =>
-        uncoveredJobs(
-          [job],
-          listed.map((title) => ({ title, detail: null })),
-        ).length > 0,
+    // A job of the same kind as a listed one (a second tap) is still a job she named: only a repeat of
+    // a listed job as written is already on the list.
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const added = change.added.filter((job) => !listed.some((title) => same(title, job)));
+    if (!added.length) return;
+    const fact = recordFact(
+      file,
+      {
+        key: 'job_type',
+        value: [...listed, ...added].join('; '),
+        source: { kind: 'thread', turnId: changeTurn.id },
+        by: DESK_APPROVER,
+      },
+      this.fileDeps(),
     );
-    if (added.length) record('job_type', [...listed, ...added].join('; '));
-    for (const job of change.withdrawn) record(JOB_REJECTED_FACT, job);
+    if (!fact.ok) this.log(`re-price: the added work was not kept on the case file (${fact.reason})`);
   }
 
   /**
@@ -1355,7 +1348,7 @@ export class Desk implements DeskLike {
           now: this.now,
           file: this.fileDeps(),
           gatePassed: true,
-          reprice: begun,
+          reprice: { ...begun, added },
           onDrafted: (d) => {
             stored = d;
           },
@@ -1369,16 +1362,13 @@ export class Desk implements DeskLike {
         );
         return null;
       }
-      // Work she added is a line of its own on the draft. A draft that leaves one out, or that settles
-      // as unchanged when work was added, is no answer to her yes: it goes to a person like any
-      // re-price that could not be done.
-      const missing = uncoveredJobs(
-        added,
-        draft.lines.map((line) => ({ title: line.description, detail: null })),
-      );
-      if (added.length && (draft.unchanged || missing.length)) {
+      // A draft that settles as unchanged when she added work is no answer to her yes: nothing was
+      // written, so it goes to a person like any re-price that could not be done. A draft that charges
+      // differently without the added job's line cannot arise: the intake's second ask and the quote
+      // agent's dropped-job refusal require the line before anything is written.
+      if (added.length && draft.unchanged) {
         this.log(
-          `re-price: the quote for conversation ${file.id} ${draft.unchanged ? 'came back unchanged' : 'has no line for'} the work she added${missing.length ? ` (${missing.join('; ')})` : ''}; the change is held for a person`,
+          `re-price: the quote for conversation ${file.id} came back unchanged for the work she added; the change is held for a person`,
         );
         return null;
       }
@@ -1662,7 +1652,7 @@ export class Desk implements DeskLike {
       delete file.requoteChange;
     }
     // Her yes puts the work the change added on the job list, so the re-price owes each job a line.
-    if (pendingChange && changeTurn) this.recordChangedWork(file, changeTurn, pendingChange);
+    if (pendingChange && changeTurn) this.recordAddedWork(file, changeTurn, pendingChange);
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
@@ -1701,7 +1691,7 @@ export class Desk implements DeskLike {
       else {
         file.requoteAskedTurnId = turn.id;
         const read = classifiedRoute?.scopeAmendment;
-        file.requoteChange = { added: read?.added ?? [], withdrawn: read?.withdrawn ?? [] };
+        file.requoteChange = { added: read?.added ?? [] };
         ctx.repriced = 'confirm';
         // Her quote has no line for the work she added until she says yes: its link is not hers to use.
         if (file.requoteChange.added.length) ctx.updatePending = true;

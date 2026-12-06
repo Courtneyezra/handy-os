@@ -18,7 +18,7 @@ import type { CaseFile, Turn } from '@handy-os/desk';
 
 /** The desk's one-line question: shall we update your quote? */
 export const RE_REQUOTE_ASK =
-  /\b(?:shall|should|can|do you want|would you like)\s+(?:we|us|me)?\s*(?:to\s+)?(?:update|change|redo|re-?price|amend)\s+(?:your|the)\s+quote\b|\bupdate (?:your|the) quote(?: for (?:you|that))?\s*\?/i;
+  /\b(?:shall|should|can|do you want|would you like)\s+(?:we|us|me)?\s*(?:to\s+)?(?:(?:update|change|redo|re-?price|amend)\s+(?:your|the)\s+quote|(?:add|include)\b[^?.!]{0,60}\b(?:to|in(?:to)?|on)\s+(?:your|the)\s+quote)\b|\bupdate (?:your|the) quote(?: for (?:you|that))?\s*\?/i;
 
 const RE_YES =
   /^(?:yes|yeah|yea|yep|yup|yh|aye|ok(?:ay)?|sure|please(?: do)?|go (?:on|ahead)|do it|sounds good|perfect|lovely|great|brilliant|that'?s (?:fine|great|perfect|right|lovely)|correct)\b/i;
@@ -37,17 +37,26 @@ export function lastDeskWords(file: Pick<CaseFile, 'turns'>, turn: Pick<Turn, 'i
   return before.findLast((t) => t.direction === 'outbound')?.body ?? null;
 }
 
+/** The desk's last words before this turn asked whether to update her quote, and a change waits on her answer. */
+export function askedToUpdate(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Pick<Turn, 'id'>,
+): boolean {
+  if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
+  const asked = lastDeskWords(file, turn);
+  return !!asked && RE_REQUOTE_ASK.test(asked);
+}
+
 /**
  * Whether this turn is her yes to the desk's question about the change it asked her to confirm: the
- * question was asked on the turn after the change, and she has said yes to it.
+ * question was asked on the turn after the change, and she has said yes to it. The router's reading
+ * of her answer counts only where the desk's last words asked.
  */
 export function confirmsRequote(
   file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
   turn: Turn,
   answer?: 'yes' | 'no',
 ): boolean {
-  if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
-  if (answer) return answer === 'yes';
-  const asked = lastDeskWords(file, turn);
-  return !!asked && RE_REQUOTE_ASK.test(asked) && requoteConfirmedBy(turn.body);
+  if (!askedToUpdate(file, turn)) return false;
+  return answer ? answer === 'yes' : requoteConfirmedBy(turn.body);
 }

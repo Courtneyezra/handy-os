@@ -921,11 +921,11 @@ export interface CaseFile {
    */
   requoteAskedTurnId?: string;
   /**
-   * The work that change added to the quote or took off it, as the router read it from her words:
+   * The work that change added to the quote, as the router read it from her words:
    * what her yes is a yes to. Recorded with `requoteAskedTurnId` and dropped with it; on her yes the
    * added jobs go on the job list, so the re-price owes each a line of its own.
    */
-  requoteChange?: { added: string[]; withdrawn: string[] };
+  requoteChange?: { added: string[] };
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */
   contactRevision?: string;

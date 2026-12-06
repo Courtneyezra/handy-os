@@ -844,6 +844,30 @@ describe('every job the customer described is on the draft', () => {
     expect(client.calls).toHaveLength(1);
     expect(run.draft!.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
   });
+
+  // HAO-536: on a re-price the tap line kept from the sent quote shares the word "tap" with the outside
+  // tap she added, but it is not that job's line.
+  it('does not take a kept line for the line of a job added of the same kind', async () => {
+    const intakeLines = [
+      { lineKey: 'line_1', title: 'Replace kitchen mixer tap', category: 'plumbing_minor' },
+      { lineKey: 'line_2', title: 'Fit an outside tap in the garden', category: 'plumbing_minor' },
+    ];
+    const answers = [
+      TAP_ONLY,
+      { ...TAP_ONLY, lines: [TAP, { ...TAP, line_key: 'line_2', description: 'Fit outside garden tap' }] },
+    ];
+    const client = new FakeModelClient({ specialist: () => answers.shift()! });
+    const run = await runQuoteAgent(
+      { brief: {}, handyman: 'party:h', address: null, intakeLines, standingKeys: ['line_1'] },
+      tools(),
+      client,
+    );
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]!.user).toContain(
+      'left out work the customer described: line_2 "Fit an outside tap in the garden".',
+    );
+    expect(run.draft!.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
+  });
 });
 
 /**

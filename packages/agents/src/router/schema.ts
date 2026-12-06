@@ -50,8 +50,6 @@ export const routerOutputSchema = z.object({
       words: z.string().min(1),
       /** Work the turn adds to the quote, each as a short phrase naming the job ("put up a bathroom mirror"). */
       added: z.array(z.string().min(1)).max(6).optional(),
-      /** Quoted work the turn takes off, each as a short phrase. */
-      withdrawn: z.array(z.string().min(1)).max(6).optional(),
     })
     .nullable()
     .optional(),
