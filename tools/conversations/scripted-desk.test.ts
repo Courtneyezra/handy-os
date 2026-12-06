@@ -45,6 +45,22 @@ it('says a refused reply again: without emoji, and without the sentence a short 
   );
 });
 
+// The desk's first reply asks one question (a live run of scenario 219, 6 Dec 2026), and the refusal
+// asks for the other once they have answered: the reply again keeps the first question.
+it('says a first reply refused for its second question again with the first question alone', () => {
+  const refusal =
+    '"Does it catch at the top or the side?" is a second question: your first reply asks the one question that matters most; ask the other once they have answered. Next step: ask about door_type (What kind of door it is).';
+  expect(
+    withoutRefused(
+      'We can sort both of those.\n\nIs it a wooden door, and does it catch at the top or the side?',
+      refusal,
+    ),
+  ).toBe('We can sort both of those.\n\nIs it a wooden door?');
+  expect(withoutRefused('Is it a wooden door? Does it catch at the top or the side?', refusal)).toBe(
+    'Is it a wooden door?',
+  );
+});
+
 it("reads the out-of-area line update_brief's result hands back", () => {
   const note =
     'This address is outside the area we cover. Reply with this line as written: "Sorry, we don\'t cover LE2, it\'s outside our area." No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.';

@@ -710,10 +710,28 @@ function withoutInvitation(reply: string): string {
 const RE_COUNT_AFTER_PREPOSITION =
   /\b(at|after|before|by|from|until|between) (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?=[a-z])/gi;
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A first reply refused for its second question ("ask the other once they have answered"): the reply
+ * again with its first question alone, whether the second was joined on by "and" or asked on its own.
+ */
+function withoutSecondQuestion(reply: string, second: string): string | null {
+  const body = escaped(second.replace(/\?\s*$/, ''));
+  const joined = new RegExp(`,?\\s+(?:and|or)\\s+${body}\\s*\\?`, 'i');
+  if (joined.test(reply)) return reply.replace(joined, '?');
+  const alone = new RegExp(`\\s*${body}\\s*\\?`, 'i');
+  return alone.test(reply) ? reply.replace(alone, '').trim() : null;
+}
+
 /** The reply again for a refusal: the words it named said another way, or left out with the kind it refused. */
 export function withoutRefused(reply: string, refusal: string): string {
   refusal = refusal.split(' Next step:')[0]!;
   const quoted = [...refusal.matchAll(/"([^"]{3,})"/g)].map((m) => m[1]!.trim());
+  if (/your first reply asks the one question/i.test(refusal) && quoted[0]) {
+    const again = withoutSecondQuestion(reply, quoted[0]);
+    if (again) return again;
+  }
   // A short word the guard names ("now") is matched as a word, never inside another ("know").
   const names = (s: string, q: string) =>
     q.length > 3
