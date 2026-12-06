@@ -161,7 +161,8 @@ the pricing up, Ben has a card to price it.
 landlord is the job's customer: the price, its link, the deposit and the receipts go to the landlord, and
 the tenant is never sent a price. Paying on the quote page books one of the tenant's days. The tenant
 hears when it is approved, booked and done, and the handyman's calls and messages go to them. The
-landlord hears when it is booked, and may move the visit only to another of the tenant's days. When it
+landlord hears when it is booked, and may move the visit only to another of the tenant's days (an
+emergency booked with none can move to any day). When it
 is finished the landlord is sent their link, to see the photos, confirm the work and pay what is left. A
 landlord who writes back about the price is answered by Handy from that repair's quote; a change to
 the work, another day or anything about the tenant goes to Ben. If none of the tenant's days can be

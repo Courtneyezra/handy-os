@@ -329,8 +329,8 @@ to the tenant.
   and a price left unsent for that says so on Ben's card. The page offers only those days and parts of
   days, with no tiers and no sale for Handy to pick the day, and a booked visit moves only to another of
   them. When none can be booked, Ben has a card. The one exception is an emergency within a landlord
-  plan's emergency limit: it waits for no tenant day, is booked with the first handyman free, and the
-  landlord is sent the link with the booked notice.
+  plan's emergency limit: it waits for no tenant day, is booked with the first handyman free, the
+  landlord is sent the link with the booked notice, and its visit can move to any day.
 - The page names the home and shows the tenant's photos of the job.
 - A landlord who writes back while a price waits is answered by Handy from that repair's quote
   (`repairsAwaitingLandlord`); a change to the work, another day and anything about the tenant are
