@@ -835,7 +835,7 @@ Where the quote page asks for the job's address, it can suggest addresses as the
 
 1. In Google Cloud, enable billing and Places API (New) for a project.
 2. Create an API key restricted to Places API (New). Give it no website restriction, since the server uses it, and set a daily quota on the API as the spend cap.
-3. Settle the open item on Google Maps in the processor register (`packages/compliance/src/processors.ts`) before the key is set in production.
+3. Have the founder accept Google's terms, as recorded on Google Maps in the processor register (`packages/compliance/src/processors.ts`), before the key is set in production. Production's key has been set since 6 Dec 2026.
 4. Create `GOOGLE_MAPS_API_KEY` as a shared variable in Railway (it is named in `OPTIONAL_SHARED`) and apply. On staging set it on `api`.
 5. Open a booked quote that still needs its address, search, pick and save.
 
