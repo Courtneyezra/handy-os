@@ -475,6 +475,8 @@ describe('the lead agent on the desk', () => {
     expect(offered.file.callOffer).toMatchObject({ state: 'offered' });
     const left = await door.message({ from: DRAMA_PHONE, text: 'Its just a normal door' });
     expect(left.file.callOffer).toMatchObject({ state: 'declined' });
+    // Carrying on without answering is not a refusal: Ben's ring list still rings them.
+    expect(left.file.callOffer?.refused).toBeUndefined();
     const later = await door.message({
       from: DRAMA_PHONE,
       text: 'Yes its inside between the hall and the lounge',
@@ -508,12 +510,14 @@ describe('the lead agent on the desk', () => {
     const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
     expect(offered.received).toEqual(['Lovely, thanks.', 'Fancy a quick call?']);
     const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
-    expect(declined.file.callOffer).toMatchObject({ state: 'declined' });
+    expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
     expect(asked.received).toEqual(['Lovely, just grabbing someone for you, give us a couple of minutes.']);
     expect(asked.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now' });
+    // They changed their mind and spoke to us, so the earlier refusal no longer stands.
+    expect(asked.file.callOffer?.refused).toBeUndefined();
   });
 
   // Golden conversation 129 (ruling 270: a customer who asks for a call is always rung).

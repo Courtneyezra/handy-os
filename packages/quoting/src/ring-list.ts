@@ -18,7 +18,7 @@ import { ringState, type RingState } from '@handy-os/domain';
 import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, min, sql } from 'drizzle-orm';
 import { quotePageStepsOf } from './follow-up-record';
 import { unbookedQuotesSent } from './quiet-quotes';
 
@@ -96,9 +96,8 @@ async function closedRings(scope: BusinessScope, versionIds: readonly string[]) 
 
 /**
  * The unbooked quotes at or over the ring line whose ring has fallen due or lapsed, and nothing else:
- * only those need the heavier reads. A quote sent more than `QUOTE_QUIET_WATCH_DAYS` ago is no longer
- * watched; only a quote opened or Book-tapped within that many days is read, which bounds the work
- * however old the unbooked quotes grow. A tenant's repair is left out:
+ * only those need the heavier reads. Only a quote opened or Book-tapped within `QUOTE_QUIET_WATCH_DAYS`
+ * is read, however long ago its link went, which bounds the work however old the unbooked quotes grow. A tenant's repair is left out:
  * its landlord has their own reminders and Ben already keeps in touch with them. A customer who has
  * said no to a call or asked not to be rung, or whose ring item is closed, is not due.
  */
@@ -211,7 +210,7 @@ export async function ringList(scope: BusinessScope, now: Date): Promise<RingIte
 
 /**
  * Puts what the rule finds on the record, once per quote version: a ring falling due, and a ring left
- * unrung to the end of its call-hours day. Safe to run as often as the worker likes.
+ * unrung to the end of the next call-hours day after the Book tap or first open. Safe to run as often as the worker likes.
  */
 export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<void> {
   for (const candidate of await ringCandidates(scope, now)) {
@@ -290,28 +289,26 @@ export async function ringWeek(scope: BusinessScope, window: { start: Date; end:
     rest: { ...empty },
   };
   if (ringLinePence <= 0) return result;
-  const every = await scope.tx
-    .select({ id: quoteVersions.id, jobId: quotes.jobId, approvedAt: quoteVersions.approvedAt })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        gte(quoteVersions.totalPence, ringLinePence),
-        isNotNull(quoteVersions.approvedAt),
-      ),
-    );
   // A job belongs to the week its first quote at the line was approved; all its versions are read.
-  const firstAt = new Map<string, Date>();
-  for (const { jobId, approvedAt } of every)
-    if (approvedAt && (!firstAt.get(jobId) || approvedAt < firstAt.get(jobId)!))
-      firstAt.set(jobId, approvedAt);
-  const weekJobs = [...firstAt]
-    .filter(([, first]) => first >= window.start && first < window.end)
-    .map(([jobId]) => jobId);
+  const firstApproved = min(quoteVersions.approvedAt);
+  const weekJobs = (
+    await scope.tx
+      .select({ jobId: quotes.jobId })
+      .from(quoteVersions)
+      .innerJoin(
+        quotes,
+        and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+      )
+      .where(
+        and(
+          eq(quoteVersions.businessId, scope.businessId),
+          gte(quoteVersions.totalPence, ringLinePence),
+          isNotNull(quoteVersions.approvedAt),
+        ),
+      )
+      .groupBy(quotes.jobId)
+      .having(and(gte(firstApproved, window.start), lt(firstApproved, window.end)))
+  ).map((row) => row.jobId);
   const versions = weekJobs.length
     ? await scope.tx
         .select({ id: quoteVersions.id, jobId: quotes.jobId })

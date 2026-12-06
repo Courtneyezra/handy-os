@@ -330,7 +330,7 @@ describe('who stays on the list, and who comes off it', () => {
   let letItPass: Quoted;
   let paidLater: Quoted;
   let tenants: Quoted;
-  let lateTap: Quoted;
+  let lateOpen: Quoted;
 
   /** The desk's record of the customer, as it leaves their call offer and what they said about calls. */
   const fileOf = (customer: Quoted, over: { callOffer?: object; party?: object; turns?: object[] }) =>
@@ -415,10 +415,9 @@ describe('who stays on the list, and who comes off it', () => {
         jobId: tenants.jobId,
       });
     });
-    // Sent nine days before the customer taps Book: the ring is still owed an hour after the tap.
-    lateTap = await quoted('Late tap job', '2026-12-16T09:00:00Z');
-    await lateTap.onThePage('quote_opened', '2026-12-16T09:05:00Z');
-    await lateTap.onThePage('book_tapped', '2026-12-25T09:00:00Z');
+    // Sent eight days before the customer first opens it, still inside its price hold.
+    lateOpen = await quoted('Late open job', '2026-12-16T09:00:00Z');
+    await lateOpen.onThePage('quote_opened', '2026-12-24T09:05:00Z');
     await fileOf(spoke, { party: { alreadyRung: true } });
     await fileOf(refused, { callOffer: offer('declined', 'they said no to the call', true) });
     await fileOf(prefersText, {
@@ -446,9 +445,17 @@ describe('who stays on the list, and who comes off it', () => {
     expect(await listed(tuesday('08:30'))).not.toContain('Tenant repair');
   });
 
-  it('rings an hour after a Book tap even when the quote was sent more than a week before', async () => {
-    expect(await listed('2026-12-25T09:59:00Z')).not.toContain('Late tap job');
-    expect(await listed('2026-12-25T10:30:00Z')).toContain('Late tap job');
+  it('rings a customer who first opens the quote more than a week after it was sent', async () => {
+    const run = (now: string) =>
+      withBusiness(t.db, business, (scope) => raiseRingItems(scope, new Date(now)));
+    expect(await listed('2026-12-25T07:59:00Z')).not.toContain('Late open job');
+    await run('2026-12-25T08:30:00Z');
+    expect(await listed('2026-12-25T08:30:00Z')).toContain('Late open job');
+    expect(
+      (await eventsOf('quote.ring_due')).some(
+        (row) => (row.payload as { jobId: string }).jobId === lateOpen.jobId,
+      ),
+    ).toBe(true);
   });
 
   it('takes a due customer off the list when they pay after the ring fell due', async () => {

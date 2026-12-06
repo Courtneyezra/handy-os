@@ -2537,8 +2537,10 @@ export class Desk implements DeskLike {
     }
     const standingOffer =
       offerDeps && offerChannel && file.callOffer?.state === 'offered' ? file.callOffer : null;
+    // A price request in place of an answer carries on in text; only the reply reader's no is a refusal.
+    const pricedInstead = !!standingOffer && priceBeforeCall(file, turn);
     const offerAnswer: OfferAnswer | null = standingOffer
-      ? priceBeforeCall(file, turn)
+      ? pricedInstead
         ? { kind: 'declined', why: 'they asked for a price with the basic job and location supplied' }
         : offerAnswerOf(
             await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer)),
@@ -2546,7 +2548,7 @@ export class Desk implements DeskLike {
           )
       : null;
     if (standingOffer && offerAnswer?.kind === 'declined')
-      recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id, true);
+      recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id, !pricedInstead);
     const offerTakesCall = !!offerAnswer && offerAnswer.kind !== 'declined';
     if (
       file.callOffer?.state === 'declined' &&

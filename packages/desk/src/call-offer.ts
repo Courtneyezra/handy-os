@@ -591,11 +591,14 @@ export function recordRungNow(offer: CallOffer, at: Date, bridgeId: string, turn
   offer.state = 'taken';
   offer.takenAs = 'now';
   offer.bridgeId = bridgeId;
+  delete offer.refused;
   event(offer, at, 'rung_now', `bridge ${bridgeId}`, turnId);
 }
 
 /** A call asked for after they declined the offer: noted once a turn, and the callback path answers it as ever. */
 export function recordAskedAfterDecline(offer: CallOffer, at: Date, turnId: string): void {
+  // They changed their mind, so the refusal no longer keeps them off Ben's ring list.
+  delete offer.refused;
   if (offer.history.some((h) => h.event === 'asked_after_decline' && h.turnId === turnId)) return;
   event(offer, at, 'asked_after_decline', 'they asked for a call after choosing photos', turnId);
 }

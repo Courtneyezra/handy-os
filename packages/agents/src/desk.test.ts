@@ -1243,6 +1243,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       expect(offered.file.callOffer?.state).toBe('offered');
       const next = await door.message({ from: DRAMA_PHONE, text: request });
       expect(next.file.callOffer?.state).toBe('declined');
+      // A price request in place of an answer is carrying on in text, not a no.
+      expect(next.file.callOffer?.refused).toBeUndefined();
       expect(next.received.join(' ')).not.toMatch(/give you a call|ring you/i);
     },
   );
