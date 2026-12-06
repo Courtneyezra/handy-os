@@ -39,7 +39,7 @@ export const LANDLORD_AGREEMENT: {
   }[];
 } = {
   version: 1,
-  approvedOn: null,
+  approvedOn: '2026-12-06',
   sections: [
     {
       title: 'The price',
