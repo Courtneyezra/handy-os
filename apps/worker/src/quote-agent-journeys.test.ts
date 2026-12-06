@@ -520,10 +520,31 @@ describe('the WP5 journeys on the quote agent door', () => {
           runner: createFakeRunner(async () => {}),
           quoteAgent: {
             client: new FakeModelClient({
-              specialist: () => ({
-                ...FIRST,
-                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: 'wall_type' }],
-              }),
+              specialist: (): QuoteAgentOutput => {
+                const line = (line_key: string, description: string, category: string) => ({
+                  line_key,
+                  description,
+                  hours: 1.5,
+                  materials: [],
+                  confidence: 0.7,
+                  category,
+                  not_included: [],
+                  assumptions: [],
+                });
+                return {
+                  lines: [
+                    line('shelves', 'Put up shelves', 'shelving'),
+                    ...(multiple ? [line('door', 'Fit door', 'door_fitting')] : []),
+                  ],
+                  open_questions: [
+                    { question: 'What is the wall type?', impact: 'high', field: 'wall_type' },
+                  ],
+                  no_catalogue_match: [],
+                  explanation: multiple
+                    ? 'We will put up your shelves and fit your door.'
+                    : 'We will put up your shelves.',
+                };
+              },
             }),
             now: () => NOW,
           },

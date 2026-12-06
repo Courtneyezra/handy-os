@@ -430,6 +430,52 @@ describe('the worker drafts a scoped job', () => {
     );
     expect(stored?.status).toBe('approved');
   });
+
+  // The goal: "A drafted quote never silently loses a piece of work the intake read from the
+  // conversation". A quote agent that answers with the tap alone, asked twice, drafts nothing, and the
+  // engine prices every job the customer described.
+  it('prices every job the customer described when the quote agent leaves one out twice', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST),
+    );
+    const jobId = await newJob(seeded.first);
+    const client = new FakeModelClient({
+      specialist: () => ({
+        lines: [
+          {
+            line_key: 'line_1',
+            description: 'Replace kitchen tap cartridge',
+            hours: 1,
+            materials: [],
+            confidence: 0.9,
+            category: 'plumbing_minor',
+            not_included: [],
+            assumptions: [],
+          },
+        ],
+        open_questions: [],
+        no_catalogue_match: [],
+        explanation: 'We will fix your dripping kitchen tap and put up your three shelves.',
+      }),
+    });
+    const drafted = await draftScopedQuote(
+      t.db,
+      seeded.first,
+      { jobId, lines: intake },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        retryDelayMs: 0,
+        quoteAgent: { client },
+      },
+    );
+    expect(client.calls).toHaveLength(2);
+    const view = await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, drafted.versionId),
+    );
+    expect(view?.createdBy).toBe('agent:pricing-engine');
+    expect(view?.lines.map((line) => line.lineKey)).toEqual(['line_1', 'line_2']);
+  });
 });
 
 it.each([
