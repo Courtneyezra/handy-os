@@ -732,3 +732,84 @@ it('holds the change and tells Ben the quote is frozen when the re-price cannot 
   // Nothing sends her to the link or promises a time.
   expect(last.replies.join('\n')).not.toMatch(/link|shortly/i);
 }, 600_000);
+
+// Intent (6 Dec 2026, a tester's conversation): a mirror added after the tap quote was never recorded, the
+// re-price came back with the tap's line alone, and the desk called the quote unchanged and sent the old link.
+it('records a job added after the quote, gives it a line, and re-prices it on her yes', async () => {
+  const root = place('added-job');
+  const exit = await conversationsMain(['--fake', '--only', '269'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  // The ask never says the price stands, and her yes carries the updated quote as its one message.
+  expect(turns.at(-2)!.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays/i);
+  expect(turns.at(-1)!.replies.join('\n')).toMatch(/has been updated/);
+}, 600_000);
+
+it('holds an added job for a person when the re-price leaves it without a line, never "unchanged"', async () => {
+  const root = place('added-job-dropped');
+  const scripted = scriptedClient();
+  let drafts = 0;
+  // The quote agent drafts the first quote, then answers the re-price with the tap's line alone.
+  const client: typeof scripted.client = {
+    ...scripted.client,
+    structured: async (call) => {
+      const answer = await scripted.client.structured(call);
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM) && ++drafts > 1 && answer.output) {
+        const output = answer.output as unknown as { lines: unknown[] };
+        return { ...answer, output: { ...output, lines: output.lines.slice(0, 1) } } as typeof answer;
+      }
+      return answer;
+    },
+  };
+  await conversationsMain(['--only', '269', '--max-run-gbp', '0.5'], {
+    client,
+    beforeTurn: scripted.beforeTurn,
+    guardDir: join(root, 'guard'),
+    ledgerDir: join(root, 'ledger'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const last = reportIn(root).json.scenarios[0]!.paths[0]!.turns.at(-1)!;
+  const detail = (name: string) => last.checks.find((c) => c.check === name)?.detail;
+  expect(detail('quote_updated')).toMatch(/^re-priced: no;/);
+  expect(last.heldDetail?.filter((line) => line.startsWith('card: '))).toEqual([
+    expect.stringMatching(/^card: quote_frozen /),
+  ]);
+  expect(last.replies.join('\n')).not.toMatch(/stays exactly as quoted|price stays|same link/i);
+}, 600_000);
+
+it('gives an added job its line even when the intake leaves it out of the re-price', async () => {
+  const root = place('added-job-intake-drops');
+  const scripted = scriptedClient();
+  // The intake lists the tap only, as the live one did: only the job list she was recorded on can owe the mirror.
+  const client: typeof scripted.client = {
+    ...scripted.client,
+    structured: async (call) => {
+      const answer = await scripted.client.structured(call);
+      if (call.user.startsWith('Customer:') && answer.output) {
+        const output = answer.output as unknown as { lines: Array<{ title: string }> };
+        return {
+          ...answer,
+          output: { ...output, lines: output.lines.filter((l) => !/mirror/i.test(l.title)) },
+        } as typeof answer;
+      }
+      return answer;
+    },
+  };
+  const exit = await conversationsMain(['--only', '269', '--max-run-gbp', '0.5'], {
+    client,
+    beforeTurn: scripted.beforeTurn,
+    guardDir: join(root, 'guard'),
+    ledgerDir: join(root, 'ledger'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+}, 600_000);

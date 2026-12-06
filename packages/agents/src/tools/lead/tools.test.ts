@@ -4290,7 +4290,10 @@ describe('the two prices of a quote that carries the Fixed-price guarantee line'
 // was told "the next step is the link" and then to "try the same link again shortly".
 describe('the state of the customer’s quote link', () => {
   const LINK = 'https://quotes.invalid/q/abc';
-  const quoted = (link: NonNullable<LeadCase['quote']>['link'], change?: 'unchanged' | 'updated') =>
+  const quoted = (
+    link: NonNullable<LeadCase['quote']>['link'],
+    change?: 'unchanged' | 'updated' | 'confirm',
+  ) =>
     leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link, ...(change ? { change } : {}) } });
   const context = (link: NonNullable<LeadCase['quote']>['link']) =>
     toolContext(quoted(link), {
@@ -4372,6 +4375,10 @@ describe('the state of the customer’s quote link', () => {
     );
     expect(quoteLinkLines(quoted('open', 'updated')).join('\n')).toMatch(
       /goes to them as your reply on this turn[\s\S]*Never say the updated quote is coming/,
+    );
+    // Work she added after the quote went is not on her link until she says yes (HAO-527).
+    expect(quoteLinkLines(quoted('update_pending', 'confirm')).join('\n')).toMatch(
+      /WAITING FOR THEIR YES TO UPDATE[\s\S]*Never send them to the link/,
     );
     expect(renderCase(quoted('frozen'), 'inbound', configFor('quoted'))).toContain(
       'quote link: A PERSON IS CHECKING',

@@ -142,6 +142,13 @@ async function readRoute(
             .join('; ')}.`,
         ]
       : []),
+    ...(file.requoteChange && file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id
+      ? [
+          `Pending: we asked her whether to update her quote for a change${
+            file.requoteChange.added.length ? ` adding ${file.requoteChange.added.join('; ')}` : ''
+          }${file.requoteChange.withdrawn.length ? ` taking off ${file.requoteChange.withdrawn.join('; ')}` : ''}. Read whether the marked turn answers that (requoteAnswer).`,
+        ]
+      : []),
     `Full source input to classify: ${turn.body}`,
     `Thread (the turn to route is marked >>):`,
     threadFor(file, turn),
@@ -289,6 +296,7 @@ async function readRoute(
     ...(reading?.scopeAmendment && turn.body.includes(reading.scopeAmendment.words)
       ? { scopeAmendment: reading.scopeAmendment }
       : {}),
+    ...(reading?.requoteAnswer ? { requoteAnswer: reading.requoteAnswer } : {}),
     continuity,
     intent,
     asks,

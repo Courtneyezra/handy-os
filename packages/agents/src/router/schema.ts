@@ -46,8 +46,20 @@ export const routerOutputSchema = z.object({
    */
   companyName: z.string().nullable().optional(),
   scopeAmendment: z
-    .object({ words: z.string().min(1) })
+    .object({
+      words: z.string().min(1),
+      /** Work the turn adds to the quote, each as a short phrase naming the job ("put up a bathroom mirror"). */
+      added: z.array(z.string().min(1)).max(6).optional(),
+      /** Quoted work the turn takes off, each as a short phrase. */
+      withdrawn: z.array(z.string().min(1)).max(6).optional(),
+    })
     .nullable()
     .optional(),
+  /**
+   * Where the desk asked whether to update her quote for a change (the prompt says so), whether this
+   * turn answers it: `yes` agrees in any words, `no` declines or puts it off. Null when it answers
+   * something else or nothing was asked.
+   */
+  requoteAnswer: z.enum(['yes', 'no']).nullable().optional(),
 });
 export type RawRouterOutput = z.infer<typeof routerOutputSchema>;

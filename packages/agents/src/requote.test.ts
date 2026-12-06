@@ -41,6 +41,29 @@ describe('confirm before re-pricing (the founder, 26 Nov 2026)', () => {
   });
 });
 
+describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
+  const file = {
+    turns: [
+      turn('t1', 'inbound', 'Could you also put a mirror up in the bathroom?'),
+      turn('t2', 'outbound', 'Shall we add the mirror to your quote?'),
+    ],
+    requoteAskedTurnId: 't1',
+    requoteChange: { added: ['put up a bathroom mirror'], withdrawn: [] },
+  } as unknown as CaseFile;
+  const answer = turn('t3', 'inbound', 'That would be great thanks');
+
+  it('takes the router reading of her answer, which no word pattern reads', () => {
+    const asked = [...file.turns, answer];
+    expect(confirmsRequote({ ...file, turns: asked }, answer)).toBe(false);
+    expect(confirmsRequote({ ...file, turns: asked }, answer, 'yes')).toBe(true);
+  });
+
+  it('lets the change go on a no, even where a pattern would read a yes', () => {
+    const yesBut = turn('t3', 'inbound', 'Yes please, actually leave it for now');
+    expect(confirmsRequote({ ...file, turns: [...file.turns, yesBut] }, yesBut, 'no')).toBe(false);
+  });
+});
+
 describe('quoteGoneRefusal', () => {
   it('refuses "on its way" or "within the hour" once her quote has gone', () => {
     const sent = { ref: 'q', status: 'sent' as const };
@@ -53,6 +76,19 @@ describe('quoteGoneRefusal', () => {
     expect(quoteGoneRefusal(sent, 'The floor on its own is £140.00.')).toBeNull();
     // Before any quote has gone, the promise is the scoping turn's own to make.
     expect(quoteGoneRefusal({ ref: 'q', status: 'draft' }, "We'll get your price over shortly.")).toBeNull();
+  });
+
+  it('refuses saying the price stands while work she added waits for her yes, and says why', () => {
+    const waiting = {
+      ref: 'q',
+      status: 'sent' as const,
+      change: 'confirm' as const,
+      link: 'update_pending' as const,
+    };
+    expect(
+      quoteGoneRefusal(waiting, "We've noted the mirror, and your price stays exactly as quoted."),
+    ).toMatch(/never say their price or quote stands/);
+    expect(quoteGoneRefusal(waiting, 'Shall we update your quote to include the mirror?')).toBeNull();
   });
 
   it('refuses saying a change was re-priced before she has said yes', () => {

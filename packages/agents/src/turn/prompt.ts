@@ -151,15 +151,19 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
         ? [
             'quote link: A PERSON IS CHECKING. Their link shows the quote as being updated and will not let them book until one of us has checked the change they asked for. Never send them to the link, paste it, say the next step is the link, or tell them to try it again. Say plainly that one of us is checking the change before we confirm the price, and that we will message them here once it is done. Promise no time: never "shortly", "soon", "in a few minutes" or the like. Give no figure from the old quote.',
           ]
-        : quote.link === 'expired'
+        : quote.link === 'update_pending'
           ? [
-              'quote link: expired. The link shows it expired; read_quote says whether its refresh still works.',
+              'quote link: WAITING FOR THEIR YES TO UPDATE. Their link still shows the quote without the work they added, so it is not the quote they would be booking. Never send them to the link, paste it, or tell them they can book on it; the updated quote, with its link, comes once they say yes. Give no figure from the old quote.',
             ]
-          : quote.link === 'accepted'
-            ? ['quote link: booked. The quote is accepted and the job booked.']
-            : quote.link === 'open'
-              ? ['quote link: open. They can book and pay on it now.']
-              : [];
+          : quote.link === 'expired'
+            ? [
+                'quote link: expired. The link shows it expired; read_quote says whether its refresh still works.',
+              ]
+            : quote.link === 'accepted'
+              ? ['quote link: booked. The quote is accepted and the job booked.']
+              : quote.link === 'open'
+                ? ['quote link: open. They can book and pay on it now.']
+                : [];
   return [...change, ...revision, ...checking, ...link];
 }
 

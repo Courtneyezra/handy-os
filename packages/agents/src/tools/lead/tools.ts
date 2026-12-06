@@ -1500,13 +1500,16 @@ export function hiddenQuoteRefusal(
 ): string | null {
   if (linkIsUsable(quote)) return null;
   const frozen = quote?.link === 'frozen';
+  const awaitingYes = quote?.link === 'update_pending';
   const say = tenantsRepair
     ? 'say we are redoing the price for the change and the new one will go to their landlord'
-    : frozen
-      ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
-      : 'say we are re-pricing it for the change and the new price will be sent to them here';
+    : awaitingYes
+      ? 'ask whether to update their quote with the work they added; the updated quote and its link follow their yes'
+      : frozen
+        ? 'say one of us is checking the change before we confirm the price and that we will message them here once it is done'
+        : 'say we are re-pricing it for the change and the new price will be sent to them here';
   if (RE_SEND_TO_LINK.test(text))
-    return `their quote link will not let them book right now (${frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
+    return `their quote link will not let them book right now (${awaitingYes ? 'it does not yet include the work they added' : frozen ? 'a person is checking a change' : 'it is being re-priced'}): do not paste it, send them to it or tell them to try it; ${say}`;
   if (frozen && RE_SOON.test(text))
     return `a person is checking their quote and nothing changes until they have: promise no time ("shortly", "soon", "in a few minutes"); ${say}`;
   return null;
@@ -1514,6 +1517,10 @@ export function hiddenQuoteRefusal(
 
 const RE_REQUOTE_DONE =
   /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
+
+/** Saying the price or quote stays as it is. */
+const RE_QUOTE_STANDS =
+  /\b(?:(?:price|quote)\s+(?:stays?|stands?|remains?|is)\s+(?:exactly\s+)?(?:the same|as (?:it is|quoted)|unchanged)|(?:price|quote)\s+(?:stays|stands|remains)\b|stays? exactly as quoted)/i;
 
 /**
  * Why a reply may not go once her quote has gone to her, or while a change waits for her yes, or
@@ -1534,6 +1541,8 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
+  if (quote.link === 'update_pending' && RE_QUOTE_STANDS.test(text))
+    return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
   return null;
 }
 
@@ -2271,9 +2280,11 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         linkState: quote.link,
         note: ctx.leadCase.tenantRepair
           ? 'the work is being re-priced for a change they asked for: the new price goes to their landlord, never to them. Give no figure or link, and promise no time'
-          : quote.link === 'repricing'
-            ? `the quote is being re-priced for ${asked}: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here`
-            : `one of us is checking ${asked} before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time`,
+          : quote.link === 'update_pending'
+            ? 'their link shows the quote without the work they added, and they have not yet said yes to updating it: do not send the link or any figure from it. Ask whether to update their quote; the updated quote and its link follow their yes'
+            : quote.link === 'repricing'
+              ? `the quote is being re-priced for ${asked}: its link will not let them book yet, so do not send it or any figure. Say we are re-pricing it and the new price will be sent to them here`
+              : `one of us is checking ${asked} before the price is confirmed: the link shows the quote as being updated and will not let them book, so do not send it, any figure, or tell them to try it again. Say one of us is checking it and we will message them here once it is done; promise no time`,
       });
     }
     const summary = await ctx.ports.readQuote(quote.ref);

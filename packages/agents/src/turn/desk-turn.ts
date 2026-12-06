@@ -249,6 +249,8 @@ export interface DeskHooks {
    * so the reply says what is true.
    */
   repriced?: 'unchanged' | 'updated' | 'repricing' | 'confirm';
+  /** With `confirm`: the change added work, which her sent quote has no line for, so her link is not to be sent. */
+  updatePending?: boolean;
   /**
    * The draft owed to this turn is being run again by rule (`case.draft_retry`): the turn was read
    * and answered or covered by the holding line already, so the lead is asked nothing and only the
@@ -1078,7 +1080,12 @@ async function leadTurn(
               ? // A re-priced draft held for a person's check is not on its way by itself.
                 { link: enriched.quote.link === 'frozen' ? ('frozen' as const) : ('repricing' as const) }
               : hooks.repriced === 'confirm'
-                ? { change: 'confirm' as const }
+                ? {
+                    change: 'confirm' as const,
+                    ...(hooks.updatePending && enriched.quote.link === 'open'
+                      ? { link: 'update_pending' as const }
+                      : {}),
+                  }
                 : {
                     // A tenant's repair has no link of theirs to open.
                     ...(enriched.tenantRepair ? {} : { link: 'open' as const }),

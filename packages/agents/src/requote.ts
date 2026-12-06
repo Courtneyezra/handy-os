@@ -7,8 +7,12 @@
  * change that moves nothing (she supplies a part she already supplied, a note) is told as standing,
  * never re-issued.
  *
- * The desk records the turn it asked about (`CaseFile.requoteAskedTurnId`); her next message settles
- * it: a yes, to a reply that asked to update the quote, re-prices; anything else lets it go.
+ * The desk records the turn it asked about (`CaseFile.requoteAskedTurnId`) and the work that change
+ * added or took off (`CaseFile.requoteChange`); her next message settles it: a yes to that pending
+ * change re-prices; anything else lets it go. A yes is read by the router against the pending change
+ * (`Route.requoteAnswer`), so "That would be great thanks" counts and "Shall we add the mirror to
+ * your quote?" is a question the desk asked. A plain yes to a reply that asks to update the quote
+ * still counts when the reading failed.
  */
 import type { CaseFile, Turn } from '@handy-os/desk';
 
@@ -37,8 +41,13 @@ export function lastDeskWords(file: Pick<CaseFile, 'turns'>, turn: Pick<Turn, 'i
  * Whether this turn is her yes to the desk's question about the change it asked her to confirm: the
  * question was asked on the turn after the change, and she has said yes to it.
  */
-export function confirmsRequote(file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>, turn: Turn): boolean {
+export function confirmsRequote(
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  turn: Turn,
+  answer?: 'yes' | 'no',
+): boolean {
   if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
+  if (answer) return answer === 'yes';
   const asked = lastDeskWords(file, turn);
   return !!asked && RE_REQUOTE_ASK.test(asked) && requoteConfirmedBy(turn.body);
 }

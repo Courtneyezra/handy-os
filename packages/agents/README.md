@@ -861,6 +861,17 @@ back to the frozen link.
   from the change's own words, and anything else lets it go. Only a change the host would re-price
   itself is asked about (`reprice.repricesItself`); the rest is held as before. `send_message`
   refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`).
+- **Work she adds after the quote is recorded, and never called unchanged** (HAO-527, 6 Dec 2026).
+  The router's change reading names the jobs the turn adds or takes off (`scopeAmendment.added`,
+  `withdrawn`); the desk keeps them with the asked turn (`CaseFile.requoteChange`). The router reads
+  her answer against that pending change (`Route.requoteAnswer`), so any words that agree count; a
+  plain yes still counts where the reading failed. On her yes the added jobs go on the job list as
+  `job_type` facts and the withdrawn ones as `job_rejected`, so the re-price owes each added job a line
+  of its own (the intake's second ask, then `droppedJobs`). A draft that comes back unchanged, or
+  without a line for an added job, is not settled: it is held for a person like any failed re-price.
+  While her yes is awaited for added work the link reads `update_pending`: it shows the quote without
+  that work, so the lead is told not to send it and `send_message` refuses "your price stays as quoted".
+  Proved by scenario 269 (`tools/conversations/play.test.ts`) and `src/requote.test.ts`.
 - **The lead is told what became of it** (`LeadQuoteRef.change`, `quoteLinkLines` in
   [`prompt.ts`](src/turn/prompt.ts)): `unchanged`, it says plainly the price stands and she can book
   on the same link; `updated`, the updated quote message goes as the turn's reply, so the lead adds
