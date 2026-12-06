@@ -14,12 +14,14 @@
  * - the link exactly as given, on its own line: "👉 See your quote: <link>";
  * - the call line, word for word, only where the house rules say so (D4);
  * - *bold* allowed, light emojis (👋 👉 ⭐ and no other), signed "Handy Services";
- * - never a price or any figure, never a handyman's timing, never that the quote is coming: it is here.
+ * - never a price or any figure, never a handyman's timing, never that the quote is coming: it is here;
+ * - the business's approved words that the desk's answer on the turn says, as written, figures and all
+ *   (`approvedSentencesIn`): the rules on what the message may say read only the rest.
  *
  * Where the model fails, or its words are still refused after the retries, the short fixed message
  * goes (`quoteFallbackWords`: the greeting, the link and the sign-off). Nothing is held for Ben.
  */
-import { withoutDashPunctuation } from '@handy-os/desk';
+import { sentencesOf, withoutDashPunctuation } from '@handy-os/desk';
 import {
   instantWhenWords,
   pageDayWords,
@@ -56,6 +58,36 @@ const RE_BOOK_NOW = /\bbook(?:ed)?(?: it)? (?:now|online|today)\b/i;
 /** What the message must carry for the link: exactly this line. */
 export const quoteLinkLine = (link: string): string => `👉 See your quote: ${link}`;
 
+/**
+ * Where a sentence of approved words is written: with any run of spaces, either apostrophe and any
+ * case, and only where a sentence starts (a line's head, after one that ended, or after an emoji), so
+ * words put before it cannot turn it into something else.
+ */
+const approvedSentencePattern = (sentence: string, flags: string): RegExp =>
+  new RegExp(
+    '(?<=(?:^|[.?!]|\\p{Extended_Pictographic}\\uFE0F?)\\s*)' +
+      sentence
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\s+/g, '\\s+')
+        .replace(/['’]/g, "['’]") +
+      (/[.?!]$/.test(sentence) ? '' : '(?=\\s|$)'),
+    `imu${flags}`,
+  );
+
+/**
+ * The sentences of the business's approved words that the desk's answer on the turn says
+ * (`QuoteMessageFacts.approvedWords`): the message says each as written. A one-word sentence ("Yes.")
+ * is left out, since it opens anybody's answer.
+ */
+export function approvedSentencesIn(facts: Pick<QuoteMessageFacts, 'answer' | 'approvedWords'>): string[] {
+  const answer = facts.answer?.trim();
+  if (!answer) return [];
+  const sentences = new Set((facts.approvedWords ?? []).flatMap((words) => sentencesOf(words)));
+  return [...sentences]
+    .filter((sentence) => sentence.includes(' ') && approvedSentencePattern(sentence, '').test(answer))
+    .sort((a, b) => b.length - a.length);
+}
+
 /** Why a quote message breaks the framework, one reason each; empty when it may go. */
 export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): string[] {
   const problems: string[] = [];
@@ -80,7 +112,16 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   const emoji = [...withoutLink.matchAll(RE_EMOJI)].map((m) => m[0]);
   const off = emoji.filter((e) => !ALLOWED_EMOJI.includes(e));
   if (off.length) problems.push(`only these emojis: ${ALLOWED_EMOJI.join(' ')} (not ${off.join(' ')})`);
-  const prose = withoutLink.replace(facts.callLine ?? '\u0000', ' ');
+  const approved = approvedSentencesIn(facts);
+  for (const sentence of approved)
+    if (!approvedSentencePattern(sentence, '').test(body))
+      problems.push(`say the approved words exactly as written: "${sentence}"`);
+  // What the message may say is read from the composer's own words: the call line and the approved
+  // words are the business's, said as written.
+  const prose = approved.reduce(
+    (rest, sentence) => rest.replace(approvedSentencePattern(sentence, 'g'), ' '),
+    withoutLink.replace(facts.callLine ?? '\u0000', ' '),
+  );
   if (RE_MONEY.test(prose))
     problems.push('no price, deposit or money of any kind: the prices are on the quote');
   // When the instant price's page says the job can start: that day as the page writes it, or no day.
@@ -124,18 +165,19 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
 export const QUOTE_MESSAGE_SYSTEM = `You write the WhatsApp message that takes a customer of Handy Services, a small local Nottingham handyman business, their quote. The quote is ready and this message carries its link: it is the quote arriving, not a promise of one.
 
 Write it to this framework, in plain warm British English, as the business ("we"), with a blank line between short lines:
-1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming).
+1. Greet them by first name with a wave: "Hi <first name> 👋" ("Hi there 👋" when no name is given). When "answer" is given, it is what we had already written to them on this turn: if it answers a question they asked, keep that answer in one short line after the greeting, in its own words; drop anything else in it (a thanks, "that's everything we need", any word about the quote coming). When "approvedWords" is given, those sentences of the answer are the business's approved words: keep each one exactly as written, as a sentence of its own, figures and all.
 2. Say their quote for the job is ready (when "updated" is true: their quote has been updated, on the same link). You may put the job in *bold*.
 3. Only when "instant" is true: lead with a *fixed price*, no visit needed, and when it can be done exactly as "when" gives it. When "when" is "earliest start <day>": they can book it now, with that earliest start, the day copied exactly as given, and never "7 days", "a week" or any other span the work is done within. When it is "no dates online yet": there are no dates to book online just now, so they can message us and we will find them one; never that they can book it now, "7 days" or a day. When "when" is null, say no time for it. Do not call the price "instant".
 4. The link, on its own line, exactly as: "👉 See your quote: <link>". Copy the link character for character.
 5. Only when "callLine" is given: that line, word for word, after the link.
 6. Sign off with "Handy Services" on its own last line.
 
-Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything else: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
+Never a price, a figure, a deposit or any amount: the prices are on the quote. Never a time or a day for anything else: when a handyman will look, price, reply or come. Never say the quote is coming, on its way or will follow. Never name Ben or any person. The approved words are the one exception to this paragraph: they go exactly as written, whatever they hold. Emojis only 👋 👉 ⭐, lightly. *Bold* is allowed; no dashes as punctuation. When "problems" is given, your last try was refused for those reasons: write it again without them.`;
 
 const quoteMessageSchema = z.object({ message: z.string() });
 
 function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[]): string {
+  const approved = approvedSentencesIn(facts);
   return JSON.stringify({
     firstName: facts.firstName,
     job: facts.job,
@@ -145,6 +187,7 @@ function quoteMessageUser(facts: QuoteMessageFacts, problems: readonly string[])
     link: facts.link,
     callLine: facts.callLine,
     answer: facts.answer?.trim() || null,
+    ...(approved.length ? { approvedWords: approved } : {}),
     ...(problems.length ? { problems } : {}),
   });
 }
@@ -194,7 +237,11 @@ export async function composeQuoteMessage(
       if (result.failure === 'provider') break;
       continue;
     }
-    const text = withoutDashPunctuation(result.output.message, [facts.link, facts.callLine ?? ''])
+    const text = withoutDashPunctuation(result.output.message, [
+      facts.link,
+      facts.callLine ?? '',
+      ...approvedSentencesIn(facts),
+    ])
       .replace(/\r\n/g, '\n')
       .trim();
     problems = quoteMessageProblems(text, facts);

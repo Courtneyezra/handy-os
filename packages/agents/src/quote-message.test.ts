@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUOTE_CALL_LINE } from '@handy-os/contracts';
+import { KNOWLEDGE_BASE_SEED, QUOTE_CALL_LINE } from '@handy-os/contracts';
 import { quoteFallbackWords, type QuoteMessageFacts } from '@handy-os/quoting';
 import { composeQuoteMessage, quoteMessageProblems, QUOTE_MESSAGE_SYSTEM } from './quote-message';
 import { FakeModelClient } from './models/clients';
@@ -106,6 +106,54 @@ describe('the quote message framework (the founder, 26 Nov 2026)', () => {
     const updated = good.replace('is ready', 'has been updated');
     expect(quoteMessageProblems(updated, { ...facts, updated: true })).toEqual([]);
     expect(quoteMessageProblems(updated, facts).join()).toMatch(/not an update/);
+  });
+});
+
+// Ruling 140's guarantee row: we put it right at no charge within 12 months. Asked about it on the
+// turn the quote goes, the desk's answer rides in the quote message, and its period with it.
+describe("approved words the desk's answer says", () => {
+  const guarantee = KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === 'guarantee')!.words;
+  const asked: QuoteMessageFacts = { ...facts, answer: guarantee, approvedWords: [guarantee] };
+  const answering = (line: string) => good.replace('Hi Mira 👋', `Hi Mira 👋\n\n${line}`);
+  const keepGuarantee =
+    'say the approved words exactly as written: "If anything we did isn\'t right, we come back and put it right at no charge within 12 months."';
+
+  it('lets the approved guarantee go as written, its 12 months with it', () => {
+    expect(quoteMessageProblems(answering(guarantee), asked)).toEqual([]);
+  });
+
+  it('refuses the guarantee reworded or cut short', () => {
+    for (const line of [
+      "Yes, if anything we did isn't right, we come back and put it right at no charge, for a full year.",
+      "If anything we did isn't right, we come back and put it right at no charge, whenever it's needed after the job.",
+      "Yes, if anything we did isn't right, we come back and put it right at no charge.",
+    ])
+      expect(quoteMessageProblems(answering(line), asked)).toEqual([keepGuarantee]);
+  });
+
+  it('still refuses a figure or a price of its own, and 12 months the business has not approved', () => {
+    expect(quoteMessageProblems(answering(guarantee).replace('is ready.', 'is ready, £95.'), asked)).toEqual([
+      'no price, deposit or money of any kind: the prices are on the quote',
+      'no figures or numbers: the prices are on the quote',
+    ]);
+    expect(quoteMessageProblems(answering(guarantee), { ...asked, approvedWords: [] })).toEqual([
+      'no figures or numbers: the prices are on the quote',
+    ]);
+  });
+
+  it('hands the model the approved words, and sends them as written', async () => {
+    const users: string[] = [];
+    const client = new FakeModelClient({
+      composer: (call) => {
+        users.push(call.user);
+        return { message: answering(guarantee) };
+      },
+    });
+    const out = await composeQuoteMessage(client, asked);
+    expect(JSON.parse(users[0]!).approvedWords).toEqual([
+      "If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+    ]);
+    expect(out).toMatchObject({ text: answering(guarantee), composed: true, attempts: 1 });
   });
 });
 
