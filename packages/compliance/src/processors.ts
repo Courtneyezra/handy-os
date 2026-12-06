@@ -88,7 +88,7 @@ export const PROCESSORS: readonly Processor[] = [
     noTraining: true,
     status: 'in_use',
     agreement:
-      'Google Maps Platform terms and its data protection terms, under which Google may act as a controller of what it receives rather than as our processor, and may not forbid training: a founder and adviser review of that, before GOOGLE_MAPS_API_KEY is set in production. Until it is set nothing is sent',
+      'Google Maps Platform terms (section 4.4) and its Controller-Controller Data Protection Terms: Google is a controller of what it receives, not our processor, may keep and use search terms to improve its services, and is not barred from training on them. The founder accepted these terms on 6 Dec 2026, and production has had GOOGLE_MAPS_API_KEY since then. The terms also say we give Google no UK end user’s personal data: whether a typed address with no name is personal data is still for an adviser to confirm',
   },
   {
     id: 'openrouter',
