@@ -444,8 +444,10 @@ export async function myLandlord(
   const costs = await costsOf(scope, held);
   const papers = await currentPapers(scope, held, store, requestUrl, now);
   const thisYear = ukDay(now).slice(0, 4);
-  const homes: MyHome[] = await Promise.all(
-    [...held.addresses].map(async ([propertyId, address]) => ({
+  // One query at a time on a transaction, so each home's file is read in turn.
+  const homes: MyHome[] = [];
+  for (const [propertyId, address] of held.addresses)
+    homes.push({
       propertyId,
       address,
       tenants: held.lived
@@ -461,8 +463,7 @@ export async function myLandlord(
         .filter((cost) => cost.propertyId === propertyId && cost.paidOn.startsWith(thisYear))
         .reduce((sum, cost) => sum + cost.amountPence, 0),
       file: await homeFileOf(scope, propertyId),
-    })),
-  );
+    });
   const [business] = await scope.tx
     .select({ name: businesses.tradingName })
     .from(businesses)
