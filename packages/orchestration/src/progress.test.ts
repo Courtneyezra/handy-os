@@ -64,6 +64,7 @@ import {
   sendFoundWork,
 } from './found-work';
 import { reportRunningLate, sendHomeVisitLateNotice, sendLateNotice } from './running-late';
+import { joinedPlan } from '@handy-os/money/testing';
 import { vetHandyman } from './picks';
 import { setContractorProfile } from './profiles';
 import { TEST_CENTRE } from './testing';
@@ -1718,7 +1719,7 @@ describe('running late', () => {
     const lastWeek = new Date('2027-05-11T09:30:00Z');
     vi.setSystemTime(lastWeek);
     await confirmMonday('2027-05-11');
-    const landlordId = await withBusiness(t.db, seeded.first, async (scope) => {
+    const homeOwner = await withBusiness(t.db, seeded.first, async (scope) => {
       const by = TEST;
       await setContractorProfile(
         scope,
@@ -1737,16 +1738,23 @@ describe('running late', () => {
         phone: '+441632960869',
         kind: 'landlord',
       });
-      await addHome(scope, {
+      const home = await addHome(scope, {
         by,
         createdFrom: 'staff',
         landlordId: landlord.landlordId,
         address: '13 Test Road, Beeston, NG9 2AB',
         tenants: [{ name: 'Sam Example', phone: '+441632960870' }],
       });
-      await planHomeVisits(scope, TEST, lastWeek);
-      return landlord.landlordId;
+      return { landlordId: landlord.landlordId, propertyId: home.propertyId };
     });
+    // A home is visited only while it is on a landlord's paid plan.
+    const landlordId = homeOwner.landlordId;
+    await joinedPlan(t.db, seeded.first, {
+      landlordId,
+      propertyIds: [homeOwner.propertyId],
+      at: lastWeek,
+    });
+    await withBusiness(t.db, seeded.first, (scope) => planHomeVisits(scope, TEST, lastWeek));
     // The seed's own landlords have visits planned too.
     const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
       landlordId,
