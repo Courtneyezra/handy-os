@@ -17,12 +17,13 @@ describe('booking Handy’s price', () => {
       },
     } as unknown as QuoteClient;
     const paying = payingThrough(client, true);
-    const request = { paymentOption: 'deposit_then_balance' as const, tier: 'flex' as const, days: ['2026-10-14'] };
+    const request = {
+      paymentOption: 'deposit_then_balance' as const,
+      tier: 'flex' as const,
+      days: ['2026-10-14'],
+    };
     await paying.checkout!({ ...request, options: ['photo_report', 'key_collection'] });
     await paying.checkout!(request);
-    expect(booked).toEqual([
-      { ...request, options: ['photo_report', 'key_collection'] },
-      request,
-    ]);
+    expect(booked).toEqual([{ ...request, options: ['photo_report', 'key_collection'] }, request]);
   });
 });
