@@ -2,7 +2,7 @@ import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { GATE_TAXONOMY, UNSURE_STOP_QUESTION, launchAutonomy } from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold, withPreferenceEvidence } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
@@ -321,9 +321,22 @@ export interface CallOfferActs {
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
 }
 
+/** Twilio shows the indicator for 25 seconds; asking again every 20 keeps it up. */
+const TYPING_REPEAT_MS = 20_000;
+
 export interface DeskDeps extends CaseFileDeps {
   /** THE ONE EXIT. Every word the desk sends goes through this and nowhere else. */
   gate: OutboundGate;
+  /**
+   * Shows the customer "typing" on WhatsApp against their message while the desk writes its reply
+   * (comms' `showTyping`, which applies the gate's opt-out, switch and person-in-control checks).
+   * Whoever supplies it reports its own failures; the desk never waits on it. Unset, no indicator
+   * is shown.
+   */
+  typing?: (request: {
+    toPartyId: string;
+    messageId: string;
+  }) => Promise<{ outcome: string; error?: string } | void>;
   /** The model client. Unset, the model layer's own (./models/layer.ts), which reads no key until a call is made. */
   client?: ModelClient;
   log?: (line: string) => void;
@@ -555,6 +568,11 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 
 interface RunContext {
+  /**
+   * The customer's WhatsApp message this run answers while the typing indicator is on: the gate asks
+   * for it again between the reply's bubbles, and `typing.stop` ends the repeat as the send begins.
+   */
+  typing?: { messageId: string; stop: () => void };
   /**
    * The router read the customer's message as asking nothing (`ASKS_NOTHING`). On a turn the
    * model-retry rule runs again, it is the reading its failed run kept (`HoldRelease.asksNothing`).
@@ -4308,7 +4326,55 @@ export class Desk implements DeskLike {
     );
   }
 
+  /**
+   * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
+   * and again every 20 seconds (Twilio ends it after 25) until the reply's send begins, where the
+   * gate takes over between bubbles. It starts on the customer's inbound turn only, after the held,
+   * opted-out, person-held and runaway returns. It is skipped when the router read the message as
+   * asking nothing (a pause, a promise of more), where the lead often stays silent and typing would
+   * leave read ticks with no reply (the captain's choice), and when `send_message` is not at auto on
+   * the ladder, since every reply is then held. A hold decided mid-run (a business fact or a call
+   * offer at approve) still lets the indicator lapse by itself.
+   */
   private async leadTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
+    nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
+  ): Promise<DeskResult> {
+    const messageId =
+      trigger === 'inbound' && !ctx.asksNothing && turn.direction === 'inbound' && turn.channel === 'whatsapp'
+        ? turn.deliveryId?.replace(/^whatsapp:/, '')
+        : undefined;
+    const typing = this.deps.typing;
+    if (!messageId || !typing)
+      return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    // A reply the ladder holds for Ben or hands to a person is not one the desk will send.
+    const lead = this.deps.lead!;
+    const leadCase = leadCaseOf(file, turn, party, {
+      now: this.now(),
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+    });
+    const level =
+      (await lead.ports(file, leadCase).autonomy?.('send_message')) ?? launchAutonomy('send_message');
+    if (level !== 'auto') return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    const show = () =>
+      void Promise.resolve(typing({ toPartyId: party.personId, messageId })).catch(() => undefined);
+    show();
+    const again = setInterval(show, TYPING_REPEAT_MS);
+    ctx.typing = { messageId, stop: () => clearInterval(again) };
+    try {
+      return await this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    } finally {
+      clearInterval(again);
+    }
+  }
+
+  private async leadTurnWriting(
     file: CaseFile,
     turn: Turn,
     party: Party,
@@ -4607,7 +4673,13 @@ export class Desk implements DeskLike {
       'sender',
       'gate',
       async (s) => {
-        const out = await this.sendOnce(file, party, input);
+        // The gate asks for the indicator between bubbles from here, so the repeat ends.
+        ctx?.typing?.stop();
+        const out = await this.sendOnce(
+          file,
+          party,
+          ctx?.typing && input.channel === 'whatsapp' ? { ...input, typingFor: ctx.typing.messageId } : input,
+        );
         if (out.ok && ctx) {
           for (const key of ['voiceNoteLine', 'stopCheckLine', 'breakInLine', 'gasLine'] as const) {
             const line = ctx[key];
@@ -4644,6 +4716,8 @@ export class Desk implements DeskLike {
       unansweredSince?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
+      /** The customer's WhatsApp message this reply answers: the gate shows typing against it between bubbles. */
+      typingFor?: string;
     },
   ): Promise<
     | {
@@ -4673,6 +4747,7 @@ export class Desk implements DeskLike {
           .map((source) => source.id),
         ...(input.datePicker ? { datePicker: true } : {}),
         ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
+        ...(input.typingFor ? { typingFor: input.typingFor } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),

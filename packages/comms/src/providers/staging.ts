@@ -29,6 +29,14 @@ export function stagingProviders(providers: Providers, allow: StagingAllowlist):
         if (!phone(message.to)) throw refused();
         return providers.messaging.sendWhatsApp(message);
       },
+      ...(providers.messaging.showTyping
+        ? {
+            showTyping: async (request: { to: string; messageId: string }) => {
+              if (!phone(request.to)) throw refused();
+              return providers.messaging.showTyping!(request);
+            },
+          }
+        : {}),
       lineType: (number) => providers.messaging.lineType(number),
     },
     email: {

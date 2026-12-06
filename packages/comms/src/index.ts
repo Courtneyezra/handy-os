@@ -176,6 +176,7 @@ export {
   type SendAttempt,
   type SendResult,
 } from './gate';
+export { showTyping, type TypingResult } from './typing';
 export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
   formMessageOf,

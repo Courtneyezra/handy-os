@@ -29,7 +29,14 @@ export interface TwilioConfig {
   apiUrl?: string;
   /** Lookup's own host. */
   lookupUrl?: string;
+  /** The messaging host that serves the v3 typing indicator. */
+  messagingUrl?: string;
+  /** The typing call's own limit: it shows nothing useful once Twilio's 25 s display would have run on, and it is never worth the 15 s a send waits. */
+  typingTimeoutMs?: number;
 }
+
+/** A Twilio message sid: the id of a WhatsApp message the customer sent us. */
+const MESSAGE_SID = /^(SM|MM)[0-9a-f]{32}$/i;
 
 export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
   if (!config.accountSid || !config.authToken)
@@ -100,6 +107,19 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
     },
     sendSms: (message) =>
       post({ From: message.from, To: message.to, Body: message.body }, message.turnId, 'sms'),
+    showTyping: async ({ messageId }) => {
+      if (!MESSAGE_SID.test(messageId)) return;
+      const response = await doFetch(
+        `${(config.messagingUrl ?? 'https://messaging.twilio.com').replace(/\/$/, '')}/v3/Indicators/Typing.json`,
+        {
+          method: 'POST',
+          headers: { authorization, 'content-type': 'application/json' },
+          body: JSON.stringify({ channel: 'whatsapp', messageId }),
+          signal: AbortSignal.timeout(config.typingTimeoutMs ?? 2_000),
+        },
+      );
+      if (!response.ok) throw new Error(`Twilio typing indicator answered HTTP ${response.status}`);
+    },
     lineType: async (phone) => {
       const lookup = `${(config.lookupUrl ?? 'https://lookups.twilio.com').replace(/\/$/, '')}/v2/PhoneNumbers/${encodeURIComponent(phone)}?Fields=line_type_intelligence`;
       const response = await doFetch(lookup, {

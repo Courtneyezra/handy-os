@@ -232,9 +232,8 @@ export interface Turn {
    */
   providerMessageId?: string;
   /**
-   * Inbound WhatsApp turns Twilio delivered only, text and media alike: Twilio's MessageSid for
-   * the message, the id the typing indicator names (channels/typing-indicator.ts). A burst's turn
-   * carries its newest message's.
+   * Nothing writes this. The typing indicator names the inbound turn's `deliveryId` (Twilio's
+   * MessageSid, with a `whatsapp:` prefix), which a burst's turn takes from its newest message.
    */
   twilioMessageSid?: string;
   /**
