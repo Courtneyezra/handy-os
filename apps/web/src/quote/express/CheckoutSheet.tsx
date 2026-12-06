@@ -219,6 +219,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   const tick = useRef<HTMLInputElement>(null);
   const cardSection = useRef<HTMLElement>(null);
   const fold = useRef<HTMLDivElement>(null);
+  const refusal = useRef<HTMLDivElement>(null);
 
   const { choice } = state;
   const checkoutOpen = Boolean(view.checkout) && !paying;
@@ -285,6 +286,11 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
     return () => clearTimeout(moving);
     // A new press, not a new render of the same one.
   }, [blocked?.count]);
+
+  // A refusal is drawn at the foot of what scrolls: out of sight, the press would seem to do nothing.
+  useEffect(() => {
+    if (props.problem || props.notice) refusal.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [props.problem, props.notice]);
 
   const hint = (reason: QuoteBookBlock, text: string) =>
     missing === reason ? (
@@ -665,7 +671,7 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
           {(props.problem || props.notice) && (
             // Keyed by the press, so that the same words are read out again.
-            <div key={blocked?.count ?? 0} className="ex-bar-alert" role="alert">
+            <div ref={refusal} key={blocked?.count ?? 0} className="ex-bar-alert" role="alert">
               {props.problem && <p>{props.problem}</p>}
               {props.notice && <p>{props.notice}</p>}
             </div>

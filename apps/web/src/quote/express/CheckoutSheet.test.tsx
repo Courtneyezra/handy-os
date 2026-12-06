@@ -437,7 +437,18 @@ describe('what the server refuses, and a card that is declined', () => {
     expect(walletPlace()).toHaveAttribute('inert');
   });
 
+  /** The words of each alert the sheet scrolled into view: jsdom lays nothing out to look at. */
+  function broughtIntoView(): string[] {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      if (this.getAttribute('role') === 'alert') seen.push(this.textContent!);
+    };
+    return seen;
+  }
+  afterEach(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+
   it('shows a day just taken in the sheet, in the page’s words', async () => {
+    const seen = broughtIntoView();
     const card = fakeCard();
     const { user, api } = await onCardFields(card);
     api.refuse = 'slot_unavailable';
@@ -445,11 +456,13 @@ describe('what the server refuses, and a card that is declined', () => {
     expect(
       await within(sheet()).findByText('That time was just taken. Please pick another date or time.'),
     ).toBeVisible();
+    expect(seen.at(-1)).toContain('That time was just taken.');
     expect(card.confirmed).toEqual([]);
     await waitFor(() => expect(footerButton()).toBeEnabled());
   });
 
   it('keeps the sheet and says why when the card is declined, and lets the held date go', async () => {
+    const seen = broughtIntoView();
     const card = fakeCard();
     card.result = { paid: false, message: 'Your card was declined.' };
     const { user, api } = await onCardFields(card);
@@ -459,6 +472,9 @@ describe('what the server refuses, and a card that is declined', () => {
     expect(
       await within(sheet()).findByText('Nothing was taken. You can book again, or pay by card.'),
     ).toBeVisible();
+    // Both lines are in what was last brought into view.
+    await waitFor(() => expect(seen.at(-1)).toContain('Nothing was taken.'));
+    expect(seen.at(-1)).toContain('Your card was declined.');
     expect(screen.queryByRole('dialog', { name: PAID })).toBeNull();
     expect(reported(api, 'page_error')).toEqual([
       expect.objectContaining({ at: 'checkout', reason: 'card_failed' }),
