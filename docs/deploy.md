@@ -292,8 +292,9 @@ $3, it sends a WhatsApp to `desk.waiting_notice.owner_e164` and `call.ben_e164`,
 morning until the account is topped up. It never goes as a text message. Outside a person's window it
 needs the `credit_alarm_v1` template (`CREDIT_ALARM_TEMPLATE`), which Meta approved as marketing on
 6 Dec 2026. It is configured in `comms.approved_templates` as its entry in the
-[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows; until then
-only someone who has written on WhatsApp in the last day is told. No setting switches it
+[soft-launch checklist's map](soft-launch-checklist.md#the-approved-templates-map) shows, and
+production's setting has held it since 6 Dec 2026. Without that entry, only someone who has written on
+WhatsApp in the last day is told. No setting switches it
 off. If neither can be told, or the balance cannot be read, the worker logs an error about
 `credit alarm`. A spend limit on the key itself is not watched.
 
