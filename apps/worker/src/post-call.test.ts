@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CALL_CHANGE_SYSTEM, modelLayer } from '@handy-os/agents';
+import { CALL_CHANGE_SYSTEM, POST_CALL_FOLLOWUP_SYSTEM, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
@@ -1485,20 +1485,82 @@ describe('an answered call whose words never arrive, and the reminders after the
     describe('the follow-up to a call about a quoted job asks for media only when Ben did', () => {
       const asksAboutTheQuote =
         '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap. Does the quote include the new tap?\n[Handyman]: Yes, we can take that tap job in NG9 2AB. The new tap is on the quote.';
-      const readsTheCall = () =>
+      const quoteFollowup = {
+        kind: 'quote' as const,
+        text: 'Hi Alex, thanks for calling. As we said, the new tap is on your quote. Reply here if you want anything changed.',
+      };
+      const readsTheCall = (written: { kind: string; text: string } = quoteFollowup) =>
         new FakeModelClient({
           router: () => routerReading({ turnKind: 'answer' }),
           specialist: (call) =>
             call.system === CALL_CHANGE_SYSTEM
               ? { work: 'same' }
-              : call.system.includes('completed call with Ben')
-                ? reading
-                : scopingReading({ facts: [], answeredSubjects: [] }),
+              : call.system === POST_CALL_FOLLOWUP_SYSTEM
+                ? written
+                : call.system.includes('completed call with Ben')
+                  ? reading
+                  : scopingReading({ facts: [], answeredSubjects: [] }),
           composer: () => composerWrites('You are welcome.'),
         });
 
-      it('sends nothing, and gives Ben no card, when he asked for nothing on the call', async () => {
+      // The captain, 6 Dec 2026: "Some caller may call about there quote etc so do we send a follow
+      // up for other scenarios?" / "AI writes it from the full transcript and the case".
+      const opensWindow = (phone: string) =>
+        receiveMessage(
+          t.db,
+          seeded.first,
+          {
+            channel: 'whatsapp',
+            from: phone,
+            to: seeded.first.businessPhone,
+            body: 'Hello, is the tap on the quote?',
+            media: [],
+            providerMessageId: randomUUID(),
+          },
+          { now: () => new Date(at.getTime() - 30_000) },
+        );
+      const configure = (value: Record<string, unknown>) =>
+        withBusiness(t.db, seeded.first, (scope) =>
+          writeSetting(scope, { key: 'comms.approved_templates', value, by: actor }),
+        );
+
+      it('sends the AI-written follow-up, never a media ask, inside the WhatsApp window', async () => {
         const { phone, jobId } = await approvedQuote();
+        const call = await inbound(phone);
+        await opensWindow(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        const model = readsTheCall();
+        await workAt(after(60_000), model);
+        expect(sent(call).slice(before)).toContainEqual(
+          expect.objectContaining({ body: quoteFollowup.text }),
+        );
+        const request = model.calls.find((c) => c.system === POST_CALL_FOLLOWUP_SYSTEM)!;
+        expect(JSON.parse(request.user)).toMatchObject({ transcript: asksAboutTheQuote, stage: 'quoted' });
+        const held = (await file(call))!;
+        expect(held.jobId).toBe(jobId);
+      });
+
+      it('sends the approved template for that kind of call when the window is shut, never the AI words', async () => {
+        await configure({
+          post_call_quote_v1: { id: 'HX0123456789abcdef0123456789abcdef', approved: true },
+        });
+        try {
+          const { phone } = await approvedQuote();
+          const call = await inbound(phone);
+          const before = sent(call).length;
+          await finish(call, asksAboutTheQuote);
+          await workAt(after(60_000), readsTheCall());
+          const went = sent(call).slice(before);
+          expect(went).toMatchObject([{ template: { id: 'HX0123456789abcdef0123456789abcdef' } }]);
+          expect(JSON.stringify(went)).not.toContain(quoteFollowup.text);
+        } finally {
+          await configure({});
+        }
+      });
+
+      it('sends nothing outside the window until the template for that kind of call is approved', async () => {
+        const { phone } = await approvedQuote();
         const call = await inbound(phone);
         const before = sent(call).length;
         await finish(call, asksAboutTheQuote);
@@ -1507,15 +1569,31 @@ describe('an answered call whose words never arrive, and the reminders after the
         // the call has ended; what is left open afterwards is any card the follow-up raised.
         await closeCallCards(t.db, seeded.first, { now: after(60_000) });
         expect(sent(call).slice(before)).toEqual([]);
+      });
+
+      it('sends nothing when the AI finds nothing left to say', async () => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall({ kind: 'none', text: '' }));
+        expect(sent(call).slice(before)).toEqual([]);
         const held = (await file(call))!;
-        expect(held.jobId).toBe(jobId);
         expect(held.file.stage).toBe('quoted');
         expect(held.file.turns.some((turn) => turn.body === asksAboutTheQuote)).toBe(true);
-        expect(
-          (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
-            (e) => e.conversationId === held.conversationId,
-          ),
-        ).toEqual([]);
+      });
+
+      it.each([
+        ['a price', 'Hi Alex, the new tap is £80 on your quote.'],
+        ['a photo ask', 'Hi Alex, please send a photo of the tap.'],
+        ['a link', 'Hi Alex, see https://example.invalid/q for your quote.'],
+      ])('drops written words that carry %s', async (_what, text) => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall({ kind: 'quote', text }));
+        expect(sent(call).slice(before)).toEqual([]);
       });
 
       it('sends the photos ask when Ben asked for photos on the call', async () => {

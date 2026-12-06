@@ -249,6 +249,12 @@ export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';
 export const PRICE_ARRIVED_TEMPLATE = 'handyman_price_arrived_v1';
 /** The video ask after a call that named the job, carrying it (`PROPOSED_TEMPLATES`). */
 export const VIDEO_REQUEST_JOB_TEMPLATE = 'video_request_job_v1';
+/**
+ * The proposed utility copy of the follow-up to a call about a quote, and to any other call that
+ * needs one, for a shut window (`PROPOSED_TEMPLATES`). Inside the window the AI writes the words.
+ */
+export const POST_CALL_QUOTE_TEMPLATE = 'post_call_quote_v1';
+export const POST_CALL_GENERAL_TEMPLATE = 'post_call_general_v1';
 /** The proposed utility copy of a booking's confirmation, with its day (`PROPOSED_TEMPLATES`). */
 export const BOOKING_CONFIRMATION_TEMPLATE = 'booking_confirmation_v1';
 /** The proposed utility copy of the reminder the day before a visit (`PROPOSED_TEMPLATES`). */
@@ -314,6 +320,8 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *                            Meta filed the copy that offered the price as marketing (4 Dec 2026)
  *   handyman_price_arrived_v1 retired: nothing sends it, since no handyman prices a job
  *   video_request_job_v1     the video ask after a call that named the job, carrying it
+ *   post_call_quote_v1       the follow-up to a call about a quote, for a shut window
+ *   post_call_general_v1     the follow-up to any other call, for a shut window
  *   booking_confirmation_v1  the customer is booked: who is coming, the day and the arrival window
  *   booking_reminder_v1      the same, the evening before each booked day
  *   extra_work_ask_v1        a change or extra work on the booked job waits for the customer's answer
@@ -344,6 +352,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     }
   >
 > = {
+  [POST_CALL_QUOTE_TEMPLATE]: {
+    body: 'Hi {{1}}, thanks for calling about {{2}}. If there is anything else you want to ask or change, reply to this message and we will pick it up from there.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
+  [POST_CALL_GENERAL_TEMPLATE]: {
+    body: 'Hi {{1}}, good to speak just now about {{2}}. If there is anything else you need, reply to this message and we will pick it up from there.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
+  },
   [WEEK_CONFIRM_TEMPLATE]: {
     body: 'Hi {{1}}, are these still your usual working days? {{2}}. Tap Yes and customers can keep booking them. If any date is different, mark it at {{3}} first, then tap Yes.',
     category: 'utility',
