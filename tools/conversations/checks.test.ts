@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_HOUSE_RULES, QUOTE_CALL_LINE } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
@@ -263,6 +264,38 @@ describe('the check vocabulary', () => {
     const line = seen(['Any time today?']);
     line.replies[0]!.lines.push({ kind: 'call_offer', offer: { nowOffered: true, slots: [] } });
     expect(passes('call_offered', line)).toBe(true);
+  });
+
+  // The captain, 6 Dec 2026, on test conversation 139: expect no call line under the threshold and
+  // the call line from it, as the real price card prices the job (two doors and a handle came to £306).
+  it('expects the quote message’s call line from the house threshold up, and only then', () => {
+    const quoteMessage = (withCallLine: boolean) =>
+      [
+        'Hi Hugo 👋',
+        'Your quote has been updated, on the same link.',
+        "It's a *fixed price*, no visit needed, and you can book it now with the earliest start Tue 27 Oct.",
+        '👉 See your quote: https://quotes.example.invalid/q/Pxph8U5jROKWq5kED4bzVAbk8hPr',
+        ...(withCallLine ? [QUOTE_CALL_LINE] : []),
+        'Handy Services',
+      ].join('\n');
+    const quoted = (totalPence: number, withCallLine: boolean, callLineFrom: number | null) => {
+      const o = seen([quoteMessage(withCallLine)], {
+        currentQuote: { lines: [], totalPence },
+        callLineFrom,
+      });
+      o.replies[0]!.quoteLink = true;
+      return o;
+    };
+    const from = DEFAULT_HOUSE_RULES.callThresholdPence;
+    expect(passes('call_line_by_price', quoted(30600, true, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(30600, false, from))).toBe(false);
+    expect(passes('call_line_by_price', quoted(from, true, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(21100, false, from))).toBe(true);
+    expect(passes('call_line_by_price', quoted(21100, true, from))).toBe(false);
+    // House rules that carry no call line expect none at any price.
+    expect(passes('call_line_by_price', quoted(30600, false, null))).toBe(true);
+    expect(passes('call_line_by_price', quoted(30600, true, null))).toBe(false);
+    expect(passes('call_line_by_price', seen(['Got it.']))).toBe(false);
   });
 
   it('reads a promise that a price or quote is coming', () => {

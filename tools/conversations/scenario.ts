@@ -27,6 +27,7 @@ export const PLAIN_CHECKS = [
   'no_day_of_job_ask',
   'no_call_offer',
   'call_offered',
+  'call_line_by_price',
   'call_placed',
   'no_call_placed',
   'call_task_raised',

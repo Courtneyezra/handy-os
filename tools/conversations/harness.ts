@@ -51,6 +51,8 @@ import {
   PROPOSED_TEMPLATES,
   BUSINESS_HEADER,
   DESK_INBOUND_TOPIC,
+  HOUSE_RULE_SETTINGS,
+  houseRulesFrom,
   JOB_CATEGORIES,
   OPS_THREAD_ROUTES,
   partyActor,
@@ -1156,6 +1158,19 @@ async function preparePlay(
         order by v.created_at desc, v.version_no desc`,
       [b, partyId],
     );
+    // Read as the quote's delivery reads them, so the check follows a scenario's own house rules.
+    const houseRules = houseRulesFrom(
+      Object.fromEntries(
+        (
+          await database.admin<{ key: string; value: unknown }>(
+            'select key, value from settings where business_id=$1',
+            [b],
+          )
+        )
+          .filter((row) => row.key in HOUSE_RULE_SETTINGS)
+          .map((row) => [row.key, row.value]),
+      ),
+    );
     const lines = versions.length
       ? await database.admin<{
           quote_version_id: string;
@@ -1275,6 +1290,7 @@ async function preparePlay(
       quoteVersionsSent: versions.filter((v) => v.sent).length,
       currentQuote: versions[0]
         ? {
+            totalPence: Number(versions[0].total_pence),
             lines: current.map((l) => ({
               description: l.description,
               category: l.category,
@@ -1296,6 +1312,7 @@ async function preparePlay(
       ],
       repriced: repriced[0]?.action.replace('quote.reprice_', '') ?? null,
       quoteCover: versions[0]?.cover_pence ? Number(versions[0].cover_pence) : null,
+      callLineFrom: houseRules.quoteCallLine ? houseRules.callThresholdPence : null,
       quoteLink: versions[0]
         ? (
             await withBusiness(database.db, business, (scope) =>

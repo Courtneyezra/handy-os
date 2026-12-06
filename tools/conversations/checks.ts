@@ -22,6 +22,7 @@ import {
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
   PREFERENCE_CONFIRMATIONS,
+  QUOTE_CALL_LINE,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
@@ -76,8 +77,13 @@ export interface TurnObservation {
    * quoter's questions sent back to scoping, superseded by its redraft before it went, is not one.
    */
   quoteVersionsSent: number;
-  /** The newest version of the customer's quote, when there is one. */
-  currentQuote: { lines: QuoteLineView[] } | null;
+  /** The newest version of the customer's quote, when there is one, with its total in pence. */
+  currentQuote: { lines: QuoteLineView[]; totalPence?: number } | null;
+  /**
+   * The quote total, in pence, from which the quote message carries the call line under the
+   * business's house rules (`callThresholdPence`, D4); null when they carry none.
+   */
+  callLineFrom?: number | null;
   /** Every figure the customer's quotes carry, in pence: each line, each total and each deposit. */
   quoteAmounts: number[];
   /** The Fixed-price guarantee line on the customer's newest quote, in pence; null or absent when it carries none. */
@@ -578,6 +584,18 @@ export function evaluate(
       return result(
         check.kind === 'call_offered' ? offered : !offered,
         first(hit) ?? (byLine ? 'a call offer line' : null),
+      );
+    }
+    case 'call_line_by_price': {
+      // The quote message offers a call from the house threshold up, and only then (D4), read
+      // against what the quote came to, so the check holds whatever the real price card charges.
+      const total = o.currentQuote?.totalPence;
+      if (total === undefined) return result(false, 'no quote');
+      const due = o.callLineFrom != null && total >= o.callLineFrom;
+      const carried = o.replies.some((r) => r.quoteLink && r.body.includes(QUOTE_CALL_LINE));
+      return result(
+        carried === due,
+        `a quote of ${total}p ${carried ? 'carries' : 'carries no'} call line; ${o.callLineFrom == null ? 'the house rules carry none' : `due from ${o.callLineFrom}p`}`,
       );
     }
     case 'quote_promised':
