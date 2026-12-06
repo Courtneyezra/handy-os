@@ -110,7 +110,7 @@ const model = (draft: () => unknown = () => DRAFT) =>
     specialist: ({ user }) => (user.includes('Thread, oldest first') ? INTAKE : draft()),
   });
 
-async function askedJob() {
+async function askedJob(text = MESSAGE, jobType = 'back door and shelves') {
   const customerPartyId = business.parties.customer;
   const jobId = await addTestJob(t.db, business, {
     customerPartyId,
@@ -123,12 +123,12 @@ async function askedJob() {
     const by = systemActor('test');
     const { conversationId } = await ensureConversation(scope, customerPartyId, by);
     const { file, turn } = openConversation(
-      { personId: customerPartyId, text: MESSAGE, at: NOW.toISOString() },
+      { personId: customerPartyId, text, at: NOW.toISOString() },
       { now: () => NOW, newId: (prefix) => (prefix === 'case' ? randomUUID() : `${prefix}_${randomUUID()}`) },
     );
     // A conversation ready for Handy to quote by itself: the job and the postcode are on it.
     for (const [key, value] of [
-      ['job_type', 'back door and shelves'],
+      ['job_type', jobType],
       ['location', 'NG9 1AA'],
     ])
       recordFact(file, {
@@ -229,4 +229,66 @@ it('tells Ben when Handy cannot answer, and leaves the job as it was', async () 
     ),
   ).rejects.toThrow('Handy could not answer. Try again.');
   expect(await written()).toEqual(before);
+});
+
+// The captain, 6 Dec 2026: "price both" for any either-or the customer asks about, so no step may
+// drop one side. The reading keeps the ask on the line, and the draft is asked again until it has the pair.
+it('prices both ways when the customer asked for both, though the first draft priced one', async () => {
+  const text = 'Could you price me a bath panel in plastic or in tiles? I will take one.';
+  const jobId = await askedJob(text, 'bath panel');
+  const plastic = line({
+    line_key: 'line_1',
+    description: 'Fit a plastic bath panel',
+    hours: 1,
+    category: 'carpentry',
+  });
+  const tiled = line({
+    description: 'Fit a tiled bath panel',
+    hours: 3,
+    category: 'carpentry',
+    instead_of: 'Fit a plastic bath panel',
+  });
+  const client = new FakeModelClient({
+    specialist: ({ user }) =>
+      user.includes('Thread, oldest first')
+        ? {
+            lines: [
+              {
+                title: 'Fit a plastic bath panel',
+                category: 'carpentry',
+                qty: 1,
+                detail: null,
+                assumptions: [],
+                notIncluded: [],
+                priceBoth: 'tiled bath panel',
+              },
+            ],
+            missing: [],
+          }
+        : {
+            ...DRAFT,
+            lines: user.includes('asked for the price of both ways') ? [plastic, tiled] : [plastic],
+          },
+  });
+
+  const file = (await withBusiness(t.db, business, (scope) => caseFileOfJob(scope, jobId)))!.file;
+  const read = await readIntakeLines(structuredClone(file), file.turns[0]!, file.parties[0]!, client);
+  if ('error' in read) throw new Error(read.error);
+  const own = await draftScopedQuote(
+    t.db,
+    business,
+    { jobId, caseFile: file, lines: read.lines },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async () => {}),
+      quoteAgent: { client, vroom: null, now: () => NOW },
+    },
+  );
+  const stored = (await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, own.versionId)))!;
+
+  expect(client.calls.at(-1)!.user).toContain('asked for the price of both ways: tiled bath panel');
+  expect(stored.lines.map((one) => one.description)).toEqual(['Fit a plastic bath panel']);
+  expect(stored.alternatives.map((one) => [one.description, one.eitherOr])).toEqual([
+    ['Fit a tiled bath panel', stored.lines[0]!.eitherOr],
+  ]);
 });

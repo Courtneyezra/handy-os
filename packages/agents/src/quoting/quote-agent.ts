@@ -176,6 +176,13 @@ export interface QuoteAgentTools {
 
 // ---------------------------------------------------------------- what it is asked and answers
 
+/**
+ * Opens the words an intake line carries when the customer asked for the price of two ways of the same
+ * job. The line's detail is stored with the job's scope, so the ask reaches the quote agent without a
+ * new column, and the draft is checked against it.
+ */
+export const PRICE_BOTH_MARK = 'Customer asked for both ways priced, keeps one: ';
+
 export interface QuoteAgentInput {
   /** Copy directives consumed only after estimation; excluded from the model estimate prompt. */
   presentation?: PresentationDirectives;
@@ -1152,13 +1159,20 @@ export async function runQuoteAgent(
     // A choice asked about but not priced both ways is asked for as the pair, so the customer picks
     // on the quote rather than being asked again or having one way assumed. It rides with any other
     // correction, so the draft costs at most one more request for it.
-    const unpriced =
-      res.output && !input.foundWork && !res.output.lines.some((line) => line.instead_of?.trim())
-        ? res.output.open_questions.filter((q) => q.choice).map((q) => q.question.trim())
-        : [];
+    const noPair =
+      !!res.output && !input.foundWork && !res.output.lines.some((line) => line.instead_of?.trim());
+    const unpriced = noPair
+      ? res.output!.open_questions.filter((q) => q.choice).map((q) => q.question.trim())
+      : [];
+    // The customer asked for both ways, and the answer prices one: no step may drop the other.
+    const bothAsked = noPair
+      ? (input.intakeLines ?? [])
+          .map((line) => line.detail?.split(PRICE_BOTH_MARK)[1]?.trim())
+          .filter((ways): ways is string => !!ways)
+      : [];
     const left = res.output ? unanswered(res.output) : [];
     const lost = res.output ? dropped(res.output).filter((job) => !left.includes(job.lineKey)) : [];
-    if (left.length || lost.length || unpriced.length) {
+    if (left.length || lost.length || unpriced.length || bothAsked.length) {
       const again = await ask(
         [
           ...(left.length
@@ -1169,6 +1183,11 @@ export async function runQuoteAgent(
           ...(lost.length
             ? [
                 `Your last answer left out work the customer described: ${lost.map((job) => `${job.lineKey} "${job.title}"`).join('; ')}. Draft every piece of work the customer described, each of these under its line_key with its own time, materials and steps; the explanation, headline and job_top_line describe only the work on the lines.`,
+              ]
+            : []),
+          ...(bothAsked.length
+            ? [
+                `The customer asked for the price of both ways: ${bothAsked.join('; ')}. Your last answer prices one. Write each way as a complete line of its own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
               ]
             : []),
           ...(unpriced.length
