@@ -9,35 +9,45 @@
  * the day too. The drive is the approved plan's 15 minutes of the 45 the diary keeps between jobs: the
  * other 30 are spare, there to take up lateness, so `scheduling.between_jobs_minutes` is not read here.
  */
+import type { HomeVisitSlot } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
-import { capacityOverDays, heldExtraVisits, vouchedWeek } from './resolver';
+import { capacityOverDays, heldExtraVisits, heldHomeVisits, vouchedWeek } from './resolver';
 import { dayShare, minuteOfDay, SLOT_TIMES, slotOpens, type SlotType } from './slot-times';
 import { ukDay, ukParts, weekdayOf } from './uk-time';
 
-const { bookings, events, jobs } = schema;
+const { bookings, events, homeVisits, jobs } = schema;
 
-export interface LateVisit {
+interface Reached {
+  /** How far the arrival window moves: the delay that reaches this visit. */
+  shiftMinutes: number;
+  fits: boolean;
+  /** He has already tapped that he arrived at the job today, or started the home visit. */
+  arrived: boolean;
+}
+
+interface JobStop {
   jobId: string;
   /** The job's booking, which a later visit for extra work belongs to as well. */
   bookingId: string;
   /** The day is one the booking holds, not a later visit for extra work. */
   booked: boolean;
-  /** How far the arrival window the customer was sold moves: the delay that reaches this visit. */
-  shiftMinutes: number;
-  fits: boolean;
-  /** He has already tapped that he arrived there today. */
-  arrived: boolean;
+  visitId?: undefined;
 }
 
-interface Today {
-  jobId: string;
-  bookingId: string;
-  booked: boolean;
-  slot: SlotType;
-  start: number;
-  minutes: number;
+/** A landlord's home visit, which is not a job and has no booking. */
+interface HomeStop {
+  visitId: string;
+  slot: HomeVisitSlot;
+  jobId?: undefined;
 }
+
+export type LateVisit = Reached & (JobStop | HomeStop);
+
+/** What he reports from: a job, or a home visit. */
+export type LateFrom = { jobId: string; visitId?: undefined } | { visitId: string; jobId?: undefined };
+
+type Today = { id: string; start: number; minutes: number } & ((JobStop & { slot: SlotType }) | HomeStop);
 
 const DRIVE_MINUTES = 15;
 
@@ -45,11 +55,11 @@ const ENDED: ReadonlySet<string> = new Set(['verifying', 'done', 'closed', 'canc
 
 /**
  * Today's visits from the one he is reporting on, in the order he reaches them. Empty when that job
- * has no visit of his today.
+ * or home visit is not in his diary today.
  */
 export async function lateDay(
   scope: BusinessScope,
-  input: { contractorPartyId: string; jobId: string; lateMinutes: number },
+  input: { contractorPartyId: string; lateMinutes: number } & LateFrom,
   now: Date = new Date(),
 ): Promise<LateVisit[]> {
   const { contractorPartyId, lateMinutes } = input;
@@ -85,6 +95,7 @@ export async function lateDay(
         booking.days.includes(day) && booking.moveKind !== 'handyman' && !closedAt && !ENDED.has(stage),
     )
     .map(({ booking }) => ({
+      id: booking.jobId,
       jobId: booking.jobId,
       bookingId: booking.id,
       booked: true,
@@ -98,6 +109,7 @@ export async function lateDay(
   for (const visit of await heldExtraVisits(scope, contractorPartyId))
     if (visit.days.includes(day))
       today.push({
+        id: visit.jobId,
         jobId: visit.jobId,
         bookingId: visit.bookingId,
         booked: false,
@@ -106,23 +118,41 @@ export async function lateDay(
         minutes: dayShare(visit, day),
       });
 
-  const current = today.find((visit) => visit.jobId === input.jobId);
+  const homes = (await heldHomeVisits(scope, contractorPartyId)).filter((visit) => visit.day === day);
+  for (const visit of homes)
+    today.push({
+      id: visit.visitId,
+      visitId: visit.visitId,
+      slot: visit.slot,
+      start: slotOpens(visit.slot, window),
+      minutes: visit.minutes,
+    });
+
+  const from = input.visitId ?? input.jobId;
+  const current = today.find((visit) => visit.id === from);
   if (!current) return [];
   const later = today
     .filter((visit) => visit !== current && visit.start >= current.start)
-    .sort((a, b) => a.start - b.start || a.jobId.localeCompare(b.jobId));
-  const arrived = await arrivedOn(
-    scope,
-    [current, ...later].map((visit) => visit.jobId),
-    day,
-  );
-  const visit = ({ jobId, bookingId, booked }: Today, shiftMinutes: number, fits: boolean): LateVisit => ({
-    jobId,
-    bookingId,
-    booked,
+    .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const reached = [current, ...later];
+  const arrived = new Set([
+    ...(await arrivedOn(
+      scope,
+      reached.flatMap((visit) => (visit.jobId ? [visit.jobId] : [])),
+      day,
+    )),
+    ...(await startedVisits(
+      scope,
+      reached.flatMap((visit) => (visit.visitId ? [visit.visitId] : [])),
+    )),
+  ]);
+  const visit = (stop: Today, shiftMinutes: number, fits: boolean): LateVisit => ({
+    ...(stop.visitId !== undefined
+      ? { visitId: stop.visitId, slot: stop.slot }
+      : { jobId: stop.jobId, bookingId: stop.bookingId, booked: stop.booked }),
     shiftMinutes,
     fits,
-    arrived: arrived.has(jobId),
+    arrived: arrived.has(stop.id),
   });
   /** When he can next start, the drive made: as booked, and as the day now runs. */
   let onTime = current.start + current.minutes + DRIVE_MINUTES;
@@ -141,7 +171,17 @@ export async function lateDay(
   ];
 }
 
+async function startedVisits(scope: BusinessScope, visitIds: string[]): Promise<string[]> {
+  if (!visitIds.length) return [];
+  const rows = await scope.tx
+    .select({ id: homeVisits.id, startedAt: homeVisits.startedAt })
+    .from(homeVisits)
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, visitIds)));
+  return rows.flatMap((row) => (row.startedAt ? [row.id] : []));
+}
+
 async function arrivedOn(scope: BusinessScope, jobIds: string[], day: string): Promise<Set<string>> {
+  if (!jobIds.length) return new Set();
   const taps = await scope.tx
     .select({ jobId: events.subjectId, payload: events.payload, at: events.occurredAt })
     .from(events)
@@ -160,7 +200,8 @@ async function arrivedOn(scope: BusinessScope, jobIds: string[], day: string): P
 }
 
 export interface LateReport {
-  jobId: string;
+  /** The job or the home visit he reported from. */
+  fromId: string;
   minutes: number;
   round: number;
 }
@@ -172,12 +213,12 @@ export async function lastLateReport(
   day: string,
 ): Promise<LateReport | null> {
   const rows = await scope.tx
-    .select({ jobId: events.subjectId, payload: events.payload })
+    .select({ fromId: events.subjectId, payload: events.payload })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'job.running_late'),
+        inArray(events.type, ['job.running_late', 'home_visit.running_late']),
         eq(events.partyId, contractorPartyId),
       ),
     );
@@ -185,7 +226,7 @@ export async function lastLateReport(
   for (const row of rows) {
     const report = row.payload as { day: string; minutes: number; round: number };
     if (report.day === day && report.round > (last?.round ?? 0))
-      last = { jobId: row.jobId, minutes: report.minutes, round: report.round };
+      last = { fromId: row.fromId, minutes: report.minutes, round: report.round };
   }
   return last;
 }

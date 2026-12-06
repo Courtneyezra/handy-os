@@ -84,7 +84,7 @@ function rangeWords(first: string, last: string): string {
 }
 
 /** Which halves of a day have Handy work in them. */
-function workHalves(work: readonly Booking[]) {
+function workHalves(work: ReadonlyArray<Pick<Booking, 'startTime' | 'minutes'>>) {
   return {
     am: work.some((job) => minuteOf(job.startTime) < MIDDAY),
     pm: work.some((job) => minuteOf(job.startTime) + job.minutes > MIDDAY),
@@ -185,17 +185,19 @@ export function MyDiary({ partyId }: { partyId: string }) {
     return kind ? hoursFor(day, kind) : storedHours(day);
   };
   const workOn = (day: string) => view.bookings.filter((job) => job.day === day);
+  const visitsOn = (day: string) => (view.homeVisits ?? []).filter((visit) => visit.day === day);
 
   const tap = (day: string) => {
     setWarn(null);
     const work = workOn(day);
-    if (work.length && picked !== day) {
+    const visits = visitsOn(day);
+    if (work.length + visits.length > 0 && picked !== day) {
       // The first tap on a day with work on it shows the work; it changes nothing.
       setPicked(day);
       return;
     }
     setPicked(day);
-    const busy = workHalves(work.filter((job) => !job.movable));
+    const busy = workHalves([...work.filter((job) => !job.movable), ...visits]);
     const allowed = (['full', 'am', 'pm', 'off'] as const).filter(
       (kind) =>
         !((busy.am && (kind === 'pm' || kind === 'off')) || (busy.pm && (kind === 'am' || kind === 'off'))),
@@ -221,6 +223,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
   };
 
   const pickedWork = picked ? workOn(picked) : [];
+  const pickedVisits = picked ? visitsOn(picked) : [];
   return (
     <section className="hs-diary" aria-label="My diary">
       <header>
@@ -249,7 +252,8 @@ export function MyDiary({ partyId }: { partyId: string }) {
         {days.map((day, index) => {
           const hours = hoursNow(day);
           const work = workOn(day);
-          const off = !hours && !work.length;
+          const visits = visitsOn(day);
+          const off = !hours && !work.length && !visits.length;
           const past = day < today;
           const className = [off ? 'off' : '', past ? 'past' : '', day === today ? 'today' : '']
             .filter(Boolean)
@@ -258,6 +262,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
           const words = `${NAMES[index % 7]} ${noon(day).getUTCDate()}: ${[
             work.length > waits ? `${work.length - waits} booked` : null,
             waits ? `${waits} waiting for a claim` : null,
+            visits.length ? `${visits.length} home ${visits.length === 1 ? 'visit' : 'visits'} booked` : null,
             hours ? KIND_SAYS[kindOf(hours)] : 'off',
           ]
             .filter(Boolean)
@@ -288,13 +293,20 @@ export function MyDiary({ partyId }: { partyId: string }) {
                       style={spanStyle(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
                     />
                   ))}
+                  {visits.map((visit) => (
+                    <i
+                      key={visit.visitId}
+                      className="job"
+                      style={spanStyle(minuteOf(visit.startTime), minuteOf(visit.startTime) + visit.minutes)}
+                    />
+                  ))}
                 </span>
               )}
             </button>
           );
         })}
       </div>
-      {picked && pickedWork.length > 0 && (
+      {picked && pickedWork.length + pickedVisits.length > 0 && (
         <div className="hs-diary-day">
           <b>{picked === today ? 'Today' : LONG.format(noon(picked))}</b>
           {pickedWork.map((job) => (
@@ -306,6 +318,19 @@ export function MyDiary({ partyId }: { partyId: string }) {
                 <b>{job.title}</b>
                 {job.area ? ` · ${job.area}` : ''}
                 {job.status === 'to_claim' && <small>Paid job waiting for a claim. Not yours yet.</small>}
+              </span>
+            </div>
+          ))}
+          {pickedVisits.map((visit) => (
+            <div key={visit.visitId}>
+              <time>
+                {visit.startTime} · {minutesLabel(visit.minutes)}
+              </time>
+              <span>
+                <Link href={`/visits/${visit.visitId}`}>
+                  <b>Home visit</b>
+                </Link>
+                {visit.area ? ` · ${visit.area}` : ''}
               </span>
             </div>
           ))}

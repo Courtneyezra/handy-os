@@ -355,7 +355,7 @@ describe('the day packer over a Nottingham week', () => {
     const day = await inFirst((scope) => suggestedDay(scope, partyId, THURSDAY_MORNING, { provider }));
     const names = new Map(Object.entries(jobs).map(([name, id]) => [id, name]));
     const plan = day.stops.map((stop) => ({
-      job: names.get(stop.jobId),
+      job: names.get(stop.jobId!),
       area: stop.area,
       booking: stop.booking,
       startsUk: new Date(stop.startAt).toISOString().slice(11, 16),

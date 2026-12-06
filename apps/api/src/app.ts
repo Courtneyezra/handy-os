@@ -600,7 +600,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   }
-  mountHomeVisits(app, auth.db, photos, landlordDeps);
+  mountHomeVisits(app, auth.db, photos, landlordDeps, notices);
   mountLandlordPage(app, auth.db, photos, landlordDeps);
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now }) =>

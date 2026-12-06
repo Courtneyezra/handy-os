@@ -91,7 +91,12 @@ export {
   type FoundWorkStanding,
   type FoundWorkToPrice,
 } from './found-work';
-export { reportRunningLate, sendLateNotice, type LateNoticeOutcome } from './running-late';
+export {
+  reportRunningLate,
+  sendHomeVisitLateNotice,
+  sendLateNotice,
+  type LateNoticeOutcome,
+} from './running-late';
 export { setContractorProfile, type ContractorProfile } from './profiles';
 export {
   confirmProfilePhoto,

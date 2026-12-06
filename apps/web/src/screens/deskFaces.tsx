@@ -8,6 +8,7 @@
  * named reads as a plain card.
  */
 import {
+  exceptionTitle,
   HANDYMAN_NOTICE_REFUSAL,
   type CommunicationRecovery,
   type DeskHomeView,
@@ -207,6 +208,9 @@ function heldLabel(item: Held): string {
         call_on_handyman_job: 'Call to follow up',
         date_clash: 'Booked day shut',
         late_no_day: 'Running late',
+        late_visit: 'Running late',
+        late_visit_untold: 'Tenant not told',
+        visit_finding_unpriced: 'Repair to price',
         booking_change: 'Booking change',
         no_bookable_dates: 'No day to offer',
         late_start: 'Late start',
@@ -761,7 +765,7 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       facts: [
         { label: 'Rang', value: agoLabel(new Date(item.since), now) },
         { label: 'Ring by', value: due ? dayTimeLabel(due) : 'Now' },
-        { label: 'Job', value: item.job?.title ?? 'New enquiry' },
+        { label: 'Job', value: exceptionTitle(item) ?? 'New enquiry' },
       ],
       panels: task ? (
         <Panel title="What they sent">
@@ -1016,6 +1020,40 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         panels: <Said title="What is needed" words={`A new time, agreed with ${first}.`} />,
         way: callThem,
         rename: done(`${handyman} will still go`),
+      };
+    case 'late_visit':
+    case 'late_visit_untold': {
+      const home = item.homeVisit;
+      const landlord = home ? `/desk/landlords/${home.landlordId}` : undefined;
+      return {
+        ...base,
+        decision:
+          item.reason === 'late_visit'
+            ? 'The home visit may not fit today'
+            : 'A tenant was not told of the delay',
+        facts: [{ label: 'Home', value: home?.address ?? '–' }, waiting],
+        panels: (
+          <Said
+            title="What is needed"
+            words={
+              item.reason === 'late_visit'
+                ? 'Speak to them, and give the visit another day if it is missed.'
+                : 'Tell them the handyman is running late.'
+            }
+          />
+        ),
+        way: page('Open the landlord', landlord),
+        rename: done('Close, it is sorted'),
+      };
+    }
+    case 'visit_finding_unpriced':
+      return {
+        ...base,
+        decision: 'Price this repair',
+        facts: [waiting],
+        panels: job,
+        way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
+        rename: done('Close, it is priced'),
       };
     case 'booking_change':
       return {

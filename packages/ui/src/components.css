@@ -807,6 +807,11 @@
 .hs-tl .hs-card {
   padding: 10px 12px;
 }
+/* Only a drive line separates two stops, and a home visit has none, so their cards would touch. */
+.hs-tl .hs-card + .t,
+.hs-tl .hs-card + .t + .hs-card {
+  margin-top: 8px;
+}
 .hs-tl .leg {
   grid-column: 2;
   font-size: 11px;

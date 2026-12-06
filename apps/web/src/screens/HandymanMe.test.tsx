@@ -259,3 +259,38 @@ describe('Me', () => {
     );
   });
 });
+
+// The intent: home visits appear in the handyman's calendar labels.
+describe('a home visit in My diary', () => {
+  it('counts on its day, sits on the bar at its time, and opens from the first tap', async () => {
+    const VISIT = '00000000-0000-4000-8000-000000000a03';
+    const visiting: HandymanAvailabilityView = {
+      ...diary,
+      homeVisits: [
+        {
+          visitId: VISIT,
+          landlordId: '00000000-0000-4000-8000-000000000a04',
+          area: 'Beeston NG9',
+          day: '2026-10-09',
+          startTime: '09:00',
+          minutes: 120,
+        },
+      ],
+    };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', visiting, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const friday = within(panel).getByRole('button', { name: 'Friday 9: 1 home visit booked, all day' });
+    const bar = friday.querySelector<HTMLElement>('.hs-diary-bar .job')!;
+    expect([bar.style.left, bar.style.right]).toEqual(['10%', '70%']);
+    await userEvent.click(friday);
+    expect(within(panel).getByRole('link', { name: 'Home visit' })).toHaveAttribute(
+      'href',
+      `/visits/${VISIT}`,
+    );
+    expect(panel).toHaveTextContent('Beeston NG9');
+    expect(posts(calls)).toEqual([]);
+  });
+});

@@ -2126,3 +2126,34 @@ it('posts only what he changed on a held price, and only for the price on screen
   );
   expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
 });
+
+// The intent: a visit's running-late and failed-pricing cards reach Ben saying which home they are for.
+describe('a card about a home visit', () => {
+  it('names the home, since there is no job, and leads Ben to the landlord', async () => {
+    const landlordId = '00000000-0000-4000-8000-000000000c02';
+    const late: ExceptionItem = {
+      id: 'held:hold-late-visit',
+      kind: 'held',
+      job: null,
+      customerName: 'Sam Tenant',
+      since: minutesAgo(5),
+      urgency: 30,
+      assignee: 'desk',
+      reason: 'late_visit',
+      homeVisit: {
+        visitId: '00000000-0000-4000-8000-000000000c01',
+        landlordId,
+        address: '14 Test Road, Beeston, NG9 2AB',
+        day: '2026-10-06',
+      },
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [late] }) } });
+    const [card] = await findCards();
+    expect(
+      within(card!).getByRole('link', { name: 'Home visit: 14 Test Road, Beeston, NG9 2AB' }),
+    ).toHaveAttribute('href', `/desk/landlords/${landlordId}`);
+    expect(card).toHaveTextContent(
+      'The handyman is running late and may not be able to fit this home visit into today.',
+    );
+  });
+});

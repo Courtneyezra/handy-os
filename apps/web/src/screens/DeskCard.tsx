@@ -6,7 +6,7 @@
  * It decides nothing itself: the job is the job sheet, the buttons are the exception card's and the
  * conversation is the thread, each as the API serves them.
  */
-import type { ExceptionItem, HeldException, JobStage } from '@handy-os/contracts';
+import { exceptionTitle, type ExceptionItem, type HeldException, type JobStage } from '@handy-os/contracts';
 import { Message, OutlineIcon, Photos } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'wouter';
@@ -597,7 +597,7 @@ export function NeedCard({
   // is, and each card under it says which job it is about.
   const several = spansSeveral(stack?.items ?? []);
   const aboutOf = (item: ExceptionItem) =>
-    several ? <p className="dv-about">{item.job?.title ?? 'New enquiry'}</p> : null;
+    several ? <p className="dv-about">{exceptionTitle(item) ?? 'New enquiry'}</p> : null;
   const about = first
     ? [
         aboutHandyman(first) ? 'Handyman' : null,

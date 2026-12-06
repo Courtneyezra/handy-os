@@ -150,11 +150,12 @@ tenant who has moved out is an ordinary customer again. A known phone number is 
 **Built: home visits.** Each landlord's home has a visit twice a year. The first is offered at joining:
 the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
 given its day by itself three weeks before it falls due. Any tenant is texted the day, and the visit
-cannot start unless that notice left at least 24 hours before it. The handyman sees the visit in **Work**
-and answers it one room at a time (good, fixed or needs work, with photos), then the smoke and carbon
+cannot start unless that notice left at least 24 hours before it. The handyman sees the visit in
+**Work**, on **Today** and on their calendars, can say they are running late for it, and answers it one room at a time (good, fixed or needs work, with photos), then the smoke and carbon
 monoxide alarms and any damp; it cannot be finished with anything missed. Fixes take an hour at most,
 each with a photo before and after. The landlord is texted a link to the report, and anything that needs
-work is priced by Handy from the handyman's note and photo and sent as any quote is.
+work is priced by Handy from the handyman's note and photo and sent as any quote is; where Handy gives
+the pricing up, Ben has a card to price it.
 
 **Built: a tenant's repair.** The tenant reports a problem and says which days they are in. Their
 landlord is the job's customer: the price, its link, the deposit and the receipts go to the landlord, and

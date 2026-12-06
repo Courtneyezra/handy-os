@@ -1093,6 +1093,10 @@ export const HeldException = z.object({
       media: z.array(z.object({ documentId: id, url: z.string().nullable() })),
     })
     .optional(),
+  /** The home visit a card is about: it has no job. */
+  homeVisit: z
+    .object({ visitId: id, landlordId: id, address: z.string(), day: z.iso.date().nullable() })
+    .optional(),
   /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
   /** The card is about a repair a tenant reported, whose days are the tenant's (`no_bookable_dates`). */
@@ -1172,6 +1176,11 @@ export const ExceptionItem = z.discriminatedUnion('kind', [
   HeldException,
 ]);
 export type ExceptionItem = z.infer<typeof ExceptionItem>;
+
+/** What a card is about, named: its job, or the home visit a card without one is for. */
+export const exceptionTitle = (item: ExceptionItem): string | undefined =>
+  item.job?.title ??
+  (item.kind === 'held' && item.homeVisit ? `Home visit: ${item.homeVisit.address}` : undefined);
 
 /**
  * The exceptions queue, ranked: the first item is the one to deal with first.
@@ -1283,6 +1292,8 @@ export const DeskBriefView = z.object({
   today: z.object({
     jobs: z.number().int().nonnegative(),
     everyOneHasAHandyman: z.boolean(),
+    /** Landlords' home visits booked today, absent when none. None of them is one of the `jobs`. */
+    homeVisits: z.number().int().nonnegative().optional(),
   }),
   items: z.array(
     z.object({
@@ -1499,6 +1510,19 @@ export const HandymanAvailabilityView = z.object({
       movable: movableHold,
     }),
   ),
+  /** The home visits on those days, booked or finished, a row each, placed as `bookings` are. */
+  homeVisits: z
+    .array(
+      z.object({
+        visitId: id,
+        landlordId: id,
+        area: z.string().nullable(),
+        day: z.iso.date(),
+        startTime: timeOfDay,
+        minutes: z.number().int().positive(),
+      }),
+    )
+    .optional(),
 });
 export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
 
@@ -2832,9 +2856,15 @@ export const formEnquiryPath = (businessId: string): string =>
 export const DAY_STOP_STATES = ['offer', 'accepted'] as const;
 export type DayStopState = (typeof DAY_STOP_STATES)[number];
 
-/** One job on the suggested day. His pay, never the customer's price. The area is the town and the district. */
+/**
+ * One job or home visit on the suggested day. His pay, never the customer's price. The area is the
+ * town and the district.
+ */
 export const SuggestedDayStop = z.object({
-  jobId: id,
+  /** Null on a home visit, which is not a job. */
+  jobId: id.nullable(),
+  /** Set on a home visit. Its `payPence` is 0: nothing records what a visit pays. */
+  visitId: id.optional(),
   title: z.string(),
   area: z.string().nullable(),
   state: z.enum(DAY_STOP_STATES),
@@ -3957,6 +3987,14 @@ export const API_ROUTES = {
     path: '/v1/jobs/:jobId/running-late',
     method: 'POST',
     anyOf: ['jobs.report_progress'],
+    response: RunningLateResponse,
+  },
+  /** He is running late on a home visit booked today: its tenants and each later customer are told. */
+  handymanVisitRunningLate: {
+    path: '/v1/handyman/visits/:visitId/running-late',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    body: RunningLateRequest,
     response: RunningLateResponse,
   },
   /**

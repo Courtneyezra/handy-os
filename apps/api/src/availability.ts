@@ -37,14 +37,24 @@ import {
   weekdayOf,
   workOnClosingDays,
   heldExtraVisits,
+  diaryHomeVisits,
   homeVisitsOnClosingDays,
   type WorkOnClosingDay,
 } from '@handy-os/scheduling';
 import { and, asc, eq, gt, gte, inArray, isNull, lte, or } from 'drizzle-orm';
-import { loadJobs } from './views/jobs';
+import { areaOf, loadJobs } from './views/jobs';
 
-const { availabilityExceptions, availabilityPatterns, bookings, jobClaims, jobs, objectives, parties } =
-  schema;
+const {
+  availabilityExceptions,
+  availabilityPatterns,
+  bookings,
+  homeVisits,
+  jobClaims,
+  jobs,
+  objectives,
+  parties,
+  properties,
+} = schema;
 
 /** How many days ahead the diary is shown: the fortnight a customer is most often offered. */
 export const DIARY_DAYS_SHOWN = 14;
@@ -173,7 +183,9 @@ async function viewOf(
     { contractorPartyId: owner.partyId, from: today, days: DIARY_DAYS_SHOWN },
     now,
   );
-  const booked = await bookedDays(scope, owner.partyId, today, week, diary, now);
+  const halves = halvesOf(week, diary);
+  const booked = await bookedDays(scope, owner.partyId, today, halves, now);
+  const visits = await visitDays(scope, owner.partyId, today, halves);
   return {
     partyId: owner.partyId,
     name: owner.name,
@@ -205,12 +217,94 @@ async function viewOf(
       afternoonMinutes: day.freeMinutes.pm,
     })),
     bookings: booked,
+    homeVisits: visits,
   };
 }
 
 const clockOf = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** The days the diary lists work on: from this week's Monday through the fortnight shown. */
+function daysShown(today: string): { monday: string; last: string } {
+  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+  return { monday, last: addDays(monday, DIARY_DAYS_SHOWN - 1) };
+}
+
+/**
+ * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
+ * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
+ * booking has no start of its own, as his day's route does.
+ */
+const halvesOf =
+  (
+    week: ReadonlyArray<{ dayOfWeek: number; isActive: boolean; startTime: string; endTime: string }>,
+    diary: ReadonlyArray<{ day: string; window?: { startTime: string | null; endTime: string | null } }>,
+  ) =>
+  (day: string) => {
+    const window = diary.find((item) => item.day === day)?.window;
+    if (window?.startTime && window.endTime) return dayHalves(window);
+    const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
+    return dayHalves(
+      usual?.isActive && usual.startTime < usual.endTime
+        ? { startTime: usual.startTime, endTime: usual.endTime }
+        : undefined,
+    );
+  };
+
+/** His home visits on those days, booked or finished, each at the opening of its half. */
+async function visitDays(
+  scope: BusinessScope,
+  partyId: string,
+  today: string,
+  halvesOn: ReturnType<typeof halvesOf>,
+): Promise<NonNullable<HandymanAvailabilityView['homeVisits']>> {
+  const { monday, last } = daysShown(today);
+  const held = (await diaryHomeVisits(scope, partyId)).filter(
+    (visit) => visit.day >= monday && visit.day <= last,
+  );
+  if (!held.length) return [];
+  const homes = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      landlordId: homeVisits.landlordId,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
+    .from(homeVisits)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .where(
+      and(
+        eq(homeVisits.businessId, scope.businessId),
+        inArray(
+          homeVisits.id,
+          held.map((visit) => visit.visitId),
+        ),
+      ),
+    );
+  return held
+    .flatMap((visit) => {
+      const home = homes.find((row) => row.visitId === visit.visitId);
+      if (!home) return [];
+      const halves = halvesOn(visit.day);
+      const opens = halves[visit.slot]?.start ?? (halves.am ?? halves.pm)?.start ?? minuteOf('09:00');
+      const town = (home.address as { town?: string } | null)?.town?.trim() || null;
+      return [
+        {
+          visitId: visit.visitId,
+          landlordId: home.landlordId,
+          area: areaOf({ line1: null, line2: null, town, postcode: home.postcode }),
+          day: visit.day,
+          startTime: clockOf(opens),
+          minutes: visit.minutes,
+        },
+      ];
+    })
+    .sort((a, b) => (a.day + a.startTime).localeCompare(b.day + b.startTime));
+}
+
 /**
  * The Handy work on his days from this week's Monday through the fortnight shown, a row a day. A
  * visit starts where its booking says; a booking older than that starts at the opening of its half.
@@ -220,12 +314,10 @@ async function bookedDays(
   scope: BusinessScope,
   partyId: string,
   today: string,
-  week: ReadonlyArray<{ dayOfWeek: number; isActive: boolean; startTime: string; endTime: string }>,
-  diary: ReadonlyArray<{ day: string; window?: { startTime: string | null; endTime: string | null } }>,
+  halvesOn: ReturnType<typeof halvesOf>,
   now: Date,
 ): Promise<HandymanAvailabilityView['bookings']> {
-  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
-  const last = addDays(monday, DIARY_DAYS_SHOWN - 1);
+  const { monday, last } = daysShown(today);
   const booked = await scope.tx
     .select({
       jobId: bookings.jobId,
@@ -270,21 +362,6 @@ async function bookedDays(
     scope,
     rows.map((row) => row.jobId),
   );
-  /**
-   * His hours on a day: as the resolver opens it, else his standing weekday, else none, which the
-   * scheduler reads as the standard morning and afternoon. The same halves place a visit whose
-   * booking has no start of its own, as his day's route does.
-   */
-  const halvesOn = (day: string) => {
-    const window = diary.find((item) => item.day === day)?.window;
-    if (window?.startTime && window.endTime) return dayHalves(window);
-    const usual = week.find((row) => row.dayOfWeek === weekdayOf(day));
-    return dayHalves(
-      usual?.isActive && usual.startTime < usual.endTime
-        ? { startTime: usual.startTime, endTime: usual.endTime }
-        : undefined,
-    );
-  };
   const out: HandymanAvailabilityView['bookings'] = [];
   for (const row of rows) {
     const record = records.get(row.jobId);

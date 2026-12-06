@@ -26,9 +26,11 @@ import {
   type OfferTrail,
   type UnassignedException,
   type UnassignedReason,
+  type HeldException,
 } from '@handy-os/contracts';
 import { jobInvolves, schema, type BusinessScope } from '@handy-os/db';
 import {
+  addressLine,
   addressesOfParty,
   can,
   findPartyByAddress,
@@ -393,6 +395,10 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     scope,
     open.flatMap((row) => row.homeVisitId ?? []),
   );
+  const homes = await homeVisitsOnCards(
+    scope,
+    open.flatMap((row) => (row.kind === 'held' && row.context.homeVisitId ? [row.context.homeVisitId] : [])),
+  );
   const refunded = new Map<string, number>();
   for (const row of open)
     if (row.kind === 'complaint' && row.jobId && !refunded.has(row.jobId))
@@ -469,9 +475,20 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           : row.conversationId
             ? customers.get(row.conversationId)
             : undefined;
-        return customer === undefined
-          ? []
-          : [toItem(row, null, customer.name, customer.partyId, [], names, handymen, refunded, payoutById)];
+        if (customer === undefined) return [];
+        const item = toItem(
+          row,
+          null,
+          customer.name,
+          customer.partyId,
+          [],
+          names,
+          handymen,
+          refunded,
+          payoutById,
+        );
+        const homeVisit = row.kind === 'held' && homes.get(row.context.homeVisitId ?? '');
+        return [homeVisit ? { ...item, homeVisit } : item];
       }
       const record = records.get(row.jobId);
       return record
@@ -793,6 +810,32 @@ function toItem(
           : {}),
       };
   }
+}
+
+/** The home visits cards are about, each by the home it is at: a visit is no job to name them by. */
+async function homeVisitsOnCards(scope: BusinessScope, visitIds: readonly string[]) {
+  if (!visitIds.length) return new Map<string, NonNullable<HeldException['homeVisit']>>();
+  const { homeVisits, properties } = schema;
+  const rows = await scope.tx
+    .select({
+      visitId: homeVisits.id,
+      landlordId: homeVisits.landlordId,
+      day: homeVisits.day,
+      address: properties.address,
+      postcode: properties.postcode,
+    })
+    .from(homeVisits)
+    .innerJoin(
+      properties,
+      and(eq(properties.businessId, homeVisits.businessId), eq(properties.id, homeVisits.propertyId)),
+    )
+    .where(and(eq(homeVisits.businessId, scope.businessId), inArray(homeVisits.id, [...visitIds])));
+  return new Map(
+    rows.map(({ address, postcode, ...visit }) => [
+      visit.visitId,
+      { ...visit, address: addressLine(address, postcode) },
+    ]),
+  );
 }
 
 /** How many open jobs are not on the queue. */

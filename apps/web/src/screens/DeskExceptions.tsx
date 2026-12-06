@@ -9,6 +9,7 @@
 import {
   HELD_REPLY_REFUSALS,
   type HeldReplyRefusal,
+  exceptionTitle,
   BEN_REFUND_LIMIT_PENCE,
   HANDYMAN_NOTICE_REFUSAL,
   isNoteItem,
@@ -733,6 +734,34 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           ),
           stopped: 'The job has no address from that attempt.',
           options: ['Ring them to check where the job is', 'Agree what happens if it is further away'],
+        };
+      if (item.reason === 'late_visit')
+        return {
+          happened: (
+            <p>
+              The handyman is running late and may not be able to fit this home visit into today. Its tenants
+              are texted that.
+            </p>
+          ),
+          stopped: 'A home visit has no date picker: the booking stands until you change it.',
+          options: [
+            'Speak to the tenant, and give the visit another day from the landlord’s page',
+            'Or confirm with the handyman that he will still get there today',
+          ],
+        };
+      if (item.reason === 'late_visit_untold')
+        return {
+          happened: (
+            <p>The handyman is running late for a home visit, and a tenant’s text about it did not go.</p>
+          ),
+          stopped: 'The tenant still expects him at the time they were given.',
+          options: ['Call the tenant and say how late he is', 'Mark it done once they know'],
+        };
+      if (item.reason === 'visit_finding_unpriced')
+        return {
+          happened: <p>A home visit found something to repair, and Handy could not price it.</p>,
+          stopped: 'The landlord has no price for the repair until you send one.',
+          options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
       if (item.reason === 'late_no_day')
         return {
@@ -1791,6 +1820,8 @@ export function ExceptionCard({
             <Link href={jobHref(item.job.jobId)}>{item.job.title}</Link>
           ) : aboutHandyman(item) ? (
             item.customerName
+          ) : item.kind === 'held' && item.homeVisit ? (
+            <Link href={`/desk/landlords/${item.homeVisit.landlordId}`}>{exceptionTitle(item)}</Link>
           ) : (
             'No job yet'
           )}

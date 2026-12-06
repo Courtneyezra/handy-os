@@ -397,6 +397,8 @@ async function carded(scope: BusinessScope, turn: Waiting, visible: Visible): Pr
         about,
         eq(events.type, 'exception.raised'),
         gt(events.seq, turn.seq),
+        // A late home visit's card hangs off a tenant's conversation and shows nothing they wrote.
+        sql`${exceptions.context}->>'homeVisitId' is null`,
         // A stall card the watch itself took back showed Ben nothing that covers another turn.
         or(
           ne(exceptions.reason, 'communication_customer_waiting'),
