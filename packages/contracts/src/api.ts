@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
-import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
+import {
+  PRESENTATION_PROOF,
+  QuotePagePresentation,
+  ServiceOptionSet,
+  standardQuotePresentation,
+} from './customer-picture';
 import { QuoteCheckoutSettings, QuotePageVariation, QuoteSheetSettings } from './quote-express';
 import {
   BusinessReviews,
@@ -2015,12 +2020,6 @@ export const ServiceOptionOffer = z.object({
 });
 export type ServiceOptionOffer = z.infer<typeof ServiceOptionOffer>;
 
-/** Service options named by the customer: each once. */
-const serviceOptionChoice = z
-  .array(z.enum(SERVICE_OPTIONS))
-  .max(SERVICE_OPTIONS.length)
-  .refine((options) => new Set(options).size === options.length, { message: 'each option once' });
-
 /**
  * The words "Book again" writes to the desk: the handyman she asks for, the completed job's reference,
  * and a prompt, so this one message can carry the new work.
@@ -2592,7 +2591,7 @@ export const QuoteCheckoutRequest = z
     /** The customer ticked `EARLY_START_REQUEST`: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
-    options: serviceOptionChoice.optional(),
+    options: ServiceOptionSet.optional(),
     /**
      * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
      * provider's script confirms the payment with, in place of a pay page.
@@ -2611,7 +2610,7 @@ export const QuoteChoicePriceRequest = z.strictObject({
   /** The welcome gift picked: its minutes go into the days on offer. Its price is £0. */
   gift: z.uuid().optional(),
   /** The service options added: their prices go into the total, and their minutes into the days. */
-  options: serviceOptionChoice.default([]),
+  options: ServiceOptionSet.default([]),
   /** The day picked on Pick a Day: its route band goes into the total. */
   day: day.optional(),
 });

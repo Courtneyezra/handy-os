@@ -31,7 +31,7 @@ import { repairLandlordStands } from '@handy-os/identity';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
 import { contextReadPayload, type CustomerContextBlock } from './customer-context';
-import { GUARANTEE_FOR, pictureOf } from './customer-picture';
+import { EXTRAS_FOR, GUARANTEE_FOR, pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
@@ -236,7 +236,7 @@ export async function saveQuotePresentation(
  * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
  * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
  * Standard where none were kept. On a tenant's repair that the home's landlord or property manager
- * is to pay for, the Handy Guarantee is the one for them, whatever was kept. Only
+ * is to pay for, the Handy Guarantee and the extras' order are the ones for them, whatever was kept. Only
  * `quotePagePresentationOf`'s fields leave: no evidence id, no picture fact, none of the customer's
  * words.
  */
@@ -265,7 +265,7 @@ export async function quotePagePresentation(
   if (!payer) return shown;
   // The receipt was set out from the tenant's case, where "my flat" reads as the reader's own home.
   const { fears, guaranteeOrder } = GUARANTEE_FOR[payer];
-  return { ...shown, fears, guaranteeOrder: [...guaranteeOrder] };
+  return { ...shown, fears, guaranteeOrder: [...guaranteeOrder], extrasOrder: [...EXTRAS_FOR[payer]] };
 }
 
 /** Whose property a tenant's repair is to the one paying for it; null for every other job. */

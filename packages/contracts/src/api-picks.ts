@@ -10,9 +10,10 @@
  * handyman's surname or contact.
  *
  * The Feed's routes are in `FEED_ROUTES` (./api-feed); the price page's are `PICKS_QUOTE_PAGE_ROUTES`. Imports only from
- * ./vocabulary, ./money and zod.
+ * ./vocabulary, ./money, ./customer-picture and zod.
  */
 import { z } from 'zod';
+import { ServiceOptionSet } from './customer-picture';
 import { PAYMENT_OPTIONS } from './money';
 import { DIARY_SLOTS, FLEX_TIERS } from './vocabulary';
 
@@ -285,6 +286,8 @@ export const QuoteBookInstantRequest = z
     declined: z.array(z.string().min(1).max(80)).max(50).optional(),
     /** The customer ticked the early-start request: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
+    /** The extras she added: charged as lines of the booking, none until she asks. */
+    options: ServiceOptionSet.optional(),
     wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {

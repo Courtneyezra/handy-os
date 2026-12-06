@@ -162,6 +162,7 @@ const KEPT = {
     'refund_if_we_cancel',
   ],
   fears: 'letting',
+  extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
 };
 
 describe("the quote page's presentation", () => {

@@ -526,6 +526,19 @@ export const GUARANTEE_FOR: Record<
   },
 };
 
+/**
+ * The extras for each kind of property, best suited first: order only, never a price.
+ */
+export const EXTRAS_FOR: Record<
+  (typeof PICTURE_VALUES.property)[number],
+  PresentationDirectives['extrasOrder']
+> = {
+  own_home: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
+  landlord: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window'],
+  business_premises: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
+};
+
 /** Writer sees only these directives. No picture labels enter scope estimation or money. */
 export function presentationOf(file: CaseFile): PresentationDirectives {
   const picture = file.context ? pictureOf(file) : undefined;
@@ -572,6 +585,7 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
             ? 'confirm_approval'
             : 'none',
     ...(property ? GUARANTEE_FOR[property] : {}),
+    ...(property ? { extrasOrder: [...EXTRAS_FOR[property]] } : {}),
     evidenceIds: [...new Set(facts.flatMap((f) => f.evidenceIds))],
   });
 }

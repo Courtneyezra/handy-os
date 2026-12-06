@@ -109,6 +109,10 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   goes back up urgent; inside 48 hours he is barred from claiming for a week (`dropClaim`).
   `dropped-claim`.
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
+- **The extras a customer added** (key collection, an arrival window) are read from the job's newest
+  quote version each time the post is shown (`extrasOf`, `extras` on the post), as their own line. They
+  are never parts to time, so a booked job's tasks leave them out (`partsOf`). Proved by
+  `apps/api/src/picks-extras.test.ts`.
 
 ### When the customer changes the work
 

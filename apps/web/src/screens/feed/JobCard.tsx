@@ -481,6 +481,12 @@ export function JobCard({
                       {raised && post.summary && <span>{post.summary}</span>}
                     </p>
                   )}
+                  {post.extras && post.extras.length > 0 && (
+                    <p className="fj-meta" aria-label="Extras the customer added">
+                      <b>Also booked</b>
+                      <span>{post.extras.map((extra) => extra.label).join(', ')}</span>
+                    </p>
+                  )}
                   {!raised && (
                     <Strip
                       media={post.media}
