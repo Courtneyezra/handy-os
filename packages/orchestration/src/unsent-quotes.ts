@@ -75,7 +75,7 @@ import { and, asc, eq, inArray, isNull, like, lte, or } from 'drizzle-orm';
 import { liveLead, liveLeads } from './assignments';
 import { openSentJob } from './picks';
 
-const { exceptions, jobs, quotes, quoteVersions } = schema;
+const { checkouts, exceptions, jobs, quotes, quoteVersions } = schema;
 
 /** Who raises the card, and closes it when its quote moved on without Ben. */
 export const UNSENT_QUOTES = systemActor('unsent_quotes');
@@ -150,6 +150,24 @@ async function sentToAGoneHome(
   return !(await repairLandlordStands(scope, job.id));
 }
 
+/**
+ * Which of these versions have been paid for. A tenant's emergency is booked on its landlord's plan
+ * before its price goes, and that price has nothing left to send.
+ */
+async function paidVersions(scope: BusinessScope, versionIds: readonly string[]): Promise<Set<string>> {
+  const rows = await scope.tx
+    .select({ versionId: checkouts.quoteVersionId })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        inArray(checkouts.quoteVersionId, [...versionIds]),
+        eq(checkouts.status, 'paid'),
+      ),
+    );
+  return new Set(rows.map((row) => row.versionId));
+}
+
 const undeliverable = (card: OpenException | null | undefined) =>
   card?.kind === 'held' && !!card.context.unsentQuote?.undeliverable;
 
@@ -172,6 +190,7 @@ export async function readUnsentQuote(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)));
   if (!job) return null;
   if (sent) return (await sentToAGoneHome(scope, job)) ? { version, state: 'sent_not_their_home' } : null;
+  if (job.tenantPartyId && (await paidVersions(scope, [version.id])).has(version.id)) return null;
   const ask: Questions = {
     workPending: () => hasPendingQuoteInput(scope, version.jobId, version.id),
     undeliverable: async () =>
@@ -199,6 +218,10 @@ export async function readUnsentQuotes(
     loaded.filter((version) => version.status === 'approved').map((version) => version.id),
   );
   if (!loaded.length) return out;
+  const paid = await paidVersions(
+    scope,
+    loaded.map((version) => version.id),
+  );
   const jobIds = loaded.map((version) => version.jobId);
   const jobRows = await scope.tx
     .select(jobFacts)
@@ -221,6 +244,7 @@ export async function readUnsentQuotes(
       if (await sentToAGoneHome(scope, job)) out.set(version.id, { version, state: 'sent_not_their_home' });
       continue;
     }
+    if (job.tenantPartyId && paid.has(version.id)) continue;
     const ask: Questions = {
       workPending: async () => pending.has(version.id),
       undeliverable: async () => undeliverable(cards.get(exceptionKey.quoteNotSent(version.id))),

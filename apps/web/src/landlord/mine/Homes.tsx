@@ -107,7 +107,7 @@ export function Homes({
             primary="hy"
             secondary="line"
             pending={add.isPending}
-            note="Handy welcomes the tenant. Then you pick a day for the first visit, under Visits."
+            note="Handy welcomes the tenant. Put the home on your plan, under Plan, to give it visits."
             onCancel={() => setAdding(false)}
             onSave={(request) =>
               add.mutateAsync(request).then(

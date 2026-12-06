@@ -31,7 +31,8 @@ import { systemActor } from './actors';
  *   payout_failed        the bank refused a handyman's payout, or what it sent is not what the ledger holds
  *   escalation           the case router sent a message to Ben before any reply beyond an acknowledgement:
  *                        low confidence, a complaint, safety or legal content, or an urgent job (PRD 2)
- *   payment_failed       a customer's card or bank payment failed after they paid at the checkout
+ *   payment_failed       a customer's card or bank payment failed after they paid at the checkout, or a
+ *                        month of a landlord's plan failed every try of their saved card
  *   anomaly              the money on a job broke a rule no single posting can see (`ANOMALY_CHECKS`)
  *   held                 something else the desk held for a person
  */
@@ -278,8 +279,8 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
 export const ANOMALY_CHECKS = ['refund_after_payout', 'payout_exceeds_receipts'] as const;
 export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
 
-/** Which payment a `payment_failed` card is about. */
-export const FAILED_PAYMENT_STAGES = ['deposit', 'balance'] as const;
+/** Which payment a `payment_failed` card is about. `plan` is a landlord's monthly fee, out of tries. */
+export const FAILED_PAYMENT_STAGES = ['deposit', 'balance', 'plan'] as const;
 export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 
 /**
@@ -644,6 +645,8 @@ export const exceptionKey = {
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */
   paymentFailed: (jobId: string, stage: FailedPaymentStage) => `payment_failed:${jobId}:${stage}`,
+  /** A landlord's monthly charge that has run out of tries. */
+  planPaymentFailed: (chargeId: string) => `payment_failed:plan:${chargeId}`,
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
   /** A booking on a day the handyman's diary has since shut: one card per booking. */
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,

@@ -1,3 +1,4 @@
+import { systemActor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { keptToGivenDays } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
@@ -9,7 +10,9 @@ export const QUOTE_DATES_AHEAD = 28;
 
 /**
  * A tenant's repair is offered only on the days the tenant gave, and never Priority's next working
- * day, which they did not choose. Any other job's diary is returned as it is.
+ * day, which they did not choose. Any other job's diary is returned as it is, and so is that of an
+ * emergency the landlord's plan booked with no tenant day: it was open to any day when booked, so a
+ * move or a day picked after a loss is too.
  */
 export async function keptToTenantDays<Slot extends string>(
   scope: BusinessScope,
@@ -21,7 +24,27 @@ export async function keptToTenantDays<Slot extends string>(
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   if (!job?.tenantPartyId) return diary;
+  if (!job.tenantDays?.length && (await bookedByLandlordPlan(scope, jobId))) return diary;
   return { dates: keptToGivenDays(diary.dates, job.tenantDays ?? []), nextWorkingDay: null };
+}
+
+/** The plan's own booking opens its checkout as this actor (`landlord-booking.ts` in orchestration). */
+const PLAN_BOOKER = systemActor('landlord_plan');
+
+async function bookedByLandlordPlan(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [opened] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.jobId, jobId),
+        eq(schema.events.type, 'checkout.opened'),
+        eq(schema.events.actor, PLAN_BOOKER),
+      ),
+    )
+    .limit(1);
+  return opened !== undefined;
 }
 
 export async function quoteDiary(

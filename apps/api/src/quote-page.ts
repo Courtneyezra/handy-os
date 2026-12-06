@@ -12,7 +12,8 @@
  *   POST /public/v1/quotes/:token/concern    the customer says a paid job is not right: one complaint
  *   POST /public/v1/quotes/:token/price      what the lines kept come to at a date tier. Reads only
  *   POST /public/v1/quotes/:token/message-us the customer asks to talk: the business's WhatsApp, through the gate
- *   POST /webhooks/payments/:businessId      the provider says what became of a payment
+ *   POST /webhooks/payments/:businessId      the provider says what became of a payment, or of a
+ *                                            landlord plan's card page
  *   GET  /q/:token                           the link that is sent: its preview, and the way to the page
  *   GET  /q/:token/preview.png               the preview picture
  *   GET  /public/v1/invoices/:token.pdf      the balance invoice's PDF, once the work is finished
@@ -168,6 +169,7 @@ import {
   answeredExtraWork,
   attachClaimCheckout,
   instantBookingPaid,
+  noteBookedWithinLimit,
   PicksBookRefusal,
   picksDiary,
   answerGap,
@@ -213,6 +215,7 @@ import {
   type WalletPayments,
   loadPaymentTerms,
   sumPence,
+  completeCardPage,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -282,6 +285,7 @@ import {
   SlotUnavailableError,
   ukDay,
   diaryMinutes,
+  planHomeVisits,
 } from '@handy-os/scheduling';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
@@ -2454,6 +2458,21 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(200, { ok: true, outcome: 'declined' });
     }
 
+    // The landlord plan's card page: no checkout of a customer's, and settled from the provider's own
+    // answer about the page.
+    if (event.type === 'card.page_completed') {
+      await completeCardPage(
+        { db: deps.db, context: { businessId }, provider: payments },
+        event.reference,
+        now,
+      );
+      // The first payment makes a plan's homes due their first visit.
+      await withBusiness(deps.db, { businessId }, (scope) =>
+        planHomeVisits(scope, systemActor('home_visit_planner'), now),
+      );
+      return json(200, { ok: true, outcome: 'card_page' });
+    }
+
     const payment = { provider: payments.name, providerReference: event.reference, by: PROVIDER_ACTOR };
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
@@ -2628,6 +2647,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           at: event.occurredAt,
         });
         if (!settled.recorded) return 'already_settled';
+        // A landlord's saved card that answered late: they are told as they would have been at once.
+        // With the day gone nothing is booked to tell them of, and Ben has it.
+        if (place?.dated) await noteBookedWithinLimit(scope, settled.checkoutId, now);
         return place && !place.dated ? 'paid_without_date' : 'booked';
       }
       const settledBookingId = settled.bookingId;

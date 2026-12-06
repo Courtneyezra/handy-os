@@ -165,3 +165,62 @@
 .hs-mine-handy {
   align-self: flex-end;
 }
+
+.hs-mine-points {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.hs-mine-terms h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.hs-mine-terms ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.hs-mine-terms p {
+  margin: 4px 0;
+}
+
+.hs-mine-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.hs-mine-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--touch-target);
+}
+
+.hs-mine-choice input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.hs-mine-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--touch-target);
+  border-top: 1px solid var(--slate-200);
+  padding: 8px 0;
+}
+
+.hs-mine-row > span:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hs-mine .hs-mine-row .hs-btn {
+  flex: none;
+  min-height: var(--touch-target);
+}

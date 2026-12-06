@@ -1,6 +1,7 @@
 /**
  * The days a tenant said they are in. A repair at a rented home is booked on one of them or not at
- * all, so a day or a part of a day they did not give is never offered.
+ * all, so a day or a part of a day they did not give is never offered. The one exception is an
+ * emergency within a landlord plan's emergency limit, booked with the first handyman free.
  */
 export interface GivenDay {
   day: string;

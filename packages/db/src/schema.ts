@@ -146,6 +146,9 @@ import {
   type PricedLine,
   type WelcomeGiftGrant,
   type SendLine,
+  LANDLORD_CHARGE_STATUSES,
+  LANDLORD_PLAN_END_REASONS,
+  LANDLORD_PLAN_STATUSES,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -3006,6 +3009,144 @@ export const ledgerPostings = pgTable(
     oneOf('ledger_postings_account_check', t.account, LEDGER_ACCOUNTS),
     oneOf('ledger_postings_direction_check', t.direction, POSTING_DIRECTIONS),
     check('ledger_postings_amount_check', sql`${t.amountPence} > 0`),
+  ],
+);
+
+/**
+ * A landlord's monthly plan (contracts' `landlord-plan.ts`). A landlord has one that has not ended.
+ * The card is held by the payment provider: only its references, brand and last four digits are here.
+ */
+export const landlordPlans = pgTable(
+  'landlord_plans',
+  {
+    id: id(),
+    businessId: businessId(),
+    landlordId: uuid('landlord_id').notNull(),
+    status: text('status', { enum: LANDLORD_PLAN_STATUSES }).notNull().default('joining'),
+    agreementVersion: integer('agreement_version').notNull(),
+    agreedAt: at('agreed_at').notNull(),
+    agreedBy: text('agreed_by').notNull(),
+    /** The UK day the first payment arrived, which every later period is counted from. */
+    joinedOn: date('joined_on'),
+    cardCustomer: text('card_customer'),
+    cardMethod: text('card_method'),
+    cardBrand: text('card_brand'),
+    cardLast4: text('card_last4'),
+    /** The provider's card page waiting to be completed, if one is. */
+    cardPage: text('card_page'),
+    cardPageExpiresAt: at('card_page_expires_at'),
+    spendingLimitPence: integer('spending_limit_pence').notNull(),
+    emergencyLimitPence: integer('emergency_limit_pence').notNull(),
+    /** The first day the plan no longer covers: set when the landlord asks to leave. */
+    endsOn: date('ends_on'),
+    endReason: text('end_reason', { enum: LANDLORD_PLAN_END_REASONS }),
+    endedAt: at('ended_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('landlord_plans_landlord_fk', [t.businessId, t.landlordId], [landlords.businessId, landlords.id]),
+    uniqueIndex('landlord_plans_live_key')
+      .on(t.businessId, t.landlordId)
+      .where(sql`${t.status} <> 'ended'`),
+    index('landlord_plans_landlord_idx').on(t.businessId, t.landlordId),
+    oneOf('landlord_plans_status_check', t.status, LANDLORD_PLAN_STATUSES),
+    oneOf('landlord_plans_end_reason_check', t.endReason, LANDLORD_PLAN_END_REASONS),
+    isActor('landlord_plans_agreed_by_check', t.agreedBy),
+    check(
+      'landlord_plans_state_check',
+      sql`(${t.status} <> 'active' or ${t.joinedOn} is not null) and (${t.status} <> 'joining' or ${t.joinedOn} is null) and (${t.status} = 'ended') = (${t.endedAt} is not null) and (${t.endedAt} is null) = (${t.endReason} is null)`,
+    ),
+    check('landlord_plans_limits_check', sql`${t.spendingLimitPence} >= 0 and ${t.emergencyLimitPence} >= 0`),
+  ],
+);
+
+/** One home on a plan. Taking it off ends the row; putting it back is a new one. */
+export const landlordPlanHomes = pgTable(
+  'landlord_plan_homes',
+  {
+    id: id(),
+    businessId: businessId(),
+    planId: uuid('plan_id').notNull(),
+    propertyId: uuid('property_id').notNull(),
+    addedAt: at('added_at').notNull(),
+    removedAt: at('removed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'landlord_plan_homes_plan_fk',
+      [t.businessId, t.planId],
+      [landlordPlans.businessId, landlordPlans.id],
+    ),
+    within(
+      'landlord_plan_homes_property_fk',
+      [t.businessId, t.propertyId],
+      [properties.businessId, properties.id],
+    ),
+    uniqueIndex('landlord_plan_homes_live_key')
+      .on(t.businessId, t.planId, t.propertyId)
+      .where(sql`${t.removedAt} is null`),
+  ],
+);
+
+/**
+ * One month of a plan and the homes it charges for. A plan has one row for a month, which is what
+ * keeps a home from being charged for it twice.
+ */
+export const landlordCharges = pgTable(
+  'landlord_charges',
+  {
+    id: id(),
+    businessId: businessId(),
+    planId: uuid('plan_id').notNull(),
+    /** Months after joining: 0 is the one paid on joining. */
+    periodNumber: integer('period_number').notNull(),
+    periodStart: date('period_start').notNull(),
+    pence: pence('pence'),
+    homes: uuid('homes').array().notNull(),
+    status: text('status', { enum: LANDLORD_CHARGE_STATUSES }).notNull().default('due'),
+    /** Tries of the saved card that were declined. */
+    declines: integer('declines').notNull().default(0),
+    firstDeclinedOn: date('first_declined_on'),
+    /** The day the saved card is next tried, while the charge is due. */
+    tryOn: date('try_on'),
+    /** Set while a try is at the provider: a second worker leaves it alone, a crashed one is retaken. */
+    tryingSince: at('trying_since'),
+    provider: text('provider'),
+    providerReference: text('provider_reference'),
+    paidAt: at('paid_at'),
+    ledgerEntryId: uuid('ledger_entry_id'),
+    refundReference: text('refund_reference'),
+    refundedAt: at('refunded_at'),
+    refundEntryId: uuid('refund_entry_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'landlord_charges_plan_fk',
+      [t.businessId, t.planId],
+      [landlordPlans.businessId, landlordPlans.id],
+    ),
+    within(
+      'landlord_charges_entry_fk',
+      [t.businessId, t.ledgerEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    within(
+      'landlord_charges_refund_entry_fk',
+      [t.businessId, t.refundEntryId],
+      [ledgerEntries.businessId, ledgerEntries.id],
+    ),
+    unique('landlord_charges_period_key').on(t.businessId, t.planId, t.periodNumber),
+    unique('landlord_charges_payment_key').on(t.businessId, t.provider, t.providerReference),
+    oneOf('landlord_charges_status_check', t.status, LANDLORD_CHARGE_STATUSES),
+    check('landlord_charges_pence_check', sql`${t.pence} > 0`),
+    check(
+      'landlord_charges_paid_check',
+      sql`(${t.status} in ('paid', 'refunded')) = (${t.paidAt} is not null) and (${t.paidAt} is null) = (${t.ledgerEntryId} is null) and (${t.paidAt} is null) = (${t.providerReference} is null) and (${t.status} = 'refunded') = (${t.refundedAt} is not null)`,
+    ),
   ],
 );
 

@@ -40,7 +40,13 @@ export {
   type ExtraWorkResult,
   type ProgressResult,
 } from './job-progress';
-export { landlordLinkMessage, sendLandlordFinishedNotice } from './landlord-notice';
+export { bookWithinLandlordLimit, noteBookedWithinLimit, type LandlordBooking } from './landlord-booking';
+export {
+  landlordLinkMessage,
+  sendLandlordBookedNotice,
+  sendLandlordFinishedNotice,
+  sendLandlordPlanNotice,
+} from './landlord-notice';
 export {
   JobNotFoundError,
   jobNeeds,

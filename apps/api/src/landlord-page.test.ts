@@ -41,6 +41,7 @@ import {
   partyForTypedPhone,
 } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { approveOrEditQuote, createQuoteLink, deliverApprovedQuote } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
@@ -217,10 +218,15 @@ beforeAll(async () => {
         tenants: [{ name: 'Tom Example', phone: TOM }],
       })
     ).propertyId;
-    await planHomeVisits(scope, BY, new Date());
     mayaPartyId = (await partyForTypedPhone(scope, { ...writing, name: 'Maya Example', phone: MAYA }))
       .partyId;
   });
+  for (const joining of [
+    { landlordId: priya.landlordId, propertyIds: [priya.elm, priya.ash] },
+    { landlordId: robin.landlordId, propertyIds: [robin.home] },
+  ])
+    await joinedPlan(t.db, business, { ...joining, at: new Date() });
+  await scoped((scope) => planHomeVisits(scope, BY, new Date()));
   jobId = await aTenantRepair(priya.elm, mayaPartyId, MAYA);
   const tom = await scoped((scope) =>
     partyForTypedPhone(scope, { ...writing, name: 'Tom Example', phone: TOM }),
@@ -340,10 +346,8 @@ describe("a landlord's own page", () => {
       address: '9 Test Lane, Beeston, NG9 2AE',
       tenants: [],
     });
-    // The home joins with its first visit waiting for a day.
-    expect(page.visits.find((visit) => visit.propertyId === added.propertyId)?.open).toMatchObject({
-      first: true,
-    });
+    // Visits are paid for by the plan's fee: a home that is not on it has none to book.
+    expect(page.visits.find((visit) => visit.propertyId === added.propertyId)?.open ?? null).toBeNull();
   });
 });
 
