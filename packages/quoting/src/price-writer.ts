@@ -113,6 +113,7 @@ import {
   commercialIsActive,
   CommercialEnvelopeError,
   serviceOptionEntry,
+  type ChosenServiceOption,
   type PriceFactorBasis,
   type FactoredPrice,
   nextReissue,
@@ -177,9 +178,11 @@ import {
 import { dateRouteChosenOf, ownPriceOf, type DateRouteChosen } from './pay';
 import {
   isServiceOptionLine,
+  optionsAddedAfterBooking,
   priceServiceOptions,
   SERVICE_OPTION_CATEGORY,
   serviceOptionOfLine,
+  serviceOptionsLeft,
   serviceOptionsOffered,
   serviceOptionsSettingsVersion,
   serviceOptionVatRateBps,
@@ -5760,6 +5763,111 @@ async function keepPickedOptions(
 
 // ---------------------------------------------------------------- the service options chosen
 
+/**
+ * Make priced options lines of a version and record them in its price factors: one `service_option`
+ * entry for all of them, so a later addition widens the entry that is there rather than adding a
+ * second. The work's own lines and price are untouched.
+ */
+async function insertServiceOptionLines(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  priced: readonly PricedServiceOption[],
+  vatRateBps: number,
+  by: Actor,
+  afterBooking = false,
+): Promise<void> {
+  let position =
+    Math.max(-1, ...[...version.lines, ...version.alternatives].map((line) => line.position)) + 1;
+  for (const option of priced) {
+    const lineId = randomUUID();
+    await scope.tx.insert(quoteLines).values({
+      id: lineId,
+      businessId: scope.businessId,
+      quoteVersionId: version.id,
+      position,
+      lineKey: option.lineKey,
+      // The customer's own choice: accepted as it is added, as the lines they kept are.
+      status: 'accepted',
+      description: option.label,
+      category: SERVICE_OPTION_CATEGORY,
+      priceBasis: 'service_option',
+      minutes: option.minutes,
+      // The option's own time is the baseline an edit of the job measures it from.
+      aiMinutes: option.minutes,
+      timeSource: 'catalogue',
+      referencePence: option.pricePence,
+      suggestedPence: option.pricePence,
+      labourPence: option.pricePence,
+      vatRateBps,
+    });
+    await appendEvent(scope, {
+      type: 'quote.line_priced',
+      actor: by,
+      subjectId: lineId,
+      payload: {
+        quoteVersionId: version.id,
+        position,
+        category: SERVICE_OPTION_CATEGORY,
+        minutes: option.minutes,
+        labourPence: option.pricePence,
+        materialsPence: 0,
+        floorPence: null,
+        ceilingPence: null,
+        vatRateBps,
+      },
+      idempotencyKey: `quote.line_priced:${lineId}`,
+      jobId: version.jobId,
+    });
+    position += 1;
+  }
+
+  // The price record: every entry keeps one effect per line, and the options' entry is the choice.
+  const lineKeys = [...version.lines.map((line) => line.lineKey), ...priced.map((option) => option.lineKey)];
+  const pricing = version.pricing as Record<string, unknown>;
+  const factors = (Array.isArray(pricing.factors) ? pricing.factors : []) as Array<{
+    name?: unknown;
+    perLinePence?: unknown;
+    inputs?: { options?: Array<Omit<ChosenServiceOption, 'pricePence'>> };
+  }>;
+  const widen = (factor: { perLinePence?: unknown }) =>
+    Array.isArray(factor.perLinePence)
+      ? {
+          ...factor,
+          perLinePence: [
+            ...(factor.perLinePence as number[]),
+            ...Array<number>(Math.max(0, lineKeys.length - factor.perLinePence.length)).fill(0),
+          ],
+        }
+      : factor;
+  const settingsVersion = await serviceOptionsSettingsVersion(scope, version.pricing);
+  const entered = factors.find((factor) => factor.name === 'service_option');
+  // Options added after the first are part of the same choice: its entry now lists them all.
+  const chosenBefore: ChosenServiceOption[] = (entered?.inputs?.options ?? []).map((option) => ({
+    ...option,
+    pricePence: version.lines.find((line) => line.lineKey === option.lineKey)?.labourPence ?? 0,
+  }));
+  const entry = serviceOptionEntry([...chosenBefore, ...priced], lineKeys, settingsVersion);
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      pricing: {
+        ...pricing,
+        ...(afterBooking
+          ? {
+              optionsAddedAfterBooking: [
+                ...optionsAddedAfterBooking(version),
+                ...priced.map((option) => option.option),
+              ],
+            }
+          : {}),
+        factors: entered
+          ? factors.map((factor) => (factor === entered ? entry : widen(factor)))
+          : [...factors.map(widen), entry],
+      },
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+}
+
 export interface ServiceOptionsChoice {
   versionId: string;
   /** The options the customer adds, each one of the version's offer. */
@@ -5809,80 +5917,7 @@ export async function addServiceOptionLines(
     throw new QuoteLinesFixedError(version.id, 'the lines are not answered yet');
   const kept = work.filter((line) => line.status === 'accepted');
   const priced = priceServiceOptions(await serviceOptionsOffered(scope, version), chosen, input.workPence);
-  const vatRateBps = serviceOptionVatRateBps(kept);
-  let position =
-    Math.max(-1, ...[...version.lines, ...version.alternatives].map((line) => line.position)) + 1;
-  for (const option of priced) {
-    const lineId = randomUUID();
-    await scope.tx.insert(quoteLines).values({
-      id: lineId,
-      businessId: scope.businessId,
-      quoteVersionId: version.id,
-      position,
-      lineKey: option.lineKey,
-      // The customer's own choice: accepted as it is added, as the lines they kept are.
-      status: 'accepted',
-      description: option.label,
-      category: SERVICE_OPTION_CATEGORY,
-      priceBasis: 'service_option',
-      minutes: option.minutes,
-      // The option's own time is the baseline an edit of the job measures it from.
-      aiMinutes: option.minutes,
-      timeSource: 'catalogue',
-      referencePence: option.pricePence,
-      suggestedPence: option.pricePence,
-      labourPence: option.pricePence,
-      vatRateBps,
-    });
-    await appendEvent(scope, {
-      type: 'quote.line_priced',
-      actor: input.by,
-      subjectId: lineId,
-      payload: {
-        quoteVersionId: version.id,
-        position,
-        category: SERVICE_OPTION_CATEGORY,
-        minutes: option.minutes,
-        labourPence: option.pricePence,
-        materialsPence: 0,
-        floorPence: null,
-        ceilingPence: null,
-        vatRateBps,
-      },
-      idempotencyKey: `quote.line_priced:${lineId}`,
-      jobId: version.jobId,
-    });
-    position += 1;
-  }
-
-  // The price record: every entry keeps one effect per line, and the options' entry is the choice.
-  const lineKeys = [...version.lines.map((line) => line.lineKey), ...priced.map((option) => option.lineKey)];
-  const pricing = version.pricing as Record<string, unknown>;
-  const factors = (Array.isArray(pricing.factors) ? pricing.factors : []) as Array<{
-    perLinePence?: unknown;
-  }>;
-  await scope.tx
-    .update(quoteVersions)
-    .set({
-      pricing: {
-        ...pricing,
-        factors: [
-          ...factors.map((factor) =>
-            Array.isArray(factor.perLinePence)
-              ? {
-                  ...factor,
-                  perLinePence: [
-                    ...(factor.perLinePence as number[]),
-                    ...Array<number>(Math.max(0, lineKeys.length - factor.perLinePence.length)).fill(0),
-                  ],
-                }
-              : factor,
-          ),
-          serviceOptionEntry(priced, lineKeys, await serviceOptionsSettingsVersion(scope, version.pricing)),
-        ],
-      },
-    })
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await insertServiceOptionLines(scope, version, priced, serviceOptionVatRateBps(kept), input.by);
   await appendEvent(scope, {
     type: 'quote.service_options_chosen',
     actor: input.by,
@@ -5894,6 +5929,56 @@ export async function addServiceOptionLines(
       optionsPence: priced.reduce((sum, option) => sum + option.pricePence, 0),
     },
     idempotencyKey: `quote.service_options_chosen:${version.id}`,
+    jobId: version.jobId,
+  });
+  return priced;
+}
+
+/**
+ * The service options a customer who has booked adds afterwards: made lines of the version they
+ * booked, each at the price the business gave it before booking (`serviceOptionsLeft`), priced
+ * here and never handed in. `workPence` is what the work was charged, as for the choice at
+ * booking. The work's lines and what was charged for them are untouched; the caller raises the
+ * invoice by what the options come to. Options already lines are refused as unavailable, so the
+ * same ones asked twice add nothing the second time.
+ */
+export async function addServiceOptionLinesAfterBooking(
+  scope: BusinessScope,
+  input: ServiceOptionsChoice,
+): Promise<PricedServiceOption[]> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  await scope.tx
+    .select({ id: quoteLines.id })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .for('update');
+  const chosen = [...new Set(input.options)].sort();
+  if (!chosen.length) return [];
+  const work = version.lines.filter((line) => !isServiceOptionLine(line));
+  if (work.some((line) => line.status !== 'accepted' && line.status !== 'declined'))
+    throw new QuoteLinesFixedError(version.id, 'the lines are not answered yet');
+  const priced = priceServiceOptions(await serviceOptionsLeft(scope, version), chosen, input.workPence);
+  await insertServiceOptionLines(
+    scope,
+    version,
+    priced,
+    serviceOptionVatRateBps(work.filter((line) => line.status === 'accepted')),
+    input.by,
+    true,
+  );
+  await appendEvent(scope, {
+    type: 'quote.service_options_chosen',
+    actor: input.by,
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      options: priced.map((option) => option.option),
+      optionsPence: priced.reduce((sum, option) => sum + option.pricePence, 0),
+    },
+    idempotencyKey: `quote.service_options_chosen:${version.id}:${priced.map((option) => option.option).join(',')}`,
     jobId: version.jobId,
   });
   return priced;

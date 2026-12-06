@@ -84,6 +84,8 @@ export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = 
   early_start_required:
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
+  not_booked: 'It is too late to add extras to this visit. Message us and we will see what we can do.',
+  no_room: 'This visit has no room for those extras. Message us and we will fit them in if we can.',
 };
 const NO_ADDRESS_STEP = 'Please message us with the full service address before booking and paying.';
 export const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';

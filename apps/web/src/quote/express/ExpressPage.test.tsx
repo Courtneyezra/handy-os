@@ -2063,6 +2063,71 @@ describe('searching for the address', () => {
     expect(within(plain).queryByRole('combobox')).toBeNull();
     expect(within(plain).getByLabelText('Address line 1')).toBeInTheDocument();
   });
+
+  // After paying: the extras she has not taken go on the balance, and another job opens her chat.
+  describe('offers after payment', () => {
+    const OFFERED = expressView({
+      state: 'accepted',
+      dates: [],
+      priceLockedUntil: null,
+      welcomeGift: undefined,
+      serviceOptions: undefined,
+      booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+      extrasToAdd: [
+        {
+          option: 'photo_report',
+          label: 'Photo report',
+          summary: 'Before and after photos of the work.',
+          pricePence: 1_500,
+        },
+        {
+          option: 'key_collection',
+          label: 'Key collection',
+          summary: 'We collect the keys.',
+          pricePence: 2_500,
+        },
+      ],
+      addJobPath: 'https://wa.me/447700900123?text=Hi%2C%20I%20have%20another%20job',
+    });
+
+    it('adds the extras she ticks to what she pays after the job, and keeps offering the rest', async () => {
+      const { api, user } = show(OFFERED, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      expect(
+        within(booked).getByText('Added to what you pay after the job. Nothing more to pay now.'),
+      ).toBeInTheDocument();
+      expect(within(booked).getByRole('button', { name: 'Pick an extra to add' })).toBeDisabled();
+      await user.click(within(booked).getByRole('button', { name: 'Add Photo report' }));
+      await user.click(within(booked).getByRole('button', { name: 'Add to my visit · +£15 after the job' }));
+      expect(api.extras).toEqual([{ options: ['photo_report'] }]);
+      expect(await within(booked).findByText('Added. You pay £15 more after the job.')).toBeInTheDocument();
+      expect(within(booked).queryByRole('button', { name: /Photo report/ })).toBeNull();
+      expect(within(booked).getByRole('button', { name: 'Add Key collection' })).toBeInTheDocument();
+    });
+
+    it('says why when the extras cannot be added, and keeps them on offer', async () => {
+      const { api, user } = show(OFFERED, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      api.refuse = 'not_booked';
+      await user.click(within(booked).getByRole('button', { name: 'Add Key collection' }));
+      await user.click(within(booked).getByRole('button', { name: 'Add to my visit · +£25 after the job' }));
+      expect(await within(booked).findByRole('alert')).toHaveTextContent(
+        'It is too late to add extras to this visit.',
+      );
+      expect(within(booked).getByRole('button', { name: 'Remove Key collection' })).toBeInTheDocument();
+    });
+
+    it('opens her chat from Add another job, and offers no extras once none is left', async () => {
+      const none = expressView({ ...OFFERED, extrasToAdd: undefined });
+      show(none, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      expect(within(booked).getByRole('link', { name: 'Add another job' })).toHaveAttribute(
+        'href',
+        OFFERED.addJobPath,
+      );
+      expect(within(booked).queryByText('Add to your visit · optional')).toBeNull();
+    });
+  });
 });
 
 describe('only one yellow button at any time (section 9)', () => {
