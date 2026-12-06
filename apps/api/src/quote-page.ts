@@ -159,6 +159,7 @@ import {
   teamFiles,
   teamPhotoRead,
   heroImageRead,
+  heroPreviewPhoto,
   sceneFile,
   sceneFilesOf,
   recordedVariants,
@@ -310,7 +311,13 @@ import {
   type DiaryDate,
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
-import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
+import {
+  PREVIEW_HEIGHT,
+  PREVIEW_WIDTH,
+  quoteLinkDocument,
+  renderQuotePreview,
+  type QuotePreview,
+} from './quote-preview';
 import { customerMediaOfJob, extraWorkVideosOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
@@ -3735,7 +3742,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         status: 404,
         headers: { 'content-type': 'text/plain; charset=utf-8' },
       });
-    const png = await renderQuotePreview(found.preview);
+    // The business's hero photo, behind the quote; without one, or with a file that cannot be read, the drawn picture.
+    const store = deps.photos;
+    const photo = store
+      ? await inBusinessOf(token, (scope) =>
+          heroPreviewPhoto(scope, store, { width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }),
+        )
+      : null;
+    const png = await renderQuotePreview({ ...found.preview, photo });
     return new Response(Buffer.from(png), {
       status: 200,
       headers: { 'content-type': 'image/png', 'cache-control': 'private, max-age=300' },

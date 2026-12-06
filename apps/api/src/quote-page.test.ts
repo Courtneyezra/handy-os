@@ -2569,6 +2569,44 @@ describe('the quote link and its preview', () => {
     expect(png.length).toBeGreaterThan(5_000);
   });
 
+  it('draws the business hero photo behind the quote, and the plain navy picture while it has none', async () => {
+    const photos = memoryObjectStore({ durability: 'stored' });
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      photos,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const { token } = await quoted();
+    const render = async () =>
+      Buffer.from(await (await get(`${quoteLinkPath(token)}/preview.png`)).arrayBuffer());
+    const plain = await render();
+    const by = systemActor('test');
+    const bytes = await samplePhoto(2400, 1600);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const asked = await prepareWorkExample(
+        scope,
+        { contentType: 'image/jpeg', byteLength: bytes.byteLength, sha256, by },
+        photos,
+      );
+      await photos.receive(asked.url.split('/').at(-1)!, bytes, 'image/jpeg');
+      await confirmWorkExample(scope, { documentId: asked.documentId, caption: 'A new fence', by }, photos);
+      await setHeroImage(scope, { documentId: asked.documentId, by }, photos);
+    });
+    const withHero = await render();
+    expect([withHero.readUInt32BE(16), withHero.readUInt32BE(20)]).toEqual([PREVIEW_WIDTH, PREVIEW_HEIGHT]);
+    // A photo's pixels cost far more to encode than flat navy.
+    expect(withHero.length).toBeGreaterThan(plain.length * 3);
+    await withBusiness(t.db, seeded.first, (scope) => setHeroImage(scope, { documentId: null, by }, photos));
+    expect((await render()).equals(plain)).toBe(true);
+  });
+
   it('follows the price: a reissued quote is a new picture address', async () => {
     const { token, versionId } = await quoted();
     await page(token, 'open');
