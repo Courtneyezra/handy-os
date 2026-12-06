@@ -2,11 +2,14 @@ import { customerInputSequence } from '@handy-os/comms';
 /** Production call callbacks, durable queue and gate: the call-to-scoping handoff. */
 import { eq, and } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CALL_CHANGE_SYSTEM } from '@handy-os/agents';
+import { CALL_CHANGE_SYSTEM, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  closeCallCards,
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
@@ -31,6 +34,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   demoteAction,
+  everAsked,
   factFor,
   isReady,
   listOpenExceptions,
@@ -50,7 +54,8 @@ import {
   recordOptOut,
 } from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
-import { createFakePaymentProvider } from '@handy-os/money';
+import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
+import { createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
 import { draftTestQuote, priceTestJob } from '@handy-os/quoting/testing';
 import { greetingName, handleCallTurn, jobPhrase, jobTitle, TRANSCRIPT_WAIT_MS } from './post-call';
@@ -1004,6 +1009,77 @@ describe('post-call template selection and delivery', () => {
     expect((await file(call))?.file.stage).toBe('scoping');
   });
 
+  // The captain, 6 Dec 2026: "Asking for a video messages are not generic and need to have strict
+  // critera on when". Ruling 282: the video is asked for once.
+  describe('a video ask Ben did not make on the call goes only while nothing shows the job yet', () => {
+    const asksNothing = transcript.replace('Send over photos here.', 'We will continue on WhatsApp.');
+
+    it('asks once, and sends nothing after a second call while the job is still being scoped', async () => {
+      const first = await inbound();
+      await finish(first, asksNothing);
+      await work();
+      expect(sent(first)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+      const again = await inbound(first.phone);
+      await finish(again, asksNothing);
+      await work();
+      expect(sent(again)).toHaveLength(1);
+      expect((await file(again))!.file.stage).toBe('scoping');
+    });
+
+    it('sends nothing to a caller who has already sent a photo of the job', async () => {
+      const phone = `+447700900${phoneIndex++}`;
+      const wrote = new Date(at.getTime() - 60_000);
+      await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          body: 'This is the tap that keeps leaking.',
+          media: [{ contentType: 'image/jpeg', ref: 'tap-photo' }],
+          providerMessageId: randomUUID(),
+        },
+        { now: () => wrote },
+      );
+      const image = {
+        bytes: new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg'))),
+        contentType: 'image/jpeg',
+      };
+      await workDeskQueue(t.db, seeded.first, {
+        providers,
+        now,
+        quietMs: 0,
+        media: { store: memoryObjectStore({ durability: 'stored' }), provider: { read: async () => image } },
+        desk: {
+          client: modelLayer({
+            text: new FakeModelClient({
+              router: () => routerReading({ turnKind: 'answer' }),
+              specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+              composer: () => composerWrites('Thanks, that helps. What is the postcode?'),
+            }),
+            describe: async () => ({
+              ok: true as const,
+              description: 'A kitchen mixer tap dripping from its spout.',
+              confidence: 'high' as const,
+              model: 'scripted-vision',
+              usage: null,
+              durationMs: 1,
+            }),
+          }),
+        },
+      });
+      const call = await inbound(phone);
+      const scoped = (await file(call))!;
+      expect(scoped.file.turns.some((turn) => turn.media.length > 0)).toBe(true);
+      expect(everAsked(scoped.file, 'media')).toBe(false);
+      const before = sent(call).length;
+      await finish(call, asksNothing);
+      await work();
+      expect(sent(call).slice(before)).toEqual([]);
+    });
+  });
+
   it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
     'falls back to its approved copy by SMS, never free text, for a mobile not on WhatsApp (%s)',
     async (purpose) => {
@@ -1401,6 +1477,57 @@ describe('an answered call whose words never arrive, and the reminders after the
       await workAt(replied, changing('withdrawn'));
       expect(await link(replied)).toBe('frozen');
       expect(sent(call)).toHaveLength(before);
+    });
+
+    // The captain, 6 Dec 2026, on a customer who had sent photos and had their quote, then rang and
+    // was texted for a video: "Asking for a video messages are not generic and need to have strict
+    // critera on when".
+    describe('the follow-up to a call about a quoted job asks for media only when Ben did', () => {
+      const asksAboutTheQuote =
+        '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap. Does the quote include the new tap?\n[Handyman]: Yes, we can take that tap job in NG9 2AB. The new tap is on the quote.';
+      const readsTheCall = () =>
+        new FakeModelClient({
+          router: () => routerReading({ turnKind: 'answer' }),
+          specialist: (call) =>
+            call.system === CALL_CHANGE_SYSTEM
+              ? { work: 'same' }
+              : call.system.includes('completed call with Ben')
+                ? reading
+                : scopingReading({ facts: [], answeredSubjects: [] }),
+          composer: () => composerWrites('You are welcome.'),
+        });
+
+      it('sends nothing, and gives Ben no card, when he asked for nothing on the call', async () => {
+        const { phone, jobId } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, asksAboutTheQuote);
+        await workAt(after(60_000), readsTheCall());
+        // The chat shown to Ben as the call rang (`call_thread`) is closed by the call-card sweep once
+        // the call has ended; what is left open afterwards is any card the follow-up raised.
+        await closeCallCards(t.db, seeded.first, { now: after(60_000) });
+        expect(sent(call).slice(before)).toEqual([]);
+        const held = (await file(call))!;
+        expect(held.jobId).toBe(jobId);
+        expect(held.file.stage).toBe('quoted');
+        expect(held.file.turns.some((turn) => turn.body === asksAboutTheQuote)).toBe(true);
+        expect(
+          (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+            (e) => e.conversationId === held.conversationId,
+          ),
+        ).toEqual([]);
+      });
+
+      it('sends the photos ask when Ben asked for photos on the call', async () => {
+        const { phone } = await approvedQuote();
+        const call = await inbound(phone);
+        const before = sent(call).length;
+        await finish(call, transcript);
+        await workAt(after(60_000), readsTheCall());
+        expect(sent(call).slice(before)).toMatchObject([
+          { template: { id: APPROVED_TEMPLATES.post_call_followup_v1!.id } },
+        ]);
+      });
     });
   });
 
