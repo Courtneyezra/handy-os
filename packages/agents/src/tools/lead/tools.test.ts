@@ -701,17 +701,38 @@ describe('the guards', () => {
     expect(await ask('No problem. Is it just the one door, and is it an internal door?')).toBeUndefined();
     // A first reply asks the one question that matters most (a live run of scenario 219, 6 Dec 2026).
     const first = leadCase({
-      thread: thread(['customer', "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG7 2QP"]),
+      thread: thread([
+        'customer',
+        "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG7 2QP",
+      ]),
     });
     expect(
       await ask(
-        "Happy to quote that.\n\nIs there clear access under the sink, and is there an isolation valve there to turn the water off?",
+        'Happy to quote that.\n\nIs there clear access under the sink, and is there an isolation valve there to turn the water off?',
         first,
       ),
     ).toMatch(
       /"Is there an isolation valve there to turn the water off\?" is a second question: your first reply asks the one question that matters most/,
     );
     expect(await ask('Happy to quote that.\n\nIs there clear access under the sink?', first)).toBeUndefined();
+    // The hidden price detail waits for the gate's own question (a live run of scenario 220 on main, 6 Dec
+    // 2026: the valve asked first left access under the sink to be asked once the photo came).
+    const tapBrief = (fields: Record<string, unknown> = {}): LeadCase['brief'] => ({
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'fit kitchen tap', confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 4LR', confidence: 0.95, evidence: 1 },
+        ...fields,
+      },
+      questions: [],
+    });
+    const valve =
+      "Happy to quote that, and using the tap you've bought is fine. Is there a working isolation valve under the sink to turn the water off for the tap?";
+    expect(await ask(valve, { ...first, brief: tapBrief() })).toMatch(
+      /asks the hidden price detail, which comes once scoping needs nothing more: ask about under_sink_access \(Clear access under the sink\) first/,
+    );
+    const access = { under_sink_access: { value: true, confidence: 0.9, evidence: 1 } };
+    expect(await ask(valve, { ...first, brief: tapBrief(access) })).toBeUndefined();
     expect(
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',
@@ -1328,8 +1349,11 @@ describe('the guards', () => {
       /the change to their quote is ours, never Ben's: nothing is re-priced until they say yes/,
     );
     expect(ctx.effects).toEqual([]);
-    const gas = 'Customer also asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
-    expect((await runLeadTool('flag_human', { reason: 'question_for_ben', note: gas }, ALL, ctx)).result).toEqual({
+    const gas =
+      'Customer also asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
+    expect(
+      (await runLeadTool('flag_human', { reason: 'question_for_ben', note: gas }, ALL, ctx)).result,
+    ).toEqual({
       flagged: 'question_for_ben',
     });
     expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note: gas }]);

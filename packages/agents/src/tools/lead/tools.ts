@@ -1,4 +1,10 @@
-import { invalidatedJobFields, jobFieldKey, listedJobs, OPEN_FIELD_VALUES } from '@handy-os/domain';
+import {
+  hiddenDetails,
+  invalidatedJobFields,
+  jobFieldKey,
+  listedJobs,
+  OPEN_FIELD_VALUES,
+} from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -2045,6 +2051,24 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (jobAsks.length > 1 && !c.thread.some((m) => m.from === 'agent'))
       return refuse(
         `"${jobAsks[1]}" is a second question: your first reply asks the one question that matters most; ask the other once they have answered`,
+      );
+    // The hidden price detail comes once scoping needs nothing more (ruling 268). Asked first, it left
+    // the gate's own question for after the photo, in place of the quote (a live run of scenario 220 on
+    // main, 6 Dec 2026: the isolation valve first, then access under the sink once the photo came).
+    const inWords =
+      c.state === 'chat_scoping' && ctx.trigger !== 'scoped'
+        ? scopingStillNeeded(c).filter((f) => f.evidence !== 'photo')
+        : [];
+    const hiddenAsk = inWords.length
+      ? jobAsks.find((q) =>
+          hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c)).some((job) =>
+            job.fields.some((f) => f.askMatch && new RegExp(f.askMatch, 'i').test(q)),
+          ),
+        )
+      : undefined;
+    if (hiddenAsk)
+      return refuse(
+        `"${hiddenAsk}" asks the hidden price detail, which comes once scoping needs nothing more: ask about ${inWords[0]!.key} (${inWords[0]!.label}) first`,
       );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
