@@ -15,7 +15,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
-import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import {
+  memoryObjectStore,
+  postJobToFeed,
+  readFeed,
+  setContractorProfile,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import {
   DEFAULT_SERVICE_OPTIONS,
   judgeInstantPrice,
@@ -204,7 +210,7 @@ it('refuses an extra the business has switched off, and books nothing', async ()
   }
 }, 120_000);
 
-it('refuses a repeat booking of the same job with different extras while its payment is under way', async () => {
+it('refuses a repeat booking of the same job with different extras once its first choice is kept', async () => {
   const { fixture, bookInstant, routes } = await sold(await vetted(`Sam ${randomUUID().slice(0, 4)}`), {
     threeLines: true,
     choice: { explanation: 'A tap, shelves and a door in one visit.', now: NOW },
@@ -225,11 +231,41 @@ it('refuses a repeat booking of the same job with different extras while its pay
     });
   expect((await book(['photo_report'])).status).toBe(200);
   const other = await book(['key_collection']);
-  expect([other.status, await other.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+  expect([other.status, await other.json()]).toEqual([409, { error: 'lines_fixed' }]);
 }, 120_000);
 
 it('refuses a name that is not one of the four extras', async () => {
   const refused = await bookedWith(['gold_plating']);
   expect(refused.status).toBe(422);
   expect(refused.lines).toEqual([]);
+}, 120_000);
+
+it('lists the extras she added on the job’s Feed post as their own line, not as a part to time', async () => {
+  const sam = await vetted(`Sam ${randomUUID().slice(0, 4)}`);
+  const { fixture, bookInstant, routes, pay } = await sold(sam, {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door in one visit.', now: NOW },
+  });
+  await withBusiness(t.db, business, (scope) => postJobToFeed(scope, fixture.jobId, NOW));
+  const page = QuotePageView.parse(
+    await (
+      await routes(new Request(`${API}${QUOTE_PAGE_ROUTES.view.replace(':token', fixture.token)}`))
+    ).json(),
+  );
+  const pickADay = page.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
+  const started = await bookInstant({
+    tier: 'pick_a_day',
+    day: pickADay.day,
+    slot: pickADay.slots[0],
+    paymentOption: 'deposit_then_balance',
+    options: ['key_collection'],
+  });
+  expect(started.status).toBe(200);
+  expect((await pay(((await started.json()) as { payUrl: string }).payUrl)).status).toBe(200);
+  const feed = await withBusiness(t.db, business, (scope) =>
+    readFeed(scope, { partyId: sam, plays: true }, { limit: 20 }, { store: memoryObjectStore() }),
+  );
+  const post = feed.posts.find((item) => item.title.length > 0 && item.kind === 'job')!;
+  expect(post.extras).toEqual([{ option: 'key_collection', label: 'Key collection' }]);
+  expect(post.parts.map((part) => part.title)).not.toContain('Key collection');
 }, 120_000);

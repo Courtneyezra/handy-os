@@ -25,6 +25,7 @@ import {
   FEED_POST_STATUSES,
   FEED_REACTIONS,
   DIARY_SLOTS,
+  SERVICE_OPTIONS,
 } from './vocabulary';
 import { FeedMaterialSearchView, FeedMineView, FeedPicksView } from './api-picks';
 
@@ -129,6 +130,8 @@ export const FeedPostView = z.object({
   media: z.array(FeedMedia),
   /** The job's parts, in the quote's order. Empty on a tip. */
   parts: z.array(FeedPartView),
+  /** The extras the customer added to the job (key collection, an arrival window): their own line, never a part to time. */
+  extras: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), label: z.string() })).optional(),
   /** How many handymen have a time stored for every part. */
   timedBy: count,
   /** He did this job himself: it is revealed to him. */

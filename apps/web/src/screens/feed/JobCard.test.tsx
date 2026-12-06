@@ -130,6 +130,8 @@ describe('the job card: page one', () => {
     expect(card).not.toHaveTextContent('£205');
     expect(page).not.toHaveTextContent('Around');
     expect(within(card).queryByRole('slider')).toBeNull();
+    // No extras were booked: no line for them.
+    expect(within(page).queryByLabelText('Extras the customer added')).toBeNull();
     // No summary line, no parts list and no hint: the slides have the parts.
     expect(page).not.toHaveTextContent('2 parts, customer supplies tiles and door');
     expect(within(page).queryByRole('list', { name: 'Parts' })).toBeNull();
@@ -205,6 +207,25 @@ describe('the job card: page one', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Show more detail' }));
     expect(sheetOf(card)).toBe('up');
     expect(slide).toHaveTextContent('Nothing more has been recorded for this part.');
+  });
+});
+
+describe('the job card: extras the customer added', () => {
+  it('lists them as their own line on page one, beside the parts and never as one', async () => {
+    const { card } = await open({
+      ...full(feedPicksClaimable()),
+      extras: [
+        { option: 'key_collection', label: 'Key collection' },
+        { option: 'arrival_window', label: 'Guaranteed 2-hour arrival window' },
+      ],
+    });
+    const page = within(card).getByRole('group', { name: 'The job' });
+    expect(within(page).getByLabelText('Extras the customer added')).toHaveTextContent(
+      'Also bookedKey collection, Guaranteed 2-hour arrival window',
+    );
+    await swipeOn(card);
+    expect(within(card).getByRole('group', { name: 'Part 1 of 2: Tile the floor' })).toBeVisible();
+    expect(within(card).queryByRole('group', { name: /Part 3 of/ })).toBeNull();
   });
 });
 
