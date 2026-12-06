@@ -1,66 +1,156 @@
 /** A landlord's homes: who rents each, what is open, its papers and what it cost this year. */
 import type { MyHome, MyLandlordView } from '@handy-os/contracts';
-import { Button, Card, Chip } from '@handy-os/ui';
+import { Button, Card, Chip, OutlineIcon } from '@handy-os/ui';
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { refusalOf, usePost } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
 import { dateWords } from '../../visits/words';
+import { Empty } from '../../ui/states';
 import { AddHomeForm, refusalWords } from '../HomeForms';
 import { Address } from './Address';
+import { TodoRepair, TodoVisit, needsYou } from './Home';
+import { RepairRow } from './Repairs';
+import { Visit } from './Visits';
 import { money } from './money';
 import { costsCsv, openWords, PAPER_WORDS, papersLine } from './words';
 
 const NOT_SAVED = 'That was not saved. Check your connection and try again.';
 
-function HomeCard({ home, added }: { home: MyHome; added: boolean }) {
+export const homePath = (propertyId: string) => `/my-homes/homes/${propertyId}`;
+
+function HomeRow({ home, added }: { home: MyHome; added: boolean }) {
   const papers = papersLine(home.papers);
   return (
-    <Card className="hs-stack hs-mine-card">
-      <div className="hs-mine-head">
+    <Card className="hs-mine-card hs-mine-pressable hs-mine-rowcard">
+      <span className="hs-mine-rowtext">
         <h2>
-          <Address address={home.address} />
+          <Link className="hs-mine-open" href={homePath(home.propertyId)}>
+            <Address address={home.address} />
+          </Link>
         </h2>
-        <div className="hs-mine-state">
-          {added && <Chip tone="a">New</Chip>}
-          <span>{openWords(home)}</span>
-        </div>
-      </div>
-      {home.tenants.map((tenant, index) => (
-        <p key={index} className="hs-mine-sub">
-          {tenant.name}
-          {tenant.mobile && (
-            <>
-              {', '}
-              <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
-                {phoneWords(tenant.mobile)}
-              </a>
-            </>
-          )}
-        </p>
-      ))}
-      <p className={papers.due ? 'hs-mine-due' : undefined}>{papers.words}</p>
-      {home.papers.length > 0 && (
-        <details>
-          <summary>Papers for this home</summary>
-          <ul>
-            {home.papers.map((paper) => (
-              <li key={paper.paperId}>
-                {paper.url ? (
-                  <a className="hs-mine-file" href={paper.url} target="_blank" rel="noreferrer">
-                    {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
-                  </a>
-                ) : (
-                  <span className="hs-mine-file">
-                    {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      <p>Paid for repairs this year: {money(home.yearPence)}</p>
+        <span className="hs-mine-sub">
+          {home.tenants.length ? home.tenants.map((tenant) => tenant.name).join(', ') : 'Empty'} ·{' '}
+          {openWords(home)}
+        </span>
+        {(added || papers.due) && (
+          <span>
+            {added && <Chip tone="a">New</Chip>}
+            {papers.due && <Chip tone="a">{papers.words}</Chip>}
+          </span>
+        )}
+      </span>
+      <OutlineIcon>
+        <path d="M9 5l7 7-7 7" />
+      </OutlineIcon>
     </Card>
+  );
+}
+
+/** One home on its own page: who lives there, what needs the landlord, its repairs, visit, papers and costs. */
+export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyId: string }) {
+  const book = usePost('myBookVisit', {}, ['myLandlord']);
+  const home = view.homes.find((each) => each.propertyId === propertyId);
+  if (!home) return <Empty title="That home is not on your page">Go back to Homes and pick another.</Empty>;
+  const visit = view.visits.find((each) => each.propertyId === propertyId);
+  const here = view.repairs.filter((repair) => repair.propertyId === propertyId);
+  const todo = needsYou({ ...view, repairs: here, visits: visit ? [visit] : [] });
+  const rest = here.filter((repair) => !todo.repairs.includes(repair));
+  return (
+    <div className="hs-mine-cols">
+      <div className="hs-stack">
+        <Card className="hs-stack hs-mine-card">
+          <h1>
+            <Address address={home.address} />
+          </h1>
+          {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
+          {home.tenants.map((tenant, index) => (
+            <p key={index} className="hs-mine-sub">
+              {tenant.name}
+              {tenant.mobile && (
+                <>
+                  {', '}
+                  <a className="hs-mine-tel" href={`tel:${tenant.mobile}`}>
+                    {phoneWords(tenant.mobile)}
+                  </a>
+                </>
+              )}
+            </p>
+          ))}
+        </Card>
+        {(todo.repairs.length > 0 || todo.visits.length > 0) && (
+          <section aria-label="Needs you here" className="hs-stack">
+            <h2 className="hs-mine-heading">Needs you here</h2>
+            {todo.repairs.map((repair) => (
+              <TodoRepair key={repair.jobId} repair={repair} />
+            ))}
+            {todo.visits.map((each) => (
+              <TodoVisit key={each.propertyId} visit={each} book={book} />
+            ))}
+          </section>
+        )}
+        <section aria-label="Repairs here" className="hs-stack">
+          <h2 className="hs-mine-heading">Repairs</h2>
+          {rest.length ? (
+            <ul className="hs-stack">
+              {rest.map((repair) => (
+                <li key={repair.jobId}>
+                  <RepairRow repair={repair} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="hs-mine-sub">No other repairs here.</p>
+          )}
+        </section>
+      </div>
+      <div className="hs-stack">
+        <section aria-label="Home visits here" className="hs-stack">
+          <h2 className="hs-mine-heading">Home visits</h2>
+          {visit ? (
+            <Visit visit={visit} book={book} />
+          ) : (
+            <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
+          )}
+        </section>
+        <section aria-label="Papers" className="hs-stack">
+          <h2 className="hs-mine-heading">Papers</h2>
+          {home.papers.length ? (
+            <Card className="hs-mine-card">
+              <ul>
+                {home.papers.map((paper) => (
+                  <li key={paper.paperId} className="hs-mine-row">
+                    <span>
+                      {paper.url ? (
+                        <a className="hs-mine-file" href={paper.url} target="_blank" rel="noreferrer">
+                          {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
+                        </a>
+                      ) : (
+                        <span className="hs-mine-file">
+                          {PAPER_WORDS[paper.kind]}, runs out {dateWords(paper.dueOn)}
+                        </span>
+                      )}
+                    </span>
+                    <Chip tone={paper.due ? 'a' : 'g'}>{paper.due ? 'Due soon' : 'In date'}</Chip>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : (
+            <p className="hs-mine-sub">No papers kept yet.</p>
+          )}
+        </section>
+        <section aria-label="Costs and plan" className="hs-stack">
+          <h2 className="hs-mine-heading">Costs and plan</h2>
+          <Card className="hs-stack hs-mine-card">
+            <p>Paid for repairs this year: {money(home.yearPence)}</p>
+            <Link className="hs-mine-rowlink" href="/my-homes/plan">
+              {visit ? 'On the plan. See the plan' : 'Not on the plan. See the plan'}
+            </Link>
+          </Card>
+        </section>
+      </div>
+    </div>
   );
 }
 
@@ -93,7 +183,7 @@ export function Homes({
         <ul aria-label="Homes" className="hs-stack">
           {view.homes.map((home) => (
             <li key={home.propertyId}>
-              <HomeCard home={home} added={added.has(home.propertyId)} />
+              <HomeRow home={home} added={added.has(home.propertyId)} />
             </li>
           ))}
         </ul>
