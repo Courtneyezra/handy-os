@@ -82,6 +82,11 @@ describe("read_quote and the customer's own page", () => {
     expect(result.pageSentences.cover).toBeUndefined();
     expect(Object.values(result.pageSentences).join(' ')).not.toMatch(/Fixed-price guarantee line/);
     expect(result.note).toMatch(/no Flex or Relax/);
+    // Scenario 204's live run on main, 6 Dec 2026: "Great, so am I booked in then?" got the earliest
+    // start again, which the quote message had named, as a bubble of its own beside the link.
+    expect(result.note).toMatch(
+      /Send pageSentences\.dates only when they ask when it can be done, inside the bubble that answers them; asked whether they are booked, say how booking works without it\./,
+    );
   });
 
   it("lets the page's guarantee and saving sentences through verbatim", async () => {
