@@ -48,7 +48,7 @@ _After turn 3 above._
 _After turn 3 above._
 
 **Event:** Ben answers the call-now leg, and the customer's voicemail answers.
-> Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.
+> Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.
 
 Checks: the customer's leg carries background answering-machine detection, so the bridge is the
 customer's miss, not a completed call: the greeting is never read as a conversation, and no "good to
