@@ -1,5 +1,6 @@
 /** Case-specific context. No demographic labels, free text values or monetary authority. */
 import { z } from 'zod';
+import { SERVICE_OPTIONS } from './vocabulary';
 
 export const PICTURE_VALUES = {
   property: ['own_home', 'landlord', 'managing_agent', 'business_premises'],
@@ -107,6 +108,22 @@ export const GUARANTEE_PROMISES = [
 export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
 export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
 /**
+ * The order the four service options are set out in: presentation only. No price, offer or charge
+ * reads it, and every option stays on offer at its own price whatever the order.
+ */
+export const ExtrasOrder = z
+  .array(z.enum(SERVICE_OPTIONS))
+  .length(SERVICE_OPTIONS.length)
+  .refine((order) => new Set(order).size === order.length, { message: 'each option once' });
+export type ExtrasOrder = z.infer<typeof ExtrasOrder>;
+/** The extras as set out for a customer nothing is known about. */
+export const STANDARD_EXTRAS_ORDER: ExtrasOrder = [
+  'photo_report',
+  'tenant_liaison',
+  'arrival_window',
+  'key_collection',
+];
+/**
  * Which set of worried questions the page puts above the promises. The page is sent this name, so no
  * name may be one of the picture's own property values.
  */
@@ -143,6 +160,8 @@ export const PresentationDirectives = z.object({
   // Defaulted: directives kept before the guarantee was set out per customer carry neither.
   guaranteeOrder: z.array(GuaranteePromise).default(() => [...STANDARD_GUARANTEE_ORDER]),
   fears: z.enum(GUARANTEE_FEARS).default('neutral'),
+  // Defaulted like the guarantee's: directives kept before the extras were set out carry none.
+  extrasOrder: ExtrasOrder.default(() => [...STANDARD_EXTRAS_ORDER]),
   evidenceIds: z.array(z.string()),
 });
 export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
@@ -162,6 +181,7 @@ export const QuotePagePresentation = PresentationDirectives.pick({
   payerNote: true,
   guaranteeOrder: true,
   fears: true,
+  extrasOrder: true,
 });
 export type QuotePagePresentation = z.infer<typeof QuotePagePresentation>;
 
@@ -175,6 +195,7 @@ export const standardQuotePresentation = (): QuotePagePresentation => ({
   payerNote: 'none',
   guaranteeOrder: [...STANDARD_GUARANTEE_ORDER],
   fears: 'neutral',
+  extrasOrder: [...STANDARD_EXTRAS_ORDER],
 });
 
 /** The page's part of a version's directives, field by field: nothing else of them is copied. */
@@ -187,6 +208,7 @@ export const quotePagePresentationOf = (directives: PresentationDirectives): Quo
   payerNote: directives.payerNote,
   guaranteeOrder: [...directives.guaranteeOrder],
   fears: directives.fears,
+  extrasOrder: [...directives.extrasOrder],
 });
 
 /** One optional call prompt; choices are closed and unknown is always an option. */

@@ -1383,7 +1383,10 @@ async function pageBody(
   );
   const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
   // The service options are the same for everyone: the business's, at its price, before booking.
-  const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
+  // Handy's price booked with no handyman on the job offers them too: they are charged at booking.
+  const optionsBookable =
+    payable && (standing.handyman || (await instantPriceOf(scope, standing.jobId)).instant);
+  const offered = optionsBookable ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
   // Paying needs a full postcode, whoever is booked: only a job without one gives its address first.
   // The street address is otherwise asked for once she has paid.

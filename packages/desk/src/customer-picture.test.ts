@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PictureFact, PictureStatement } from '@handy-os/contracts';
+import { PictureFact, PictureStatement, STANDARD_EXTRAS_ORDER } from '@handy-os/contracts';
 import { amendTurn } from './case-file';
 import { customerContextView, readCaseContext, recordSaidContext } from './customer-context';
 import { customerSays, openConversation } from './testing';
@@ -1145,6 +1145,21 @@ describe('the Handy Guarantee set out by whose property it is', () => {
     setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
     expect(presentationOf(file)).toMatchObject({ fears, guaranteeOrder });
   });
+
+  it.each([
+    ['own_home', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
+    ['landlord', ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window']],
+    ['managing_agent', ['photo_report', 'key_collection', 'tenant_liaison', 'arrival_window']],
+    ['business_premises', ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison']],
+  ])(
+    'sets out the extras for %s best suited first, and for nobody known in the standard order',
+    (value, extrasOrder) => {
+      const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);
+      expect(presentationOf(file).extrasOrder).toEqual(STANDARD_EXTRAS_ORDER);
+      setStaffPicture(file, { dimension: 'property', value, basis: 'staff_set' }, deps);
+      expect(presentationOf(file).extrasOrder).toEqual(extrasOrder);
+    },
+  );
 
   it('stays standard with neutral words until the property is known well enough', () => {
     const { file } = openConversation({ text: 'A shelf needs fixing.' }, deps);

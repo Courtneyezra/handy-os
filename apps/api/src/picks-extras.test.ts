@@ -1,0 +1,185 @@
+/**
+ * Extras before paying on Handy's price (HAO-381, piece 4): the four service options are offered on
+ * a job nobody holds, charged at booking through the price writer as lines of the checkout, and
+ * never ticked for her. Invented people; the fake payment provider; no model.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { QUOTE_PAGE_ROUTES, QuotePageView, QuotePicksView, systemActor } from '@handy-os/contracts';
+import { schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
+import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import { and, eq } from 'drizzle-orm';
+import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
+import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
+
+const API = 'https://api.handy.example.invalid';
+const NOW = new Date('2026-10-06T10:00:00Z');
+const BY = systemActor('picks-extras-test');
+let t: TestDatabase;
+let business: SeededBusiness;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+}, 120_000);
+afterAll(() => t.close());
+
+/** A vetted handyman near the property, whose skills cover the fixtures' work. */
+async function vetted(name: string): Promise<string> {
+  const handyman = await seedFixtureHandyman(t.db, business, name, NOW);
+  await withBusiness(t.db, business, async (scope) => {
+    const [property] = await scope.tx
+      .select({ latitude: schema.properties.latitude, longitude: schema.properties.longitude })
+      .from(schema.properties)
+      .where(
+        and(
+          eq(schema.properties.businessId, scope.businessId),
+          eq(schema.properties.id, business.propertyId),
+        ),
+      );
+    await setContractorProfile(
+      scope,
+      {
+        partyId: handyman,
+        skills: ['plumbing', 'shelving', 'plumbing_minor', 'silicone_sealant', 'door_fitting', 'general'],
+        radiusMiles: 10,
+        base:
+          property?.latitude != null && property.longitude != null
+            ? { latitude: property.latitude, longitude: property.longitude }
+            : null,
+        by: BY,
+      },
+      new Date(NOW.getTime() + 60_000),
+    );
+    await vetHandyman(scope, { partyId: handyman, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW);
+  });
+  return handyman;
+}
+
+/** The fixture's quote as customer picks sells it: Handy's price, open to offers. */
+async function onSale(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+  const fixture = await seedQuoteFixture(t.db, business, { handyman: sam, lead: false, ...quote });
+  await withBusiness(t.db, business, (scope) =>
+    judgeInstantPrice(scope, {
+      quoteId: fixture.quoteId,
+      jobId: fixture.jobId,
+      scopeVersion: 1,
+      modelConfident: false,
+      note: null,
+      lineConfidences: [0.6, 0.6],
+      openQuestionImpacts: ['high'],
+      by: BY,
+      attemptKey: `picks-extras:${fixture.jobId}`,
+      now: NOW,
+    }),
+  );
+  const handy = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, fixture.jobId)))!
+    .current!;
+  return { fixture, handy };
+}
+
+/** Her page on the job, and the booking of Handy's price its Book button makes. */
+async function sold(sam: string, quote: Partial<Parameters<typeof seedQuoteFixture>[2]> = {}) {
+  const { fixture, handy } = await onSale(sam, quote);
+  const payments = createFakePaymentProvider({ now: () => NOW });
+  const routes = createQuotePageRoutes({
+    db: t.db,
+    payments,
+    documents: createFakeDocumentStore(),
+    notices: { providers: createFakeProviders(), now: () => NOW },
+    paymentWebhookSecretFor: () => 'picks-extras-test-secret',
+    publicBaseUrl: API,
+    webBaseUrl: 'https://app.handy.example.invalid',
+    now: () => NOW,
+  });
+  const path = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
+    QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token);
+  const picks = async (query = '') =>
+    QuotePicksView.parse(await (await routes(new Request(`${API}${path('picks')}${query}`))).json());
+  const bookInstant = (body: Record<string, unknown>) =>
+    routes(
+      new Request(`${API}${path('bookInstant')}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+  /** The provider's signed webhook saying a checkout's payment went through. */
+  const pay = (payUrl: string) => {
+    const reference = payUrl.split('/').at(-1)!;
+    payments.settlePayment(reference, NOW);
+    const delivery = payments.webhookFor(reference, 'picks-extras-test-secret', NOW);
+    return routes(
+      new Request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        headers: { [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+        body: delivery.rawBody,
+      }),
+    );
+  };
+  return { fixture, handy, picks, bookInstant, routes, pay };
+}
+
+/** Books Handy's price on its first open day, with the extras named; returns the page she saw and the checkout. */
+async function bookedWith(options: string[] | undefined) {
+  const { fixture, bookInstant, routes } = await sold(await vetted(`Sam ${randomUUID().slice(0, 4)}`), {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door in one visit.', now: NOW },
+  });
+  const page = QuotePageView.parse(
+    await (
+      await routes(new Request(`${API}${QUOTE_PAGE_ROUTES.view.replace(':token', fixture.token)}`))
+    ).json(),
+  );
+  const pickADay = page.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
+  const response = await bookInstant({
+    tier: 'pick_a_day',
+    day: pickADay.day,
+    slot: pickADay.slots[0],
+    paymentOption: 'deposit_then_balance',
+    ...(options ? { options } : {}),
+  });
+  const rows = await t.admin<{ lines: { grossPence: number }[] }>(
+    `select lines from checkouts where business_id = $1 and job_id = $2 and status = 'open'`,
+    [business.businessId, fixture.jobId],
+  );
+  return { page, status: response.status, lines: rows[0]?.lines ?? [] };
+}
+
+const grossOf = (lines: { grossPence: number }[]) =>
+  lines.reduce((total, line) => total + line.grossPence, 0);
+
+it('offers the four extras on Handy’s price at the business’s prices, none chosen', async () => {
+  const { page } = await bookedWith(undefined);
+  expect(page.serviceOptions?.map((o) => [o.option, o.fixedPence])).toEqual([
+    ['photo_report', 1_500],
+    ['tenant_liaison', expect.any(Number)],
+    ['arrival_window', expect.any(Number)],
+    ['key_collection', 2_500],
+  ]);
+  expect(page.quote!.lines.some((line) => line.serviceOption)).toBe(false);
+}, 120_000);
+
+it('charges the extras she added as lines of the booking, and nothing for the ones she did not', async () => {
+  const plain = await bookedWith(undefined);
+  expect(plain.status).toBe(200);
+  const extras = await bookedWith(['photo_report', 'key_collection']);
+  expect(extras.status).toBe(200);
+  expect(extras.lines.length).toBe(plain.lines.length + 2);
+  // £15 and £25: the business's own prices for the two extras.
+  expect(grossOf(extras.lines) - grossOf(plain.lines)).toBe(4_000);
+}, 120_000);
+
+it('refuses a booking that names an extra the business does not sell', async () => {
+  const refused = await bookedWith(['gold_plating']);
+  expect(refused.status).toBe(422);
+  expect(refused.lines).toEqual([]);
+}, 120_000);

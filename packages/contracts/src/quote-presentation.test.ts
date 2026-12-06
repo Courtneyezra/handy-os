@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { QuotePageView } from './api';
 import {
+  ExtrasOrder,
   PRESENTATION_PROOF,
   PresentationDirectives,
   QuotePagePresentation,
   quotePagePresentationOf,
   standardQuotePresentation,
+  STANDARD_EXTRAS_ORDER,
 } from './customer-picture';
 import { MONEY_SETTINGS } from './money';
 import { isRegisteredSettingKey } from './settings';
@@ -22,6 +24,7 @@ const directives: PresentationDirectives = {
   payerNote: 'confirm_both',
   guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
   fears: 'agent',
+  extrasOrder: ['key_collection', 'photo_report', 'arrival_window', 'tenant_liaison'],
   evidenceIds: ['evidence_1', 'evidence_2'],
 };
 
@@ -68,6 +71,7 @@ describe("the quote page's presentation", () => {
       payerNote: 'confirm_both',
       guaranteeOrder: ['vetted', 'fixed_price', 'invoice_record'],
       fears: 'agent',
+      extrasOrder: ['key_collection', 'photo_report', 'arrival_window', 'tenant_liaison'],
     });
     expect(QuotePagePresentation.parse(shown)).toEqual(shown);
     // A copy, so the page's lists are never the receipt's own.
@@ -106,6 +110,19 @@ describe("the quote page's presentation", () => {
     expect(read.data!.quote!.presentation).toEqual(shown);
   });
 
+  // Kept receipts and pages from before the extras were set out carry no order: they read as standard.
+  it('reads directives and pages with no extras order as the standard order', () => {
+    const older = Object.fromEntries(Object.entries(directives).filter(([key]) => key !== 'extrasOrder'));
+    expect(PresentationDirectives.parse(older).extrasOrder).toEqual(STANDARD_EXTRAS_ORDER);
+  });
+
+  it('refuses an extras order that is not each option once', () => {
+    const duplicated = ['photo_report', 'photo_report', 'arrival_window', 'key_collection'];
+    expect(ExtrasOrder.safeParse(duplicated).success).toBe(false);
+    expect(ExtrasOrder.safeParse(['photo_report']).success).toBe(false);
+    expect(ExtrasOrder.safeParse(STANDARD_EXTRAS_ORDER).success).toBe(true);
+  });
+
   it('keeps the vocabularies of the directives it is taken from', () => {
     for (const field of ['leadWith', 'detail', 'tone', 'payerNote'] as const)
       expect(QuotePagePresentation.shape[field].options).toEqual(PresentationDirectives.shape[field].options);
@@ -125,6 +142,7 @@ describe("the quote page's presentation", () => {
       showProof: [],
       concernAnswers: [],
       payerNote: 'none',
+      extrasOrder: ['photo_report', 'tenant_liaison', 'arrival_window', 'key_collection'],
       // HAO-391: nothing known gets the homeowner order with neutral words, the new promises in.
       guaranteeOrder: [
         'put_right',
