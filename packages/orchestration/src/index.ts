@@ -227,6 +227,7 @@ export {
   hasHeroImage,
   heroImageFile,
   heroImageRead,
+  heroPreviewPhoto,
   setHeroImage,
   prepareWorkExample,
   quoteShowcase,
