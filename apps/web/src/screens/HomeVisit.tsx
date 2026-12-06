@@ -15,11 +15,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute } from '../api/hooks';
+import { useNow } from '../lib/clock';
 import { uploadVisitPhoto } from '../lib/files';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { SLOT_WORDS, STATE_TONE, visitDayWords } from '../visits/words';
 import { PayAmounts } from './JobMoney';
+import { ukDay } from './handymanWords';
+import { RunningLate } from './RunningLate';
 
 const CHANGES = ['handymanVisit', 'handymanWork'] as const;
 
@@ -375,7 +378,25 @@ function Finished({ view }: { view: HandymanVisitView }) {
   );
 }
 
+function VisitRunningLate({ visitId }: { visitId: string }) {
+  const report = usePost('handymanVisitRunningLate', { visitId }, CHANGES);
+  const code = refusalOf(report.error);
+  return (
+    <RunningLate
+      report={report}
+      asks="Everyone still to come today is told for you."
+      one="household"
+      refused={
+        code === 'not_open' || code === 'not_the_day'
+          ? 'This visit is no longer booked for today, so nobody has been told.'
+          : null
+      }
+    />
+  );
+}
+
 export function HomeVisit({ visitId }: { visitId: string }) {
+  const now = useNow();
   const read = useRoute('handymanVisit', { visitId });
   if (read.isPending) return <Loading label="Loading the visit" />;
   if (read.isError) return <Failed what="this visit" onRetry={() => void read.refetch()} />;
@@ -398,6 +419,7 @@ export function HomeVisit({ visitId }: { visitId: string }) {
       ) : (
         <BeforeStart view={view} />
       )}
+      {!view.finished && view.day === ukDay(now) && <VisitRunningLate visitId={visitId} />}
     </div>
   );
 }

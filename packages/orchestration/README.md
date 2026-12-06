@@ -228,6 +228,12 @@ The same tap again sends nothing more; a different one replaces what has not gon
 reached is not told. Setting off for a visit he had been too late for withdraws the ask. Proved by
 `src/progress.test.ts` and `apps/api/src/job-move.test.ts`.
 
+A home visit booked today is a stop in the same day, and he can say it from the visit's page as from
+a job. Each current tenant is texted the new arrival time, or, where the visit no longer fits, that
+Handy will be in touch, and Ben has a `late_visit` card; the visit itself is never moved. A text that
+cannot go to a tenant who has not opted out is a `late_visit_untold` card. Proved by
+`src/progress.test.ts`, `apps/worker/src/home-visits.test.ts` and `apps/api/src/home-visits.test.ts`.
+
 ## The quote wait
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman

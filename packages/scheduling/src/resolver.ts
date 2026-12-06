@@ -13,7 +13,7 @@ import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { HOME_VISIT_MINUTES } from '@handy-os/domain';
 import { can, loadPrincipal } from '@handy-os/identity';
-import { and, eq, gt, gte, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
 import { HALF_DAYS, SLOT_CAPACITY_MIN, type HalfDay } from './slot-times';
@@ -211,7 +211,21 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
 }
 
 /** The booked home visits, each taking its time of one half day: every handyman's, or one's. */
-export async function heldHomeVisits(scope: BusinessScope, contractorPartyId?: string) {
+export const heldHomeVisits = (scope: BusinessScope, contractorPartyId?: string) =>
+  homeVisitsIn(scope, ['booked'], contractorPartyId);
+
+/**
+ * The home visits a diary marks: the booked ones, and the finished ones, which stay on their day as a
+ * finished job's booking does. Only a booked one takes room from the resolver.
+ */
+export const diaryHomeVisits = (scope: BusinessScope, contractorPartyId: string) =>
+  homeVisitsIn(scope, ['booked', 'done'], contractorPartyId);
+
+async function homeVisitsIn(
+  scope: BusinessScope,
+  statuses: ('booked' | 'done')[],
+  contractorPartyId?: string,
+) {
   const rows = await scope.tx
     .select({
       visitId: homeVisits.id,
@@ -223,7 +237,7 @@ export async function heldHomeVisits(scope: BusinessScope, contractorPartyId?: s
     .where(
       and(
         eq(homeVisits.businessId, scope.businessId),
-        eq(homeVisits.status, 'booked'),
+        inArray(homeVisits.status, statuses),
         contractorPartyId ? eq(homeVisits.contractorPartyId, contractorPartyId) : undefined,
       ),
     );

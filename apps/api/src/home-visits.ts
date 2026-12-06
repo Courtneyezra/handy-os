@@ -7,12 +7,13 @@ import {
   API_ROUTES,
   isUuid,
   partyActor,
+  RunningLateRequest,
   VISIT_REPORT_API_PATH,
   VisitReportView,
   visitReportPath,
   type ApiRoute,
 } from '@handy-os/contracts';
-import { originOf } from '@handy-os/comms';
+import { originOf, type GateDeps } from '@handy-os/comms';
 import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { businessOfInvitationToken, can, type Principal } from '@handy-os/identity';
 import {
@@ -20,7 +21,9 @@ import {
   confirmVisitPhoto,
   finishHomeVisit,
   handymanVisitView,
+  JobCommandError,
   prepareVisitPhoto,
+  reportRunningLate,
   saveVisitCheck,
   startHomeVisit,
   visitReport,
@@ -36,6 +39,7 @@ import {
   unbookHomeVisit,
 } from '@handy-os/scheduling';
 import type { Env, Hono } from 'hono';
+import { commandFailure } from './commands';
 import { NoLandlordFormAddressError, type LandlordDeps } from './landlords';
 import { absoluteObjectUrl } from './object-url';
 import {
@@ -57,6 +61,8 @@ const refusal = (error: unknown): Response => {
   if (error instanceof NoLandlordFormAddressError) return answer(409, { error: 'no_app_address' });
   if (error instanceof MoneyNotFoundError) return answer(404, { error: 'not_found' });
   if (error instanceof MoneyRuleError) return answer(422, { error: 'money_not_ready' });
+  const command = error instanceof JobCommandError ? commandFailure(error) : null;
+  if (command) return command;
   throw error;
 };
 
@@ -101,6 +107,8 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
   db: Database,
   photos: ObjectStore | null,
   deps: LandlordDeps,
+  /** Absent, running late answers 503: nobody would be told. */
+  notices: GateDeps | null,
 ): void {
   const now = () => deps.now?.() ?? new Date();
   const inScope = async <T>(principal: Principal, run: (scope: BusinessScope) => Promise<T>) =>
@@ -169,6 +177,16 @@ export function mountHomeVisits<E extends Env & { Variables: { principal: Princi
     handymanVisitFinish: async (ask: Ask) => {
       await inScope(ask.principal, (scope) => finishHomeVisit(scope, mine(ask), now()));
       return done;
+    },
+    handymanVisitRunningLate: async (ask: Ask) => {
+      if (!notices) throw new JobCommandError('notices_not_configured');
+      const { minutes } = RunningLateRequest.parse(ask.body);
+      return reportRunningLate(
+        db,
+        ask.principal,
+        { visitId: ask.params.visitId!, byPartyId: ask.principal.partyId, minutes },
+        notices.now?.() ?? now(),
+      );
     },
     handymanVisitCannotMake: async (ask: Ask) => {
       await inScope(ask.principal, (scope) =>

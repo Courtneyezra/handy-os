@@ -752,12 +752,12 @@ stepper and materials are the earlier design: since December 2026 he gives no ti
 #### Running late — not drawn
 
 - **Purpose.** No customer waits without knowing, without a call to Ben.
-- **Who.** The handyman, from S8-A.
+- **Who.** The handyman, from S8-A, or from a home visit booked that day.
 - **Shown.** How late: 15, 30 or 60 minutes, or more (90 minutes to 4 hours).
 - **Actions.** One tap on how late. Each of today's customers from this visit on is told their new
   arrival time, moved only by the delay that reaches it: time to spare beyond the drive between jobs
   takes lateness up. A later visit that no longer fits his hours is sent the date picker with no fee,
-  or, where it has none, is told Handy will be in touch.
+  or, where it has none, is told Handy will be in touch. A home visit's tenants are texted either way.
 - **Done.** He sees how many are being told the new time, and how many that the visit no longer fits
   the day.
 - **Error.** Nobody has been told. He can tap again.

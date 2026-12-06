@@ -13,12 +13,14 @@ import {
   type ExceptionKind,
   type QuoteReach,
   type WaitingNoticeStep,
+  exceptionTitle,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
   heldExtraVisits,
+  heldHomeVisits,
   standingWeek,
   vettedHandymen,
   type VettedHandyman,
@@ -181,7 +183,7 @@ export async function deskBrief(
   const items = listed.map((item) => ({
     id: item.id,
     kind: item.kind,
-    title: item.job?.title ?? 'No job yet',
+    title: exceptionTitle(item) ?? 'No job yet',
     assignee: item.assignee,
   }));
   const counted = listed.filter((item) => item.assignee === 'desk').map(countedAs);
@@ -243,9 +245,11 @@ export async function deskBrief(
         )
     : [];
   const held = new Set(leads.map((row) => row.jobId));
+  const homeVisits = (await heldHomeVisits(scope)).filter((visit) => visit.day === window.day);
   const today = {
     jobs: todayIds.length,
     everyOneHasAHandyman: todayIds.every((jobId) => held.has(jobId)),
+    ...(homeVisits.length ? { homeVisits: homeVisits.length } : {}),
   };
 
   const unbooked = await unbookedQuotesSent(scope, { from: window.lastOpenedAt, until: window.opensAt });
@@ -302,5 +306,8 @@ function linesOf(input: {
       : input.today.everyOneHasAHandyman
         ? `${countPhrase(input.today.jobs, 'job is', 'jobs are')} on today, and every one has a handyman.`
         : `${countPhrase(input.today.jobs, 'job is', 'jobs are')} on today. Not every one has a handyman.`;
-  return [greeting, needs, overnight, today];
+  const homes = input.today.homeVisits
+    ? ` ${countPhrase(input.today.homeVisits, 'home visit is', 'home visits are')} booked today.`
+    : '';
+  return [greeting, needs, overnight, `${today}${homes}`];
 }

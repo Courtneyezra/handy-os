@@ -338,6 +338,10 @@ function DiaryCalendar({
   };
 
   const days = calendarDays(today);
+  const visits = (diary.homeVisits ?? []).filter((visit) => days.includes(visit.day));
+  /** A visit's page: his own to do it from, or for Ben the landlord's, where its day is changed. */
+  const visitPage = (visit: (typeof visits)[number]) =>
+    keeper === 'self' ? `/visits/${visit.visitId}` : `/desk/landlords/${visit.landlordId}`;
   const booked = days.flatMap((day) =>
     jobs.flatMap((job) =>
       visitsOf(job)
@@ -356,9 +360,11 @@ function DiaryCalendar({
         {days.map((day) => {
           const kind = kindNow(day);
           const here = booked.filter((item) => item.day === day);
+          const homes = visits.filter((visit) => visit.day === day);
           // Each half of the card: booked work shows over what he has open, and open over off.
           const half = (slot: 'am' | 'pm') =>
-            here.some((item) => item.slot === slot || (item.slot !== 'am' && item.slot !== 'pm'))
+            here.some((item) => item.slot === slot || (item.slot !== 'am' && item.slot !== 'pm')) ||
+            homes.some((visit) => visit.startTime < '12:00' === (slot === 'am'))
               ? 'booked'
               : kind === 'full' || kind === slot
                 ? 'free'
@@ -368,15 +374,21 @@ function DiaryCalendar({
             dayWords(day),
             KIND_SAYS[kind],
             here.length ? `${here.length} ${here.length === 1 ? 'job' : 'jobs'} booked` : null,
+            homes.length ? `${homes.length} home ${homes.length === 1 ? 'visit' : 'visits'} booked` : null,
           ]
             .filter(Boolean)
             .join(', ');
           const date = <b>{new Date(`${day}T12:00:00Z`).getUTCDate()}</b>;
           return (
             <li key={day}>
-              {here[0] ? (
-                // A day with work on it opens the job; its hours are not changed by a stray tap.
-                <Link href={`/jobs/${here[0].job.jobId}`} className={className} aria-label={words}>
+              {here[0] || (keeper === 'self' && homes[0]) ? (
+                // A day with work on it opens the job; its hours are not changed by a stray tap. Ben
+                // can still set the other half of a day with only a home visit on it.
+                <Link
+                  href={here[0] ? `/jobs/${here[0].job.jobId}` : visitPage(homes[0]!)}
+                  className={className}
+                  aria-label={words}
+                >
                   {date}
                 </Link>
               ) : (
@@ -427,6 +439,20 @@ function DiaryCalendar({
               <Link href={`/jobs/${job.jobId}`}>
                 <b>{job.title}</b>
                 <small>{[dayWords(day), slot ? SLOT_WORDS[slot] : null].filter(Boolean).join(' · ')}</small>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {visits.length > 0 && (
+        <ul className="hs-daylist" aria-label="Home visits booked">
+          {visits.map((visit) => (
+            <li key={visit.visitId}>
+              <Link href={visitPage(visit)}>
+                <b>Home visit{visit.area ? ` · ${visit.area}` : ''}</b>
+                <small>
+                  {dayWords(visit.day)} · {visit.startTime < '12:00' ? 'morning' : 'afternoon'}
+                </small>
               </Link>
             </li>
           ))}
@@ -635,15 +661,20 @@ export function DiaryRow({
           {days.map((one, index) => {
             const kind = kindNow(one);
             const date = new Date(`${one}T12:00:00Z`);
+            const home = (diary.data.homeVisits ?? []).filter((visit) => visit.day === one);
             const half = (slot: 'am' | 'pm') =>
-              booked[one]?.[slot] ? 'booked' : kind === 'full' || kind === slot ? 'free' : 'shut';
+              booked[one]?.[slot] || home.some((visit) => visit.startTime < '12:00' === (slot === 'am'))
+                ? 'booked'
+                : kind === 'full' || kind === slot
+                  ? 'free'
+                  : 'shut';
             return (
               <li key={one}>
                 <button
                   type="button"
                   className={one === day ? 'picked' : undefined}
                   aria-pressed={one === day}
-                  aria-label={`${dayWords(one)}, ${KIND_SAYS[kind]}`}
+                  aria-label={`${dayWords(one)}, ${KIND_SAYS[kind]}${home.length ? ', home visit booked' : ''}`}
                   onClick={() => {
                     setPicked(one);
                     setSaid(null);

@@ -552,3 +552,51 @@ describe('his own working days', () => {
     expect(ROLE_CAPABILITIES.operator).not.toContain('diary.manage_own');
   });
 });
+
+// The intent: home visits appear in Ben's calendar labels and on the handyman's own calendar.
+describe('a booked home visit on a calendar', () => {
+  const VISIT = '00000000-0000-4000-8000-000000000931';
+  const LANDLORD = '00000000-0000-4000-8000-000000000932';
+  const visiting: HandymanAvailabilityView = {
+    ...confirmed,
+    homeVisits: [
+      {
+        visitId: VISIT,
+        landlordId: LANDLORD,
+        area: 'Beeston NG9',
+        day: '2026-10-12',
+        startTime: '08:00',
+        minutes: 120,
+      },
+    ],
+  };
+
+  it('marks its half of the day for Ben, who can still set the day, and leads to the landlord', async () => {
+    renderApp({
+      at: AT,
+      answers: { ...answers(), ...answer('handymanAvailability', visiting, { partyId: CRAIG }) },
+    });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    const day = within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day, 1 home visit booked' });
+    expect(day).toHaveClass('t-booked', 'b-free');
+    const visit = within(screen.getByRole('list', { name: 'Home visits booked' })).getByRole('link');
+    expect(visit).toHaveTextContent('Home visit · Beeston NG9Mon 12 Oct · morning');
+    expect(visit).toHaveAttribute('href', `/desk/landlords/${LANDLORD}`);
+  });
+
+  it('opens the visit from the handyman’s own calendar', async () => {
+    const ME = '00000000-0000-4000-8000-000000000900';
+    renderApp({
+      at: '/days',
+      answers: {
+        ...answer('me', meAs('contractor')),
+        ...answer('handymanWork', { offers: [], quoted: [], booked: [] }),
+        ...answer('handymanAvailability', { ...visiting, partyId: ME }, { partyId: ME }),
+      },
+    });
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    expect(
+      within(calendar).getByRole('link', { name: 'Mon 12 Oct, full day, 1 home visit booked' }),
+    ).toHaveAttribute('href', `/visits/${VISIT}`);
+  });
+});

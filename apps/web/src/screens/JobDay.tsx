@@ -3,12 +3,7 @@
  * A material he bought goes to Ben with what he paid and a receipt photo. Extra work found on site
  * is `./FoundWork`.
  */
-import {
-  RUNNING_LATE_MINUTES,
-  type JobReceiptResult,
-  type JobSheet as Sheet,
-  type RunningLateMinutes,
-} from '@handy-os/contracts';
+import { type JobReceiptResult, type JobSheet as Sheet } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
@@ -17,84 +12,23 @@ import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { dayWords } from '../lib/format';
 import { FoundWork } from './FoundWork';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
+import { RunningLate } from './RunningLate';
 
 const VISIT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
 
-const SHORT_WAITS: readonly RunningLateMinutes[] = RUNNING_LATE_MINUTES.filter((minutes) => minutes <= 60);
-const LONG_WAITS: readonly RunningLateMinutes[] = RUNNING_LATE_MINUTES.filter((minutes) => minutes > 60);
-
-const waitWords = (minutes: number): string =>
-  minutes <= 60
-    ? `${minutes} min`
-    : `${Math.floor(minutes / 60)} hr${minutes % 60 ? ` ${minutes % 60}` : 's'}`;
-
-const people = (count: number): string => (count === 1 ? '1 customer is' : `${count} customers are`);
-
-/** He says how late, once; the app works out who today has to be told. */
-function RunningLate({ jobId }: { jobId: string }) {
+function JobRunningLate({ jobId }: { jobId: string }) {
   const report = usePost('jobRunningLate', { jobId }, ['jobSheet']);
-  const [asking, setAsking] = useState(false);
-  const [more, setMore] = useState(false);
-  const say = (minutes: RunningLateMinutes) => {
-    setAsking(false);
-    setMore(false);
-    report.mutate({ minutes });
-  };
   return (
-    <>
-      <Button
-        variant="ghost"
-        aria-expanded={asking}
-        onClick={() => setAsking(!asking)}
-        busy={report.isPending}
-      >
-        Running late
-      </Button>
-      {asking && (
-        <div role="group" aria-label="How late are you" className="hs-stack">
-          <p>How late are you? Today’s customers are told for you.</p>
-          <div className="hs-row" style={{ flexWrap: 'wrap' }}>
-            {SHORT_WAITS.map((minutes) => (
-              <Button key={minutes} variant="ghost" onClick={() => say(minutes)}>
-                {waitWords(minutes)}
-              </Button>
-            ))}
-            <Button variant="ghost" aria-expanded={more} onClick={() => setMore(!more)}>
-              More
-            </Button>
-          </div>
-          {more && (
-            <div className="hs-row" style={{ flexWrap: 'wrap' }}>
-              {LONG_WAITS.map((minutes) => (
-                <Button key={minutes} variant="ghost" onClick={() => say(minutes)}>
-                  {waitWords(minutes)}
-                </Button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {report.isError && (
-        <p role="alert">
-          {refusalOf(report.error) === 'not_booked'
-            ? 'You have no visit on this job today, so nobody has been told.'
-            : 'Nobody has been told. Try again.'}
-        </p>
-      )}
-      {report.data && !asking && (
-        <p role="status">
-          {report.data.told + report.data.toMove === 0
-            ? 'Noted. There is nobody left to tell today.'
-            : [
-                report.data.told && `${people(report.data.told)} being told the new time.`,
-                report.data.toMove &&
-                  `${people(report.data.toMove)} being told the visit no longer fits the day.`,
-              ]
-                .filter(Boolean)
-                .join(' ')}
-        </p>
-      )}
-    </>
+    <RunningLate
+      report={report}
+      asks="Today’s customers are told for you."
+      one="customer"
+      refused={
+        refusalOf(report.error) === 'not_booked'
+          ? 'You have no visit on this job today, so nobody has been told.'
+          : null
+      }
+    />
   );
 }
 
@@ -333,7 +267,7 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       )}
       {step !== 'complete' && (
         <>
-          <RunningLate jobId={jobId} />
+          <JobRunningLate jobId={jobId} />
           <details className="hs-disc">
             <summary>Add a receipt</summary>
             <DayReceipt jobId={jobId} />

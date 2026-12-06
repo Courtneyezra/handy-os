@@ -429,6 +429,17 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ bookingNo: z.number().int().positive() }),
   },
+  /** The handyman said on a home visit that he is running late: as `job.running_late`. */
+  'home_visit.running_late': {
+    subject: 'home_visits',
+    version: 1,
+    payload: z.strictObject({
+      day: z.iso.date(),
+      minutes: z.number().int().min(1),
+      round: z.number().int().min(1),
+      later: z.number().int().min(0),
+    }),
+  },
   'home_visit.started': { subject: 'home_visits', version: 1, payload: none },
   'home_visit.finished': {
     subject: 'home_visits',

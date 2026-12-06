@@ -45,6 +45,7 @@ import {
   type UrgencyLevel,
   type UnassignedReason,
 } from '@handy-os/contracts';
+import { ensureConversation } from '@handy-os/comms';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import {
   and,
@@ -1148,6 +1149,75 @@ export const raiseLateNoDay = (
     reason: 'late_no_day',
     context: {},
     key: exceptionKey.lateNoDay(input.bookingId, input.day),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A late handyman cannot fit a home visit today (`late_visit`), or a tenant could not be told he is
+ * late (`late_visit_untold`): Ben speaks to them. A visit is no job, so the card hangs off a
+ * tenant's conversation, or the landlord's where nobody lives there.
+ */
+export async function raiseLateVisit(
+  scope: BusinessScope,
+  input: { visitId: string; day: string; why: 'no_fit' | 'untold'; by: Actor; at?: Date },
+) {
+  const { homeVisits, landlords, parties, tenancies } = schema;
+  const [visit] = await scope.tx
+    .select({ propertyId: homeVisits.propertyId, landlordId: homeVisits.landlordId })
+    .from(homeVisits)
+    .where(and(eq(homeVisits.businessId, scope.businessId), eq(homeVisits.id, input.visitId)));
+  if (!visit) return null;
+  const [tenant] = await scope.tx
+    .select({ partyId: tenancies.tenantPartyId })
+    .from(tenancies)
+    .where(
+      and(
+        eq(tenancies.businessId, scope.businessId),
+        eq(tenancies.propertyId, visit.propertyId),
+        isNull(tenancies.endedAt),
+        isNull(tenancies.redactedAt),
+      ),
+    )
+    .orderBy(asc(tenancies.startedAt), asc(tenancies.id))
+    .limit(1);
+  const [landlord] = await scope.tx
+    .select({ partyId: landlords.partyId })
+    .from(landlords)
+    .innerJoin(parties, and(eq(parties.businessId, landlords.businessId), eq(parties.id, landlords.partyId)))
+    .where(
+      and(
+        eq(landlords.businessId, scope.businessId),
+        eq(landlords.id, visit.landlordId),
+        isNull(parties.erasedAt),
+      ),
+    );
+  const partyId = tenant?.partyId ?? landlord?.partyId;
+  if (!partyId) return null;
+  const { conversationId } = await ensureConversation(scope, partyId, input.by);
+  return raiseException(scope, {
+    conversationId,
+    jobId: null,
+    kind: 'held',
+    reason: input.why === 'no_fit' ? 'late_visit' : 'late_visit_untold',
+    context: { homeVisitId: input.visitId },
+    key: exceptionKey.lateVisit(input.visitId, input.day, input.why),
+    by: input.by,
+    at: input.at,
+  });
+}
+
+/** Handy gave up pricing a home visit's finding: its repair is a job Ben prices himself. */
+export const raiseFindingUnpriced = (
+  scope: BusinessScope,
+  input: { jobId: string; checkId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'visit_finding_unpriced',
+    context: {},
+    key: exceptionKey.findingUnpriced(input.checkId),
     by: input.by,
     at: input.at,
   });

@@ -119,6 +119,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'home_visit.report': note,
     'home_visit.called_off': note,
     'home_visit.finding': note,
+    'home_visit.late_notice': note,
     ...on,
   };
   return { ran, handlers };

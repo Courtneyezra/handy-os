@@ -3,6 +3,10 @@
  * landlord plan (home visits): "later ones are planned by themselves", "at least 24 hours' written
  * notice to the tenant", and "bigger findings become prices through the found-work flow". An embedded
  * Postgres, a fake model and the fake gate; everyone is invented, on Ofcom's drama numbers.
+ *
+ * The queue's part of showing visits wherever jobs appear is here too. Its intent: "home visits
+ * appear in the handyman's Today tab, running-late messages, and Ben's brief and calendar labels;
+ * and a visit finding whose pricing fails for good reaches Ben".
  */
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,15 +27,19 @@ import {
   finishHomeVisit,
   handymanVisitView,
   prepareVisitPhoto,
+  reportRunningLate,
   saveVisitCheck,
   setContractorProfile,
   startHomeVisit,
   vetHandyman,
 } from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
-import { bookHomeVisit, setStandingDay } from '@handy-os/scheduling';
+import { createFakePaymentProvider } from '@handy-os/money';
+import { bookHomeVisit, planHomeVisits, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import { deadQueueHandlers, queueHandlers } from './handlers';
 import { priceVisitFinding } from './home-visit-findings';
 import { runHomeVisitClock } from './home-visit-clock';
+import { createWorker } from './queue';
 
 /** Tuesday 6 October 2026, 11:00 in the UK. */
 const NOW = new Date('2026-10-06T10:00:00Z');
@@ -126,6 +134,82 @@ async function photo(visitId: string, name: string): Promise<string> {
   return prepared.documentId;
 }
 
+/** A home with one tenant, and its first visit planned. */
+async function plannedVisit(line: string, landlordPhone: string, tenantPhone: string) {
+  const landlord = await withBusiness(t.db, business, async (scope) => {
+    const writing = { by: TEST, createdFrom: 'staff' as const };
+    const added = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone: landlordPhone,
+      kind: 'landlord',
+    });
+    await addHome(scope, {
+      ...writing,
+      landlordId: added.landlordId,
+      address: `${line} Test Road, Beeston, NG9 2AB`,
+      tenants: [{ name: 'Sam Example', phone: tenantPhone }],
+    });
+    return added;
+  });
+  await withBusiness(t.db, business, (scope) => planHomeVisits(scope, TEST, NOW));
+  const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
+    landlord.landlordId,
+  ]);
+  return { ...landlord, visitId: visit!.id };
+}
+
+/** Start the visit, find the kitchen fan broken, and finish with a photo of every room. */
+async function walkWithFinding(visitId: string, onTheDay: Date): Promise<string> {
+  vi.setSystemTime(onTheDay);
+  const mine = { visitId, partyId: handyman() };
+  await withBusiness(t.db, business, (scope) => startHomeVisit(scope, mine, onTheDay));
+  const { checks } = await withBusiness(t.db, business, (scope) =>
+    handymanVisitView(scope, mine, store, onTheDay),
+  );
+  let findingId = '';
+  for (const check of checks) {
+    const finding = check.name === 'Kitchen';
+    if (finding) findingId = check.checkId;
+    const photoId = check.kind === 'room' ? await photo(visitId, check.name) : null;
+    await withBusiness(t.db, business, (scope) =>
+      saveVisitCheck(
+        scope,
+        {
+          ...mine,
+          checkId: check.checkId,
+          state: finding ? 'needs_work' : 'good',
+          note: finding ? NOTE : '',
+          fixMinutes: 0,
+          photoId,
+          beforeId: null,
+          afterId: null,
+        },
+        store,
+      ),
+    );
+  }
+  await withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, onTheDay));
+  return findingId;
+}
+
+/** Run the queue until nothing is due, a failed job tried again at once until it is given up on. */
+const runQueue = (now: Date, sending: FakeProviders | null) =>
+  createWorker({
+    db: t.db,
+    handlers: queueHandlers({ db: t.db, payments: createFakePaymentProvider(), providers: sending }),
+    deadHandlers: deadQueueHandlers({ db: t.db }),
+    clock: () => now,
+    retryDelayMs: () => 0,
+  }).runDue();
+
+const openCards = (reason: string) =>
+  t.admin<{ job_id: string | null; visit: string | null }>(
+    `select job_id, context->>'homeVisitId' as visit from exceptions
+      where reason = $1 and resolved_at is null order by public_key`,
+    [reason],
+  );
+
 describe('a landlord’s home on the visits’ clock', () => {
   it('plans a new home’s visit, texts the booked day and prices what the visit finds', async () => {
     const { landlordId, partyId } = await withBusiness(t.db, business, async (scope) => {
@@ -160,35 +244,7 @@ describe('a landlord’s home on the visits’ clock', () => {
     expect(await clockAt(NOW)).toEqual({ planned: 0, booked: 0, sent: 0 });
 
     const onTheDay = new Date('2026-10-08T09:00:00Z');
-    vi.setSystemTime(onTheDay);
-    const mine = { visitId, partyId: handyman() };
-    await withBusiness(t.db, business, (scope) => startHomeVisit(scope, mine, onTheDay));
-    const { checks } = await withBusiness(t.db, business, (scope) =>
-      handymanVisitView(scope, mine, store, onTheDay),
-    );
-    let findingId = '';
-    for (const check of checks) {
-      const finding = check.name === 'Kitchen';
-      if (finding) findingId = check.checkId;
-      const photoId = check.kind === 'room' ? await photo(visitId, check.name) : null;
-      await withBusiness(t.db, business, (scope) =>
-        saveVisitCheck(
-          scope,
-          {
-            ...mine,
-            checkId: check.checkId,
-            state: finding ? 'needs_work' : 'good',
-            note: finding ? NOTE : '',
-            fixMinutes: 0,
-            photoId,
-            beforeId: null,
-            afterId: null,
-          },
-          store,
-        ),
-      );
-    }
-    await withBusiness(t.db, business, (scope) => finishHomeVisit(scope, mine, onTheDay));
+    const findingId = await walkWithFinding(visitId, onTheDay);
 
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const seen: DescribeCall[] = [];
@@ -234,5 +290,77 @@ describe('a landlord’s home on the visits’ clock', () => {
       "select payload from queue.jobs where type = 'quote.send_link'",
     );
     expect(links.map((link) => link.payload.jobId)).toEqual([quoted[0]!.job_id]);
+  });
+});
+
+describe('a handyman running late for home visits', () => {
+  it('texts each tenant, and gives Ben a card for a visit that no longer fits or a text that never goes', async () => {
+    vi.setSystemTime(NOW);
+    const first = await plannedVisit('7', '+447700900863', '+447700900864');
+    const second = await plannedVisit('9', '+447700900865', '+447700900866');
+    // A short Friday, 9am to 4pm: its afternoon opens at 1pm.
+    await withBusiness(t.db, business, async (scope) => {
+      await setTypedDay(
+        scope,
+        {
+          partyId: handyman(),
+          day: '2026-10-09',
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '16:00',
+          by: TEST,
+        },
+        NOW,
+      );
+      await bookHomeVisit(scope, { visitId: first.visitId, day: '2026-10-09', slot: 'am', by: TEST }, NOW);
+      await bookHomeVisit(scope, { visitId: second.visitId, day: '2026-10-09', slot: 'pm', by: TEST }, NOW);
+    });
+    const atNine = new Date('2026-10-09T08:00:00Z');
+    vi.setSystemTime(atNine);
+    const late = (minutes: 120 | 180) =>
+      reportRunningLate(t.db, business, { visitId: first.visitId, byPartyId: handyman(), minutes }, atNine);
+
+    expect(await late(180)).toEqual({ told: 1, toMove: 1 });
+    await runQueue(atNine, providers);
+    expect(textsTo('+447700900864')).toContain(
+      'Hi Sam, Test is running about 3 hours late today. Your new arrival time for the home check is between 12pm and 4pm. Sorry for the wait.',
+    );
+    expect(textsTo('+447700900866')).toContain(
+      'Hi Sam, Test is running about 3 hours late today and may not be able to fit the home check in. Handy will be in touch about it.',
+    );
+    expect(await openCards('late_visit')).toEqual([{ job_id: null, visit: second.visitId }]);
+
+    // Said again with no way to send: each notice is given up on, and Ben is told who does not know.
+    expect(await late(120)).toEqual({ told: 2, toMove: 0 });
+    await runQueue(atNine, null);
+    expect((await openCards('late_visit_untold')).map((card) => card.visit).sort()).toEqual(
+      [first.visitId, second.visitId].sort(),
+    );
+  });
+});
+
+describe('a finding Handy gives up pricing', () => {
+  it('opens its repair and gives Ben a card to price it, and none for a repair already priced', async () => {
+    vi.setSystemTime(NOW);
+    const home = await plannedVisit('11', '+447700900867', '+447700900868');
+    await withBusiness(t.db, business, (scope) =>
+      bookHomeVisit(scope, { visitId: home.visitId, day: '2026-10-12', slot: 'am', by: TEST }, NOW),
+    );
+    await clockAt(NOW);
+    const onTheDay = new Date('2026-10-12T09:00:00Z');
+    const findingId = await walkWithFinding(home.visitId, onTheDay);
+
+    // No quote agent: every try fails before the repair is opened.
+    await runQueue(onTheDay, providers);
+
+    const [finding] = await t.admin<{ repair_job_id: string | null }>(
+      'select repair_job_id from home_visit_checks where id = $1',
+      [findingId],
+    );
+    expect(finding!.repair_job_id).not.toBeNull();
+    // The first test's finding was priced before its queued try died, so it raised nothing.
+    expect(await openCards('visit_finding_unpriced')).toEqual([
+      { job_id: finding!.repair_job_id, visit: null },
+    ]);
   });
 });

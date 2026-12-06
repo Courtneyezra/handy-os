@@ -546,7 +546,7 @@ behind a header above the card. The top bar switches between three views, **Card
 - **Team**: the left-hand panel, each handyman's Monday to Friday and booked share; one with no day left
   this week says so. One opens his record on the Team tab.
 - **The morning brief** takes the stage whenever no card is up: how much of the work is running
-  without him, the night, today's jobs and what needs him.
+  without him, the night, today's jobs and home visits, and what needs him.
 
 **Pipeline** (`/desk/pipeline`) draws every live job from first contact to booked, and a call that has
 no job yet, each in exactly one place: Calls in, Messages in, Handy chatting, Being priced, Quote
@@ -624,10 +624,11 @@ decided by the API (`apps/api/src/views/landlord-page.ts`), proved by `apps/api/
 The landlord's desk page shows each home's next visit (its day, who makes it, whether the tenant has
 been told), books, moves or unbooks it, lists finished ones with what needs work, and makes a new link
 to a report. A finished one links to its handyman's payment (`/desk/visits/:visitId`), which **Owed
-money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, and
-open at `/visits/:visitId`, where the checklist is answered one room at a time. This week's pay on
-**Work** and **Me** counts a visit in the week of its day: booked before it is finished, then owed or
-paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
+money** also lists until it is paid. The handyman's visits sit in **Work**, each with what it pays, on
+**Today** and on his calendars, and open at `/visits/:visitId`, where the checklist is answered one
+room at a time and, on its day, **Running late** tells whoever is still to come. Ben's calendars mark a
+visit's half day, and every calendar keeps the mark once the visit is finished. This week's pay on **Work** and **Me** counts a visit in the week of its day: booked
+before it is finished, then owed or paid. The report (`/visit-report/:token`, `src/visits/`) wears the customer
 look and needs no sign-in. The rules are in the [scheduling guide](../../packages/scheduling/README.md#home-visits).
 
 ## Ben's call facts

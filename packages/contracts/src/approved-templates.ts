@@ -223,6 +223,14 @@ export const HOME_VISIT_BOOKED_WORDS =
   'Hi {{1}}, this is Handy Services. The check of {{2}} is booked for {{3}}, between {{4}}. We send any tenant written notice.';
 export const HOME_VISIT_REPORT_WORDS =
   'Hi {{1}}, this is Handy Services. We have checked {{2}}. Your report with photos: {{3}}';
+/**
+ * A tenant's word that the visit is running late. {{2}} the handyman, {{3}} how late, and {{4}} the
+ * new arrival time.
+ */
+export const HOME_VISIT_LATE_WORDS =
+  'Hi {{1}}, {{2}} is running about {{3}} late today. Your new arrival time for the home check is {{4}}. Sorry for the wait.';
+export const HOME_VISIT_LATE_NO_FIT_WORDS =
+  'Hi {{1}}, {{2}} is running about {{3}} late today and may not be able to fit the home check in. Handy will be in touch about it.';
 
 /** The proposed utility copy of the quote-ready message, for a shut window (`PROPOSED_TEMPLATES`). */
 export const QUOTE_READY_TEMPLATE = 'quote_ready_picks_v3';

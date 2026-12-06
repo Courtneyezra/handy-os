@@ -234,6 +234,22 @@ export const QUEUE_REGISTRY = {
   },
   /** A finished home visit found something that needs more than it includes: open the repair and price it. */
   'home_visit.finding': { payload: z.strictObject({ checkId: id }), maxAttempts: 3 },
+  /**
+   * The handyman is running late and a home visit today is reached: each tenant is texted the new
+   * arrival time, or that it may not fit, when Ben has a card too. As `booking.late_notice`, nothing
+   * is sent once he has made a later report that day, or has started the visit.
+   */
+  'home_visit.late_notice': {
+    payload: z.strictObject({
+      visitId: id,
+      handymanPartyId: id,
+      day: z.iso.date(),
+      round: z.number().int().min(1),
+      lateMinutes: z.number().int().min(1),
+      shiftMinutes: z.number().int().min(0),
+      fits: z.boolean(),
+    }),
+  },
   /** Text the landlord a finished home visit's report. */
   'home_visit.report': { payload: z.strictObject({ visitId: id }) },
   /** A tenant who was told of a visit's day is told it is off. */
