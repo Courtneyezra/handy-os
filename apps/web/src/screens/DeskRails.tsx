@@ -262,11 +262,17 @@ function RingRow({ ring, now }: { ring: HomeRing; now: Date }) {
     <li className="hs-stack">
       <b>{ring.title}</b>
       <span>
-        {poundsLabel(ring.totalPence)}: {RING_REACH[ring.reach]}. Your ring was due {agoLabel(new Date(ring.dueAt), now)}.
+        {poundsLabel(ring.totalPence)}: {RING_REACH[ring.reach]}. Your ring was due{' '}
+        {agoLabel(new Date(ring.dueAt), now)}.
       </span>
-      {ring.spoke && <span className="hs-tiny hs-mut">They have already spoken to us: pick up from that call.</span>}
+      {ring.spoke && (
+        <span className="hs-tiny hs-mut">They have already spoken to us: pick up from that call.</span>
+      )}
       <span className="hs-row">
-        <Button disabled={call.isPending || answer.isPending || !ring.conversationId} onClick={() => void rang()}>
+        <Button
+          disabled={call.isPending || answer.isPending || !ring.conversationId}
+          onClick={() => void rang()}
+        >
           Ring
         </Button>
         <Link href={`/desk/jobs/${ring.jobId}/manual-quote`}>Change the quote</Link>

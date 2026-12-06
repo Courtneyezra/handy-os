@@ -57,7 +57,10 @@ describe('a customer who tapped Book and did not pay', () => {
   it('who tapped near close, is rung when call hours open next', () => {
     const late = { bookTappedAt: at('2026-12-07T17:30:00Z') };
     expect(stateAt('2026-12-07T18:30:00Z', late)).toEqual({ state: 'waiting' });
-    expect(stateAt('2026-12-08T08:00:00Z', late)).toEqual({ state: 'due', dueAt: at('2026-12-08T08:00:00Z') });
+    expect(stateAt('2026-12-08T08:00:00Z', late)).toEqual({
+      state: 'due',
+      dueAt: at('2026-12-08T08:00:00Z'),
+    });
   });
 });
 

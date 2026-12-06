@@ -54,21 +54,22 @@ async function stepTimes(scope: BusinessScope, versionId: string) {
       ),
     )
     .orderBy(asc(events.seq));
-  const at = (name: string) => rows.find((row) => (row.payload as { name?: string }).name === name)?.at ?? null;
+  const at = (name: string) =>
+    rows.find((row) => (row.payload as { name?: string }).name === name)?.at ?? null;
   return { firstOpenedAt: at('quote_opened'), bookTappedAt: at('book_tapped') };
 }
 
 /** Whether the moment is on the record: `appendEvent` refuses a second with the same key. */
-async function recorded(scope: BusinessScope, type: 'quote.ring_due' | 'quote.ring_closed', versionId: string) {
+async function recorded(
+  scope: BusinessScope,
+  type: 'quote.ring_due' | 'quote.ring_closed',
+  versionId: string,
+) {
   const [row] = await scope.tx
     .select({ id: events.id })
     .from(events)
     .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, type),
-        eq(events.subjectId, versionId),
-      ),
+      and(eq(events.businessId, scope.businessId), eq(events.type, type), eq(events.subjectId, versionId)),
     );
   return !!row;
 }

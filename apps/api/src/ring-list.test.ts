@@ -146,7 +146,6 @@ let wall: Quoted;
 let loft: Quoted;
 let patio: Quoted;
 let fence: Quoted;
-let shed: Quoted;
 let tiling: Quoted;
 let line = 0;
 
@@ -186,7 +185,7 @@ beforeAll(async () => {
   await fence.onThePage('quote_opened', '2026-12-07T09:05:00Z');
   await fence.onThePage('paid', '2026-12-07T09:30:00Z', { amountPence: 3_000, mode: 'deposit' });
   // Never opened.
-  shed = await quoted('Shed roof', '2026-12-07T09:00:00Z');
+  await quoted('Shed roof', '2026-12-07T09:00:00Z');
   // The following Monday, opened at 08:05.
   tiling = await quoted('Bathroom tiling', '2026-12-14T08:00:00Z');
   await tiling.onThePage('quote_opened', '2026-12-14T08:05:00Z');
@@ -238,7 +237,7 @@ describe("who Ben is to ring (a ring line, in Ben's call hours)", () => {
     expect(queue.items.map((item) => item.job?.jobId)).not.toContain(loft.jobId);
   });
 
-  it("names them in the 8am brief and says nothing when there is nobody", async () => {
+  it('names them in the 8am brief and says nothing when there is nobody', async () => {
     expect(await briefAt('2026-12-08T08:30:00Z')).toContainEqual(
       expect.stringMatching(/^1 customer to ring about a big quote, the largest £[\d,]+ for Loft boarding\./),
     );
@@ -281,11 +280,11 @@ describe('what goes on the record', () => {
 describe("Ben's answer on a ring", () => {
   it('takes the customer off the list, once, whether he rang or there is no need', async () => {
     const versionOf = async (jobId: string) =>
-      (
-        await withBusiness(t.db, business, async (scope) =>
-          (await loadQuoteForJob(scope, jobId))?.current?.id,
-        )
-      )!;
+      (await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, jobId))?.current?.id,
+      ))!;
     const day = new Date('2026-12-14T09:00:00Z');
     const quote = tiling;
     const versionId = await versionOf(quote.jobId);
@@ -296,16 +295,14 @@ describe("Ben's answer on a ring", () => {
     expect(await list('2026-12-15T08:10:00Z')).toEqual(['Bathroom tiling']);
     const answer = () =>
       withBusiness(t.db, business, async (scope) =>
-        closeRingItem(
-          scope,
-          { versionId, outcome: 'rung', by: partyActor(business.parties.operator) },
-          day,
-        ),
+        closeRingItem(scope, { versionId, outcome: 'rung', by: partyActor(business.parties.operator) }, day),
       );
     expect(await answer()).toBe('closed');
     expect(await list('2026-12-15T08:10:00Z')).toEqual([]);
     expect(await answer()).toBe('closed');
-    expect((await eventsOf('quote.ring_closed')).filter((row) => row.payload.jobId === quote.jobId)).toHaveLength(1);
+    expect(
+      (await eventsOf('quote.ring_closed')).filter((row) => row.payload.jobId === quote.jobId),
+    ).toHaveLength(1);
   });
 
   it("counts the week's big quotes by whether Ben rang, and how many of each paid", async () => {

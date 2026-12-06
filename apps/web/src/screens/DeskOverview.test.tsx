@@ -19,6 +19,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyDeskHome, job, meAs, minutesAgo, trail, unassigned, uuid } from '../test/fixtures';
 import { answer, refusal, renderApp, type Answers } from '../test/harness';
+import { pathOf } from '../api/client';
 import { LIVE_REFRESH_MS } from '../api/hooks';
 import { stacksOf } from './DeskOverview';
 
@@ -905,5 +906,71 @@ describe('a card Ben put aside stays aside unless something newer arrives', () =
       screen.queryByRole('group', { name: 'Cards' }),
       'the card put aside is back in the pile',
     ).toBeNull();
+  });
+});
+
+// Intent (HAO-544, part 2): Ben has a list of customers to ring on his Today screen. Ring places the
+// call from the customer's conversation and then records that he rang; No need records that alone.
+describe("Ben's ring list", () => {
+  const conversationId = uuid(61);
+  const versionId = uuid(62);
+  const ring = {
+    versionId,
+    jobId: uuid(63),
+    conversationId,
+    title: 'Loft boarding',
+    totalPence: 142_000,
+    reach: 'book' as const,
+    quotedAt: minutesAgo(300),
+    dueAt: minutesAgo(30),
+    spoke: true,
+  };
+  const withRing = () => ({ ...emptyDeskHome(), rings: [ring] });
+
+  it('shows the price, how far they got and that they already spoke to us, with the three ways to answer', async () => {
+    open([], {}, withRing());
+    const list = await screen.findByRole('region', { name: 'Customers to ring' });
+    expect(list).toHaveTextContent('Loft boarding');
+    expect(list).toHaveTextContent('£1420.00');
+    expect(list).toHaveTextContent('tapped Book and did not pay');
+    expect(list).toHaveTextContent('already spoken to us');
+    expect(within(list).getByRole('link', { name: 'Change the quote' })).toHaveAttribute(
+      'href',
+      `/desk/jobs/${ring.jobId}/manual-quote`,
+    );
+  });
+
+  it('places the call from the conversation, then records that Ben rang', async () => {
+    const { calls } = open(
+      [],
+      {
+        ...answer('deskLeadCall', { bridgeId: uuid(64), status: 'ringing_assignee' }, { conversationId }),
+        ...answer('deskRingResolve', { status: 'closed' }, { versionId }),
+      },
+      withRing(),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Ring' }));
+    await vi.waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+        pathOf('deskLeadCall', { conversationId }),
+        pathOf('deskRingResolve', { versionId }),
+      ]),
+    );
+  });
+
+  it('records no need without placing a call', async () => {
+    const { calls } = open([], answer('deskRingResolve', { status: 'closed' }, { versionId }), withRing());
+    await userEvent.click(await screen.findByRole('button', { name: 'No need' }));
+    await vi.waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+        pathOf('deskRingResolve', { versionId }),
+      ]),
+    );
+  });
+
+  it('shows no list when nobody is to be rung', async () => {
+    open([]);
+    await screen.findByRole('heading', { level: 1, name: 'Today' });
+    expect(screen.queryByRole('region', { name: 'Customers to ring' })).toBeNull();
   });
 });
