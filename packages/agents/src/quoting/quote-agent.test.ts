@@ -583,6 +583,78 @@ describe('the quote agent', () => {
     ]);
   });
 
+  // The captain, 6 Dec 2026, on a shower over a bath priced without knowing whether it was electric
+  // or a mixer: "we shoulld of pushed for an anwer or gave the option of the choice on the quote".
+  describe('a choice between two ways of doing the work goes on the quote, not to the customer', () => {
+    const electric = {
+      ...ANSWER.lines[0]!,
+      description: 'Fit electric shower over bath',
+      category: 'plumbing_minor',
+      materials: [],
+      hours: 3,
+      instead_of: null,
+    };
+    const mixer = { ...electric, description: 'Fit mixer shower over bath', hours: 4 };
+    const which = {
+      question: 'Is it an electric or a mixer shower?',
+      impact: 'high' as const,
+      field: null,
+      choice: true,
+    };
+    const answer = (lines: QuoteAgentOutput['lines']): QuoteAgentOutput => ({
+      ...ANSWER,
+      lines,
+      open_questions: [which],
+      no_catalogue_match: [],
+    });
+    const quote = (client: FakeModelClient) =>
+      runQuoteAgent(
+        { brief: { job: 'Fit a shower over the bath' }, handyman: 'party:h', address: null },
+        tools(),
+        client,
+      );
+
+    it('prices both ways as an either-or pair and asks nobody which', async () => {
+      const client = new FakeModelClient({
+        specialist: () => answer([electric, { ...mixer, instead_of: electric.description }]),
+      });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(1);
+      expect(draft.lines.map((line) => [line.description, line.insteadOf])).toEqual([
+        ['Fit electric shower over bath', undefined],
+        ['Fit mixer shower over bath', 'line-1'],
+      ]);
+      expect(draft.openQuestions).toEqual([]);
+      expect(reopensGate(draft)).toBe(false);
+      expect(assumeReopeningQuestions(draft).lines.flatMap((line) => line.assumptions)).toEqual(
+        draft.lines.flatMap((line) => line.assumptions),
+      );
+    });
+
+    it('asks the model once more for the pair when it priced the choice one way', async () => {
+      const client = new FakeModelClient({
+        specialist: (call) =>
+          call.user.includes('Your last answer asks')
+            ? answer([electric, { ...mixer, instead_of: electric.description }])
+            : answer([mixer]),
+      });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[1]!.user).toContain('"Is it an electric or a mixer shower?"');
+      expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
+      expect(draft.openQuestions).toEqual([]);
+    });
+
+    it('asks the choice as any question when the model still prices it one way', async () => {
+      const client = new FakeModelClient({ specialist: () => answer([mixer]) });
+      const draft = (await quote(client)).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(draft.lines.map((line) => line.description)).toEqual(['Fit mixer shower over bath']);
+      expect(draft.openQuestions).toEqual([{ question: which.question, impact: 'high', field: null }]);
+      expect(reopensGate(draft)).toBe(true);
+    });
+  });
+
   it('turns a part with no catalogue item into an allowance at its estimated cost, and never prices one at nothing in silence', () => {
     const settled = settleDraft(
       {

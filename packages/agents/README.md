@@ -168,6 +168,15 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   fit the longer of the two. An `instead_of` that names no single line asks the handyman as an open
   question. The [quoting guide](../quoting/README.md#the-quote-agents-draft-wp5) owns the pair's
   pricing. Proved by `src/quoting/quote-agent.test.ts`.
+- **A choice the brief leaves open is priced both ways.** When the brief does not say which of two
+  ways the work is done and either could be (an electric or a mixer shower), or the customer asks
+  which is cheaper, the draft prices both as an either-or pair and nobody is asked: the customer
+  picks on the quote. The model marks such a question `choice`; with a pair standing it is dropped
+  from the draft, so it neither reopens the gate nor becomes a "Still to confirm" assumption. A
+  choice priced one way is asked for once more as the pair, and asked as any question if the answer
+  still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
+  (`src/turn/prompt.ts`) have it answer "which one is cheaper?" before the quote by saying both will
+  be priced on it, and never ask that choice again.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
   owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
