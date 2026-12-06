@@ -100,7 +100,7 @@ export function QuoteStart({
   if (ask?.failed) {
     const { reason } = ask.failed;
     return (
-      <p className="hq-notice" role="alert">
+      <p className="hq-notice hq-failed" role="alert">
         {reason && FOUND_NOTHING.test(reason) ? (
           `${reason} Add each job below.`
         ) : (
@@ -150,7 +150,7 @@ export function JobAsk({
   onKeep: () => void;
 }) {
   return (
-    <div className="hq-under" role={ask.failed ? 'alert' : 'status'}>
+    <div className="hq-under hq-ask" role={ask.failed ? 'alert' : 'status'}>
       <span>
         {ask.failed
           ? 'Handy could not fill this in. It is kept as you typed it.'

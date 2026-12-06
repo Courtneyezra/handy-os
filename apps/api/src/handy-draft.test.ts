@@ -238,6 +238,28 @@ it('says there is no draft when the model cannot answer', async () => {
   expect(await written()).toEqual(before);
 });
 
+it('gives no quote words when it makes no job of gas work', async () => {
+  const jobId = await newJob();
+  const gas = model(() => ({
+    lines: [],
+    open_questions: [],
+    no_catalogue_match: [],
+    gas_work: true,
+    headline: 'Boiler fault needs a Gas Safe engineer',
+    job_top_line: 'Boiler losing pressure',
+    explanation: 'This is gas work.',
+  }));
+  const response = await call(gas, 'deskManualQuoteFill', jobId, {
+    words: 'the boiler keeps losing pressure',
+    listed: [],
+  });
+  expect(ManualQuoteDraft.parse(await response.json())).toMatchObject({
+    jobs: [],
+    words: null,
+    notes: [{ lineKey: null, text: 'Handy does not price gas work. Check these jobs.' }],
+  });
+});
+
 it('lets only someone who may approve quotes ask, and pays for no model when refused', async () => {
   const jobId = await newJob('Could you put up two shelves?');
   const client = model();

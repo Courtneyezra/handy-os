@@ -220,7 +220,12 @@ export async function fillQuoteJobsForOperator(
     ...(insteadOf && keys.has(insteadOf) ? { insteadOf: keys.get(insteadOf)! } : {}),
   }));
   const written = await withBusiness(db, context, (scope) => manualDraftOf(scope, lines));
-  return { ...written, words: wordsOf(draft), notes: [...notes, ...notesOf(draft, lines)] };
+  // Words about work that made no job would stand in for the words of jobs already drafted.
+  return {
+    ...written,
+    words: lines.length ? wordsOf(draft) : null,
+    notes: [...notes, ...notesOf(draft, lines)],
+  };
 }
 
 /** The quote agent's draft for Ben. No days are asked for: the writer reads the visit when he previews. */

@@ -2099,6 +2099,13 @@
 .hs-bens-desk .hq-handy b {
   color: var(--desk-accent-text);
 }
+.hs-bens-desk .hq-under.hq-ask {
+  justify-content: flex-start;
+}
+/* On its own line: inside the sentence, a phone's 44px target would open up the lines around it. */
+.hs-bens-desk .hq-failed > .dk-link {
+  display: block;
+}
 .hs-bens-desk .hq-under > .hq-words {
   flex-basis: 100%;
   margin: 0;
