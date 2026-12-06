@@ -251,16 +251,11 @@ export async function liveJobs(scope: BusinessScope, today: string): Promise<Liv
 export async function jobFacts(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, { title: string; district: string | null; customerPartyId: string }>> {
+): Promise<Map<string, { title: string; district: string | null }>> {
   const ids = [...new Set(jobIds)].filter(isUuid);
   if (!ids.length) return new Map();
   const rows = await scope.tx
-    .select({
-      jobId: jobs.id,
-      title: objectives.title,
-      postcode: properties.postcode,
-      customerPartyId: jobs.customerPartyId,
-    })
+    .select({ jobId: jobs.id, title: objectives.title, postcode: properties.postcode })
     .from(jobs)
     .innerJoin(
       objectives,
@@ -268,12 +263,7 @@ export async function jobFacts(
     )
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids)));
-  return new Map(
-    rows.map((row) => [
-      row.jobId,
-      { title: row.title, district: districtOf(row.postcode), customerPartyId: row.customerPartyId },
-    ]),
-  );
+  return new Map(rows.map((row) => [row.jobId, { title: row.title, district: districtOf(row.postcode) }]));
 }
 
 interface Week {
@@ -801,8 +791,19 @@ async function latestOf(
     .filter((one) => !one.jobId || facts.has(one.jobId))
     .sort((a, b) => b.at.getTime() - a.at.getTime() || b.seq - a.seq);
   const shown = placed.slice(0, HOME_DONE_LIMIT);
+  const jobIds = [...new Set(shown.flatMap((one) => (one.jobId ? [one.jobId] : [])))];
+  const jobCustomers = new Map(
+    jobIds.length
+      ? (
+          await scope.tx
+            .select({ id: jobs.id, customer: jobs.customerPartyId })
+            .from(jobs)
+            .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)))
+        ).map((row) => [row.id, row.customer])
+      : [],
+  );
   const customerOf = (one: Happening) =>
-    one.customerPartyId ?? (one.jobId ? facts.get(one.jobId)!.customerPartyId : null);
+    one.customerPartyId ?? (one.jobId ? (jobCustomers.get(one.jobId) ?? null) : null);
   const customerIds = [...new Set(shown.flatMap((one) => customerOf(one) ?? []))];
   const customerNames = customerIds.length
     ? new Map(
