@@ -147,11 +147,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   that day. A map without it sends a landlord outside their window
   `quote_ready_picks_v3`, with the home as its job.
 - `ben_missed_you_v3` (a customer who did not answer Ben's call is asked to reply or send photos,
-  never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026). Production's
-  setting takes it only once the release that knows the purpose is live; until then a customer
-  outside their window who misses Ben's call gets no message, and Ben gets a held item instead.
+  never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026), and production's
+  setting has held it since 6 Dec 2026. With a map without it, a customer outside their window who
+  misses Ben's call gets no message, and Ben gets a held item instead.
   It replaces `ben_missed_you_v2` (`HXabb1376348faea78ec76afbf1d2f27ea`), which asked them to name a
-  time: that one is retired, nothing sends it, and the map may keep it.
+  time: that one is retired, nothing sends it, and production's setting still keeps it.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
@@ -173,8 +173,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   change** button) is **approved by Meta as utility**. A map without it sends the ask by SMS to a
   customer outside their window.
 - `pick_day_ask_v1` (a paid customer with no day, whom Ben's own words cannot reach, with a **Pick
-  your day** button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it
-  only once the release that knows the purpose is live; a map without it offers Ben no such message.
+  your day** button) is **approved by Meta as utility** (5 Dec 2026), and production's
+  `comms.approved_templates` has held it since 6 Dec 2026 (the setting's version 12). A map without
+  it offers Ben no such message.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
