@@ -18,6 +18,7 @@ export {
   type Transaction,
 } from './client';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
+export { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 export {
   DEFAULT_MAX_ATTEMPTS,
   enqueueJob,

@@ -14,6 +14,7 @@ import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { trackPage } from './analytics/analytics';
 import { createApiClient } from './api/client';
+import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskFeed } from './screens/DeskFeed';
 import { DeskErasure } from './screens/DeskErasure';
@@ -167,13 +168,22 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
   return (
     <QueryClientProvider client={queries}>
       <ApiProvider value={client}>
-        <Home onSignOut={() => void session.signOut()} />
+        <Home
+          onSignOut={() => void session.signOut()}
+          live={{ baseUrl: api?.baseUrl ?? '', businessId: session.businessId }}
+        />
       </ApiProvider>
     </QueryClientProvider>
   );
 }
 
-function Home({ onSignOut }: { onSignOut: () => void }) {
+function Home({
+  onSignOut,
+  live,
+}: {
+  onSignOut: () => void;
+  live: { baseUrl: string; businessId: string | null };
+}) {
   const me = useRoute('me');
   const signOut = (
     <Button variant="ghost" onClick={onSignOut}>
@@ -204,9 +214,18 @@ function Home({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
+      {live.businessId && routeOpenTo('deskHome', me.data.capabilities) ? (
+        <DeskLive baseUrl={live.baseUrl} businessId={live.businessId} />
+      ) : null}
       <Screens me={me.data} onSignOut={onSignOut} />
     </AppShell>
   );
+}
+
+/** Keeps the desk's live stream open while the desk is. It draws nothing. */
+function DeskLive({ baseUrl, businessId }: { baseUrl: string; businessId: string }) {
+  useDeskLive(baseUrl, businessId);
+  return null;
 }
 
 /** A screen, for whoever may ask the route it reads. For anyone else the address is not a screen. */

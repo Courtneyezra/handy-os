@@ -79,6 +79,9 @@ export function startWeb({
   const upstream = privateHttp('API_INTERNAL_URL', apiUrl);
   const worker = privateHttp('WORKER_INTERNAL_URL', workerUrl);
 
+  // Open live streams from the API: they never end by themselves, so a deploy's close ends them.
+  const streams = new Set();
+
   // The image's files never change while it runs, so each is read and compressed once.
   const files = new Map();
   async function load(file) {
@@ -93,6 +96,10 @@ export function startWeb({
   function forward(res, target, options) {
     const proxy = request(target, options, (reply) => {
       reply.on('error', () => res.destroy());
+      if (String(reply.headers['content-type'] ?? '').startsWith('text/event-stream')) {
+        streams.add(res);
+        res.on('close', () => streams.delete(res));
+      }
       res.writeHead(reply.statusCode ?? 502, reply.headers);
       reply.pipe(res);
     });
@@ -188,7 +195,7 @@ export function startWeb({
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://web').pathname;
     const requested = new URL(req.url ?? '/', 'http://web');
     const host = String(req.headers.host ?? '')
@@ -269,10 +276,14 @@ export function startWeb({
       res.end();
     });
   }).listen(port, '0.0.0.0');
+  return Object.assign(server, { endStreams: () => streams.forEach((stream) => stream.end()) });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const server = startWeb();
   // A deploy stops the old process with SIGTERM: finish the requests in hand, then exit.
-  process.once('SIGTERM', () => server.close(() => process.exit(0)));
+  process.once('SIGTERM', () => {
+    server.endStreams();
+    server.close(() => process.exit(0));
+  });
 }

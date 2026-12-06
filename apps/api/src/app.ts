@@ -32,6 +32,7 @@ import {
 } from '@handy-os/comms';
 import {
   API_ROUTES,
+  DESK_LIVE_ROUTE,
   BenCallFacts,
   HandymanMessageRequest,
   JobReceiptRequest,
@@ -236,6 +237,7 @@ import {
   deskTeamRecord,
 } from './views/team';
 import { deskHome } from './views/home';
+import { liveStream, type LiveNotices } from './live';
 import { nudgeHandyman } from './actions/nudge';
 import {
   deskErasurePerson,
@@ -265,6 +267,13 @@ import {
 
 export interface AppOptions {
   auth: Auth;
+  /**
+   * Where the desk's live stream hears of changes. Absent, `GET /v1/desk/live` answers 503 and the
+   * desk keeps polling.
+   */
+  live?: LiveNotices;
+  /** How often a quiet live stream sends a comment line, for tests; the route's own interval otherwise. */
+  liveHeartbeatMs?: number;
   /**
    * Extra cards merged into the exceptions table, for the queue and the 8am brief alike. Empty unless
    * a test adds one. The table is always read; these do not replace it.
@@ -408,6 +417,8 @@ function refusalOf(error: unknown): Response | null {
 export function createApp(options: AppOptions): Hono<Env> {
   const {
     auth,
+    live,
+    liveHeartbeatMs = DESK_LIVE_ROUTE.heartbeatMs,
     exceptionSources = [],
     calls,
     quotePage,
@@ -1164,6 +1175,13 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope, principal }) => deskJobs(scope, principal));
+  app.get(DESK_LIVE_ROUTE.path, (c) => {
+    const principal = c.get('principal');
+    if (!DESK_LIVE_ROUTE.anyOf.some((capability) => can(principal, capability)))
+      return refuse(403, 'forbidden');
+    if (!live) return refuse(503, 'unavailable');
+    return liveStream(live, principal.businessId, liveHeartbeatMs);
+  });
   serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
