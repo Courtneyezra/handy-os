@@ -1664,6 +1664,89 @@ a.ex-book {
   color: var(--amber-400);
 }
 
+.ex-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ex-suggestions {
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--white) 18%, transparent);
+  background: var(--ex-ink);
+  overflow: hidden;
+}
+.ex-suggestions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ex-suggestions li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 48px;
+  justify-content: center;
+  padding: 8px 14px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
+}
+.ex-suggestions li[aria-selected='true'],
+.ex-suggestions li:hover {
+  background: color-mix(in srgb, var(--white) 10%, transparent);
+}
+.ex-suggestions li b {
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-suggestions li span {
+  font-size: 13px;
+  color: var(--slate-300);
+}
+/* Google's own rules for its name beside its suggestions: Roboto, normal weight and spacing, white on
+   a dark ground, 12 to 16px. */
+.ex-google {
+  margin: 0;
+  padding: 8px 14px;
+  text-align: right;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--white);
+}
+.ex-search-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.ex-search-status:empty {
+  /* Kept in the page so that what it says next is announced. */
+  margin-top: -8px;
+}
+.ex-address-way {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--white);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ex-address-note {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ex-address-note:focus {
+  outline: none;
+}
+
 /* ---------------------------------------------------------------- booked */
 .ex-booked {
   position: fixed;

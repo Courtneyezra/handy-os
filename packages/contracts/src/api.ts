@@ -2436,9 +2436,12 @@ export const QuotePageView = z.object({
    * Whether the customer is to give the job's address now, and the full postcode already held for it,
    * to fill in for them. Never the street address itself. On an open quote that can be booked here,
    * `needed` means there is no full postcode, which paying requires. On a paid quote it is sent only
-   * while the job has no full address and has not ended.
+   * while the job has no full address and has not ended. `search` is sent where the form can offer
+   * address suggestions (`QUOTE_PAGE_ROUTES.addressSearch`).
    */
-  serviceAddress: z.object({ needed: z.boolean(), postcode: z.string().nullable() }).optional(),
+  serviceAddress: z
+    .object({ needed: z.boolean(), postcode: z.string().nullable(), search: z.literal(true).optional() })
+    .optional(),
   /**
    * The welcome gift on offer (the old app's welcome offer): one small job, done free on the same
    * visit, for a customer this business has not had a paid job from. Absent when the business has
@@ -2800,6 +2803,17 @@ export const QUOTE_PAGE_ROUTES = {
    * `QuoteServiceAddressRefusal`.
    */
   serviceAddress: '/public/v1/quotes/:token/address',
+  /**
+   * POST a `QuoteAddressSearchRequest`: addresses near the job that match what the customer is typing.
+   * Answers `QuoteAddressSuggestions`; refused with a `QuoteAddressSearchRefusal`. Nothing is kept.
+   */
+  addressSearch: '/public/v1/quotes/:token/address/search',
+  /**
+   * POST a `QuoteAddressPickRequest`: the parts of one suggested address, to fill the form with. Answers
+   * `QuoteAddressPicked`; refused with a `QuoteAddressSearchRefusal`. Nothing is kept: the address is
+   * saved only when the customer sends it to `serviceAddress`.
+   */
+  addressPick: '/public/v1/quotes/:token/address/pick',
   /** Customer picks: the named offers and instant booking (./api-picks). */
   ...PICKS_QUOTE_PAGE_ROUTES,
 } as const;
@@ -2815,6 +2829,44 @@ export const QuoteServiceAddressRequest = z.strictObject({
   postcode: z.string().trim().max(10).regex(FULL_UK_POSTCODE),
 });
 export type QuoteServiceAddressRequest = z.infer<typeof QuoteServiceAddressRequest>;
+
+/** The fewest characters worth asking the address provider about, and the most it is sent. */
+export const QUOTE_ADDRESS_SEARCH_MIN = 3;
+export const QUOTE_ADDRESS_SEARCH_MAX = 100;
+/**
+ * One address entry, from the first keystroke to the pick: the page makes it, and the provider bills
+ * the entry's requests together by it.
+ */
+const addressSession = z.uuid();
+
+export const QuoteAddressSearchRequest = z.strictObject({
+  input: z.string().trim().min(QUOTE_ADDRESS_SEARCH_MIN).max(QUOTE_ADDRESS_SEARCH_MAX),
+  session: addressSession,
+});
+export type QuoteAddressSearchRequest = z.infer<typeof QuoteAddressSearchRequest>;
+
+export const QuoteAddressSuggestions = z.object({
+  suggestions: z.array(z.object({ id: z.string(), main: z.string(), secondary: z.string() })).max(5),
+});
+export type QuoteAddressSuggestions = z.infer<typeof QuoteAddressSuggestions>;
+
+export const QuoteAddressPickRequest = z.strictObject({
+  id: z
+    .string()
+    .max(300)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  session: addressSession,
+});
+export type QuoteAddressPickRequest = z.infer<typeof QuoteAddressPickRequest>;
+
+/** A picked address as the form's fields. A part the provider does not hold is empty, for her to type. */
+export const QuoteAddressPicked = z.object({
+  line1: z.string().max(120),
+  line2: z.string().max(120),
+  town: z.string().max(80),
+  postcode: z.string().max(10),
+});
+export type QuoteAddressPicked = z.infer<typeof QuoteAddressPicked>;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */
 export const quoteLinkPath = (token: string): string => `/q/${encodeURIComponent(token)}`;
