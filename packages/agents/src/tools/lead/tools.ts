@@ -338,7 +338,7 @@ export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
 
 /** Words a field's label uses to frame the question, not to name what it is about. */
-const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
+export const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
 
 /** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
 const RE_MEDIA_PROMISE =
@@ -354,6 +354,19 @@ const RE_MEDIA_NEGATION = /\b(?:not|no|never|cannot|unable)\b|n['’]t\b/i;
  */
 const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) =>
   (m.from === 'agent' || m.from === 'ben') && RE_MEDIA_ASK.test(m.text);
+
+/**
+ * The message of our photo or video ask that the customer has since answered with a photo or video,
+ * or null: what we asked before it is then read from what they sent (`letGo` in questions.ts).
+ */
+export function mediaAnsweredAt(
+  thread: readonly Pick<LeadMessage, 'n' | 'from' | 'text' | 'media'>[],
+): number | null {
+  const ask = thread.findLast(
+    (m, i) => isMediaAsk(m) && thread.slice(i + 1).some((r) => r.from === 'customer' && r.media.length > 0),
+  );
+  return ask?.n ?? null;
+}
 
 /** How many of our messages asked for a photo or a video: the ask, then at most one reminder. */
 export function mediaAsksIn(thread: readonly Pick<LeadMessage, 'from' | 'text'>[]): number {
@@ -635,12 +648,14 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
+    mediaAnsweredAt(leadCase.thread),
   );
 }
 
 /**
- * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones, and
- * every one with a later reply once the question after the postcode has its answer (ruling 268).
+ * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones,
+ * every one with a later reply once the question after the postcode has its answer (ruling 268), and
+ * every one asked before the photo or video ask they answered with one.
  */
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return letGoQuestionsOf(
@@ -648,6 +663,7 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
     (q) => questionRequiredForReady(leadCase, q),
+    mediaAnsweredAt(leadCase.thread),
   );
 }
 

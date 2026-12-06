@@ -10,7 +10,13 @@ import type { LeadCase } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
 import { VIDEO_SHOTS, nextStep, nextStepLine, offStep, videoShots, type NextStep } from './next-step';
 import { renderCase } from './prompt';
-import { POSTCODE_ASK, POSTCODE_ASK_INVITING, postcodeInviteDue } from '../tools/lead/tools';
+import {
+  POSTCODE_ASK,
+  POSTCODE_ASK_INVITING,
+  letGoQuestions,
+  postcodeInviteDue,
+  unansweredQuestions,
+} from '../tools/lead/tools';
 
 const config = configFor('chat_scoping');
 const NOW = new Date('2026-10-20T10:00:00Z');
@@ -151,6 +157,73 @@ describe('the next step', () => {
         ),
       ),
     ).toBe('ready');
+  });
+
+  // Live runs of scenarios 219 and 220 on main, 6 Dec 2026: the photo of the cupboard under the sink
+  // came for the video ask, and the access question asked before it was put to them again in place of
+  // the quote.
+  it('reads a question asked before the video ask from the photo they sent for it, never asking it again', () => {
+    const lines = (last: LeadCase['thread'][number]): LeadCase['thread'] => [
+      ...thread(
+        [
+          'customer',
+          "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG9 4LR",
+        ],
+        [
+          'agent',
+          'Happy to quote that. Is the space under the sink clear enough to get at, or is it packed with stuff?',
+        ],
+        ['customer', 'Yes same type, just a mixer'],
+        [
+          'agent',
+          'Could you send a quick video of the tap and the pipes under the sink, with the cupboard cleared out, talking us through it as you go?',
+        ],
+      ),
+      last,
+    ];
+    const at = (last: LeadCase['thread'][number], fields: Record<string, unknown> = {}) =>
+      leadCase({
+        thread: lines(last),
+        settledQuestions: [],
+        brief: {
+          category: 'tap_replacement',
+          fields: {
+            job_type: { value: 'fit kitchen tap', confidence: 0.95, evidence: 1 },
+            tap_type: { value: 'mixer', confidence: 0.95, evidence: 3 },
+            postcode: { value: 'NG9 4LR', confidence: 0.95, evidence: 1 },
+            ...fields,
+          },
+          questions: [],
+        },
+      });
+    const photo = {
+      n: 5,
+      from: 'customer' as const,
+      text: '',
+      at: null,
+      media: [
+        {
+          id: 'm1',
+          kind: 'image' as const,
+          description: 'under-sink cupboard, two isolation valves on the tap pipes',
+        },
+      ],
+    };
+    expect(unansweredQuestions(at(photo))).toEqual([]);
+    expect(letGoQuestions(at(photo)).map((q) => q.id)).toEqual(['q2.1']);
+    expect(nextStep(at(photo), 'inbound', config)).toMatchObject({
+      kind: 'ask_hidden',
+      detail: { field: { key: 'isolation_valve' } },
+    });
+    const valves = { isolation_valve: { value: true, confidence: 0.9, evidence: 5 } };
+    expect(kind(at(photo, valves))).toBe('ready');
+    // A reply in words with no photo leaves the question open: it is reminded, once.
+    expect(
+      nextStep(at({ ...photo, text: 'Will send it later', media: [] }, valves), 'inbound', config),
+    ).toMatchObject({
+      kind: 'settle',
+      question: { id: 'q2.1' },
+    });
   });
 
   it('asks what the gate still needs, and lets it go once the budget is spent', () => {

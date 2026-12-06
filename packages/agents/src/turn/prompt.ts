@@ -501,7 +501,7 @@ export function renderCase(
     ...voiceFacts(c, trigger),
     ...(letGoQuestions(c).length
       ? [
-          `questions to let go, after a reminder or once your question after the postcode has its reply (check the current reply for an answer before letting them go; never ask them again): ${letGoQuestions(
+          `questions to let go, after a reminder, once your question after the postcode has its reply, or once they sent the photo or video asked for after them (check the current reply, and what any photo or video shows, for an answer before letting them go; never ask them again): ${letGoQuestions(
             c,
           )
             .map((q) => `${q.id}: ${JSON.stringify(q.text)}`)
