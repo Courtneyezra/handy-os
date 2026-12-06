@@ -2123,7 +2123,7 @@ export class Desk implements DeskLike {
           await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer)),
           turn.body,
         );
-        if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
+        if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id, true);
         // An offer is answered by the reply that follows it: a reply that does not take it leaves it
         // (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another question
         // never rings Ben (the final golden run, 24 Oct 2026). An emergency's offer too, now that the
@@ -2546,7 +2546,7 @@ export class Desk implements DeskLike {
           )
       : null;
     if (standingOffer && offerAnswer?.kind === 'declined')
-      recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id);
+      recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id, true);
     const offerTakesCall = !!offerAnswer && offerAnswer.kind !== 'declined';
     if (
       file.callOffer?.state === 'declined' &&

@@ -1712,13 +1712,16 @@ export const FounderWeek = z.object({
    */
   flexible: z.object({ booked: Count, picked: Count }),
   /**
-   * Quotes of the ring line or more approved in the week, by whether Ben rang, and how many of each
-   * were paid. `linePence` is 0 while Ben rings nobody.
+   * Quotes of the ring line or more approved in the week, one per job, and how many of each were paid.
+   * `rung` and `notRung` are the customers a ring fell due for, by whether Ben rang; `rest` are the
+   * quotes no ring fell due for (they paid at once, or never hesitated). `linePence` is 0 while Ben
+   * rings nobody.
    */
   ring: z.object({
     linePence: z.number().int().nonnegative(),
     rung: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
     notRung: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
+    rest: z.object({ quotes: z.number().int().nonnegative(), paid: z.number().int().nonnegative() }),
   }),
 });
 export type FounderWeek = z.infer<typeof FounderWeek>;

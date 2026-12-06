@@ -924,6 +924,9 @@ describe("Ben's ring list", () => {
     quotedAt: minutesAgo(300),
     dueAt: minutesAgo(30),
     spoke: true,
+    lines: ['Board the loft', 'Fit a hatch'],
+    chat: [{ from: 'customer' as const, at: minutesAgo(200), text: 'Can you do Thursday?' }],
+    call: 'They want it done before Christmas.',
   };
   const withRing = () => ({ ...emptyDeskHome(), rings: [ring] });
 
@@ -956,6 +959,31 @@ describe("Ben's ring list", () => {
         pathOf('deskRingResolve', { versionId }),
       ]),
     );
+  });
+
+  it('shows the quote lines, the chat and the earlier call, and opens the job', async () => {
+    open([], {}, withRing());
+    const list = await screen.findByRole('region', { name: 'Customers to ring' });
+    expect(list).toHaveTextContent('Board the loft');
+    expect(list).toHaveTextContent('Customer: Can you do Thursday?');
+    expect(list).toHaveTextContent('They want it done before Christmas.');
+    expect(within(list).getByRole('link', { name: 'Open the job' })).toHaveAttribute(
+      'href',
+      `/jobs/${ring.jobId}`,
+    );
+  });
+
+  it('keeps the item and records nothing when the call is refused', async () => {
+    const { calls } = open(
+      [],
+      { [`POST ${pathOf('deskLeadCall', { conversationId })}`]: refusal(503, 'unavailable') },
+      withRing(),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Ring' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That did not go through');
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
+      pathOf('deskLeadCall', { conversationId }),
+    ]);
   });
 
   it('records no need without placing a call', async () => {

@@ -169,8 +169,9 @@ function WeekPanel({
           <b>Quotes of {poundsLabel(week.ring.linePence)} or more</b>
           <KeyValue
             rows={[
-              ['Ben rang', ringShare(week.ring.rung)],
-              ['Ben did not ring', ringShare(week.ring.notRung)],
+              ['Due a ring, Ben rang', ringShare(week.ring.rung)],
+              ['Due a ring, Ben did not ring', ringShare(week.ring.notRung)],
+              ['No ring was due', ringShare(week.ring.rest)],
             ]}
           />
         </section>

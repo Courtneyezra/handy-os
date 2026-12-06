@@ -8,7 +8,7 @@
  */
 
 /** How long after Book is tapped without paying a ring falls due. */
-export const RING_AFTER_BOOK_MS = 60 * 60_000;
+const RING_AFTER_BOOK_MS = 60 * 60_000;
 
 /** Call hours, read by the caller from the one working-hours implementation. */
 export interface CallCalendar {
@@ -29,15 +29,15 @@ export interface RingInput {
   firstOpenedAt: Date | null;
   /** When they tapped Book; null while they have not. */
   bookTappedAt: Date | null;
-  /** Booked and paid, declined the quote, or said no to a call: nothing is left to ring for. */
+  /** Nothing is left to ring for: they said no to a call, prefer text or opted out of calls, or the ring item is closed. */
   settled: boolean;
   now: Date;
 }
 
 /**
- * `off`: no ring is owed, because of the line, a quote not opened, or a customer who is done.
- * `waiting`: a ring will fall due. `due`: Ben is to ring. `lapsed`: the call-hours day it fell due
- * has ended with no ring, so the desk's follow-up offers the call instead.
+ * `off`: no ring is owed, because of the line or a customer who is done. `waiting`: a ring will fall
+ * due. `due`: Ben is to ring. `lapsed`: the first call-hours day after the hesitation has ended with
+ * no ring, so the desk's follow-up offers the call instead.
  */
 export type RingState = { state: 'off' | 'waiting' } | { state: 'due' | 'lapsed'; dueAt: Date };
 
@@ -45,7 +45,7 @@ export type RingState = { state: 'off' | 'waiting' } | { state: 'due' | 'lapsed'
  * An hour after Book is tapped without paying, otherwise the next working morning after the quote was
  * opened; in either case no earlier than call hours open.
  */
-export function ringDueAt(
+function ringDueAt(
   input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt'>,
   calendar: CallCalendar,
 ): Date | null {
@@ -55,10 +55,24 @@ export function ringDueAt(
   return null;
 }
 
+/**
+ * The end of the next call-hours day after the hesitation, which is the Book tap when there was one,
+ * otherwise the first open. Measured from the hesitation, not the due time, so a tap just before close
+ * still leaves Ben a working day.
+ */
+export function ringLapsesAt(
+  input: Pick<RingInput, 'firstOpenedAt' | 'bookTappedAt'>,
+  calendar: CallCalendar,
+): Date | null {
+  const hesitated = input.bookTappedAt ?? input.firstOpenedAt;
+  return hesitated && calendar.closeOfDay(calendar.nextMorning(hesitated));
+}
+
 export function ringState(input: RingInput, calendar: CallCalendar): RingState {
   if (input.ringLinePence <= 0 || input.totalPence < input.ringLinePence || input.settled)
     return { state: 'off' };
   const dueAt = ringDueAt(input, calendar);
-  if (!dueAt || input.now < dueAt) return { state: 'waiting' };
-  return { state: input.now >= calendar.closeOfDay(dueAt) ? 'lapsed' : 'due', dueAt };
+  const lapsesAt = ringLapsesAt(input, calendar);
+  if (!dueAt || !lapsesAt || input.now < dueAt) return { state: 'waiting' };
+  return { state: input.now >= lapsesAt ? 'lapsed' : 'due', dueAt };
 }

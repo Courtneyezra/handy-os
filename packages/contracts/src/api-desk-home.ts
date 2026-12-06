@@ -318,6 +318,12 @@ export const HomeRing = z.strictObject({
   dueAt: at,
   /** They have already spoken to a person on the phone, so Ben picks up from that call. */
   spoke: z.boolean(),
+  /** What the quote prices, line by line. */
+  lines: z.array(z.string()),
+  /** The chat so far, oldest first. */
+  chat: z.array(z.strictObject({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() })),
+  /** The summary of the customer's latest call, when it has one. */
+  call: z.string().nullable(),
 });
 export type HomeRing = z.infer<typeof HomeRing>;
 

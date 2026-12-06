@@ -20,6 +20,7 @@ import {
   type Opens,
 } from './activityRows';
 import { noDaysLeft } from './deskStacks';
+import { jobHref } from './HandymanWork';
 
 /** A group longer than this shows this many rows until he asks for the rest. */
 const GROUP_SHOWN = 8;
@@ -255,7 +256,12 @@ function RingRow({ ring, now }: { ring: HomeRing; now: Date }) {
   const call = usePost('deskLeadCall', { conversationId: ring.conversationId ?? '' }, ['deskCalls']);
   const answer = usePost('deskRingResolve', { versionId: ring.versionId }, ['deskHome']);
   const rang = async () => {
-    if (ring.conversationId) await call.mutateAsync({});
+    try {
+      if (ring.conversationId) await call.mutateAsync({});
+    } catch {
+      // The call failed, so Ben has not rung: the row shows the error and stays on the list.
+      return;
+    }
     answer.mutate({ outcome: 'rung' });
   };
   return (
@@ -268,6 +274,26 @@ function RingRow({ ring, now }: { ring: HomeRing; now: Date }) {
       {ring.spoke && (
         <span className="hs-tiny hs-mut">They have already spoken to us: pick up from that call.</span>
       )}
+      <details>
+        <summary>What they were quoted and said</summary>
+        {ring.lines.length > 0 && (
+          <ul>
+            {ring.lines.map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
+        )}
+        {ring.call && <p>Last call: {ring.call}</p>}
+        {ring.chat.length > 0 && (
+          <ul>
+            {ring.chat.map((message, index) => (
+              <li key={index}>
+                {message.from === 'customer' ? 'Customer' : 'Us'}: {message.text}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
       <span className="hs-row">
         <Button
           disabled={call.isPending || answer.isPending || !ring.conversationId}
@@ -275,6 +301,7 @@ function RingRow({ ring, now }: { ring: HomeRing; now: Date }) {
         >
           Ring
         </Button>
+        <Link href={jobHref(ring.jobId)}>Open the job</Link>
         <Link href={`/desk/jobs/${ring.jobId}/manual-quote`}>Change the quote</Link>
         <Button disabled={answer.isPending} onClick={() => answer.mutate({ outcome: 'no_need' })}>
           No need

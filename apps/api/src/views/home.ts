@@ -63,6 +63,7 @@ import {
   loadCurrentQuoteVersions,
   quoteLinksWereSent,
   quoteQuietness,
+  ringContext,
   ringList,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
@@ -1122,17 +1123,22 @@ export async function deskHome(
   }));
 
   const quietQuotes = await quietQuotesOf(scope, now, liveById);
-  const rings = (await ringList(scope, now)).map((item): HomeRing => ({
-    versionId: item.versionId,
-    jobId: item.jobId,
-    conversationId: item.conversationId,
-    title: item.title,
-    totalPence: item.totalPence,
-    reach: item.reach,
-    quotedAt: item.quotedAt.toISOString(),
-    dueAt: item.state.dueAt.toISOString(),
-    spoke: item.spoke,
-  }));
+  const rings: HomeRing[] = [];
+  for (const item of await ringList(scope, now)) {
+    const context = await ringContext(scope, item, now);
+    rings.push({
+      versionId: item.versionId,
+      jobId: item.jobId,
+      conversationId: item.conversationId,
+      title: item.title,
+      totalPence: item.totalPence,
+      reach: item.reach,
+      quotedAt: item.quotedAt.toISOString(),
+      dueAt: item.state.dueAt.toISOString(),
+      spoke: item.spoke,
+      ...context,
+    });
+  }
   const quiet = new Set(quietQuotes.map((quote) => quote.jobId));
 
   // Each live job's flag: its most urgent queue item in red, else a watch in amber.

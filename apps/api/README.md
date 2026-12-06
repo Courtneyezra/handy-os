@@ -158,6 +158,11 @@ read carries the team board (each handyman's Monday to Friday, the customer pric
 and his live customers) and what the system did on its own in the last week, which the screen shows
 one tap away. It decides and sends nothing, and no model writes any of it.
 
+`rings` lists the customers Ben is to ring (`ringList` in `packages/quoting`: a quote at the ring line,
+opened or Book tapped, not booked, in call hours), each with the quote's lines, the chat and any earlier
+call's summary; `POST /v1/desk/rings/:versionId` records that Ben rang or there is no need. The worker's
+`ringItems` loop records each ring falling due, and lapsing, once.
+
 `quietQuotes` lists the quotes gone quiet (the `quote_quiet` watch): follow-up 2 has gone, or its
 time has passed, on a job still open and not booked, the customer has not written since (a message
 intake kept and has not recorded counts as writing), and the quote link first went less than

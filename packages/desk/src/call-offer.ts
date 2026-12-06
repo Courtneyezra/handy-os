@@ -116,6 +116,12 @@ export interface CallOffer {
    * message can take it, and only by asking us to ring them. Absent otherwise.
    */
   ringUs?: boolean;
+  /**
+   * They said no to the call: set only when the offer was declined by the customer's own answer, not
+   * when they carried on in the chat or asked for a call at another time (both also read `declined`).
+   * Absent on older records.
+   */
+  refused?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -569,8 +575,15 @@ export function recordOffer(
   return offer;
 }
 
-export function recordDeclined(offer: CallOffer, at: Date, why: string, turnId: string): void {
+export function recordDeclined(
+  offer: CallOffer,
+  at: Date,
+  why: string,
+  turnId: string,
+  refused = false,
+): void {
   offer.state = 'declined';
+  if (refused) offer.refused = true;
   event(offer, at, 'declined', why, turnId);
 }
 

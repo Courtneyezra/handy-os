@@ -71,6 +71,18 @@ describe('a ring Ben has not made', () => {
   });
 });
 
+describe('a ring after Book is tapped', () => {
+  it('stays due through the next working day, and lapses when that day ends', () => {
+    const tapped = { bookTappedAt: at('2026-12-07T10:00:00Z') };
+    expect(stateAt('2026-12-07T18:00:00Z', tapped).state).toBe('due');
+    expect(stateAt('2026-12-08T17:59:00Z', tapped).state).toBe('due');
+    expect(stateAt('2026-12-08T18:00:00Z', tapped)).toEqual({
+      state: 'lapsed',
+      dueAt: at('2026-12-07T11:00:00Z'),
+    });
+  });
+});
+
 describe('a quote nobody is rung over', () => {
   it('is under the ring line', () => {
     expect(stateAt('2026-12-08T09:00:00Z', { totalPence: 99_999 })).toEqual({ state: 'off' });

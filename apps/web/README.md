@@ -265,8 +265,9 @@ tracker and the web form:
   The 8am brief (`/desk/brief`) is that morning's
   lines; before 8am it has not opened, and it sends nothing. After its first four lines it says
   when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
-  no handyman can take work, or whose insurance runs out within 30 days, when either is so, then how
-  many quotes sent since the last brief are not booked, by how far each customer got. For the opening-invoice controls above
+  no handyman can take work, or whose insurance runs out within 30 days, when either is so, then
+  how many customers Ben is to ring about a big quote, then how many quotes sent since the last brief
+  are not booked, by how far each customer got. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
 - **Quote page** (`/desk/quote-page`, `showcase.manage`) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
 - **Erasure** (`/desk/erasure`), available with `data.erase`, finds a person by exact phone or email,
@@ -398,6 +399,8 @@ tracker and the web form:
   whose price nobody fits yet or whose price page has no free day, and **Honoured below the floor**
   the prices of the last seven days that were agreed before and fall under it; neither is a card, and
   each shows only when it has something.
+  **Quotes of the ring line or more** counts the week's big quotes once per job: those a ring fell due for,
+  by whether Ben rang, and the rest, with how many of each were paid.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
@@ -547,7 +550,10 @@ behind a header above the card. The top bar switches between three views, **Card
   cards, then the longest wait), **Waiting longest** or **Newest first**; sorting never moves a card.
   Each browser remembers the tab and the sort. A job is listed once on a tab, a customer who has a
   card is shown on the card, a group folds under its header, and a long one shows eight rows until he
-  asks for all.
+  asks for all. In the same panel, **To ring** lists the customers who hesitated over a quote at the ring
+  line: the price, how far they got, the quote's lines, the chat and any earlier call's summary. Ring
+  places the call from the customer's conversation and records that Ben rang; No need records that
+  alone. It holds nothing.
   - **Whose turn**: **Waiting on you** (one row per customer in the order of the cards, with the
     settings to co-sign, any lead with no first human contact and no card, whose row opens their note
     when they have one and so lists it nowhere else, and the opening invoices),

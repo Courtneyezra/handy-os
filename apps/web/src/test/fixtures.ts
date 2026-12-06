@@ -224,7 +224,12 @@ function emptyWeek(from: string, to: string): FounderWeek {
     largestDrop: null,
     channels: [],
     flexible: { booked: { count: 0, jobs: [] }, picked: { count: 0, jobs: [] } },
-    ring: { linePence: 100_000, rung: { quotes: 0, paid: 0 }, notRung: { quotes: 0, paid: 0 } },
+    ring: {
+      linePence: 100_000,
+      rung: { quotes: 0, paid: 0 },
+      notRung: { quotes: 0, paid: 0 },
+      rest: { quotes: 0, paid: 0 },
+    },
     handymen: {
       firstTook: emptyRate,
       typicalAnswer: { seconds: null, jobs: [] },

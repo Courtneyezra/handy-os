@@ -9,9 +9,10 @@
  * is UTC. Everyone is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
-import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
+  API_ROUTES,
+  BUSINESS_HEADER,
   DeskHomeView,
   partyActor,
   QUOTE_PAGE_BASELINE,
@@ -39,7 +40,10 @@ import {
 } from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
+import { conversationOf, receiveMessage } from '@handy-os/comms';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from './app';
 import { deskBrief } from './views/brief';
 import { exceptionsQueue } from './views/desk';
 import { deskHome } from './views/home';
@@ -122,6 +126,7 @@ async function quoted(title: string, sentAt: string, minutes = 300) {
   if (delivered.outcome !== 'sent') throw new Error(`the quote link was ${delivered.outcome}`);
   return {
     jobId,
+    partyId,
     writes,
     onThePage: (name: QuotePageInteractionName, when: string, detail: QuotePageInteractionDetail = {}) =>
       withBusiness(t.db, business, (scope) =>
@@ -210,19 +215,20 @@ describe("who Ben is to ring (a ring line, in Ben's call hours)", () => {
     expect(await ringsAt('2026-12-07T10:59:00Z')).toEqual([]);
     expect(await ringsAt('2026-12-07T11:00:00Z')).toEqual(['Garden wall repair']);
     // Opened Monday 09:05: due Tuesday 08:00.
-    expect(await ringsAt('2026-12-08T07:59:00Z')).toEqual([]);
-    expect(await ringsAt('2026-12-08T08:00:00Z')).toEqual(['Loft boarding']);
+    expect(await ringsAt('2026-12-08T07:59:00Z')).toEqual(['Garden wall repair']);
+    expect(await ringsAt('2026-12-08T08:00:00Z')).toEqual(['Garden wall repair', 'Loft boarding']);
   });
 
   it('leaves out the small quote, the one that paid and the one never opened', async () => {
-    const titles = await ringsAt('2026-12-08T08:30:00Z');
-    expect(titles).toEqual(['Loft boarding']);
+    // The wall's customer tapped Book on Monday and is still due: a ring holds to the end of the next call-hours day.
+    expect(await ringsAt('2026-12-08T08:30:00Z')).toEqual(['Garden wall repair', 'Loft boarding']);
   });
 
   it('shows the price, how far they got and when it fell due, and asks nothing of Ben', async () => {
     const view = await home('2026-12-08T08:30:00Z');
-    expect(view.rings).toHaveLength(1);
-    expect(view.rings[0]).toMatchObject({
+    expect(view.rings).toHaveLength(2);
+    const loftRing = view.rings.find((ring) => ring.jobId === loft.jobId)!;
+    expect(loftRing).toMatchObject({
       jobId: loft.jobId,
       title: 'Loft boarding',
       reach: 'opened',
@@ -230,7 +236,11 @@ describe("who Ben is to ring (a ring line, in Ben's call hours)", () => {
       dueAt: '2026-12-08T08:00:00.000Z',
       spoke: false,
     });
-    expect(view.rings[0]!.totalPence).toBeGreaterThanOrEqual(line);
+    expect(loftRing.totalPence).toBeGreaterThanOrEqual(line);
+    // Ben picks up where the customer left off: what the quote prices, and the chat and calls so far.
+    expect(loftRing.lines.length).toBeGreaterThan(0);
+    expect(loftRing.chat.at(-1)?.from).toBe('us');
+    expect(loftRing.call).toBeNull();
     const queue = await withBusiness(t.db, business, (scope) =>
       exceptionsQueue(scope, new Date('2026-12-08T08:30:00Z')),
     );
@@ -239,13 +249,15 @@ describe("who Ben is to ring (a ring line, in Ben's call hours)", () => {
 
   it('names them in the 8am brief and says nothing when there is nobody', async () => {
     expect(await briefAt('2026-12-08T08:30:00Z')).toContainEqual(
-      expect.stringMatching(/^1 customer to ring about a big quote, the largest £[\d,]+ for Loft boarding\./),
+      expect.stringMatching(
+        /^2 customers to ring about a big quote, the largest £[\d,]+ for (Garden wall repair|Loft boarding)\./,
+      ),
     );
     expect((await briefAt('2026-12-07T08:30:00Z')).some((line) => line.includes('to ring'))).toBe(false);
   });
 
   it('holds the ring to the end of that call-hours day, then it lapses to the desk follow-up', async () => {
-    expect(await ringsAt('2026-12-08T17:59:00Z')).toEqual(['Loft boarding']);
+    expect(await ringsAt('2026-12-08T17:59:00Z')).toEqual(['Garden wall repair', 'Loft boarding']);
     expect(await ringsAt('2026-12-08T18:00:00Z')).toEqual([]);
   });
 });
@@ -264,6 +276,8 @@ describe('what goes on the record', () => {
   it('records a ring left unrung to the end of its day as lapsed, once', async () => {
     const run = (now: string) =>
       withBusiness(t.db, business, (scope) => raiseRingItems(scope, new Date(now)));
+    // The loft fell due on Tuesday morning and the clock saw it; the tiling's day has not come yet.
+    await run('2026-12-08T08:05:00Z');
     await run('2026-12-08T18:01:00Z');
     await run('2026-12-08T18:02:00Z');
     const closed = (await eventsOf('quote.ring_closed')).map((row) => row.payload);
@@ -274,6 +288,168 @@ describe('what goes on the record', () => {
         expect.objectContaining({ jobId: loft.jobId, outcome: 'lapsed' }),
       ]),
     );
+  });
+
+  it('never lapses a ring the record did not see fall due', async () => {
+    await withBusiness(t.db, business, (scope) => raiseRingItems(scope, new Date('2026-12-15T18:01:00Z')));
+    expect(
+      (await eventsOf('quote.ring_closed')).some(
+        (row) => (row.payload as { jobId: string }).jobId === tiling.jobId,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('who stays on the list, and who comes off it', () => {
+  const sevenDays = '2026-12-21T09:00:00Z';
+  const tuesday = (time: string) => `2026-12-22T${time}:00Z`;
+  let spoke: Quoted;
+  let refused: Quoted;
+  let prefersText: Quoted;
+  let letItPass: Quoted;
+  let paidLater: Quoted;
+
+  /** The desk's record of the customer, as it leaves their call offer and what they said about calls. */
+  const fileOf = (customer: Quoted, over: { callOffer?: object; party?: object; turns?: object[] }) =>
+    withBusiness(t.db, business, async (scope) => {
+      const conversationId = (await conversationOf(scope, customer.partyId))!.conversationId;
+      const caseFileId = randomUUID();
+      await scope.tx.insert(schema.caseFiles).values({
+        id: caseFileId,
+        businessId: scope.businessId,
+        conversationId,
+        partyId: customer.partyId,
+        jobId: customer.jobId,
+        stage: 'scoping',
+        openedAt: new Date(sevenDays),
+        record: {
+          id: caseFileId,
+          parties: [
+            {
+              personId: customer.partyId,
+              role: 'customer',
+              prefersText: false,
+              alreadyRung: false,
+              callOffered: true,
+              ...over.party,
+            },
+          ],
+          turns: over.turns ?? [],
+          callOffer: over.callOffer,
+        },
+      });
+      await appendEvent(scope, {
+        type: 'casefile.opened',
+        actor: BY,
+        subjectId: caseFileId,
+        payload: { conversationId, partyId: customer.partyId },
+        idempotencyKey: `ring:casefile:${caseFileId}`,
+        jobId: customer.jobId,
+      });
+    });
+  const offer = (state: 'declined', detail: string, refusedByThem = false) => ({
+    state,
+    offeredAt: sevenDays,
+    offeredTurnId: null,
+    nowOffered: false,
+    nudgedAt: null,
+    nudgeNotSent: null,
+    takenAs: null,
+    bridgeId: null,
+    slotStartsAt: null,
+    ...(refusedByThem ? { refused: true } : {}),
+    history: [{ at: sevenDays, event: 'declined', detail, turnId: null }],
+  });
+  const listed = async (now: string) =>
+    withBusiness(t.db, business, async (scope) =>
+      (await ringList(scope, new Date(now))).map((item) => item.title),
+    );
+
+  beforeAll(async () => {
+    const open = async (title: string) => {
+      const customer = await quoted(title, sevenDays);
+      await customer.onThePage('quote_opened', '2026-12-21T09:05:00Z');
+      return customer;
+    };
+    spoke = await open('Spoke job');
+    refused = await open('Refused job');
+    prefersText = await open('Texting job');
+    letItPass = await open('Let it pass job');
+    paidLater = await open('Paid later job');
+    await fileOf(spoke, { party: { alreadyRung: true } });
+    await fileOf(refused, { callOffer: offer('declined', 'they said no to the call', true) });
+    await fileOf(prefersText, {
+      party: { prefersText: true },
+      callOffer: offer('declined', 'explicit text preference'),
+    });
+    await fileOf(letItPass, {
+      callOffer: offer('declined', 'left: the customer replied without taking the call'),
+    });
+  }, 300_000);
+
+  it('keeps a customer who already spoke to us, marked so Ben picks up from that call', async () => {
+    const view = await home(tuesday('08:30'));
+    expect(view.rings.find((ring) => ring.jobId === spoke.jobId)?.spoke).toBe(true);
+  });
+
+  it('leaves off a customer who said no to a call or prefers text, not one who let the offer pass', async () => {
+    const titles = await listed(tuesday('08:30'));
+    expect(titles).toContain('Let it pass job');
+    expect(titles).not.toContain('Refused job');
+    expect(titles).not.toContain('Texting job');
+  });
+
+  it('takes a due customer off the list when they pay after the ring fell due', async () => {
+    expect(await listed(tuesday('08:30'))).toContain('Paid later job');
+    await paidLater.onThePage('paid', tuesday('08:45'), { amountPence: 3_000, mode: 'deposit' });
+    expect(await listed(tuesday('09:00'))).not.toContain('Paid later job');
+  });
+
+  it("is Ben's to answer and nobody else's", async () => {
+    const identity = (subject: string) => ({
+      provider: 'clerk' as const,
+      subject,
+      expiresAt: new Date('2027-01-01T00:00:00Z'),
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      await linkLogin(scope, {
+        partyId: business.parties.operator,
+        provider: 'clerk',
+        subject: 'user_ben',
+        by: BY,
+      });
+      await linkLogin(scope, {
+        partyId: business.parties.contractor,
+        provider: 'clerk',
+        subject: 'user_handy',
+        by: BY,
+      });
+    });
+    const auth = {
+      db: t.db,
+      provider: createStubAuthProvider({
+        operator: identity('user_ben'),
+        handyman: identity('user_handy'),
+      }),
+      clerkWebhookSigningSecret: null,
+      now: () => new Date(tuesday('08:30')),
+    };
+    const versionId = randomUUID();
+    const answerAs = (as: string) =>
+      createApp({ auth }).request(
+        `https://api.handy-os.example.invalid${API_ROUTES.deskRingResolve.path.replace(':versionId', versionId)}`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${as}`,
+            [BUSINESS_HEADER]: business.businessId,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ outcome: 'no_need' }),
+        },
+      );
+    expect((await answerAs('handyman')).status).toBe(403);
+    expect((await answerAs('operator')).status).toBe(404);
   });
 });
 
@@ -311,12 +487,13 @@ describe("Ben's answer on a ring", () => {
     const week = await withBusiness(t.db, business, (scope) =>
       ringWeek(scope, { start: new Date('2026-12-07T00:00:00Z'), end: new Date('2026-12-15T00:00:00Z') }),
     );
-    // The wall, loft, fence and shed are over the line and not rung, and the fence paid; the
-    // bathroom tiling is the one Ben rang.
+    // A ring fell due for the wall and the loft and Ben rang neither; he rang the bathroom tiling. No ring
+    // was due for the fence (it paid within the hour) or the shed (never opened), and the fence paid.
     expect(week).toEqual({
       linePence: line,
       rung: { quotes: 1, paid: 0 },
-      notRung: { quotes: 4, paid: 1 },
+      notRung: { quotes: 2, paid: 0 },
+      rest: { quotes: 2, paid: 1 },
     });
   });
 

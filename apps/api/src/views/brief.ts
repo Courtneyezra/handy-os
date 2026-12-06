@@ -26,6 +26,7 @@ import {
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
+import { pounds } from '../quote-preview';
 import { exceptionsQueue, type ExceptionSource } from './desk';
 import { briefWindow } from './london';
 
@@ -78,8 +79,6 @@ const LONG_DATE = new Intl.DateTimeFormat('en-GB', {
 });
 
 const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'long' });
-
-const poundsOf = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
 
 const countPhrase = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -155,19 +154,19 @@ async function lapsedLines(
   ];
 }
 
-/**
- * The quotes sent since the last brief and not booked, by how far each customer got: something for
- * Ben to know, with nothing for him to do. Nothing when there are none.
- */
 /** Who Ben is to ring: one line, with the biggest quote first so the one worth the call is named. */
 function ringLines(rings: readonly { title: string; totalPence: number }[]): string[] {
   if (!rings.length) return [];
   const [biggest] = [...rings].sort((a, b) => b.totalPence - a.totalPence);
   return [
-    `${countPhrase(rings.length, 'customer to ring', 'customers to ring')} about a big quote, the largest ${poundsOf(biggest!.totalPence)} for ${biggest!.title}. The list is on your Today screen.`,
+    `${countPhrase(rings.length, 'customer to ring', 'customers to ring')} about a big quote, the largest ${pounds(biggest!.totalPence)} for ${biggest!.title}. The list is on your Today screen.`,
   ];
 }
 
+/**
+ * The quotes sent since the last brief and not booked, by how far each customer got: something for
+ * Ben to know, with nothing for him to do. Nothing when there are none.
+ */
 function unbookedLines(unbooked: readonly { reach: QuoteReach }[]): string[] {
   if (!unbooked.length) return [];
   const howFar = QUOTE_REACHES.flatMap((reach) => {

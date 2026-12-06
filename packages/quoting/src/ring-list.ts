@@ -5,18 +5,24 @@
  * the customer. `raiseRingItems` only puts the moments the rule finds on the record, once per quote
  * version, so the follow-up that offers the call in Ben's place can tell a lapsed ring from one never due.
  */
-import { conversationOf } from '@handy-os/comms';
-import { systemActor, type Actor, type QuoteReach, type QuoteRingOutcome } from '@handy-os/contracts';
+import { chatSoFar, conversationOf, type ThreadLine } from '@handy-os/comms';
+import {
+  QUOTE_QUIET_WATCH_DAYS,
+  systemActor,
+  type Actor,
+  type QuoteReach,
+  type QuoteRingOutcome,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { ringState, type RingState } from '@handy-os/domain';
 import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
-import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
-import { quotePageStepsOf, quoteReachOf } from './follow-up-record';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { quotePageStepsOf } from './follow-up-record';
 import { unbookedQuotesSent } from './quiet-quotes';
 
-const { caseFiles, events, jobs, objectives, quotes, quoteVersions } = schema;
+const { caseFiles, events, jobs, objectives, quoteLines, quotes, quoteVersions, turns } = schema;
 
 /** One unbooked quote the ring line applies to, with what the rule and Ben's item need of it. */
 export interface RingCandidate {
@@ -32,7 +38,7 @@ export interface RingCandidate {
   bookTappedAt: Date | null;
   /** They have already spoken to a person on the phone: Ben picks up from that call. */
   spoke: boolean;
-  state: RingState;
+  state: Extract<RingState, { dueAt: Date }>;
 }
 
 export interface RingItem extends RingCandidate {
@@ -40,24 +46,6 @@ export interface RingItem extends RingCandidate {
 }
 
 const ringKey = (type: 'due' | 'closed', versionId: string) => `quote.ring_${type}:${versionId}`;
-
-/** When each step of the version was first taken: the page records each one once. */
-async function stepTimes(scope: BusinessScope, versionId: string) {
-  const rows = await scope.tx
-    .select({ payload: events.payload, at: events.occurredAt })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'quote_page.interaction'),
-        eq(events.subjectId, versionId),
-      ),
-    )
-    .orderBy(asc(events.seq));
-  const at = (name: string) =>
-    rows.find((row) => (row.payload as { name?: string }).name === name)?.at ?? null;
-  return { firstOpenedAt: at('quote_opened'), bookTappedAt: at('book_tapped') };
-}
 
 /** Whether the moment is on the record: `appendEvent` refuses a second with the same key. */
 async function recorded(
@@ -72,6 +60,22 @@ async function recorded(
       and(eq(events.businessId, scope.businessId), eq(events.type, type), eq(events.subjectId, versionId)),
     );
   return !!row;
+}
+
+/** The versions a ring has fallen due for, on the record. */
+async function dueRings(scope: BusinessScope, versionIds: readonly string[]) {
+  if (!versionIds.length) return new Set<string>();
+  const rows = await scope.tx
+    .select({ subjectId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote.ring_due'),
+        inArray(events.subjectId, [...versionIds]),
+      ),
+    );
+  return new Set(rows.map((row) => row.subjectId));
 }
 
 /** The versions whose ring item has ended, with how. */
@@ -91,13 +95,19 @@ async function closedRings(scope: BusinessScope, versionIds: readonly string[]) 
 }
 
 /**
- * The unbooked quotes at or over the ring line, each with the rule's reading of it now. A quote whose
- * ring item has ended, or whose customer has said no to a call or asked not to be rung, reads `off`.
+ * The unbooked quotes at or over the ring line whose ring has fallen due or lapsed, and nothing else:
+ * only those need the heavier reads. A quote sent more than `QUOTE_QUIET_WATCH_DAYS` ago is no longer
+ * watched, which bounds the work however old the unbooked quotes grow. A tenant's repair is left out:
+ * its landlord has their own reminders and Ben already keeps in touch with them. A customer who has
+ * said no to a call or asked not to be rung, or whose ring item is closed, is not due.
  */
 export async function ringCandidates(scope: BusinessScope, now: Date): Promise<RingCandidate[]> {
   const { ringLinePence } = await readHouseRules(scope);
   if (ringLinePence <= 0) return [];
-  const unbooked = await unbookedQuotesSent(scope, { from: new Date(0), until: new Date(now.getTime() + 1) });
+  const unbooked = await unbookedQuotesSent(scope, {
+    from: new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000),
+    until: new Date(now.getTime() + 1),
+  });
   if (!unbooked.length) return [];
   const rows = await scope.tx
     .select({
@@ -118,6 +128,8 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
     .where(
       and(
         eq(quoteVersions.businessId, scope.businessId),
+        isNull(jobs.tenantPartyId),
+        gte(quoteVersions.totalPence, ringLinePence),
         inArray(
           quoteVersions.id,
           unbooked.map((quote) => quote.versionId),
@@ -132,20 +144,29 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
   const out: RingCandidate[] = [];
   for (const quote of unbooked) {
     const fact = facts.get(quote.versionId);
-    if (!fact || fact.totalPence < ringLinePence) continue;
-    const steps = await stepTimes(scope, quote.versionId);
+    if (!fact) continue;
+    const { firstOpenedAt, bookTappedAt } = await quotePageStepsOf(scope, quote.versionId);
+    const ring = (settled: boolean) =>
+      ringState(
+        { totalPence: fact.totalPence, ringLinePence, firstOpenedAt, bookTappedAt, settled, now },
+        callCalendar,
+      );
+    const early = ring(closed.has(quote.versionId));
+    if (early.state !== 'due' && early.state !== 'lapsed') continue;
     const files = (
       await scope.tx
         .select({ record: caseFiles.record })
         .from(caseFiles)
         .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, quote.jobId)))
     ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile));
+    // A declined offer is not a no: the desk also marks it when they carried on in text or asked for a call at another time.
     const noCall =
-      files.some((file) => file.callOffer?.state === 'declined') ||
-      (await optOutsOfParty(scope, quote.customerPartyId)).some((optOut) => optOut.scope === 'call');
-    const spoke = files.some((file) =>
-      file.parties.some((party) => party.personId === quote.customerPartyId && hasRung(file, party)),
-    );
+      files.some(
+        (file) =>
+          file.callOffer?.refused ||
+          file.parties.some((party) => party.personId === quote.customerPartyId && party.prefersText),
+      ) || (await optOutsOfParty(scope, quote.customerPartyId)).some((optOut) => optOut.scope === 'call');
+    if (noCall) continue;
     out.push({
       jobId: quote.jobId,
       versionId: quote.versionId,
@@ -153,20 +174,14 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
       conversationId: (await conversationOf(scope, quote.customerPartyId))?.conversationId ?? null,
       title: fact.title,
       totalPence: fact.totalPence,
-      reach: quoteReachOf((await quotePageStepsOf(scope, quote.versionId)).names),
+      reach: quote.reach,
       quotedAt: quote.sentAt,
-      ...steps,
-      spoke,
-      state: ringState(
-        {
-          totalPence: fact.totalPence,
-          ringLinePence,
-          ...steps,
-          settled: noCall || closed.has(quote.versionId),
-          now,
-        },
-        callCalendar,
+      firstOpenedAt,
+      bookTappedAt,
+      spoke: files.some((file) =>
+        file.parties.some((party) => party.personId === quote.customerPartyId && hasRung(file, party)),
       ),
+      state: early,
     });
   }
   return out;
@@ -186,7 +201,6 @@ export async function ringList(scope: BusinessScope, now: Date): Promise<RingIte
 export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<void> {
   for (const candidate of await ringCandidates(scope, now)) {
     const { state } = candidate;
-    if (state.state !== 'due' && state.state !== 'lapsed') continue;
     const base = { jobId: candidate.jobId, quoteVersionId: candidate.versionId };
     if (state.state === 'due') {
       if (await recorded(scope, 'quote.ring_due', candidate.versionId)) continue;
@@ -200,6 +214,9 @@ export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<v
         jobId: candidate.jobId,
       });
     } else {
+      // Only a ring that was on the record as due lapses: a clock that never saw it fall due, or a big
+      // quote from before rings existed, leaves nothing for the desk's follow-up to read.
+      if (!(await recorded(scope, 'quote.ring_due', candidate.versionId))) continue;
       await appendEvent(scope, {
         type: 'quote.ring_closed',
         actor: systemActor('ring_list'),
@@ -243,17 +260,28 @@ export async function closeRingItem(
 }
 
 /**
- * The week's quotes at or over the ring line, by whether Ben rang, and how many of each were paid.
- * Counted from the quotes approved in the window.
+ * The week's quotes at or over the ring line: those a ring fell due for, by whether Ben rang, and the
+ * rest, no ring having been due (they paid at once or never hesitated), with how many of each were paid. A
+ * job counts once however many versions its quote had: rung when any version was rung, paid when any
+ * was paid, so a quote Ben rang, changed and the customer then paid reads as rung and paid.
  */
 export async function ringWeek(scope: BusinessScope, window: { start: Date; end: Date }) {
   const { ringLinePence } = await readHouseRules(scope);
   const empty = { quotes: 0, paid: 0 };
-  const result = { linePence: ringLinePence, rung: { ...empty }, notRung: { ...empty } };
+  const result = {
+    linePence: ringLinePence,
+    rung: { ...empty },
+    notRung: { ...empty },
+    rest: { ...empty },
+  };
   if (ringLinePence <= 0) return result;
   const versions = await scope.tx
-    .select({ id: quoteVersions.id })
+    .select({ id: quoteVersions.id, jobId: quotes.jobId })
     .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
     .where(
       and(
         eq(quoteVersions.businessId, scope.businessId),
@@ -266,10 +294,73 @@ export async function ringWeek(scope: BusinessScope, window: { start: Date; end:
     scope,
     versions.map((version) => version.id),
   );
-  for (const { id } of versions) {
-    const group = closed.get(id) === 'rung' ? result.rung : result.notRung;
+  const due = await dueRings(
+    scope,
+    versions.map((version) => version.id),
+  );
+  const byJob = new Map<string, { due: boolean; rung: boolean; paid: boolean }>();
+  for (const { id, jobId } of versions) {
+    const job = byJob.get(jobId) ?? { due: false, rung: false, paid: false };
+    job.rung ||= closed.get(id) === 'rung';
+    job.due ||= job.rung || due.has(id);
+    job.paid ||= (await quotePageStepsOf(scope, id)).names.has('paid');
+    byJob.set(jobId, job);
+  }
+  for (const { due: wasDue, rung, paid } of byJob.values()) {
+    const group = !wasDue ? result.rest : rung ? result.rung : result.notRung;
     group.quotes += 1;
-    if ((await quotePageStepsOf(scope, id)).names.has('paid')) group.paid += 1;
+    if (paid) group.paid += 1;
   }
   return result;
+}
+
+/** What Ben needs on a ring item to pick up where the customer left off. */
+export interface RingContext {
+  /** What the quote prices, line by line. */
+  lines: string[];
+  /** The chat so far, oldest first. */
+  chat: ThreadLine[];
+  /** The summary of the customer's latest call, when it has one. */
+  call: string | null;
+}
+
+/** The quote's lines, the chat and the latest call's summary for one ring item. */
+export async function ringContext(
+  scope: BusinessScope,
+  item: Pick<RingCandidate, 'versionId' | 'conversationId'>,
+  now: Date,
+): Promise<RingContext> {
+  const lines = await scope.tx
+    .select({ description: quoteLines.description })
+    .from(quoteLines)
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(quoteLines.quoteVersionId, item.versionId),
+        eq(quoteLines.spare, false),
+      ),
+    )
+    .orderBy(asc(quoteLines.position));
+  let call: string | null = null;
+  if (item.conversationId) {
+    const [latest] = await scope.tx
+      .select({ summary: turns.callSummary })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.businessId, scope.businessId),
+          eq(turns.conversationId, item.conversationId),
+          eq(turns.channel, 'call'),
+          isNotNull(turns.callSummary),
+        ),
+      )
+      .orderBy(desc(turns.occurredAt))
+      .limit(1);
+    call = latest?.summary ?? null;
+  }
+  return {
+    lines: lines.map((line) => line.description),
+    chat: item.conversationId ? await chatSoFar(scope, item.conversationId, now) : [],
+    call,
+  };
 }
