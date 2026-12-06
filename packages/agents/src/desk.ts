@@ -492,6 +492,12 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 
 /** The fact that records what the lead agent put on Ben's desk beside a reply, the card itself holding no words. */
 export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
+/**
+ * How every note of an emergency begins. The landlord plan's booker reads a tenant's emergency by
+ * this prefix on the case file's `LEAD_FLAG_FACT` words, so each writer builds them with `emergencyNote`.
+ */
+export const EMERGENCY_NOTE_PREFIX = 'emergency (';
+export const emergencyNote = (kind: string, rest: string) => `${EMERGENCY_NOTE_PREFIX}${kind})${rest}`;
 /** A router notice the conversation went on past: a marker on the case, not a card (the founder's decision of 18 Nov 2026). */
 export const ROUTER_NOTICE_FACT = 'ben_notified:router_notice';
 
@@ -5528,13 +5534,13 @@ export class Desk implements DeskLike {
       : offered
         ? 'a call with Ben offered now'
         : 'the safety advice sent';
-    await this.noteForBen(file, turn, `emergency (${written.kind}): ${told}`);
+    await this.noteForBen(file, turn, emergencyNote(written.kind, `: ${told}`));
     try {
       await this.deps.emergencyHeard?.(file, turn);
     } catch (error) {
       rethrowObsoleteWork(error);
       this.log(`emergency: others it concerns were not told (${messageOf(error)}); held for Ben`);
-      this.holdFor(file, 'callback', `emergency (${written.kind}): the landlord could not be told`, {
+      this.holdFor(file, 'callback', emergencyNote(written.kind, ': the landlord could not be told'), {
         turn,
         onTop: true,
       });

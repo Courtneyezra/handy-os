@@ -150,7 +150,13 @@ import {
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
+import {
+  plainAcknowledgement,
+  emergencyIn,
+  emergencyNote,
+  type Emergency,
+  type OpenCase,
+} from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
@@ -486,8 +492,11 @@ async function readInboundTurn(
               conversationId: source.conversationId,
               turnId,
               words: replied?.emergencySent
-                ? `emergency (${danger}) on a call: the safety line went with the question of which job it is`
-                : `emergency (${danger}) on a call: no message could reach the customer, ring them`,
+                ? emergencyNote(
+                    danger,
+                    ' on a call: the safety line went with the question of which job it is',
+                  )
+                : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
               by: DESK_INTAKE,
               at: now(),
             });
@@ -1114,7 +1123,10 @@ async function prepare(
           partyId: from.partyId,
           conversationId: row.conversationId,
           turnId: burst[0]!.id,
-          words: `emergency (${emergency.kind}): the safety advice goes with the question of which job it is`,
+          words: emergencyNote(
+            emergency.kind,
+            ': the safety advice goes with the question of which job it is',
+          ),
           by: DESK_INTAKE,
           at: now,
         });

@@ -34,6 +34,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  emergencyNote,
   mediaDeclined,
   mediaReceived,
   readCompletedCall,
@@ -615,8 +616,8 @@ export async function handleCallTurn(
             conversationId: held.conversationId,
             turnId,
             words: delivered
-              ? `emergency (${danger}) on a call: the safety line went to the customer`
-              : `emergency (${danger}) on a call: no message could reach the customer, ring them`,
+              ? emergencyNote(danger, ' on a call: the safety line went to the customer')
+              : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
             by: ACTOR,
             at: deps.now(),
           });

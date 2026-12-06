@@ -53,7 +53,7 @@ import {
   saveCaseFile,
   type Role,
 } from '@handy-os/desk';
-import { LEAD_FLAG_FACT } from '@handy-os/agents';
+import { emergencyNote, LEAD_FLAG_FACT } from '@handy-os/agents';
 import type { Actor } from '@handy-os/contracts';
 import { and, eq, like, sql } from 'drizzle-orm';
 import {
@@ -121,7 +121,8 @@ export const forBen = <T extends string>(escalations: readonly T[]) =>
 /**
  * Ben's note for an emergency: its words go on a case file of the conversation, once per turn and
  * wording because a turn is routed and retried more than once, and the card itself holds nothing a
- * person wrote. The one writer of the note, for texts and calls alike.
+ * person wrote. The writer of the note for calls and for a customer's which-job text; the lead
+ * agent's own emergency turn writes the same words (`emergencyNote`) for a text placed on a job.
  */
 export async function noteEmergency(
   scope: BusinessScope,
@@ -180,7 +181,7 @@ const noteCallDanger = (
     partyId: input.partyId,
     conversationId: input.conversationId,
     turnId: input.turnId,
-    words: `emergency (${input.danger}): reported on a call`,
+    words: emergencyNote(input.danger, ': reported on a call'),
     by: CASE_ROUTER,
     at: input.at,
   });
