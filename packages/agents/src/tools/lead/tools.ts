@@ -2039,6 +2039,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 268); ask only the one that matters most to the price, or move the case to ready',
       );
+    // The first reply asks the one question that matters most, so a second part joined on by "and"
+    // waits too (a live run of scenario 219, 6 Dec 2026: "Is there clear access under the sink, and is
+    // there an isolation valve there to turn the water off?").
+    if (jobAsks.length > 1 && !c.thread.some((m) => m.from === 'agent'))
+      return refuse(
+        `"${jobAsks[1]}" is a second question: your first reply asks the one question that matters most; ask the other once they have answered`,
+      );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
     const stillNeeded =

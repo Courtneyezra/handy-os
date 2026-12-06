@@ -699,6 +699,19 @@ describe('the guards', () => {
       await ask('Which edges need doing, just along the wall tiles?\n\nRoughly how long a run is it?'),
     ).toMatch(/"Roughly how long a run is it\?" is a second question: one question a reply/);
     expect(await ask('No problem. Is it just the one door, and is it an internal door?')).toBeUndefined();
+    // A first reply asks the one question that matters most (a live run of scenario 219, 6 Dec 2026).
+    const first = leadCase({
+      thread: thread(['customer', "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG7 2QP"]),
+    });
+    expect(
+      await ask(
+        "Happy to quote that.\n\nIs there clear access under the sink, and is there an isolation valve there to turn the water off?",
+        first,
+      ),
+    ).toMatch(
+      /"Is there an isolation valve there to turn the water off\?" is a second question: your first reply asks the one question that matters most/,
+    );
+    expect(await ask('Happy to quote that.\n\nIs there clear access under the sink?', first)).toBeUndefined();
     expect(
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',
