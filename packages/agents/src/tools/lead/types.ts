@@ -549,6 +549,8 @@ export interface LeadToolState {
   quotePageSentences?: string[];
   /** The one sentence `read_quote` wrote to say until when the price is held: a reply may say it verbatim, date included. */
   heldUntilSentence?: string | null;
+  /** The earliest start her page names ("Tue 27 Oct"), where `read_quote` read one this turn. */
+  quotePageStart?: string | null;
   /**
    * The sentence that says who priced the quote, where `read_quote` ran on this turn and they asked.
    * Null once it ran with none to give; undefined while the quote is unread, which holds the reply to

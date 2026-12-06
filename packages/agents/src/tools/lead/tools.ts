@@ -105,7 +105,7 @@ import type {
   ToolRun,
 } from './types';
 import { linkIsUsable } from './types';
-import { pageSentenceList, quotePageSentences } from './quote-page';
+import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
 import { namesReading } from '../../turn/reply-style';
 import { repeatedPhrasing } from './repeats';
@@ -1684,6 +1684,23 @@ function linkSentAgain(c: Pick<LeadCase, 'thread'>, link: string | null, text: s
   return ours.some((m) => m.text.includes(link)) && !RE_LINK_ASKED.test(latestCustomerWords(c));
 }
 
+/** She asks when the work can be done: a day of her own ("See you Thursday?") asks nothing of it. */
+const RE_WHEN_ASKED =
+  /\bwhen\b|\bhow (?:soon|quick(?:ly)?|long (?:until|till|before))\b|\b(?:earliest|soonest|next|first) (?:day|date|start|slot|time|availab\w*)\b|\b(?:what|which) (?:day|date)s?\b|\bavailab\w*\b|\bfree\b|\bstart\b/i;
+
+/**
+ * The earliest start her page names, said again when one of our messages gave it and she did not
+ * ask when: the quote message names it, and a reply names it only to answer when (a live run of
+ * scenario 204, 6 Dec 2026, sent it again to "See you Thursday?").
+ */
+function startSaidAgain(c: Pick<LeadCase, 'thread'>, day: string | null | undefined, text: string): boolean {
+  if (!day || !text.includes(day)) return false;
+  return (
+    c.thread.some((m) => (m.from === 'agent' || m.from === 'ben') && m.text.includes(day)) &&
+    !RE_WHEN_ASKED.test(latestCustomerWords(c))
+  );
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -1933,6 +1950,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         picker
           ? `"${date}" names a day: on a sent quote the customer picks their day on the quote link (ruling 12), so point them to it and name no day`
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+      );
+    if (!safety && startSaidAgain(c, ctx.state.quotePageStart, text))
+      return refuse(
+        `"${ctx.state.quotePageStart}" is the earliest start we gave them already and they did not ask when: leave it out, and say they pick their day on their quote link`,
       );
     // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
     // "picker for booking"): it is said only once the case holds it, and a refund never.
@@ -2530,6 +2551,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const heldNote = heldSentence
       ? ' When they want time to think, say they can take it and send heldUntilSentence word for word: never say "take your time" or "no rush" without that date.'
       : '';
+    ctx.state.quotePageStart = summary.page ? pageStartDay(summary.page) : null;
     const pageNote = summary.page
       ? summary.page.kind === 'instant'
         ? summary.page.firstDay

@@ -96,6 +96,43 @@ describe("read_quote and the customer's own page", () => {
     expect((await send(ctx, text)).refused).toBeUndefined();
   });
 
+  // A live run of scenario 204, 6 Dec 2026: the quote message named the earliest start, and "See you
+  // Thursday?" got it again from the page's dates sentence. Asked when, it is the answer.
+  const QUOTE_MESSAGE = [
+    'Hi Imogen 👋',
+    "It's a *fixed price*, no visit needed, and you can book it now with an earliest start of Thu 8 Oct.",
+    '👉 See your quote: https://quotes.invalid/q1',
+    'Handy Services',
+  ].join('\n\n');
+  it.each([
+    [
+      'given already and not asked when',
+      QUOTE_MESSAGE,
+      "Lovely, that's me sorted then. See you Thursday?",
+      true,
+    ],
+    ['given already and asked when', QUOTE_MESSAGE, 'When could you start?', false],
+    [
+      'not given before',
+      'We can get that priced up for you.',
+      "Lovely, that's me sorted then. See you Thursday?",
+      false,
+    ],
+  ] as const)('says the earliest start again only when asked when: %s', async (_, ours, asked, refused) => {
+    const { ctx } = context(INSTANT, false, [
+      ['customer', 'Can I get a quote for a new kitchen tap?'],
+      ['agent', ours],
+      ['customer', asked],
+    ]);
+    const said = (await read(ctx)).result as { pageSentences: Record<string, string> };
+    const result = await send(ctx, said.pageSentences.dates!);
+    if (refused)
+      expect(result.refused).toBe(
+        '"Thu 8 Oct" is the earliest start we gave them already and they did not ask when: leave it out, and say they pick their day on their quote link',
+      );
+    else expect(result.refused).toBeUndefined();
+  });
+
   it('says what the Fixed-price guarantee line is for only in the approved entry’s words (ruling 140)', async () => {
     const entry = COVER_ENTRY.words.split('. ').slice(0, 2).join('. ') + '.';
     const { ctx: approved } = context(INSTANT, true, undefined, [COVER_ENTRY]);
