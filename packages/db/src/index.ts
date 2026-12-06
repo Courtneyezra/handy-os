@@ -28,6 +28,7 @@ export {
 } from './queue';
 export { contactOfJob, jobContactPartyId, jobInvolves, isTenantsRepair } from './job-contact';
 export { databaseReady } from './ready';
+export { pendingMigration } from './pending-migration';
 export {
   readSettingHistory,
   UnknownSettingError,

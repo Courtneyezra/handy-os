@@ -57,7 +57,7 @@ import {
   type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
-import { openDatabase, openSystemPool } from '@handy-os/db/production';
+import { migrationsFolder, openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
   bankPayoutProviderFromEnv,
@@ -72,6 +72,7 @@ import { registerLeadNudges, type LeadNudges } from './dbos/lead-nudges';
 import { leadNudgeDue, leadScopedTurn } from './lead-agent';
 import { configureDbos, launchDbos, shutdownDbos } from './dbos/runtime';
 import { startHealthServer } from './health';
+import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
@@ -250,6 +251,9 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     db: handle.db,
     started: () => started,
   });
+  // Nothing below reads the database before it has this build's migrations. Until then the worker
+  // answers not ready, so Railway keeps the previous worker running (./migrated.ts).
+  await untilMigrated(handle.db, migrationsFolder(env));
   // DBOS Transact (decisions 2 and 4): the `dbos` schema in the same Postgres, the in-flight cases
   // of this version resumed before the queue is worked.
   configureDbos({ pool: system });

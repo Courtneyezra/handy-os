@@ -3,7 +3,9 @@
  * Postgres (PGlite) that lives in memory, and every person in the seed is invented.
  */
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { refuseProductionHost } from '@handy-os/contracts';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -30,14 +32,45 @@ export interface TestDatabase {
   close(): Promise<void>;
 }
 
-/** A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared. */
-export async function createTestDatabase(): Promise<TestDatabase> {
+/**
+ * The migrations journaled before `tag`, in a new folder under the system's temporary one: what an
+ * older build carries. The caller removes the folder.
+ */
+export async function migrationsBefore(tag: string): Promise<string> {
+  const journal = JSON.parse(await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as {
+    entries: Array<{ tag: string }>;
+  };
+  const at = journal.entries.findIndex((entry) => entry.tag === tag);
+  if (at < 0) throw new Error(`no migration ${tag} in the journal`);
+  const entries = journal.entries.slice(0, at);
+  const folder = await mkdtemp(join(tmpdir(), 'handy-migrations-'));
+  await mkdir(join(folder, 'meta'));
+  await writeFile(join(folder, 'meta', '_journal.json'), JSON.stringify({ ...journal, entries }));
+  for (const entry of entries)
+    await copyFile(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
+  return folder;
+}
+
+/**
+ * A fresh in-memory Postgres with every migration applied. One per test file; nothing is shared.
+ * With `before`, it stops short of that migration, as the database stood when a release carrying it
+ * began; `migrate()` then applies the rest, as the API's pre-deploy command does.
+ */
+export async function createTestDatabase(options: { before?: string } = {}): Promise<TestDatabase> {
   refuseProductionHost('the test database');
-  const snapshot = process.env.HANDY_TEST_DATABASE_SNAPSHOT;
+  // The shared snapshot has every migration, so a database short of one is migrated from empty.
+  const snapshot = options.before ? undefined : process.env.HANDY_TEST_DATABASE_SNAPSHOT;
   const client = snapshot ? new PGlite({ loadDataDir: new Blob([await readFile(snapshot)]) }) : new PGlite();
   const pglite = drizzle(client, { schema });
   const run = () => migrate(pglite, { migrationsFolder: MIGRATIONS_FOLDER });
-  if (!snapshot) await run();
+  if (options.before) {
+    const older = await migrationsBefore(options.before);
+    try {
+      await migrate(pglite, { migrationsFolder: older });
+    } finally {
+      await rm(older, { recursive: true, force: true });
+    }
+  } else if (!snapshot) await run();
   return {
     db: pglite,
     admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>

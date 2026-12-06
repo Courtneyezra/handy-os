@@ -268,7 +268,7 @@ Customer contact and accepted-offer review behavior are described in the product
 [S9](../README.md#s9--messages-and-calls) and
 [assignment guidance](../README.md#assign-by-hand--not-drawn).
 
-Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
+Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. A new worker waits until the migrations it carries are applied ([A release](#a-release)). Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
@@ -337,16 +337,35 @@ Who does each step is in brackets. Nothing customer-facing points at production 
 
 A release is a merge to `main` whose checks pass. `railway.ts` declares each service's GitHub source with `checkSuites`, so Railway builds and deploys all four services from a commit only after every check on it has passed. A merge whose checks fail deploys nothing, and a commit whose checks are still running waits. The four services start together, with no fixed order: the captain chose this over the order the first deploy uses.
 
-Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished, so it runs against the schema the migration is changing.
+Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished.
+
+**A new worker waits for its migrations.** Before it starts anything that reads the database (the
+queue, the desk, the durable workflows and every clock), the worker compares the migrations its
+build carries with those the database has applied
+([`apps/worker/src/migrated.ts`](../apps/worker/src/migrated.ts)). While one is missing, it answers
+not ready and asks again every second, after logging
+`waiting for migration <tag> before starting the worker` once. Railway keeps the previous worker
+running meanwhile. Without this, a worker that started first queried the columns the release adds
+and failed until the migration landed.
+
+- The new worker starts within a second of the API's pre-deploy command applying the migration,
+  usually under a minute after the worker itself started.
+- If the pre-deploy command fails, the migration never lands: the new worker never answers ready,
+  Railway abandons it after 300 seconds, and the previous worker keeps running beside the previous
+  API.
+- If the API's build is so slow that its pre-deploy command has not finished within those 300
+  seconds, the previous worker keeps running beside the new API. Redeploy the worker then.
+- A database a newer release has migrated has nothing missing for an older build, so a rolled-back
+  worker starts at once.
 
 **The worker ships before the API or with it, never after.** A worker that meets a queue job of a
 kind it does not know marks it dead at its first claim and runs no dead handler, so nobody is told.
 The worker must therefore know every kind the API can write. A release starts both together, which
 meets this. When deploying a new version by hand, deploy the worker first and wait for it to answer
-ready before deploying the API. Only the API's pre-deploy command migrates, so if the new worker
-needs the release's migration, deploy both together instead. The first deploy is API first because
-no worker is running yet. Redeploying the version already running, as
-[changing a sender](#changing-a-sender) does, adds no kind.
+ready before deploying the API. Only the API's pre-deploy command migrates, so if the release
+carries a migration, deploy both together instead: a new worker deployed alone waits for it and
+never answers ready. The first deploy is API first because no worker is running yet. Redeploying the
+version already running, as [changing a sender](#changing-a-sender) does, adds no kind.
 
 Releasing together still leaves a few minutes in which the older worker is claiming and the newer
 API or worker has queued work. The newer worker sweeps every minute for what that loses
@@ -370,7 +389,7 @@ The setting reaches Railway only when it is applied. After a change to a `railwa
 
 ### Readiness and the uptime check
 
-Readiness is `GET /ready` on the API and on the worker. It answers 200 with `{"status":"ready"}` when the database accepts a query and, for the worker, the queue loop has started; otherwise 503. `GET /health` answers 200 without asking the database. The `web` service shows both to the outside, and nothing else of the worker:
+Readiness is `GET /ready` on the API and on the worker. It answers 200 with `{"status":"ready"}` when the database accepts a query and, for the worker, the queue loop has started, which it does only once the database has the migrations its build carries; otherwise 503. `GET /health` answers 200 without asking the database. The `web` service shows both to the outside, and nothing else of the worker:
 
 - `https://my.handyservices.app/ready`: the API's readiness.
 - `https://my.handyservices.app/worker/ready`: the worker's.
@@ -671,15 +690,11 @@ A desk turn whose run never settled it before its lease ran out counts one faile
 is claimed again (`event_outbox.claim_started_at`, set as the pass starts the turn). At the fifth
 the turn is given up without being run again, with failure code `LeaseExpiredError`, and reaches the
 holding line and Ben's card like any other exhausted turn. A row claimed and never started is not
-counted. A worker that sets the column and starts before the API's pre-deploy command has added it
-fails its desk-queue claims until the column exists, which delays messages and loses none.
+counted.
 
 Migration `0117_turn_router_questions.sql` adds `turns.router_questions`, the questions the case
-router read in a message, empty by default. An older API or worker ignores it. A newer worker that
-starts before the API's pre-deploy command has added it fails each desk turn it reads until the
-column exists. The desk queue tries a failed turn again after 30 seconds, doubling the pause, and
-gives up at the fifth attempt, about seven and a half minutes on; a shorter gap delays messages and
-loses none. Rolling back leaves the column in place.
+router read in a message, empty by default. An older API or worker ignores it. A newer worker waits
+for it before it takes a turn ([A release](#a-release)). Rolling back leaves the column in place.
 
 The additive `event_outbox.claim_token` migration must precede patched workers. It is nullable, so
 existing outbox rows and old producers remain readable. Stop and drain **all** old consumers before
