@@ -1,8 +1,9 @@
 /**
- * The landlord page: the monthly plan, and the work letting agents send. Its figures are the plan's
- * own. It offers no gas safety checks and no gas work, which Handy does not do.
+ * The landlord offer page: the monthly plan, the founding offer and the work letting agents send. Its
+ * figures are the plan's own, read from the contracts, and nothing on it has a clock. It offers no gas
+ * safety checks and no gas work, which Handy does not do.
  */
-import { LANDLORD_PLAN } from '@handy-os/contracts';
+import { FOUNDING_OFFER, LANDLORD_PLAN } from '@handy-os/contracts';
 import type { LandingPage } from '../pages/landing';
 
 const pounds = (pence: number) => `£${pence / 100}`;
@@ -10,19 +11,47 @@ const fee = pounds(LANDLORD_PLAN.monthlyFeePence);
 const { minimumMonths, coolingOffDays, spendingLimitPence, emergencyLimitPence } = LANDLORD_PLAN;
 
 export const propertyManagers: LandingPage = {
-  path: 'property-managers',
+  path: 'landlords',
   title: 'Landlord Maintenance Plan in Nottingham & Derby | {brand}',
-  description: `A monthly plan for landlords in Nottingham and Derby: ${fee} a home, two planned visits a year, tenants report repairs to us and you see each price first.`,
-  eyebrow: 'Landlords',
-  h1: `Your lets looked after for ${fee} a month each`,
-  lede: 'Your tenants report repairs to us. You see each price before the work, and every home has a record of what was done.',
+  description: `A monthly plan for landlords in Nottingham and Derby: ${fee} a home. Your tenants message us, you see a fixed price first and say yes. The first ${FOUNDING_OFFER.homes} homes get their first month free.`,
+  eyebrow: 'Handy Landlord Plan',
+  h1: 'Your tenants message us. You just say yes.',
+  lede: `${fee} a month for each home. Tenants report repairs to us at any hour, you see a fixed price first, and every home has a record of what was done.`,
   sections: [
     {
-      heading: 'What each home gets',
-      lead: `${fee} a month for each home, VAT included.`,
+      heading: 'Repairs, the usual way and with us',
+      lead: 'Most of the work in a repair is chasing. Here is who does it.',
+      compare: {
+        left: {
+          title: 'The usual way',
+          points: [
+            'The tenant messages you, then again',
+            'You ask for photos and details',
+            'You find a tradesperson',
+            'You wait for a quote',
+            'You approve it and pass it on',
+            'You sort out access with the tenant',
+            'You chase to find out if it was done',
+            'You pay and file the invoice',
+          ],
+        },
+        right: {
+          title: 'With the Handy Landlord Plan',
+          points: [
+            'The tenant messages us, any hour',
+            'We ask what we need and send you a fixed price',
+            'You tap yes, or it is booked within the limit you set',
+            'We arrange access, do the work and keep the record',
+          ],
+        },
+      },
+    },
+    {
+      heading: `What you get for ${fee} a month`,
+      lead: 'For each home, VAT included.',
       items: [
+        { title: 'Tenants message us, any hour', text: 'You see each price before the work.' },
         { title: 'Two planned visits a year', text: 'Each with up to one hour of small fixes.' },
-        { title: 'Tenants report repairs to us', text: 'We send you each price before the work.' },
         { title: 'A record of the home', text: 'Visit reports, photos, papers, repairs and what they cost.' },
         {
           title: 'Spending limits you set',
@@ -31,15 +60,23 @@ export const propertyManagers: LandingPage = {
       ],
     },
     {
+      heading: `The first ${FOUNDING_OFFER.homes} homes get their first month free`,
+      tone: 'amber',
+      paragraphs: [
+        `Join the plan and your first month is free for each of the first ${FOUNDING_OFFER.homes} homes. We count the homes that have joined, so the number left on the form is the true one. When ${FOUNDING_OFFER.homes} homes have joined, it is over.`,
+        `You still have ${coolingOffDays} days to change your mind, and the plan lasts at least ${minimumMonths} months.`,
+      ],
+    },
+    {
       heading: 'How it works',
       tone: 'dark',
       steps: [
-        { title: 'Call to join', text: 'We set up your page and add your homes.' },
-        { title: 'Save your card', text: 'Choose your homes, agree the terms and pay the first month.' },
+        { title: 'Tell us who you are', text: 'A two-minute form. We text you your own page.' },
         {
-          title: 'Book the first visits',
-          text: 'Pick a day for each home. Later visits are planned for you.',
+          title: 'Add your homes and tenants',
+          text: 'A few slides, one home at a time. We welcome each tenant for you.',
         },
+        { title: 'Save your card', text: 'Choose your homes, agree the terms and start the plan.' },
       ],
     },
     {
@@ -85,6 +122,10 @@ export const propertyManagers: LandingPage = {
       a: 'No. Each repair has its own price, which we send you before the work. The fee pays for the planned visits and the service.',
     },
     {
+      q: 'How does the free first month work?',
+      a: `The first ${FOUNDING_OFFER.homes} homes to join have their first month free. Nothing is taken when you join for those homes, and the first ${fee} is taken a month later.`,
+    },
+    {
       q: 'Can I leave?',
       a: `Yes, on your own page. In your first ${minimumMonths} months the plan ends when those months end. After that it ends at the end of the month you have paid for.`,
     },
@@ -95,6 +136,6 @@ export const propertyManagers: LandingPage = {
   ],
   cta: {
     headline: `One plan for each home, ${fee} a month.`,
-    sub: 'Tell us about your homes and we will set up your page.',
+    sub: 'Tell us about your homes and we will text you your own page.',
   },
 };

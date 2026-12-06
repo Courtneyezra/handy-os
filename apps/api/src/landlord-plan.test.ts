@@ -50,7 +50,12 @@ let elm: string;
 
 const scoped = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business, work);
 
-const appWith = (landlordAgreement?: { version: number; approvedOn: string | null }) =>
+/** The tests join under wording taken as approved, with no founding offer unless a test asks for one. */
+const APPROVED = { version: LANDLORD_AGREEMENT.version, approvedOn: '2026-01-01' };
+const appWith = (
+  landlordAgreement: { version: number; approvedOn: string | null } = APPROVED,
+  foundingHomes = 0,
+) =>
   createApp({
     auth: {
       db: t.db,
@@ -66,7 +71,8 @@ const appWith = (landlordAgreement?: { version: number; approvedOn: string | nul
       ),
     },
     photos: memoryObjectStore(),
-    ...(landlordAgreement ? { landlordAgreement } : {}),
+    landlordAgreement,
+    landlordFoundingHomes: foundingHomes,
     quotePage: {
       payments,
       documents: createFakeDocumentStore(),

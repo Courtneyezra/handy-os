@@ -480,7 +480,11 @@ export const EVENT_REGISTRY = {
   'landlord_plan.started': {
     subject: 'landlord_plans',
     version: 1,
-    payload: z.strictObject({ landlordId: id, agreementVersion: z.number().int().positive() }),
+    payload: z.strictObject({
+      landlordId: id,
+      agreementVersion: z.number().int().positive(),
+      freeHomes: z.number().int().nonnegative().optional(),
+    }),
   },
   /** The first payment arrived: the plan runs from this day. */
   'landlord_plan.joined': {

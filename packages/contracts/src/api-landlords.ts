@@ -267,3 +267,38 @@ export const LANDLORD_ROUTES = {
     response: LandlordLinkView,
   },
 } as const;
+
+/**
+ * The landlord offer on the public website: how many of the founding homes are left, and a form that
+ * makes a landlord from a name and a mobile. The business is in the address, as for the enquiry form.
+ */
+export const LANDLORD_OFFER_API_PATH = '/public/v1/landlord-offer';
+export const landlordOfferPath = (businessId: string): string =>
+  `${LANDLORD_OFFER_API_PATH}/${encodeURIComponent(businessId)}`;
+
+export const LandlordOfferView = z.object({
+  foundingTotal: z.number().int().positive(),
+  /** Homes already counted, from the plans' own charges. */
+  foundingTaken: z.number().int().nonnegative(),
+  foundingLeft: z.number().int().nonnegative(),
+});
+export type LandlordOfferView = z.infer<typeof LandlordOfferView>;
+
+export const LandlordOfferRequest = z.strictObject({
+  submissionId: id,
+  name,
+  mobile: typedPhone,
+  kind: z.enum(LANDLORD_KINDS),
+  homes: z.number().int().min(1).max(500),
+  /** Ben rings before anything is sent: no link is texted. */
+  callFirst: z.boolean(),
+  /** The hidden field a person never sees. */
+  honeypot: z.string().max(200).optional(),
+  /** How long the form was open before it was sent, in milliseconds. */
+  elapsedMs: z.number().int().min(0).optional(),
+});
+export type LandlordOfferRequest = z.infer<typeof LandlordOfferRequest>;
+
+/** The same answer for a new landlord and a known number, so the form cannot be used to find who is one. */
+export const LandlordOfferAccepted = z.object({ ok: z.literal(true), callFirst: z.boolean() });
+export type LandlordOfferAccepted = z.infer<typeof LandlordOfferAccepted>;

@@ -5,6 +5,7 @@
 import {
   API_ROUTES,
   LANDLORD_AGREEMENT,
+  FOUNDING_OFFER,
   LANDLORD_PLAN,
   LANDLORD_PLAN_ROUTES,
   MyPlan,
@@ -18,6 +19,7 @@ import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, can, homesOf, LandlordNotFoundError, type Principal } from '@handy-os/identity';
 import {
   chargeableHomes,
+  foundingHomesTaken,
   monthsToRaise,
   completeCardPage,
   LandlordPlanRefusedError,
@@ -42,6 +44,8 @@ import { landlordOfParty } from './views/landlord-page';
 export interface LandlordPlanDeps extends LandlordDeps {
   /** Where cards are saved and charged. Absent, or without saved cards, nothing that needs one works. */
   payments?: PaymentProvider | null;
+  /** How many homes the founding offer covers in all, where not `FOUNDING_OFFER.homes`: tests only. */
+  foundingHomes?: number;
   onError?: (error: unknown, route: string) => void;
 }
 
@@ -104,6 +108,10 @@ export async function myPlan(
   return MyPlan.parse({
     open: agreement.approvedOn !== null,
     monthlyFeePence: LANDLORD_PLAN.monthlyFeePence,
+    foundingHomesLeft: Math.max(
+      0,
+      (deps.foundingHomes ?? FOUNDING_OFFER.homes) - (await foundingHomesTaken(scope, now)),
+    ),
     agreementVersion: agreement.version,
     status: plan?.status ?? 'none',
     joinedOn: plan?.joinedOn ?? null,
@@ -242,6 +250,7 @@ export function mountLandlordPlan<E extends Env & { Variables: { principal: Prin
         by: partyActor(principal.partyId),
         now: now(),
         agreement: agreementOf(deps),
+        foundingHomes: deps.foundingHomes ?? FOUNDING_OFFER.homes,
       });
     });
     return openPage(principal, planId, url);

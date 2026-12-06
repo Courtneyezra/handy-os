@@ -10,7 +10,8 @@ import { propertyManagers } from './content/property-managers';
 import { seasonalGuide } from './content/seasonal-guide';
 import { renderCityLandings } from './pages/city-landing';
 import { renderHome } from './pages/home';
-import { renderLanding } from './pages/landing';
+import { renderLanding, type LandingPage } from './pages/landing';
+import { landlordOfferForm } from './pages/landlord-offer';
 import { renderNotFound } from './pages/not-found';
 import { renderPrivacy } from './pages/privacy';
 import { siteRoutes } from './routes';
@@ -32,19 +33,19 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   page('', renderHome());
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
-  // A call, not WhatsApp: a message goes to the AI desk, which knows nothing of the plan, and a call
-  // rings the office, where Ben sets the landlord up.
-  page(
-    propertyManagers.path,
-    renderLanding(propertyManagers, {
-      cta: {
-        href: `tel:${BRAND_FACTS.phoneE164}`,
-        label: `Call ${BRAND_FACTS.phoneDisplay} to join the plan`,
-      },
+  // The offer's form makes the landlord and texts their link. It is at its own address for referrals,
+  // and the old address serves the same page, which names the new one as its canonical.
+  const offer = (page: LandingPage): string =>
+    renderLanding(page, {
+      cta: { href: '#join', label: 'Join the plan' },
+      afterHero: landlordOfferForm(),
+      // A message goes to the AI desk, which knows nothing of the plan: joining is the form or a call.
+      noWhatsApp: true,
       headerCta: '/#quote',
       signIn: true,
-    }),
-  );
+    });
+  page(propertyManagers.path, offer(propertyManagers));
+  page('property-managers', offer(propertyManagers));
   const cancelText = 'Hi, I need to move or cancel my booking';
   page(
     cancellationPolicy.path,

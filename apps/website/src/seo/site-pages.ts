@@ -41,7 +41,7 @@ export interface AudiencePage {
  */
 export const AUDIENCE_PAGES: readonly AudiencePage[] = [
   {
-    path: 'property-managers',
+    path: 'landlords',
     title: 'Landlords',
     summary:
       'A monthly plan for landlords at £30 a home, with two planned visits a year; letting agents and block managers send work orders. No gas work.',
@@ -52,7 +52,7 @@ export const AUDIENCE_PAGES: readonly AudiencePage[] = [
         'report repairs to us, the landlord sees each price before the work, each home gets two planned visits a ' +
         'year with up to one hour of small fixes each, and there is a record of the home. The fee does not pay ' +
         'for repairs and is not insurance. The plan lasts at least 12 months, with 14 days to cancel for a full ' +
-        'refund of the fees. Letting agents and block managers send a work order: we contact the tenant, book the ' +
+        'refund of the fees. The first 50 homes to join have their first month free. Letting agents and block managers send a work order: we contact the tenant, book the ' +
         'slot, and send photos and the invoice. We do no gas work.'
       );
     },

@@ -1,25 +1,64 @@
 /**
- * The captain chose that a landlord's request to join the plan goes straight to Ben: the page's join
- * button rings the office, and no WhatsApp link carries the request to the AI desk.
+ * The landlord offer page (HAO-568, piece 1): the captain chose a join form that texts the landlord
+ * their own page, 12 months with 14 days to cancel, and the first 50 homes' first month free. The
+ * page reads those figures from the contracts and carries no clock.
  */
+import { FOUNDING_OFFER, LANDLORD_PLAN, landlordOfferPath } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 
 beforeEach(() => {
   vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
   vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
   vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
   vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
-  vi.stubEnv('WEBSITE_BUSINESS_ID', '00000000-0000-4000-8000-0000000000aa');
+  vi.stubEnv('WEBSITE_BUSINESS_ID', BUSINESS);
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('sends a landlord who asks to join to a call to the office, not to WhatsApp', async () => {
+const built = async () => {
   const { buildSite } = await import('./site');
-  const { propertyManagers } = await import('./content/property-managers');
-  const html = String((await buildSite()).get(`${propertyManagers.path}/index.html`));
+  return buildSite();
+};
 
-  expect(html).toContain(
-    '<a class="btn btn-amber btn-arrow" href="tel:+447700900123">Call +44 7700 900123 to join the plan</a>',
+it('serves the offer page at the new address and at the old one, with the join form', async () => {
+  const files = await built();
+  const fresh = String(files.get('landlords/index.html'));
+  const old = String(files.get('property-managers/index.html'));
+
+  expect(old).toBe(fresh);
+  expect(fresh).toContain('Your tenants message us. You just say yes.');
+  expect(fresh).toContain('<link rel="canonical" href="https://handy.example.invalid/landlords"');
+  expect(fresh).toContain('<form class="enquiry" data-landlord-offer');
+  expect(fresh).toContain(JSON.stringify(landlordOfferPath(BUSINESS)));
+  expect(fresh).toContain('name="callFirst"');
+  expect(fresh).toContain('name="hp"');
+});
+
+it('reads its figures from the plan: the fee, 12 months, 14 days and the first 50 homes', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+
+  expect(html).toContain(`£${LANDLORD_PLAN.monthlyFeePence / 100} a month`);
+  expect(html).toContain(`At least ${LANDLORD_PLAN.minimumMonths} months`);
+  expect(html).toContain(`${LANDLORD_PLAN.coolingOffDays} days to change your mind`);
+  expect(html).toContain(`The first ${FOUNDING_OFFER.homes} homes get their first month free`);
+});
+
+it('has no limited-time words and no WhatsApp join link', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+
+  expect(text).not.toMatch(
+    /hurry|today only|limited time|offer ends|ends (today|soon|tonight)|last chance|act now|while stocks/i,
   );
-  expect(html).not.toMatch(/wa\.me\/[^"]*join/i);
+  // Only the page-wide floating button may reach WhatsApp: the hero offers the form and a call.
+  expect(html.match(/class="hero"[\s\S]*?<\/section>/)![0]).not.toContain('wa.me');
+});
+
+it('lists the new address in the sitemap and not the old one', async () => {
+  const sitemap = String((await built()).get('sitemap.xml'));
+
+  expect(sitemap).toContain('https://handy.example.invalid/landlords<');
+  expect(sitemap).not.toContain('/property-managers<');
 });

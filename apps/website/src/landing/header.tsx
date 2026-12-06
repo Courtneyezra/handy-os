@@ -21,7 +21,7 @@ export function LandingHeader() {
             <a href="#team" className="text-white/80 hover:text-white transition-colors">
               Our Team
             </a>
-            <a href="/property-managers" className="text-white/80 hover:text-white transition-colors">
+            <a href="/landlords" className="text-white/80 hover:text-white transition-colors">
               Landlords
             </a>
             <a href="/businesses" className="text-white/80 hover:text-white transition-colors">

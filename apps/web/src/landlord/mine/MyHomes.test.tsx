@@ -242,6 +242,7 @@ const homes = [
 const notJoined: MyPlan = {
   open: true,
   monthlyFeePence: 3000,
+  foundingHomesLeft: 0,
   agreementVersion: 1,
   status: 'none',
   joinedOn: null,
@@ -294,6 +295,19 @@ describe('a landlord’s plan', () => {
     await waitFor(() =>
       expect(posted(calls, '/v1/landlord/plan')).toEqual([{ agreementVersion: 1, propertyIds: [HOME] }]),
     );
+  });
+
+  it('says which homes have their first month free and takes only the rest today', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: { ...base, ...answer('myPlan', { ...notJoined, foundingHomesLeft: 1 }) },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+
+    expect(form).toHaveTextContent('One home has their first month free');
+    expect(form).toHaveTextContent('£30 today');
+    await userEvent.click(within(form).getByRole('checkbox', { name: /8 Test Close/ }));
+    expect(form).toHaveTextContent('£0 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {

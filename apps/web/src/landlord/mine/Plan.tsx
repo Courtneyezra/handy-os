@@ -63,9 +63,11 @@ function Offer({ plan }: { plan: MyPlan }) {
     <Card className="hs-stack hs-mine-card">
       <h2>{pounds(plan.monthlyFeePence)} a month for each home</h2>
       <ul className="hs-mine-points">
-        {LANDLORD_AGREEMENT.sections[1]!.points!.map((point) => (
-          <li key={point}>{point}</li>
-        ))}
+        {LANDLORD_AGREEMENT.sections
+          .find((section) => section.points)!
+          .points!.map((point) => (
+            <li key={point}>{point}</li>
+          ))}
       </ul>
       <p className="hs-mine-sub">
         VAT included, for at least {LANDLORD_PLAN.minimumMonths} months. Repairs each have their own price. We
@@ -81,6 +83,7 @@ function Join({ plan }: { plan: MyPlan }) {
   const [agreed, setAgreed] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const chosen = plan.homes.filter((home) => !left.has(home.propertyId));
+  const free = Math.min(chosen.length, plan.foundingHomesLeft);
   if (!plan.open) return <p role="status">Joining is not open yet. We will tell you when you can join.</p>;
   if (!plan.homes.length) return <p role="status">Add a home under Homes, then you can join.</p>;
   return (
@@ -131,7 +134,15 @@ function Join({ plan }: { plan: MyPlan }) {
           <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
           <span>I agree to these terms</span>
         </label>
-        <p className="hs-mine-day">{pounds(chosen.length * plan.monthlyFeePence)} today, then each month</p>
+        {free > 0 && (
+          <p className="hs-mine-day">
+            {free === 1 ? 'One home has' : `${free} homes have`} their first month free, taken a month from
+            now.
+          </p>
+        )}
+        <p className="hs-mine-day">
+          {pounds((chosen.length - free) * plan.monthlyFeePence)} today, then each month
+        </p>
         <Button variant="hy" type="submit" busy={join.isPending}>
           Save my card and pay
         </Button>
@@ -146,13 +157,13 @@ function Joining({ plan }: { plan: MyPlan }) {
   const cancel = usePost('myPlanLeave', {}, ['myPlan']);
   return (
     <Card className="hs-stack hs-mine-card">
-      <h2>Your first payment has not arrived</h2>
+      <h2>Your plan has not started</h2>
       <p>
-        {homesWords(plan.homes.filter((home) => home.onPlan).length)}. Your plan starts when the payment
-        arrives.
+        {homesWords(plan.homes.filter((home) => home.onPlan).length)}. Your plan starts once your card is
+        saved and any first payment has arrived.
       </p>
       <Button variant="hy" busy={card.pending} onClick={card.go}>
-        Pay and save my card
+        Save my card
       </Button>
       <Button variant="line" busy={cancel.isPending} onClick={() => cancel.mutate({ leave: true })}>
         Do not join

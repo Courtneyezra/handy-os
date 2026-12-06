@@ -29,7 +29,7 @@ import {
 import { raisePlanPaymentFailed, resolveException } from '@handy-os/desk';
 import { daysAfter, leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { homesOf, landlordById } from '@handy-os/identity';
-import { and, asc, desc, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { ukDate } from './dates';
 import { credit, debit, postEntry } from './ledger';
 import type { CardPageOutcome, PaymentProvider, SavedCards } from './provider';
@@ -363,9 +363,32 @@ export async function endPlansForErasure(
   }
 }
 
+/** How long a try at joining holds its founding homes before an unfinished one lets them go. */
+const FOUNDING_HOLD_DAYS = 3;
+
 /**
- * Open a plan for a landlord who has agreed: it is `joining`, with its first month owed, until the
- * payment arrives. An earlier try at joining that was never paid is closed.
+ * Founding homes already given their free month: each plan's own count. A try at joining that was
+ * never completed gives its homes back, at once when it is closed and after `FOUNDING_HOLD_DAYS` if it
+ * is only left.
+ */
+export async function foundingHomesTaken(scope: BusinessScope, now: Date): Promise<number> {
+  const heldSince = new Date(now.getTime() - FOUNDING_HOLD_DAYS * 86_400_000);
+  const [row] = await scope.tx
+    .select({ taken: sql<number>`coalesce(sum(${landlordPlans.freeHomes}), 0)::int` })
+    .from(landlordPlans)
+    .where(
+      and(
+        eq(landlordPlans.businessId, scope.businessId),
+        or(isNull(landlordPlans.endReason), sql`${landlordPlans.endReason} <> 'not_completed'`),
+        or(sql`${landlordPlans.status} <> 'joining'`, gt(landlordPlans.agreedAt, heldSince)),
+      ),
+    );
+  return row?.taken ?? 0;
+}
+
+/**
+ * Open a plan for a landlord who has agreed: it is `joining`, with its first month owed (but for homes the
+ * founding offer covers), until the payment arrives or, with nothing owed, the card is saved. An earlier try at joining that was never paid is closed.
  */
 export async function startPlan(
   scope: BusinessScope,
@@ -376,8 +399,10 @@ export async function startPlan(
     by: Actor;
     now: Date;
     agreement?: { version: number; approvedOn: string | null };
+    /** How many homes the founding offer covers in all; none unless the caller says (`FOUNDING_OFFER.homes`). */
+    foundingHomes?: number;
   },
-): Promise<{ planId: string; chargeId: string }> {
+): Promise<{ planId: string; chargeId: string | null }> {
   const agreement = input.agreement ?? LANDLORD_AGREEMENT;
   if (!agreement.approvedOn) throw new LandlordPlanRefusedError('joining_closed');
   if (input.agreementVersion !== agreement.version) throw new LandlordPlanRefusedError('agreement_changed');
@@ -396,9 +421,18 @@ export async function startPlan(
       by: input.by,
       at: input.now,
     });
+  // Two landlords joining at once must not both take the last founding homes.
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`founding:${scope.businessId}`}, 0))`,
+  );
+  const freeHomes = Math.min(
+    homes.length,
+    Math.max(0, (input.foundingHomes ?? 0) - (await foundingHomesTaken(scope, input.now))),
+  );
   const planId = randomUUID();
   await scope.tx.insert(landlordPlans).values({
     id: planId,
+    freeHomes,
     businessId: scope.businessId,
     landlordId: landlord.id,
     agreementVersion: agreement.version,
@@ -411,17 +445,21 @@ export async function startPlan(
     type: 'landlord_plan.started',
     actor: input.by,
     subjectId: planId,
-    payload: { landlordId: landlord.id, agreementVersion: agreement.version },
+    payload: { landlordId: landlord.id, agreementVersion: agreement.version, freeHomes },
     idempotencyKey: `landlord_plan.started:${planId}`,
     occurredAt: input.now,
     partyId: landlord.partyId,
   });
   for (const propertyId of homes) await putHomeOn(scope, planId, propertyId, input.by, input.now);
+  // The first month's charge is for the homes outside the founding offer; with none, joining is
+  // finished by saving the card (`completeCardPage`).
+  const paying = homes.slice(freeHomes);
+  if (!paying.length) return { planId, chargeId: null };
   const plan = await lockPlan(scope, planId);
   const chargeId = await raiseCharge(scope, plan, {
     periodNumber: 0,
     periodStart: ukDate(input.now),
-    homes,
+    homes: paying,
     tryOn: ukDate(input.now),
     at: input.now,
   });
@@ -538,20 +576,23 @@ export async function settleCharge(
     by: BILLING,
     at: input.at,
   });
-  if (joining) {
-    await scope.tx.update(landlordPlans).set({ status: 'active', joinedOn }).where(planIs(scope, plan.id));
-    await appendEvent(scope, {
-      type: 'landlord_plan.joined',
-      actor: BILLING,
-      subjectId: plan.id,
-      payload: { landlordId: plan.landlordId, joinedOn },
-      idempotencyKey: `landlord_plan.joined:${plan.id}`,
-      occurredAt: input.at,
-    });
-    await queuePlanNotice(scope, plan.id, 'joined', plan.id, input.at);
-  }
+  if (joining) await beginPlan(scope, plan, joinedOn, input.at);
   await forgetCard(scope, plan.id, input.at);
   return 'paid';
+}
+
+/** The plan runs from `joinedOn`: the first payment arrived, or the card was saved with none owed. */
+async function beginPlan(scope: BusinessScope, plan: LandlordPlanRow, joinedOn: string, at: Date) {
+  await scope.tx.update(landlordPlans).set({ status: 'active', joinedOn }).where(planIs(scope, plan.id));
+  await appendEvent(scope, {
+    type: 'landlord_plan.joined',
+    actor: BILLING,
+    subjectId: plan.id,
+    payload: { landlordId: plan.landlordId, joinedOn },
+    idempotencyKey: `landlord_plan.joined:${plan.id}`,
+    occurredAt: at,
+  });
+  await queuePlanNotice(scope, plan.id, 'joined', plan.id, at);
 }
 
 async function saveCard(scope: BusinessScope, plan: LandlordPlanRow, outcome: CardPageOutcome, at: Date) {
@@ -625,6 +666,9 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
     const saved = await saveCard(scope, plan, outcome, now);
     if (!outcome.payment || !outcome.chargeId) {
       if (saved) await retryOwed(scope, plan.id, now);
+      // Every home is in the founding offer: nothing is owed, so a saved card is the whole of joining.
+      if (plan.status === 'joining' && !(await planCharges(scope, plan.id)).length)
+        await beginPlan(scope, plan, ukDate(now), now);
       return false;
     }
     const settled = await settleCharge(scope, {
