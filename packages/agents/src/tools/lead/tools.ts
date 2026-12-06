@@ -1655,6 +1655,22 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
  */
 const RE_SIZE_ASK = /\bhow (?:many|much|big|large|long|wide|tall|high)\b|\bwhat size\b|\bmeasure/i;
 
+/** A customer asking for their quote link, or saying they cannot find or open their quote. */
+const RE_LINK_ASKED =
+  /\b(?:link|url)\b|\bresend\b|\bsend (?:it|that|the quote|me (?:it|the quote)) (?:again|over|through)\b|\bcan['’]?t (?:find|open|see|get into) (?:it|the quote|my quote)\b|\bwhere(?:['’]s| is) (?:my|the) quote\b/i;
+
+/**
+ * Whether this reply sends the quote link again unasked while one of our last two messages carried
+ * it: it is on their screen already, so the reply says where it is in words. A live run of scenario
+ * 204, 6 Dec 2026: asked whether she was booked, the reply after the quote sent the link again as a
+ * third bubble, and the next reply sent it once more.
+ */
+function linkSentAgain(c: Pick<LeadCase, 'thread'>, link: string | null, text: string): boolean {
+  if (!link || !text.includes(link)) return false;
+  const ours = c.thread.filter((m) => m.from === 'agent' || m.from === 'ben').slice(-2);
+  return ours.some((m) => m.text.includes(link)) && !RE_LINK_ASKED.test(latestCustomerWords(c));
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -2262,10 +2278,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (unpriced) return refuse(unpriced);
     // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
     // the same, so a style check never holds a reply, and is refused once a turn for a better one.
+    // The quote link sent again unasked is phrasing too: it is on their screen already.
     const repeated =
       safety || ctx.state.rephrase
         ? null
-        : repeatedPhrasing(c.thread, text, [
+        : (repeatedPhrasing(c.thread, text, [
             ...approvedWords,
             ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
             ...(approvedCoverSentence ? [approvedCoverSentence] : []),
@@ -2273,7 +2290,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
             ...(ctx.state.heldUntilSentence ? [ctx.state.heldUntilSentence] : []),
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
-          ]);
+          ]) ??
+          (linkSentAgain(c, ctx.state.quoteLink ?? null, text)
+            ? 'their quote link is in one of your last two messages and they did not ask for it: say where it is in words ("on your quote link") and leave the link out'
+            : null));
     if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;

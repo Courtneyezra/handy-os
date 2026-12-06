@@ -819,7 +819,10 @@ below names the test or journey that proves it.
   refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
   place, and otherwise it goes as it was and is logged as sent, so a style check never holds a
   reply. The refusal does not count toward the two that lock a turn to its next step. Proved by
-  [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
+  [`repeats.test.ts`](src/tools/lead/repeats.test.ts). The quote link sent again unasked while one
+  of our last two messages carried it is refused the same way, so the reply says where it is in words
+  (`linkSentAgain`; live scenario 204 sent it again as a third bubble to "am I booked in?"); proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
   chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):

@@ -577,6 +577,58 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
+  // A live run of scenario 204, 6 Dec 2026: asked whether she was booked, the reply after the quote
+  // sent the link again as a third bubble.
+  it('stages the quote link sent again unasked once a turn while one of our last two messages carried it', async () => {
+    const link = 'https://quotes.invalid/q/2026-12-06-doors';
+    const quoted = (customer: string) =>
+      toolContext(
+        leadCase({
+          state: 'quoted',
+          quote: { ref: 'q1', status: 'sent' },
+          thread: thread(
+            ['customer', 'Two internal doors to hang please, NG5 1AB'],
+            ['agent', `Here is your quote for the two doors: ${link}`],
+            ['agent', 'Pick a day on it and pay the deposit to book.'],
+            ['customer', customer],
+          ),
+        }),
+        {
+          ports: {
+            knowledge: () => [],
+            readQuote: async () => ({
+              ref: 'q1',
+              status: 'sent',
+              lines: [],
+              totalPence: 20100,
+              depositPence: 6030,
+              link,
+            }),
+          },
+        },
+      );
+    const send = async (ctx: ReturnType<typeof toolContext>, text: string) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+    const again = `Not yet: pick a day on your quote to book. ${link}`;
+
+    const unasked = quoted('Am I booked in now?');
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, unasked);
+    expect(await send(unasked, again)).toMatch(
+      /their quote link is in one of your last two messages and they did not ask for it/,
+    );
+    // Staged all the same, so the check never holds a reply.
+    expect(unasked.state.reply?.text).toBe(again);
+    // The loop's next round lets one send take its place.
+    unasked.state.rephrase = 'open';
+    const inWords = 'Not yet: pick a day on your quote link to book.';
+    expect(await send(unasked, inWords)).toBeUndefined();
+    expect(unasked.state.reply?.text).toBe(inWords);
+
+    const asked = quoted("I can't find it, can you send the link again?");
+    await runLeadTool('read_quote', { quote_ref: null }, ALL, asked);
+    expect(await send(asked, `Here it is again: ${link}`)).toBeUndefined();
+  });
+
   it('reads a quote back only to a proven contact, and only the case’s own (non-negotiable 5)', async () => {
     const tools = configFor('quoted').tools;
     const unproven = toolContext(
