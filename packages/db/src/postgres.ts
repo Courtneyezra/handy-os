@@ -5,6 +5,7 @@ import { reportFailure } from '@handy-os/contracts';
 import type { Database } from './client';
 import { migrationsFolder } from './migrations-folder';
 import { queueJobs } from './queue-schema';
+import { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 import * as schema from './schema';
 
 /** The statement that lets the login `withBusiness` switches from become `handy_app`. A second grant changes nothing. */
@@ -92,4 +93,69 @@ export async function runMigrations(
   } finally {
     await pool.end();
   }
+}
+
+const RELISTEN_MS = 2_000;
+
+/**
+ * One long-lived connection that hears every event's notice (`appendEvent`). It holds a connection
+ * out of the pool for as long as it runs, and takes a new one after a drop. A notice sent while it
+ * was down is lost, so `onReconnect` runs when listening resumes after a drop, for the caller to make
+ * its listeners read everything again.
+ */
+export function listenToEvents(
+  pool: Pool,
+  onNotice: (notice: LiveNotice) => void,
+  onReconnect: () => void = () => undefined,
+): { close(): void } {
+  let closed = false;
+  let timer: NodeJS.Timeout | undefined;
+  let release: (() => void) | undefined;
+
+  let dropped = false;
+  const connect = async (): Promise<void> => {
+    if (closed) return;
+    let end: ((error?: unknown) => void) | undefined;
+    try {
+      const client = await pool.connect();
+      let ended = false;
+      end = (error?: unknown) => {
+        if (ended) return;
+        ended = true;
+        dropped = true;
+        release = undefined;
+        if (error) reportFailure({ about: 'event listener' }, error);
+        client.removeAllListeners('notification');
+        client.release(true);
+        if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+      };
+      client.on('error', (error) => end?.(error));
+      client.on('end', () => end?.());
+      client.on('notification', (message) => {
+        const notice = parseNotice(message.payload);
+        if (notice) onNotice(notice);
+      });
+      release = () => end?.();
+      await client.query(`LISTEN ${EVENT_CHANNEL}`);
+      if (closed) return end?.();
+      if (dropped) onReconnect();
+      dropped = false;
+    } catch (error) {
+      // Once a client is in hand, `end` releases it and schedules the one retry.
+      if (end) end(error);
+      else {
+        reportFailure({ about: 'event listener' }, error);
+        if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+      }
+    }
+  };
+  void connect();
+
+  return {
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      release?.();
+    },
+  };
 }
