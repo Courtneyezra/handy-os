@@ -165,6 +165,59 @@ describe("approved words the desk's answer says", () => {
   });
 });
 
+// The captain, 4 Dec 2026: the quote arrives in the agent's own words, following the chat.
+describe('a quote message inside a chat already going', () => {
+  const chatting: QuoteMessageFacts = {
+    ...facts,
+    greeted: true,
+    chat: [
+      { from: 'customer', text: 'Yes just the one tap' },
+      { from: 'handy', text: 'Lovely, that is everything we need.' },
+    ],
+  };
+  const own = [
+    "That's all we need, Mira. Your price for the *kitchen tap* is ready.",
+    "It's a *fixed price*, no visit needed, and you can book now with an earliest start of Thu 8 Oct.",
+    `👉 See your quote: ${link}`,
+    'Any questions, just ask.',
+  ].join('\n\n');
+
+  it('lets its own words go with no greeting and no sign-off', () => {
+    expect(quoteMessageProblems(own, chatting)).toEqual([]);
+  });
+
+  it('refuses a fresh greeting or the sign-off in a chat already going, and still needs them for a first message', () => {
+    expect(quoteMessageProblems(good, chatting).join()).toMatch(/no greeting.*no sign-off/);
+    expect(quoteMessageProblems(own, facts).join()).toMatch(/open with a greeting.*sign off/);
+  });
+
+  it('keeps every fact check in its own words', () => {
+    expect(quoteMessageProblems(own.replace('Your price', 'Your £95 price'), chatting).join()).toMatch(
+      /price/,
+    );
+    expect(quoteMessageProblems(own.replace('Thu 8 Oct', 'Friday'), chatting).join()).toMatch(
+      /earliest start/,
+    );
+    expect(quoteMessageProblems(own.replace(link, `${link} ${link}`), chatting).join()).toMatch(/link/);
+    expect(quoteMessageProblems(own.replace('Any questions', 'Ben will help'), chatting).join()).toMatch(
+      /Ben/,
+    );
+  });
+
+  it('hands the writer the chat and whether we have greeted them', async () => {
+    let handed: { chat?: unknown; greeted?: unknown } = {};
+    const client = new FakeModelClient({
+      composer: (call) => {
+        handed = JSON.parse(call.user);
+        return { message: own };
+      },
+    });
+    const out = await composeQuoteMessage(client, chatting);
+    expect(out).toMatchObject({ text: own, composed: true });
+    expect(handed).toMatchObject({ greeted: true, chat: chatting.chat });
+  });
+});
+
 describe('composeQuoteMessage', () => {
   it("sends the model's words when they meet the framework", async () => {
     const client = new FakeModelClient({ composer: () => ({ message: good }) });

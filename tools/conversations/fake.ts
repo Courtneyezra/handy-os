@@ -491,6 +491,8 @@ export interface IdealQuoteFacts {
   /** She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). */
   spoke?: boolean;
   answer: string | null;
+  /** We have already written in the chat: no greeting and no sign-off. */
+  greeted?: boolean;
 }
 
 /**
@@ -512,7 +514,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
   const state = f.updated ? 'has been updated, on the same link' : 'is ready';
   const answer = keptAnswer(f.answer);
   return [
-    `Hi ${f.firstName ?? 'there'} 👋`,
+    ...(f.greeted ? [] : [`Hi ${f.firstName ?? 'there'} 👋`]),
     // What the desk had answered on the turn rides in, as the framework keeps an answer to her
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
@@ -521,7 +523,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,
     ...(f.callLine ? [f.callLine] : []),
-    'Handy Services',
+    ...(f.greeted ? [] : ['Handy Services']),
   ].join('\n\n');
 }
 

@@ -96,7 +96,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { queueQuoteFollowUps } from './follow-up-queue';
 import { landlordQuoteOf, landlordQuoteWords, tenantDayWords } from './tenant-quote';
 import { createQuoteLink } from './quote-links';
@@ -170,6 +170,59 @@ export interface QuoteMessageFacts {
    * figures and all (the guarantee's "within 12 months", ruling 140).
    */
   approvedWords?: readonly string[];
+  /**
+   * The last few messages of the chat inside WhatsApp's 24 hours, oldest first, so the message reads
+   * as the next one in it. Absent or empty where the chat is not going.
+   */
+  chat?: QuoteChatLine[];
+  /** We have already written to her in that chat: no fresh greeting, no sign-off. */
+  greeted?: boolean;
+}
+
+/** One message of the chat the quote message follows. Never an attachment or a price. */
+export interface QuoteChatLine {
+  from: 'customer' | 'handy';
+  text: string;
+}
+
+/** How many messages of the chat the writer reads, and how much of each. */
+export const QUOTE_CHAT_LINES = 8;
+export const QUOTE_CHAT_LINE_CHARS = 400;
+const CHAT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The chat the quote message follows: her recent messages and ours inside the 24 hours, on the
+ * channels the window governs. The quote's own earlier links are left out, so an update does not
+ * quote itself.
+ */
+async function recentChat(scope: BusinessScope, conversationId: string, now: Date): Promise<QuoteChatLine[]> {
+  const rows = await scope.tx
+    .select({
+      direction: schema.turns.direction,
+      body: schema.turns.body,
+      status: schema.turns.status,
+    })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, conversationId),
+        eq(schema.turns.channel, 'whatsapp'),
+        inArray(schema.turns.status, ['received', 'sent', 'delivered']),
+        isNull(schema.turns.redactedAt),
+        gt(schema.turns.occurredAt, new Date(now.getTime() - CHAT_WINDOW_MS)),
+      ),
+    )
+    .orderBy(desc(schema.turns.occurredAt), desc(schema.turns.id))
+    .limit(QUOTE_CHAT_LINES * 2);
+  return rows
+    .filter((row) => row.body.trim() && !row.body.includes('/q/'))
+    .slice(0, QUOTE_CHAT_LINES)
+    .reverse()
+    .map((row) => ({
+      from: row.direction === 'inbound' ? ('customer' as const) : ('handy' as const),
+      text: row.body.trim().slice(0, QUOTE_CHAT_LINE_CHARS),
+    }));
 }
 
 /** Writes the WhatsApp quote message to the framework (`quoteMessageComposer` in @handy-os/agents). */
@@ -841,6 +894,8 @@ async function tryQuoteLink(
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+      
+      chat: conversation ? await recentChat(scope, conversation.conversationId, input.now ?? new Date()) : [],
       reach: await quoteSendReach(scope, job.customerPartyId),
     };
   });
@@ -867,6 +922,8 @@ async function tryQuoteLink(
     updated: prepared.updated,
     answer: input.answer ?? null,
     ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
+    chat: prepared.chat,
+    greeted: prepared.chat.some((line) => line.from === 'handy'),
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.

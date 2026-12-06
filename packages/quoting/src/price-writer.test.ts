@@ -1582,6 +1582,17 @@ describe('sending the approved quote', () => {
         `Hi ${f.firstName} 👋\n\nComposed words.\n\n👉 See your quote: ${f.link}\n\nHandy Services`,
     );
     expect(facts[0]).toMatchObject({ job: 'tap and shelves', instant: true, updated: false, callLine: null });
+    // The writer reads the chat inside her window (the captain, 4 Dec 2026), oldest first, and is told
+    // we have already written to her.
+    // (The seed's two turns share one timestamp, so only their presence is asserted.)
+    expect(facts[0]).toMatchObject({ greeted: true });
+    expect(facts[0]!.chat).toHaveLength(2);
+    expect(facts[0]!.chat).toEqual(
+      expect.arrayContaining([
+        { from: 'customer', text: 'Hi, my kitchen tap is dripping. Can you take a look?' },
+        { from: 'handy', text: 'Thanks for getting in touch. Is it dripping from the spout or the base?' },
+      ]),
+    );
     expect(wire.template).toBeUndefined();
     expect(wire.body).toMatch(
       /^Hi \S+ 👋\n\nComposed words\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/,

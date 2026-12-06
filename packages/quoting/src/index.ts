@@ -119,6 +119,7 @@ export {
   type DeliveredQuote,
   type QuoteMessageComposer,
   type QuoteMessageFacts,
+  type QuoteChatLine,
   retryApprovedQuoteLink,
   sendQuoteLinkAgain,
   QUOTE_LINK_RETRY_DELAY_MS,
