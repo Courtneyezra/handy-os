@@ -615,6 +615,22 @@ describe('the cards that need Ben, one layout each', () => {
     expect(bar(card)).toEqual([]);
   });
 
+  it('a call-thread card shows the chat before the call, the customer and us told apart', async () => {
+    // Intent: Ben joins a call having seen the chat (HAO-503 H6).
+    open([
+      held('call_thread', {
+        conversationId: uuid(61),
+        callThread: [
+          { from: 'customer', at: minutesAgo(30), text: 'The back gate will not shut.' },
+          { from: 'us', at: minutesAgo(25), text: 'Could you send a photo of the hinge?' },
+        ],
+      }),
+    ]);
+    const card = await settled(['Call: 1h ago']);
+    expect(card.textContent).toContain('The back gate will not shut.');
+    expect(card.textContent).toContain('Us: Could you send a photo of the hinge?');
+  });
+
   // A call's turn carries its whole transcript; the card keeps the short box the chat shows.
   it('a card whose customer last rang shows the call in short, not its transcript', async () => {
     const thread = {

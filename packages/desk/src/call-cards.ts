@@ -13,6 +13,8 @@
  *                       when its words arrive
  *   callback_booked     a time Ben is to ring them: closed by the office's connected call, and by
  *                       the missed-callback card that replaces it, so one missed callback is one card
+ *   call_thread         the chat so far, put on the desk as a call starts: closed by the office's connected call
+ *                       (and by the sweep once the call has ended)
  *   router_escalation   a call the router sent to Ben first (a complaint, safety, legal or urgent
  *                       voicemail, or such a call their handyman took): closed by the office's next
  *                       connected call with them, and by a message someone at the desk writes to
@@ -41,6 +43,7 @@ const OFFICE_REASONS = [
   'call_fit_uncertain',
   'callback_booked',
   'router_escalation',
+  'call_thread',
 ] as const;
 const HANDYMAN_REASONS = ['call_back_now'] as const;
 

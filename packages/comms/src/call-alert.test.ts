@@ -130,7 +130,8 @@ describe('what a call alert says', () => {
   it('cuts a long last message short, says a withheld number is one, and tells a busy line plainly', async () => {
     const phone = mobile();
     await said(phone, `Hi, ${'please can you come and look at the fence '.repeat(12)}`);
-    const long = await words((await ring(phone)).id, 'office_ringing');
+    const call = await ring(phone);
+    const long = await words(call.id, 'office_busy');
     const quoted = /Last message: "(.*)"$/m.exec(long!.body)![1]!;
     expect(quoted.length).toBeLessThanOrEqual(240);
     expect(quoted.endsWith('…')).toBe(true);
@@ -165,6 +166,55 @@ describe('what a call alert says', () => {
       { dialStatus: 'no-answer', callStatus: 'completed', dialCallSid: null, durationSeconds: null },
       deps(),
     );
+  });
+});
+
+describe('the chat before a call (HAO-503 H6)', () => {
+  const threadCard = (bridgeId: string) =>
+    t.admin<{ reason: string; conversation_id: string }>(
+      `select reason, conversation_id from exceptions where public_key = $1 and resolved_at is null`,
+      [`call_thread:${bridgeId}`],
+    );
+
+  it('puts the chat so far in the ringing alert, oldest first, the customer and us told apart', async () => {
+    const phone = mobile();
+    await said(phone, 'My fence panel blew down in the wind.');
+    now = new Date(now.getTime() + 60_000);
+    await said(phone, 'It is about two metres wide, can you come Thursday?');
+    const call = await ring(phone, false);
+    const alert = await words(call.id, 'office_ringing');
+    expect(alert!.body).toContain(
+      [
+        'Chat so far:',
+        'Customer: My fence panel blew down in the wind.',
+        'Customer: It is about two metres wide, can you come Thursday?',
+      ].join('\n'),
+    );
+    expect(alert!.body.length).toBeLessThanOrEqual(1024);
+  });
+
+  it('keeps the newest messages when the chat is too long for a push', async () => {
+    const phone = mobile();
+    for (let i = 1; i <= 8; i++) {
+      await said(phone, `Message ${i}: ${'x'.repeat(150)}`);
+      now = new Date(now.getTime() + 1_000);
+    }
+    const call = await ring(phone, false);
+    const body = (await words(call.id, 'office_ringing'))!.body;
+    expect(body.length).toBeLessThanOrEqual(1024);
+    expect(body).toContain('Message 8:');
+    expect(body).not.toContain('Message 1:');
+  });
+
+  it('raises one card with the chat for the call, and none for a caller with no chat', async () => {
+    const phone = mobile();
+    await said(phone, 'Can you look at a leaking gutter?');
+    const call = await ring(phone, false);
+    expect(await threadCard(call.id)).toEqual([
+      { reason: 'call_thread', conversation_id: call.conversation_id },
+    ]);
+    const stranger = await ring(mobile(), false);
+    expect(await threadCard(stranger.id)).toEqual([]);
   });
 });
 

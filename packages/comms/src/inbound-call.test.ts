@@ -345,7 +345,7 @@ describe('the office on an inbound call', () => {
     const callCards = async () =>
       (await openCards(call.bridge.conversation_id))
         .map((c) => c.reason)
-        .filter((r) => r.startsWith('call_'));
+        .filter((r) => r.startsWith('call_') && r !== 'call_thread');
     expect(await callCards()).toEqual([]);
     await checkMissedCall(t.db, business, call.bridge.id, deps());
     expect(await callCards()).toEqual(['call_back_now']);

@@ -234,4 +234,21 @@ describe('the call cards the rules would not raise', () => {
     expect(await state(exceptionKey.callTask(form))).toBe('open');
     expect(await state(exceptionKey.callTask(silent))).toBe('open');
   });
+
+  it('closes the chat-before-the-call card once its call has ended, and not while it still rings', async () => {
+    const [over, ringing] = [phone(), phone()];
+    await wrote(over, new Date(RAISED.getTime() - 60_000));
+    await wrote(ringing, new Date(RAISED.getTime() - 60_000));
+    const ended = await missed(over);
+    const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+    await beginInboundCall(t.db, business, { callSid, from: ringing, to: business.businessPhone }, deps());
+    const [live] = await t.admin<{ id: string }>('select id from bridge_calls where parent_call_sid = $1', [
+      callSid,
+    ]);
+    expect(await state(`call_thread:${ended.bridgeId}`)).toBe('open');
+    expect(await state(`call_thread:${live!.id}`)).toBe('open');
+    await sweep();
+    expect(await state(`call_thread:${ended.bridgeId}`)).toBe(CALL_CARDS_ACTOR);
+    expect(await state(`call_thread:${live!.id}`)).toBe('open');
+  });
 });

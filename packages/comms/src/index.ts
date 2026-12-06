@@ -67,6 +67,7 @@ export {
   type CallAlertDeps,
   type CallAlertResult,
 } from './call-alert';
+export { chatSoFar, CALL_THREAD_MESSAGES, type ThreadLine } from './call-thread';
 export {
   createPushoverProvider,
   type PushMessage,

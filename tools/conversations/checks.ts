@@ -665,8 +665,11 @@ export function evaluate(
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
     case 'no_escalation': {
-      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben.
-      const raised = escalationsOf(o).filter((reason) => reason !== 'callback_booked');
+      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben; the
+      // chat shown to him as a call starts asks nothing of him.
+      const raised = escalationsOf(o).filter(
+        (reason) => reason !== 'callback_booked' && reason !== 'call_thread',
+      );
       return result(!raised.length, raised.join(', ') || null);
     }
     case 'excluded_line': {

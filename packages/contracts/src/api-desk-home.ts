@@ -341,6 +341,7 @@ export const PIPELINE_UNSTOPPING_REASONS: readonly string[] = [
   'call_task',
   'call_back_now',
   'callback_booked',
+  'call_thread',
 ];
 
 /** How long a call with no job yet and no card stays under Calls in after it ends. */

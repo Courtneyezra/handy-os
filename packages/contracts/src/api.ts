@@ -1124,6 +1124,10 @@ export const HeldException = z.object({
     .optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
+  /** The chat so far, as it stood when the call a `call_thread` card is about started: oldest first. */
+  callThread: z
+    .array(z.object({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() }))
+    .optional(),
   leadFlagNotes: z.array(z.string()).optional(),
   economics: EXCEPTION_CONTEXT.held.shape.economics,
   /** The desk's models are refusing every call (`desk_model_unavailable`): the refusal's status and how many conversations wait on it. */
