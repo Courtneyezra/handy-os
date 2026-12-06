@@ -184,7 +184,7 @@ export function quoteMessageProblems(text: string, facts: QuoteMessageFacts): st
   if (guaranteeIn(prose)) problems.push('no guarantee or promise');
   // The quote has gone out unaccepted, so nothing is booked or accepted yet.
   if (unsupportedStateClaim(prose, { booked: false, accepted: false }))
-    problems.push('say nothing is booked, accepted, paid or refunded: she books on the quote page');
+    problems.push('never say anything is booked, accepted, paid or refunded: she books on the quote page');
   if (/\bben\b/i.test(prose)) problems.push('never name Ben');
   if (body.length > 900 || lines.length > 9) problems.push('keep it short: a few short lines');
   return problems;

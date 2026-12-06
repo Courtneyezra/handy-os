@@ -171,7 +171,7 @@ export interface QuoteMessageFacts {
    */
   approvedWords?: readonly string[];
   /**
-   * The last few messages of the chat inside WhatsApp's 24 hours, oldest first, so the message reads
+   * The last few messages of the chat in the last 24 hours (WhatsApp's window), oldest first, so the message reads
    * as the next one in it. Absent or empty where the chat is not going.
    */
   chat?: QuoteChatLine[];
