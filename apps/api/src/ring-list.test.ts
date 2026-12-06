@@ -52,7 +52,7 @@ let providers: FakeProviders;
 let serial = 800;
 
 /** A customer who asked five minutes before, quoted at `sentAt`. */
-async function quoted(title: string, sentAt: string, minutes = 90) {
+async function quoted(title: string, sentAt: string, minutes = 300) {
   const at = new Date(sentAt);
   const asked = new Date(at.getTime() - 5 * 60_000);
   const phone = `+447700900${serial++}`;

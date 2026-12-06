@@ -16,7 +16,7 @@ import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { quotePageStepsOf, quoteReachOf } from './follow-up-record';
 import { unbookedQuotesSent } from './quiet-quotes';
 
-const { caseFiles, events, jobs, quotes, quoteVersions } = schema;
+const { caseFiles, events, jobs, objectives, quotes, quoteVersions } = schema;
 
 /** One unbooked quote the ring line applies to, with what the rule and Ben's item need of it. */
 export interface RingCandidate {
@@ -58,6 +58,21 @@ async function stepTimes(scope: BusinessScope, versionId: string) {
   return { firstOpenedAt: at('quote_opened'), bookTappedAt: at('book_tapped') };
 }
 
+/** Whether the moment is on the record: `appendEvent` refuses a second with the same key. */
+async function recorded(scope: BusinessScope, type: 'quote.ring_due' | 'quote.ring_closed', versionId: string) {
+  const [row] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, type),
+        eq(events.subjectId, versionId),
+      ),
+    );
+  return !!row;
+}
+
 /** The versions whose ring item has ended, with how. */
 async function closedRings(scope: BusinessScope, versionIds: readonly string[]) {
   if (!versionIds.length) return new Map<string, QuoteRingOutcome>();
@@ -87,7 +102,7 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
     .select({
       versionId: quoteVersions.id,
       totalPence: quoteVersions.totalPence,
-      title: jobs.title,
+      title: objectives.title,
     })
     .from(quoteVersions)
     .innerJoin(
@@ -95,6 +110,10 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
       and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     )
     .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
     .where(
       and(
         eq(quoteVersions.businessId, scope.businessId),
@@ -168,7 +187,8 @@ export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<v
     const { state } = candidate;
     if (state.state !== 'due' && state.state !== 'lapsed') continue;
     const base = { jobId: candidate.jobId, quoteVersionId: candidate.versionId };
-    if (state.state === 'due')
+    if (state.state === 'due') {
+      if (await recorded(scope, 'quote.ring_due', candidate.versionId)) continue;
       await appendEvent(scope, {
         type: 'quote.ring_due',
         actor: systemActor('ring_list'),
@@ -178,7 +198,7 @@ export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<v
         occurredAt: now,
         jobId: candidate.jobId,
       });
-    else
+    } else {
       await appendEvent(scope, {
         type: 'quote.ring_closed',
         actor: systemActor('ring_list'),
@@ -188,6 +208,7 @@ export async function raiseRingItems(scope: BusinessScope, now: Date): Promise<v
         occurredAt: now,
         jobId: candidate.jobId,
       });
+    }
   }
 }
 
@@ -206,6 +227,8 @@ export async function closeRingItem(
     )
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)));
   if (!version) return 'not_found';
+  // The first answer stands: Ben answering twice, or the clock having lapsed it, records nothing more.
+  if (await recorded(scope, 'quote.ring_closed', input.versionId)) return 'closed';
   await appendEvent(scope, {
     type: 'quote.ring_closed',
     actor: input.by,
