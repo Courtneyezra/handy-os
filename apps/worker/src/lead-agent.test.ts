@@ -22,7 +22,13 @@ import {
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { recordOptOut } from '@handy-os/identity';
-import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
+import {
+  conversationOf,
+  receiveEmail,
+  receiveMessage,
+  readHandymanThread,
+  leadOwnsQuote,
+} from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
@@ -263,6 +269,69 @@ describe('the lead agent in the worker', () => {
     const caseFileId = await openCaseOf(phone);
     const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseFileId));
     expect(stored!.file.parties.map((party) => party.companyName)).toEqual(['Example Joinery Ltd']);
+  });
+
+  // The journey map's S5: a customer who texts asked to email photos and was told we cannot give out
+  // an email address. The desk gives their own desk address, and what they email there is on their case.
+  it('gives a texting customer their own desk address, and the photo they email there lands on their case', async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ user, messages }) => {
+        if (messages?.at(-1)?.role === 'tool_results') return final;
+        const desk = /desk email: ([^;\s]+)/.exec(user)?.[1];
+        return {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: `Yes, email them to ${desk} and we'll have a look.`, template: null },
+            },
+          ],
+        };
+      },
+    });
+    const texted = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: "My garden gate has dropped. I can't send photos by text, can I email them?",
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (texted.outcome !== 'recorded') throw new Error(texted.outcome);
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const [mailbox, domain] = business.businessEmail.split('@');
+    const reply = wiresTo(phone).at(-1)?.body ?? '';
+    const desk = new RegExp(`${mailbox}\\+[0-9a-hjkmnp-tv-z]{8}@${domain}`).exec(reply)?.[0];
+    expect(reply).toBe(`Yes, email them to ${desk} and we'll have a look.`);
+
+    const id = randomUUID();
+    providers.email.inbox.set(id, {
+      id,
+      from: `gate.owner.${serial++}@example.invalid`,
+      to: [desk!],
+      subject: 'Gate photos',
+      text: 'Here you go',
+      html: null,
+      headers: {},
+      messageId: `<${id}@mail.example.invalid>`,
+      attachments: [
+        { id: 'p1', filename: 'gate.jpg', contentType: 'image/jpeg', size: 300_000, inline: false },
+      ],
+    });
+    expect(
+      await receiveEmail(t.db, business, { emailId: id }, { email: providers.email, now }),
+    ).toMatchObject({
+      outcome: 'recorded',
+      partyId: texted.partyId,
+      conversationId: texted.conversationId,
+      documents: 1,
+    });
   });
 
   it('shows the agent every approved knowledge-base entry and never a draft', async () => {

@@ -496,6 +496,32 @@ describe('the video ask', () => {
     expect(line).toMatch(/price it without a visit/);
   });
 
+  // The journey map's S5: a text cannot carry a video to us, yet the desk asked texting customers
+  // for one. It asks them to email it to their own desk address instead.
+  it('asks a texting customer to email the video to their own desk address', async () => {
+    const desk = 'hello+k3f8q2rm@example.invalid';
+    const described = (channel: LeadCase['channel']) =>
+      tap({
+        channel,
+        deskEmail: desk,
+        thread: thread(
+          ['customer', 'Please replace my kitchen mixer tap'],
+          ['agent', 'Is there plenty of room under the sink?'],
+          ['customer', 'Yes plenty'],
+        ),
+      });
+    const shots = videoShots(described('sms'));
+    expect(nextStep(described('sms'), 'inbound', config)).toEqual({
+      kind: 'ask_video',
+      shots,
+      emailTo: desk,
+    });
+    expect(nextStep(described('whatsapp'), 'inbound', config)).toEqual({ kind: 'ask_video', shots });
+    const prompt = (await delivered(described('sms'))).join('\n');
+    expect(prompt).toContain(`desk email: ${desk}; a text cannot carry a photo or a video to us`);
+    expect(prompt).toContain(`emailed to ${desk} since a text cannot carry it to us`);
+  });
+
   it('falls back to plain words for work with no shots named', () => {
     const none = { brief: { category: null, fields: {}, questions: [] } } as unknown as Shots;
     expect(videoShots(none)).toBe('the job and the area around it');

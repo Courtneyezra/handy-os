@@ -243,6 +243,28 @@ describe('the guards', () => {
     }
   });
 
+  // The journey map's S5: a texting customer asked to email photos and was told we cannot give out
+  // an email address. The case's own desk address is the one address a reply may carry.
+  it("lets a reply carry the case's own desk email, and no other address", async () => {
+    const desk = 'hello+k3f8q2rm@example.invalid';
+    for (const [text, allowed] of [
+      [`Please email the video to ${desk} and we'll take a look.`, true],
+      [`Send it to ${desk.toUpperCase()} please.`, true],
+      ['Please email the video to hello@example.invalid.', false],
+      [`Email ${desk}.other.invalid with photos.`, false],
+      [`Email x${desk} with photos.`, false],
+      [`Email ${desk} or ben@handy.invalid with photos.`, false],
+    ] as const) {
+      const ctx = toolContext(leadCase({ channel: 'sms', deskEmail: desk }));
+      const sent = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+      if (allowed) expect(sent.refused, text).toBeUndefined();
+      else
+        expect(sent.refused, text).toMatch(
+          /but the desk email, hello\+k3f8q2rm@example\.invalid, copied exactly/,
+        );
+    }
+  });
+
   it.each([
     [[], 'no_days'],
     [[{ date: '2026-10-22', reason: null }], undefined],
