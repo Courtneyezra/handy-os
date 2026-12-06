@@ -1088,7 +1088,9 @@ describe('an inbound email', () => {
 
     const from = `karen.${serial++}@example.invalid`;
     const photo = { id: 'p1', filename: 'gate.jpg', contentType: 'image/jpeg', size: 300_000, inline: false };
-    const emailed = await take(email({ from, to: [address.toUpperCase()], text: 'Here it is', attachments: [photo] }));
+    const emailed = await take(
+      email({ from, to: [address.toUpperCase()], text: 'Here it is', attachments: [photo] }),
+    );
     expect(emailed).toMatchObject({
       outcome: 'recorded',
       partyId: texted.partyId,
@@ -1097,10 +1099,10 @@ describe('an inbound email', () => {
       documents: 1,
     });
     expect(
-      await t.admin('select party_id, proven_on from party_identifiers where business_id = $1 and value = $2', [
-        seeded.first.businessId,
-        from,
-      ]),
+      await t.admin(
+        'select party_id, proven_on from party_identifiers where business_id = $1 and value = $2',
+        [seeded.first.businessId, from],
+      ),
     ).toEqual([{ party_id: texted.partyId, proven_on: 'email' }]);
     // Kept: the address they were given still reaches them after an email thread is noted beside it.
     expect(await issue()).toBe(address);
@@ -1114,7 +1116,9 @@ describe('an inbound email', () => {
     const known = await take(email());
     if (known.outcome !== 'recorded') throw Error(known.outcome);
     const knownFrom = (
-      await t.admin<{ value: string }>('select value from party_identifiers where party_id = $1', [known.partyId])
+      await t.admin<{ value: string }>('select value from party_identifiers where party_id = $1', [
+        known.partyId,
+      ])
     )[0]!.value;
     expect(await take(email({ from: knownFrom, to: [address] }))).toMatchObject({ partyId: known.partyId });
     const tagged = await take(email({ to: [`${mailbox}+quotes@${domain}`] }));

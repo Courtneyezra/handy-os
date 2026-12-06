@@ -145,7 +145,9 @@ export async function deskEmailFor(
     // Only where no key is held yet: a turn that made one first, and committed, keeps its key.
     const [issued] = await scope.tx
       .update(conversations)
-      .set({ channelState: sql`${conversations.channelState} || jsonb_build_object('replyKey', ${made}::text)` })
+      .set({
+        channelState: sql`${conversations.channelState} || jsonb_build_object('replyKey', ${made}::text)`,
+      })
       .where(and(mine, sql`${conversations.channelState}->>'replyKey' is null`))
       .returning({ id: conversations.id });
     if (issued)
