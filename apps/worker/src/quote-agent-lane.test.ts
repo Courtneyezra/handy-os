@@ -16,7 +16,7 @@ import {
 import { suggestionReach } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, milesNorth } from '@handy-os/orchestration/testing';
 import { loadFlexConfig } from '@handy-os/quoting';
-import { quoteAgentTools } from './quote-agent-lane';
+import { quoteAgentTools } from '@handy-os/orchestration';
 
 let t: TestDatabase;
 let business: SeededBusiness;

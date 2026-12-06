@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIVE_REFRESH_MS } from '../api/hooks';
 import { emptyDeskHome, job, meAs, minutesAgo, sheet, uuid } from '../test/fixtures';
-import { answer, renderApp, type Answers, type Call } from '../test/harness';
+import { answer, refusal, renderApp, type Answers, type Call } from '../test/harness';
 
 const work = job(1, { title: 'Hang two shelves' });
 const params = { jobId: work.jobId };
@@ -44,6 +44,8 @@ const startOf = (over: Partial<ApiResponse<'deskManualQuote'>> = {}) =>
       emergency: false,
       emergencyRate: null,
       tenant: null,
+      handyFills: false,
+      handyDrafts: false,
       ...over,
     },
     params,
@@ -589,5 +591,193 @@ describe('a job’s card', () => {
     }
     await userEvent.click(await within(note).findByRole('link', { name: words }));
     expect(await card()).toBeInTheDocument();
+  });
+});
+
+// Intent: the approved manual quote plan's second change. An empty quote offers Handy's draft beside
+// typing it yourself; Handy fills in a job Ben types; a failure loses nothing he typed, and words he
+// edited are never overwritten.
+describe('asking Handy', () => {
+  const fillPath = `/v1/desk/jobs/${work.jobId}/manual-quote/fill`;
+  const draftPath = `/v1/desk/jobs/${work.jobId}/manual-quote/draft`;
+  const empty = (more: Answers = {}) =>
+    desk({
+      ...startOf({ quote: 'none', versionId: null, jobs: [], handyFills: true, handyDrafts: true }),
+      ...more,
+    });
+  /** An answer the test gives when it chooses to, as a model takes its time. */
+  const later = (path: string) => {
+    let give!: (body: unknown) => void;
+    const held = new Promise<unknown>((resolve) => (give = resolve));
+    return { answers: { [`POST ${path}`]: held }, give };
+  };
+  const tap: ManualQuoteJob = {
+    lineKey: 'handy-tap',
+    title: 'Replace the kitchen mixer tap',
+    category: 'plumbing_minor',
+    minutes: 75,
+    materials: [{ name: 'Mixer tap', quantity: 1, unitCostPence: 4_500 }],
+    steps: ['Isolate the water', 'Fit and test the tap'],
+    assumptions: ['The isolation valves work'],
+    notIncluded: [],
+  };
+  const gutter: ManualQuoteJob = {
+    ...tap,
+    lineKey: 'handy-gutter',
+    title: 'Clear the front gutter',
+    category: 'guttering',
+    minutes: 45,
+    materials: [],
+    steps: [],
+    assumptions: [],
+  };
+  const drafted = (jobs: ManualQuoteJob[], over: Partial<ApiResponse<'deskManualQuoteDraft'>> = {}) => ({
+    jobs,
+    partNames: {},
+    words: {
+      headline: 'Tap and gutter sorted',
+      jobTopLine: 'New tap and a clear gutter',
+      summary: 'Two jobs.',
+    },
+    notes: [],
+    ...over,
+  });
+  const addField = () => screen.findByRole('textbox', { name: 'Add a job in your own words' });
+  const row = (name: string) => screen.findByRole('listitem', { name });
+
+  it('offers Handy’s draft beside typing it yourself, and shows the jobs once Handy has them', async () => {
+    const model = later(draftPath);
+    const view = renderApp({ at: quotePath, answers: empty(model.answers) });
+    const handy = await screen.findByRole('button', { name: /Handy drafts it/ });
+    expect(handy).toHaveTextContent('From Taylor’s messages and photos');
+    await userEvent.click(screen.getByRole('button', { name: /Type it yourself/ }));
+    expect(await addField()).toHaveFocus();
+    await userEvent.click(handy);
+    expect(await screen.findByText('Handy is drafting it')).toBeInTheDocument();
+    expect(screen.getByText('Reading the messages and photos')).toBeInTheDocument();
+    model.give(drafted([tap, gutter]));
+    expect(await row('Replace the kitchen mixer tap')).toBeInTheDocument();
+    expect(screen.queryByText('Handy is drafting it')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Type it yourself/ })).not.toBeInTheDocument();
+    await checkIt();
+    expect(bodies(view.calls, '/draft')).toEqual([{}]);
+    expect(bodies(view.calls, '/send')).toHaveLength(0);
+    expect(bodies(view.calls, '/preview').at(-1)).toEqual({
+      words: drafted([]).words,
+      jobs: [tap, gutter],
+    });
+  });
+
+  it('puts the drafted jobs above one Ben typed while Handy was drafting', async () => {
+    const draft = later(draftPath);
+    renderApp({
+      at: quotePath,
+      answers: empty({ ...draft.answers, [`POST ${fillPath}`]: refusal(502, 'no_draft') }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /Handy drafts it/ }));
+    await userEvent.type(await addField(), 'Oil the gate{Enter}');
+    draft.give(drafted([tap]));
+    await row('Replace the kitchen mixer tap');
+    expect(
+      within(screen.getByRole('list', { name: 'Jobs' }))
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('aria-label')),
+    ).toEqual(['Replace the kitchen mixer tap', 'Oil the gate']);
+  });
+
+  it('says Handy could not draft, and asks again only on Try again', async () => {
+    const answers = empty({ [`POST ${draftPath}`]: refusal(502, 'no_draft', 'Handy could not answer.') });
+    const view = renderApp({ at: quotePath, answers });
+    await userEvent.click(await screen.findByRole('button', { name: /Handy drafts it/ }));
+    expect(await screen.findByText(/Handy could not draft this. Add each job below/)).toBeInTheDocument();
+    expect(bodies(view.calls, '/draft')).toHaveLength(1);
+    answers[`POST ${draftPath}`] = drafted([tap]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await row('Replace the kitchen mixer tap')).toBeInTheDocument();
+    expect(bodies(view.calls, '/draft')).toHaveLength(2);
+  });
+
+  it('offers neither choice where there is nothing to read', async () => {
+    renderApp({
+      at: quotePath,
+      answers: desk(startOf({ quote: 'none', versionId: null, jobs: [], handyFills: true })),
+    });
+    expect(await screen.findByText('Add each job below.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Handy drafts it/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Type it yourself/ })).not.toBeInTheDocument();
+  });
+
+  it('makes one job for each piece of a pasted message, keeping what Ben changed meanwhile', async () => {
+    const model = later(fillPath);
+    const view = renderApp({ at: quotePath, answers: empty(model.answers) });
+    await userEvent.click(await addField());
+    await userEvent.paste('the tap is dripping\nand the front gutter is full of leaves');
+    await userEvent.keyboard('{Enter}');
+    const typed = await row('the tap is dripping');
+    expect(within(typed).getByText('Handy is filling this in.')).toBeInTheDocument();
+    expect(typed).toHaveTextContent('and the front gutter is full of leaves');
+    expect(screen.getByText('Handy is filling in a job')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check it' })).toBeDisabled();
+    await userEvent.click(within(typed).getByRole('button', { name: 'More time for the tap is dripping' }));
+    model.give(drafted([{ ...tap, minutes: 105 }, gutter]));
+    const filled = await row('Replace the kitchen mixer tap');
+    // His time stands; Handy's title and part arrive.
+    expect(within(filled).getByText('1h 15m')).toBeInTheDocument();
+    expect(filled).toHaveTextContent('1 × Mixer tap');
+    expect(await row('Clear the front gutter')).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'the tap is dripping' })).not.toBeInTheDocument();
+    expect(bodies(view.calls, '/fill')).toEqual([
+      { words: 'the tap is dripping\nand the front gutter is full of leaves', listed: [] },
+    ]);
+  });
+
+  it('never overwrites a title Ben edited while Handy was filling the job in', async () => {
+    const model = later(fillPath);
+    renderApp({ at: quotePath, answers: empty(model.answers) });
+    await userEvent.type(await addField(), 'tap{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Details of tap' }));
+    const title = screen.getByRole('textbox', { name: 'What the customer reads' });
+    await userEvent.clear(title);
+    await userEvent.type(title, 'New tap in the kitchen');
+    model.give(drafted([tap]));
+    await waitFor(() => expect(screen.queryByText('Handy is filling this in.')).not.toBeInTheDocument());
+    expect(await row('New tap in the kitchen')).toHaveTextContent('1 × Mixer tap');
+  });
+
+  it('keeps what Ben typed when Handy cannot fill it in', async () => {
+    renderApp({ at: quotePath, answers: empty({ [`POST ${fillPath}`]: refusal(502, 'no_draft') }) });
+    await userEvent.type(await addField(), 'Rehang a door{Enter}');
+    const kept = await row('Rehang a door');
+    expect(
+      await within(kept).findByText('Handy could not fill this in. It is kept as you typed it.'),
+    ).toBeInTheDocument();
+    await checkIt();
+  });
+
+  it('gives Handy’s answer to the card opened again, asking once', async () => {
+    const model = later(fillPath);
+    const view = renderApp({ at: quotePath, answers: empty(model.answers) });
+    await userEvent.type(await addField(), 'tap{Enter}');
+    await row('tap');
+    await userEvent.click(screen.getByRole('button', { name: 'Close quote' }));
+    model.give(drafted([tap]));
+    await userEvent.click(await screen.findByRole('link', { name: 'New quote' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Taylor Sample/ }));
+    expect(await row('Replace the kitchen mixer tap')).toBeInTheDocument();
+    expect(bodies(view.calls, '/fill')).toHaveLength(1);
+  });
+
+  it('removes an either-or option with the job it is the other choice for, and Undo restores both', async () => {
+    const option = { ...tap, lineKey: 'handy-repair', title: 'Repair the old tap', insteadOf: 'handy-tap' };
+    renderApp({ at: quotePath, answers: desk(startOf({ jobs: [tap, option, gutter] })) });
+    const second = await row('Repair the old tap');
+    expect(second).toHaveTextContent('Or instead of Replace the kitchen mixer tap');
+    expect(within(second).getByRole('textbox', { name: /Price of/ })).toHaveAttribute('readonly');
+    await userEvent.click(screen.getByRole('button', { name: 'Details of Replace the kitchen mixer tap' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove job' }));
+    expect(screen.queryByRole('listitem', { name: 'Repair the old tap' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await row('Repair the old tap')).toBeInTheDocument();
+    expect(await row('Replace the kitchen mixer tap')).toBeInTheDocument();
   });
 });

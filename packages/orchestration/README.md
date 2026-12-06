@@ -319,6 +319,25 @@ number is not on WhatsApp, which
 replaces. Activity lists each as closed by the system. Proved by `src/retired-cards.test.ts` and
 `apps/api/src/retired-cards.test.ts`.
 
+## A draft Ben asks for
+
+`src/quote-agent-inputs.ts` is what the quote agent is given and how its answer is settled: the job,
+its photos' and videos' descriptions, the tools and the checks on the draft. The worker's
+[quote agent lane](../../apps/worker/README.md#the-quote-agent-lane-wp5) and extra work use it, and
+so does `src/desk-quote-draft.ts`, which the API calls while Ben waits, since the worker's queue runs
+one job at a time.
+
+- `draftQuoteForOperator` drafts the whole quote. A job the desk has not scoped is first read by the
+  quoting intake, on a copy of the conversation that is never saved. For the same conversation the
+  agent is told what it is told for Handy's own draft. No date tiers are asked about: the visit is
+  read when Ben previews.
+- `fillQuoteJobsForOperator` makes jobs of words Ben typed or pasted, with the jobs already listed,
+  as extra work found on site is read. Words that name asbestos make no job; gas work is noted.
+- Neither writes anything. What Ben should check goes back as notes beside the jobs. A model that
+  does not answer is `DeskQuoteDraftError`, which the API answers as `no_draft`.
+
+Proved by `apps/worker/src/desk-quote-draft.test.ts` and `apps/api/src/handy-draft.test.ts`.
+
 ## Suggested days (WP5)
 
 `suggestSlots(scope, { handymanPartyId, place, tier, windowDays, jobMinutes }, now, { vroom })`

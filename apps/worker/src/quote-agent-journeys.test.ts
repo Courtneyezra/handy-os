@@ -46,7 +46,8 @@ import {
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
-import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
+import { quoteAgentTools } from '@handy-os/orchestration';
+import { draftWithQuoteAgent } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import { scopeReprice } from './quote-reprice';

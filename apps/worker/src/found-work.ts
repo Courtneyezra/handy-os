@@ -18,12 +18,13 @@ import { approvedKnowledge, namesAsbestos } from '@handy-os/desk';
 import {
   chaseFoundWork,
   foundWorkToPrice,
+  quoteAgentTools,
   recordFoundNeverPriced,
   recordFoundPrice,
   recordVideoWords,
 } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
-import { quoteAgentTools, type QuoteAgentLaneDeps } from './quote-agent-lane';
+import type { QuoteAgentLaneDeps } from './quote-agent-lane';
 
 export interface FoundWorkDeps {
   quoteAgent: QuoteAgentLaneDeps;

@@ -179,7 +179,9 @@ without a summary get one only when someone on the desk opens the transcript. Pr
   business's `quoting.drafter` is `engine` (the quote agent is the default). Then, or when the agent's run fails, the
   engine drafts as before, except that a gate redraft must produce a replacement version: failure
   holds the turn for Ben and preserves the reopen.
-- **Where the tools are answered.** Each tool is answered in its own short transaction: Handy's
+- **Where the tools are answered.** In
+  [orchestration](../../packages/orchestration/README.md#a-draft-ben-asks-for), which Ben's own ask on
+  the desk shares. Each tool is answered in its own short transaction: Handy's
   price card (the `rate_card` tool), the price list, past approved quotes, the draft that stands, and `suggestSlots` with the
   routing sidecar (`HANDY_VROOM_URL`). The model is called outside every transaction, and
   `draftAgentQuote` writes the result.

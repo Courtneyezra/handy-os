@@ -9,7 +9,7 @@ import {
   type ManualQuotePreview,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { minutesLabel } from '../lib/format';
 import { tradeWords } from './handymanWords';
 import { MaterialPicker, type ChosenMaterial } from './MaterialPicker';
@@ -54,7 +54,7 @@ function PriceField({
 }: {
   job: ManualQuoteJob;
   priced: PricedJob | undefined;
-  /** An emergency is priced at the published rate, never typed. */
+  /** An emergency is priced at the published rate, and an either-or option by Handy: neither is typed. */
   locked: boolean;
   onChange: (typedPricePence: number | undefined) => void;
 }) {
@@ -213,7 +213,13 @@ function Details({
         <select
           className="hs-field"
           value={job.category}
-          onChange={(event) => onChange({ ...job, category: event.target.value as typeof job.category })}
+          onChange={(event) => {
+            // The time on extras and the count were read for the kind of work Handy chose.
+            const next = { ...job, category: event.target.value as typeof job.category };
+            delete next.extraMinutes;
+            delete next.unitCount;
+            onChange(next);
+          }}
         >
           {JOB_CATEGORIES.map((category) => (
             <option key={category} value={category}>
@@ -301,6 +307,8 @@ export function QuoteJobRow({
   names,
   open,
   emergency,
+  insteadOf,
+  handy,
   onOpen,
   onChange,
   onNames,
@@ -312,6 +320,10 @@ export function QuoteJobRow({
   names: Record<string, string>;
   open: boolean;
   emergency: boolean;
+  /** The title of the job this one is the other option of. */
+  insteadOf?: string;
+  /** Where Handy stands with a job Ben typed. */
+  handy?: ReactNode;
   onOpen: () => void;
   onChange: (next: ManualQuoteJob) => void;
   onNames: (names: Record<string, string>) => void;
@@ -340,6 +352,9 @@ export function QuoteJobRow({
         </button>
         <span className="hq-name">
           <b>{called}</b>
+          {insteadOf !== undefined && (
+            <small>{emergency ? 'Not offered on an emergency' : `Or instead of ${insteadOf}`}</small>
+          )}
           <small>{partsWords(job, names)}</small>
         </span>
         <span className="hq-time" role="group" aria-label={`Time for ${called}`}>
@@ -363,8 +378,9 @@ export function QuoteJobRow({
             +
           </button>
         </span>
-        <PriceField job={job} priced={priced} locked={emergency} onChange={withTyped} />
+        <PriceField job={job} priced={priced} locked={emergency || !!job.insteadOf} onChange={withTyped} />
       </div>
+      {handy}
       {!emergency && job.typedPricePence !== undefined && priced?.typed && (
         <div className="hq-under">
           {priced.tooLow && (

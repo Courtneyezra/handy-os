@@ -1,6 +1,6 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
 import { seedLadderPromotion } from './ops-fixtures';
-import { seedDeskQuoteJob } from './desk-quote-fixtures';
+import { deskQuoteModel, seedDeskQuoteJob } from './desk-quote-fixtures';
 import { mock } from 'node:test';
 import { seedOfferQuote } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
@@ -480,6 +480,7 @@ const app = createApp({
     now,
   },
   photos,
+  quoteAgent: { client: deskQuoteModel(), vroom: null },
   privacyNotice: { businessId: business.businessId },
   quotePage: {
     payments,

@@ -131,7 +131,8 @@ approved quote-ready words whoever sends them, on the same reason to text as the
 refused number or one that texts in; a person's own free messages are never texted by this. A message of the customer's
 that arrived since the price was made stops a send, which answers why it waits. A live Feed post
 follows the work quoted. The headline
-and explanation of the standing quote are kept while its jobs are the same.
+and explanation of the standing quote are kept while its jobs are the same, unless the request
+carries Handy's words for these jobs ([below](#handy-drafts-it-for-ben)).
 
 Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
@@ -153,6 +154,25 @@ the check needs a fresh one too. Until the tenant has given days the quote is sa
 
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.
+
+### Handy drafts it for Ben
+
+Where the customer's side has sent a message or call, or the desk has scoped the job, an empty quote
+offers **Handy drafts it** beside typing the jobs. Handy also fills in a job Ben types: the time, the
+kind of work, parts and steps, one job for each piece of work in what he typed or pasted. Both come
+from the [quote agent](../agents/README.md#the-quote-agent-wp5) through
+[orchestration](../orchestration/README.md#a-draft-ben-asks-for), and neither writes anything: no
+quote version, no change to the job and no message. `manualDraftOf` turns the drafted lines into jobs
+of the manual quote, and `assertManualDraftAllowed` holds the draft to the same operator authority
+and open job as a send. Ben changes any of it, and it is priced and sent only as above.
+
+So that Ben's preview of an unchanged draft makes the price Handy's own draft would, a job carries
+what the drafted line was priced from beyond its time and parts: a count (`unitCount`), time on
+extras (`extraMinutes`) and, for an either-or option, the job it is the other choice for
+(`insteadOf`; each option goes with one other job, takes no typed price and is left off an
+emergency). Choosing another kind of work drops the count and the extras. The request carries Handy's
+headline, top line and summary as `words`, which stand only while the jobs are the ones they were
+written for.
 
 ## Final contribution floor
 

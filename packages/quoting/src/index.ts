@@ -179,6 +179,8 @@ export {
   keptLinesPriced,
   quoteAsPicked,
   startManualQuote,
+  assertManualDraftAllowed,
+  manualDraftOf,
   loadManualStanding,
   manualQuoteJobsOf,
   manualQuoteOpen,

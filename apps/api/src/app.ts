@@ -99,6 +99,10 @@ import {
   proposeExtraWork,
   configuredVroom,
   manualQuoteVisit,
+  DeskQuoteDraftError,
+  draftQuoteForOperator,
+  fillQuoteJobsForOperator,
+  type DeskQuoteDraftDeps,
   reviseJobPost,
   instantPageStart,
   type ObjectStore,
@@ -304,6 +308,11 @@ export interface AppOptions {
     now?: () => Date;
     compose?: QuoteMessageComposer;
   };
+  /**
+   * The model Handy drafts with when Ben asks it to draft a quote or fill in a job he types. Absent,
+   * the desk offers neither and the routes answer 503.
+   */
+  quoteAgent?: DeskQuoteDraftDeps;
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -382,6 +391,7 @@ function refusalOf(error: unknown): Response | null {
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');
   if (error instanceof ManualQuoteConflictError) return refuse(409, 'stale');
+  if (error instanceof DeskQuoteDraftError) return refuse(502, 'no_draft', error.message);
   if (error instanceof StaleQuoteVersionError || error instanceof StaleQuoteScopeError)
     return refuse(409, 'stale');
   if (error instanceof ReceiptCheckedError) return refuse(409, 'already_checked');
@@ -406,6 +416,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     privacyNotice,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
+    quoteAgent,
   } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -963,8 +974,34 @@ export function createApp(options: AppOptions): Hono<Env> {
     ),
   );
   serve('deskManualQuote', async ({ scope, params }) =>
-    isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId) : null,
+    isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId, !!quoteAgent) : null,
   );
+  for (const key of ['deskManualQuoteDraft', 'deskManualQuoteFill'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      const body: unknown = await c.req.json().catch(() => null);
+      const words =
+        key === 'deskManualQuoteFill' ? API_ROUTES.deskManualQuoteFill.body.safeParse(body) : null;
+      if (!(words ?? route.body.safeParse(body)).success) return refuse(400, 'invalid');
+      if (!quoteAgent) return refuse(503, 'unavailable');
+      const asked = { jobId, byPartyId: principal.partyId };
+      const deps = { ...quoteAgent, now: () => auth.now?.() ?? new Date() };
+      try {
+        const draft = words?.success
+          ? await fillQuoteJobsForOperator(auth.db, principal, { ...asked, ...words.data }, deps)
+          : await draftQuoteForOperator(auth.db, principal, asked, deps);
+        return c.json(route.response.parse(draft));
+      } catch (error) {
+        const refused = refusalOf(error);
+        if (refused) return refused;
+        throw error;
+      }
+    });
+  }
   for (const key of ['deskManualQuotePreview', 'deskManualQuoteSend'] as const) {
     const route = API_ROUTES[key];
     const sending = key === 'deskManualQuoteSend';
