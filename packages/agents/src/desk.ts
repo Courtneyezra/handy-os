@@ -329,10 +329,13 @@ export interface DeskDeps extends CaseFileDeps {
   gate: OutboundGate;
   /**
    * Shows the customer "typing" on WhatsApp against their message while the desk writes its reply
-   * (comms' `showTyping`, which applies the gate's opt-out and staging checks). Its answer is never
-   * read and a failure never delays the reply. Unset, no indicator is shown.
+   * (comms' `showTyping`, which applies the gate's opt-out, switch and person-in-control checks).
+   * A failure is logged and never delays the reply. Unset, no indicator is shown.
    */
-  typing?: (request: { toPartyId: string; messageId: string }) => Promise<unknown>;
+  typing?: (request: {
+    toPartyId: string;
+    messageId: string;
+  }) => Promise<{ outcome: string; error?: string } | void>;
   /** The model client. Unset, the model layer's own (./models/layer.ts), which reads no key until a call is made. */
   client?: ModelClient;
   log?: (line: string) => void;
@@ -564,6 +567,11 @@ const ASKS_NOTHING: ReadonlySet<string> = new Set([
 export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 
 interface RunContext {
+  /**
+   * The customer's WhatsApp message this run answers while the typing indicator is on: the gate asks
+   * for it again between the reply's bubbles, and `stopTyping` ends the repeat as the send begins.
+   */
+  typing?: { messageId: string; stop: () => void };
   /**
    * The router read the customer's message as asking nothing (`ASKS_NOTHING`). On a turn the
    * model-retry rule runs again, it is the reading its failed run kept (`HoldRelease.asksNothing`).
@@ -4319,8 +4327,10 @@ export class Desk implements DeskLike {
 
   /**
    * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
-   * and again every 20 seconds (Twilio ends it after 25), until the turn is done. Only the lead's
-   * inbound read reaches here, after the held, opted-out and spam turns have returned.
+   * and again every 20 seconds (Twilio ends it after 25) until the reply's send begins, where the
+   * gate takes over between bubbles. It starts on the customer's inbound turn only, after the held,
+   * opted-out, person-held and runaway returns; the lead may still end in silence or a hold, and
+   * then the indicator lapses by itself.
    */
   private async leadTurn(
     file: CaseFile,
@@ -4340,9 +4350,14 @@ export class Desk implements DeskLike {
     if (!messageId || !typing)
       return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
     const show = () =>
-      void Promise.resolve(typing({ toPartyId: party.personId, messageId })).catch(() => undefined);
+      void Promise.resolve(typing({ toPartyId: party.personId, messageId }))
+        .then((shown) => {
+          if (shown?.outcome === 'failed') this.log(`typing indicator failed: ${shown.error ?? 'unknown'}`);
+        })
+        .catch((error) => this.log(`typing indicator failed: ${messageOf(error)}`));
     show();
     const again = setInterval(show, TYPING_REPEAT_MS);
+    ctx.typing = { messageId, stop: () => clearInterval(again) };
     try {
       return await this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
     } finally {
@@ -4649,7 +4664,13 @@ export class Desk implements DeskLike {
       'sender',
       'gate',
       async (s) => {
-        const out = await this.sendOnce(file, party, input);
+        // The gate asks for the indicator between bubbles from here, so the repeat ends.
+        ctx?.typing?.stop();
+        const out = await this.sendOnce(
+          file,
+          party,
+          ctx?.typing && input.channel === 'whatsapp' ? { ...input, typingFor: ctx.typing.messageId } : input,
+        );
         if (out.ok && ctx) {
           for (const key of ['voiceNoteLine', 'stopCheckLine', 'breakInLine', 'gasLine'] as const) {
             const line = ctx[key];
@@ -4686,6 +4707,8 @@ export class Desk implements DeskLike {
       unansweredSince?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
+      /** The customer's WhatsApp message this reply answers: the gate shows typing against it between bubbles. */
+      typingFor?: string;
     },
   ): Promise<
     | {
@@ -4706,12 +4729,6 @@ export class Desk implements DeskLike {
     if (control) return { ok: false, reason: controlRefusal(control) };
     const key = `desk:${file.id}:${input.key}`;
     const refusals = (file.refusedSends ?? []).filter((k) => k === key).length;
-    const typingFor =
-      input.channel === 'whatsapp' && this.deps.typing
-        ? file.turns
-            .findLast((t) => t.direction === 'inbound' && t.channel === 'whatsapp' && t.deliveryId)
-            ?.deliveryId?.replace(/^whatsapp:/, '')
-        : undefined;
     let result;
     try {
       result = await this.deps.gate.send({
@@ -4721,7 +4738,7 @@ export class Desk implements DeskLike {
           .map((source) => source.id),
         ...(input.datePicker ? { datePicker: true } : {}),
         ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
-        ...(typingFor ? { typingFor } : {}),
+        ...(input.typingFor ? { typingFor: input.typingFor } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),

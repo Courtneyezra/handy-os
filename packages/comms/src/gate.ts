@@ -351,6 +351,8 @@ export interface GateDeps {
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
   providers: Providers;
   now?: () => Date;
+  /** One line about something that failed without stopping the send, such as a typing indicator. */
+  log?: (line: string) => void;
 }
 
 /**
@@ -518,6 +520,7 @@ export async function sendMessage(
       deps.now ?? (() => new Date()),
       transportGuard,
       completed,
+      deps.log,
     );
   } catch (error) {
     if (guardRejected) {
@@ -1314,7 +1317,7 @@ async function approverMaySend(
 }
 
 /** A switchable sender is on unless its setting says `false`. A read that fails throws, and nothing is sent. */
-async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
+export async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
   const [row] = await scope.tx
     .select({ value: settings.value })
     .from(settings)
@@ -1497,6 +1500,7 @@ async function guardedDelivery(
   now: () => Date,
   assertCurrent?: GateDeps['assertCurrent'],
   completed: SendAttempt[] = [],
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
@@ -1526,13 +1530,20 @@ async function guardedDelivery(
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
-    return deliver(plan, providers, (send, channel) =>
-      withBusiness(db, context, async (scope) =>
-        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
-      ),
+    return deliver(
+      plan,
+      providers,
+      (send, channel) =>
+        withBusiness(db, context, async (scope) =>
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+        ),
+      log,
     );
-  return deliver(plan, providers, async (send, channel) =>
-    (await mayDeliver(db, context, plan, now, channel)) ? track(send) : null,
+  return deliver(
+    plan,
+    providers,
+    async (send, channel) => ((await mayDeliver(db, context, plan, now, channel)) ? track(send) : null),
+    log,
   );
 }
 
@@ -1732,6 +1743,7 @@ async function deliver(
   plan: Plan,
   providers: Providers,
   authorized: (send: () => Promise<SendAttempt>, channel: MessageChannel) => Promise<SendAttempt | null>,
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -1821,7 +1833,7 @@ async function deliver(
       if (plan.typingFor && providers.messaging.showTyping)
         void providers.messaging
           .showTyping({ to: plan.to, messageId: plan.typingFor })
-          .catch(() => undefined);
+          .catch((error) => log?.(`typing indicator failed: ${String(error?.message ?? error)}`));
       await (providers.messaging.pace
         ? providers.messaging.pace(typingGap(burst))
         : new Promise<void>((done) => setTimeout(done, typingGap(burst))));

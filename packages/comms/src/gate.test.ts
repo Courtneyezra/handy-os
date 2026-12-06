@@ -360,17 +360,24 @@ describe('outbound punctuation at the one gate', () => {
     },
   );
 
-  it('asks for the typing indicator before each later bubble of a desk reply, and not for a reply that names no message', async () => {
+  it('asks for the typing indicator before each later bubble of a desk reply, and for no other reply', async () => {
     const customer = await whatsappCustomer();
     const body = 'Got that.\n---\nWhat is the postcode?\n---\nA photo of the wall would help.';
     const desk = { sender: 'agent.desk', approver: agentActor('desk'), runId: 'typing-test' } as const;
     const typing = providers.messaging.typing.length;
-    await send(await reply(customer.partyId, { ...desk, body, typingFor: 'SMcustomermessage' }));
+    expect(
+      await send(await reply(customer.partyId, { ...desk, body, typingFor: 'SMcustomermessage' })),
+    ).toMatchObject({ outcome: 'sent' });
     expect(providers.messaging.typing.slice(typing)).toEqual([
       { to: customer.phone, messageId: 'SMcustomermessage' },
       { to: customer.phone, messageId: 'SMcustomermessage' },
     ]);
-    await send(await reply(customer.partyId, { ...desk, body }));
+
+    // A desk reply that names no message, and a person's own reply that does, show nothing.
+    expect(await send(await reply(customer.partyId, { ...desk, body }))).toMatchObject({ outcome: 'sent' });
+    expect(await send(await reply(customer.partyId, { body, typingFor: 'SMcustomermessage' }))).toMatchObject(
+      { outcome: 'sent' },
+    );
     expect(providers.messaging.typing).toHaveLength(typing + 2);
   });
 

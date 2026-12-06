@@ -102,6 +102,11 @@ export interface DeskWorkerDeps {
    */
   desk?: Omit<DeskDeps, 'gate' | 'now'>;
   now?: () => Date;
+  /**
+   * Whether the desk shows the customer the WhatsApp typing indicator while it writes (a Twilio beta).
+   * On unless false; the production worker turns it off with `HANDY_TYPING_INDICATOR=off`.
+   */
+  typingIndicator?: boolean;
   /** Origin where the existing customer quote link is served. */
   publicBaseUrl?: string;
   quietMs?: number;
@@ -347,8 +352,11 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       providers: deps.providers,
       now: deps.now,
       assertCurrent: deps.assertCurrent,
+      ...(deps.desk?.log ? { log: deps.desk.log } : {}),
     }),
-    typing: (request) => showTyping(db, context, { providers: deps.providers }, request),
+    ...(deps.typingIndicator === false
+      ? {}
+      : { typing: (request) => showTyping(db, context, { providers: deps.providers }, request) }),
     ...(deps.leadAgent
       ? {
           lead:

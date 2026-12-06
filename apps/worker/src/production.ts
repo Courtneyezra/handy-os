@@ -269,6 +269,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     desk: { scoping, communicationThreshold: confidenceThreshold },
     publicBaseUrl: config.webBaseUrl,
     bridge,
+    typingIndicator: env.HANDY_TYPING_INDICATOR?.trim().toLowerCase() !== 'off',
     ...PRODUCTION_DESK_FLAGS,
     onError: (error, { turnId, attempts, gaveUp }) =>
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),

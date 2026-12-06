@@ -74,8 +74,9 @@ export interface MessagingProvider {
   /**
    * Shows the customer "typing" on WhatsApp against their message, which also marks it read. Twilio
    * keeps it up to 25 seconds or until a reply is delivered; calling again extends it. A provider
-   * without the feature leaves it out. Only `showTyping` in the comms package calls it, after the
-   * gate's checks; it never throws to a caller there.
+   * without the feature leaves it out. Two callers: `showTyping` in the comms package, which checks
+   * the gate's conditions first and never throws, and the gate itself between the bubbles of a
+   * reply it has already authorized.
    */
   showTyping?(request: { to: string; messageId: string }): Promise<void>;
 }

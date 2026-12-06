@@ -1326,6 +1326,18 @@ it('records a none decision and its rationale even when no case is selected', as
   expect(decisions[0]!.rationale).toContain('none case');
 });
 
+// HAO-525 part 3: a turn the router drops as spam gets neither a reply nor read ticks.
+it('shows no typing indicator for a message the router drops as spam', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'We supply trade stock, would you like our catalogue?');
+  await workDeskQueue(t.db, business, {
+    ...worker(models(() => reading({ intent: 'supplier_or_spam' }))),
+    leadAgent: true,
+  });
+  expect(sentTo(phone)).toEqual([]);
+  expect(providers.messaging.typing.filter((shown) => shown.to === phone)).toEqual([]);
+});
+
 it('reuses the recorded classification and rationale when a prepared burst is retried', async () => {
   const phone = mobile();
   const turn = await writesIn(phone, 'I want to complain about the visit');

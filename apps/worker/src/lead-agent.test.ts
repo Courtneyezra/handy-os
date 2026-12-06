@@ -21,6 +21,7 @@ import {
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
+import { recordOptOut } from '@handy-os/identity';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -148,6 +149,7 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
 });
 
 async function writesIn(from: string, body: string) {
+  const sid = `SM${randomUUID().replaceAll('-', '')}`;
   const arrived = await receiveMessage(
     t.db,
     business,
@@ -156,12 +158,12 @@ async function writesIn(from: string, body: string) {
       from: `whatsapp:${from}`,
       to: `whatsapp:${business.businessPhone}`,
       body,
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      providerMessageId: sid,
     },
     { now },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  return arrived;
+  return { ...arrived, sid };
 }
 
 /** A gate's pass as the domain writes one (`gate`, @handy-os/domain), for a log written directly. */
@@ -669,31 +671,73 @@ describe('the lead agent in the worker', () => {
     );
   });
 
-  // HAO-525 part 3: the customer sees "typing" while the desk writes, never while a person holds the thread.
-  it('shows the customer typing against their newest WhatsApp message while the lead writes, and not while a person holds the thread', async () => {
-    const phone = mobile();
-    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?', 'Can you get under the sink?']);
-    const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
-    later(QUIET_MS);
-    await workDeskQueue(t.db, business, worker(client));
-    const [{ provider_message_id: sid }] = await t.admin<{ provider_message_id: string }>(
-      `select provider_message_id from inbound_receipts where business_id = $1 order by created_at desc limit 1`,
-      [business.id],
-    );
-    expect(providers.messaging.typing.filter((x) => x.to === phone)).toEqual([{ to: phone, messageId: sid }]);
+  // HAO-525 part 3: the customer sees "typing" while the desk writes, against their newest message.
+  describe('the typing indicator', () => {
+    const typingTo = (phone: string) => providers.messaging.typing.filter((shown) => shown.to === phone);
 
-    const ben = partyActor(business.parties.operator);
-    await withBusiness(t.db, business, (scope) =>
-      takeThread(scope, {
-        conversationId: first.conversationId,
-        by: ben,
-        idempotencyKey: `take-typing:${phone}`,
-      }),
-    );
-    await writesIn(phone, 'Single lever mixer');
-    later(QUIET_MS);
-    await workDeskQueue(t.db, business, worker(client));
-    expect(providers.messaging.typing.filter((x) => x.to === phone)).toHaveLength(1);
+    it('names the newest message of a burst, and stops showing while a person holds the thread', async () => {
+      const phone = mobile();
+      const client = scriptedLead([
+        'Thanks. Is it a mixer tap with one lever?',
+        'Can you get under the sink?',
+      ]);
+      await writesIn(phone, 'My kitchen tap drips.');
+      const newest = await writesIn(phone, 'It is NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toEqual([{ to: phone, messageId: newest.sid }]);
+
+      const ben = partyActor(business.parties.operator);
+      await withBusiness(t.db, business, (scope) =>
+        takeThread(scope, {
+          conversationId: newest.conversationId,
+          by: ben,
+          idempotencyKey: `take-typing:${phone}`,
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing to a customer who has opted out', async () => {
+      const phone = mobile();
+      const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?']);
+      const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+
+      const [identifier] = await t.admin<{ id: string }>(
+        `select id from party_identifiers where party_id = $1 and kind = 'phone_e164'`,
+        [first.partyId],
+      );
+      await withBusiness(t.db, business, (scope) =>
+        recordOptOut(scope, {
+          partyId: first.partyId,
+          identifierId: identifier!.id,
+          scope: 'all',
+          by: partyActor(first.partyId),
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('is off when the worker switches it off', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, {
+        ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+        typingIndicator: false,
+      });
+      expect(wiresTo(phone)).toHaveLength(1);
+      expect(typingTo(phone)).toEqual([]);
+    });
   });
 
   it('is muted while a person holds the thread, and answers again once released', async () => {

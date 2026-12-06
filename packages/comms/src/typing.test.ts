@@ -4,8 +4,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { partyActor, systemActor } from '@handy-os/contracts';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -13,8 +13,10 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { recordOptOut } from '@handy-os/identity';
+import { conversationOf, setConversationControl } from './conversations';
 import { receiveMessage } from './inbound';
 import { createFakeProviders } from './providers/fakes';
+import { senderSwitchKey } from './sender-registry';
 import { showTyping } from './typing';
 
 let t: TestDatabase;
@@ -49,7 +51,7 @@ describe('showTyping', () => {
   it('shows typing on the number the customer wrote from', async () => {
     const providers = createFakeProviders();
     const partyId = await customer('+447700900611');
-    expect(await typingFor(providers, partyId)).toBe('shown');
+    expect(await typingFor(providers, partyId)).toEqual({ outcome: 'shown' });
     expect(providers.messaging.typing).toEqual([{ to: '+447700900611', messageId: 'SMa' }]);
   });
 
@@ -59,7 +61,7 @@ describe('showTyping', () => {
     const partyId = await customer(phone);
     const [row] = await t.admin<{ id: string }>(
       `select id from party_identifiers where business_id = $1 and value = $2`,
-      [seeded.first.id, phone],
+      [seeded.first.businessId, phone],
     );
     await withBusiness(t.db, seeded.first, (scope) =>
       recordOptOut(scope, {
@@ -69,7 +71,7 @@ describe('showTyping', () => {
         by: partyActor(partyId),
       }),
     );
-    expect(await typingFor(providers, partyId)).toBe('skipped');
+    expect(await typingFor(providers, partyId)).toEqual({ outcome: 'skipped' });
     expect(providers.messaging.typing).toEqual([]);
   });
 
@@ -79,6 +81,37 @@ describe('showTyping', () => {
       throw new Error('Twilio typing indicator answered HTTP 403');
     };
     const partyId = await customer('+447700900613');
-    expect(await typingFor(providers, partyId)).toBe('failed');
+    expect(await typingFor(providers, partyId)).toEqual({
+      outcome: 'failed',
+      error: 'Twilio typing indicator answered HTTP 403',
+    });
+  });
+
+  it('shows nothing while the desk sender is switched off', async () => {
+    const providers = createFakeProviders();
+    const partyId = await customer('+447700900614');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      writeSetting(scope, { key: senderSwitchKey('agent.desk'), value: false, by: systemActor('test') }),
+    );
+    expect(await typingFor(providers, partyId)).toEqual({ outcome: 'skipped' });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      writeSetting(scope, { key: senderSwitchKey('agent.desk'), value: true, by: systemActor('test') }),
+    );
+    expect(await typingFor(providers, partyId)).toEqual({ outcome: 'shown' });
+  });
+
+  it('shows nothing while a person has taken the conversation', async () => {
+    const providers = createFakeProviders();
+    const partyId = await customer('+447700900615');
+    const conversation = await withBusiness(t.db, seeded.first, (scope) => conversationOf(scope, partyId));
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setConversationControl(scope, {
+        conversationId: conversation!.conversationId,
+        control: 'human',
+        by: partyActor(seeded.first.parties.operator),
+      }),
+    );
+    expect(await typingFor(providers, partyId)).toEqual({ outcome: 'skipped' });
+    expect(providers.messaging.typing).toEqual([]);
   });
 });

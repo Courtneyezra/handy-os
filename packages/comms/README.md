@@ -81,6 +81,19 @@ bubble's failure can trigger the existing policy-controlled SMS or email fallbac
 later failures do not resend it. Proved by `src/gate.test.ts` and
 [`desk-turn.test.ts`](../agents/src/turn/desk-turn.test.ts).
 
+### Typing indicator
+
+While the desk writes a reply to a customer's WhatsApp message, the customer sees "typing" through
+Twilio's v3 typing indicator, which also marks their message read. `showTyping` (`src/typing.ts`)
+asks for it only where the desk could reply: it is skipped for an opt-out, a switched-off desk
+sender and a conversation a person holds, so a message the desk will not answer shows no read ticks.
+Staging's provider wrapper refuses numbers off the allowlist. The desk repeats it every 20 seconds
+until its send begins; the gate then asks again before each later bubble of a desk reply that names
+the customer's message (`typingFor`). A person's reply never does. The call has its own 2-second
+limit, is never awaited by a send, and a failure is logged and ignored. Setting the worker's
+`HANDY_TYPING_INDICATOR=off` turns it off without a code change. Proved by `src/typing.test.ts`,
+`src/gate.test.ts` and the worker's `lead-agent.test.ts`.
+
 ## A message intake could not take in (`src/inbound-receipts.ts`)
 
 Twilio does not by itself deliver a message again, so a WhatsApp or SMS message whose intake throws

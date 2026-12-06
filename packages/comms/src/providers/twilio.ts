@@ -31,6 +31,8 @@ export interface TwilioConfig {
   lookupUrl?: string;
   /** The messaging host that serves the v3 typing indicator. */
   messagingUrl?: string;
+  /** The typing call's own limit, under the 2.5 s minimum gap between bubbles, so a slow call never holds one up. */
+  typingTimeoutMs?: number;
 }
 
 /** A Twilio message sid: the id of a WhatsApp message the customer sent us. */
@@ -113,7 +115,7 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
           method: 'POST',
           headers: { authorization, 'content-type': 'application/json' },
           body: JSON.stringify({ channel: 'whatsapp', messageId }),
-          signal: AbortSignal.timeout(config.timeoutMs ?? 15_000),
+          signal: AbortSignal.timeout(config.typingTimeoutMs ?? 2_000),
         },
       );
       if (!response.ok) throw new Error(`Twilio typing indicator answered HTTP ${response.status}`);
