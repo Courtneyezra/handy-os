@@ -65,6 +65,7 @@ import {
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
+import { RE_REQUOTE_ASK } from '../../requote';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
 import {
   caseStanding,
@@ -1619,6 +1620,9 @@ export function unaskedLinkRefusal(c: Pick<LeadCase, 'quote' | 'thread'>, text: 
 const RE_REQUOTE_DONE =
   /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
 
+/** A question about changing what is on her quote: one that asks to update, add, include or change. */
+const RE_CHANGE_QUESTION = /\b(?:update|add|include|change|amend|redo|re-?price)\b/i;
+
 /** Saying the price or quote stays as it is. */
 const RE_QUOTE_STANDS =
   /\b(?:(?:price|quote)\s+(?:stays?|stands?|remains?|is)\s+(?:exactly\s+)?(?:the same|as (?:it is|quoted)|unchanged)|(?:price|quote)\s+(?:stays|stands|remains)\b|stays? exactly as quoted)/i;
@@ -1642,6 +1646,17 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
     return 'their quote has already been sent to them: never say it is coming, on its way, following or due within the hour. Answer what they asked; if they want the link again, read it with read_quote';
   if (quote.change === 'confirm' && RE_REQUOTE_DONE.test(text))
     return 'nothing has been re-priced: their quote changes only once they say yes. Answer their question and ask once, in one line, whether to update their quote (for example "Just the floor then? Shall we update your quote?"), or say their quote stands as it is where the change moves nothing';
+  // Her yes is read against the desk's question only where it names her quote (`RE_REQUOTE_ASK`, which
+  // the conversation checks read too): "Shall we update it to include the handle?" (a live run of
+  // scenario 139, 6 Dec 2026) asks, but leaves nothing that reading can find.
+  const vague =
+    quote.change === 'confirm'
+      ? sentencesOf(text).find(
+          (s) => s.endsWith('?') && RE_CHANGE_QUESTION.test(s) && !RE_REQUOTE_ASK.test(s),
+        )
+      : undefined;
+  if (vague)
+    return `"${vague}" does not name their quote: ask in so many words whether to update their quote, for example "Shall we update your quote to include it?"`;
   if (quote.updatePending && RE_QUOTE_STANDS.test(text))
     return 'the work they added is not on their quote until they say yes to updating it: never say their price or quote stands or stays as it is. Ask once whether to update their quote with it';
   return null;
