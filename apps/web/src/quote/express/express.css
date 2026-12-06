@@ -1454,6 +1454,11 @@ a.ex-book {
   color: var(--slate-400);
 }
 /* The link to the privacy notice reads in the note's own ink, on whichever sheet it sits. */
+/* The reset makes an icon a block, which would leave it alone on a line. */
+.ex-note svg {
+  display: inline;
+  vertical-align: -1px;
+}
 .ex-note a.hs-notice-link {
   color: var(--slate-300);
 }
@@ -1527,6 +1532,287 @@ a.ex-book {
 .ex-card-btn:disabled {
   opacity: 0.6;
 }
+/* ---------------------------------------------------------------- the ready-to-pay sheet */
+.ex-checkout:focus {
+  outline: none;
+}
+.ex-checkout .ex-sheet-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--slate-400);
+}
+.ex-checkout .ex-sheet-main {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.ex-sec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--ex-card);
+  border: 2px solid color-mix(in srgb, var(--white) 8%, transparent);
+}
+/* An author's display would otherwise beat the attribute. */
+.ex-sec[hidden],
+.ex-fold[hidden] {
+  display: none;
+}
+.ex-sec > h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+.ex-sec-bare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-radius: 14px;
+}
+.ex-sec-bare:empty {
+  display: none;
+}
+.ex-when {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ex-when-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: break-word;
+}
+.ex-when-words small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--slate-400);
+}
+.ex-when-words b {
+  font-size: 16.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.ex-when-words span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-when-words span[data-good='true'] {
+  font-weight: 600;
+  color: var(--ex-green-text);
+}
+.ex-link {
+  flex-shrink: 0;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--ex-green-text);
+}
+.ex-swap {
+  min-height: 32px;
+  padding: 0;
+  text-align: left;
+}
+.ex-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  animation: ex-rise 0.25s ease-out both;
+}
+.ex-sec .ex-window {
+  margin: 0;
+}
+.ex-fold .ex-cal {
+  padding: 8px 4px;
+}
+.ex-fold .ex-nodays {
+  margin: 0;
+}
+.ex-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--amber-400);
+}
+/* What a press found missing. The outline stays; only its arrival moves. */
+.ex-checkout [data-nudge] {
+  outline: 2px solid var(--amber-400);
+  outline-offset: var(--ex-nudge-offset, 2px);
+  animation: ex-nudged 0.5s ease-out;
+}
+/* A bare section has no padding of its own: the outline stands off its words. */
+.ex-checkout .ex-sec-bare[data-nudge] {
+  --ex-nudge-offset: 6px;
+}
+@keyframes ex-nudged {
+  30% {
+    outline-offset: calc(var(--ex-nudge-offset, 2px) + 4px);
+  }
+}
+.ex-extras {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.ex-extras li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ex-wash);
+  border: 1.5px solid var(--ex-line);
+}
+.ex-extras li[data-on='true'] {
+  border-color: var(--ex-green);
+  background: var(--ex-green-wash);
+}
+.ex-extra-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--slate-300);
+}
+.ex-extra-words b {
+  font-size: 13.5px;
+  color: var(--white);
+}
+.ex-extra-words em {
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--ex-green-text);
+}
+.ex-extras .ex-add {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+/* Deposit or all of it, side by side: the rows' words without their icons and rings. */
+.ex-pays {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.ex-pays .ex-pay {
+  border: 2px solid var(--ex-line);
+  border-radius: 14px;
+  background: var(--ex-wash);
+  text-align: left;
+}
+.ex-pays .ex-pay[aria-checked='true'] {
+  border-color: var(--ex-green);
+  background: var(--ex-green-wash);
+}
+.ex-pays .ex-pay-icon,
+.ex-pays .ex-ring {
+  display: none;
+}
+.ex-card-fields {
+  min-height: 44px;
+}
+/* On the narrowest phones the calendar sits inside the visit's own padding: "nearby" and the amount
+   in full still fit on one line. */
+@media (max-width: 359px) {
+  .ex-checkout .ex-cal-days,
+  .ex-checkout .ex-cal-dows {
+    gap: 2px;
+  }
+  .ex-checkout .ex-cal-day {
+    border-width: 1.5px;
+  }
+  .ex-checkout .ex-cal-tag {
+    font-size: 7px;
+    letter-spacing: 0;
+  }
+  .ex-pays .ex-pay {
+    padding-inline: 8px;
+  }
+  .ex-pays .ex-pay-words b {
+    font-size: 13.5px;
+  }
+}
+.ex-price-fold {
+  display: grid;
+  gap: 10px;
+}
+.ex-price-fold > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--slate-300);
+  cursor: pointer;
+}
+/* A flex summary loses the marker, so the fold draws its own. */
+.ex-price-fold[open] > summary svg {
+  transform: rotate(180deg);
+}
+.ex-price-fold > * + * {
+  margin-top: 10px;
+}
+.ex-price-fold .ex-visit-jobs {
+  padding-top: 14px;
+}
+.ex-checkout div.ex-bar-alert {
+  margin: 0;
+  font-size: 13px;
+}
+.ex-checkout div.ex-bar-alert p {
+  margin: 0;
+}
+.ex-checkout-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.ex-checkout-foot .ex-hint {
+  color: var(--amber-800);
+}
+.ex-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ex-checkout-foot .ex-foot-pay {
+  position: relative;
+}
+.ex-checkout-foot .ex-book {
+  width: 100%;
+}
+.ex-alt {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ex-ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* Accepted-payment marks under the price: marks to read, never buttons. */
 .ex-marks {
   margin: 8px 0 6px;
@@ -2084,6 +2370,8 @@ a.ex-book {
   .ex-sheet-head,
   .ex-sheet-main > *,
   .ex-sheet-foot,
+  .ex-fold,
+  .ex-checkout [data-nudge],
   .ex-page[data-behind],
   .ex-booked-tick,
   .ex-booked-tick[data-waiting='true'] {

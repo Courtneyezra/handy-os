@@ -1,7 +1,7 @@
 /**
  * The device wallet through Stripe's Express Checkout Element (docs/handover/quote-express,
- * section 3.5). The script is loaded from Stripe only when a quote page offers a wallet, and never
- * in the main bundle.
+ * section 3.5), and the ready-to-pay sheet's card fields through its Payment Element. The script is
+ * loaded from Stripe only when a quote page offers either, and never in the main bundle.
  *
  * Card wallets only: Apple Pay and Google Pay, one button, of the kind "Book". Link, PayPal, Klarna
  * and Amazon Pay are switched off: the business takes cards and offers no pay-later. Nothing is
@@ -11,8 +11,9 @@
 import type {
   StripeExpressCheckoutElement,
   StripeExpressCheckoutElementConfirmEvent,
+  StripePaymentElement,
 } from '@stripe/stripe-js';
-import type { WalletBillingAddress, WalletKind, WalletLoader } from './wallet';
+import type { CardLoader, WalletBillingAddress, WalletKind, WalletLoader } from './wallet';
 
 type BillingDetails = NonNullable<StripeExpressCheckoutElementConfirmEvent['billingDetails']>;
 
@@ -137,6 +138,60 @@ export const loadStripeWallet: WalletLoader = async (start) => {
     setAmount(next) {
       amountPence = next;
       void elements.update({ amount: next });
+    },
+    destroy() {
+      element?.destroy();
+      element = null;
+    },
+  };
+};
+
+export const loadStripeCard: CardLoader = async (start) => {
+  const { loadStripe } = await import('@stripe/stripe-js');
+  const stripe = await loadStripe(start.publishableKey);
+  if (!stripe) return null;
+  // A group of its own: submitting the wallet's group must not ask for these fields to be filled.
+  const elements = stripe.elements({
+    mode: 'payment',
+    amount: start.amountPence,
+    currency: 'gbp',
+    allowedPaymentMethodTypes: ['card'],
+    // The sheet is dark under both bar themes.
+    appearance: { theme: 'night' },
+  });
+  let element: StripePaymentElement | null = null;
+  return {
+    mount(node, handlers) {
+      // The wallets are the footer's own button, and Link would put a sign-up in the sheet.
+      element = elements.create('payment', {
+        wallets: { applePay: 'never', googlePay: 'never', link: 'never' },
+      });
+      element.on('ready', () => handlers.onReady());
+      element.on('loaderror', () => handlers.onUnavailable());
+      element.mount(node);
+    },
+    setAmount(next) {
+      void elements.update({ amount: next });
+    },
+    async check() {
+      const { error } = await elements.submit();
+      return error ? (error.message ?? '') : null;
+    },
+    focus() {
+      element?.focus();
+    },
+    async confirm(clientSecret, returnUrl) {
+      try {
+        const { error } = await stripe.confirmPayment({
+          elements,
+          clientSecret,
+          confirmParams: { return_url: returnUrl },
+          redirect: 'if_required',
+        });
+        return error ? { paid: false, message: error.message ?? null } : { paid: true };
+      } catch (error) {
+        return { paid: false, message: error instanceof Error ? error.message : null };
+      }
     },
     destroy() {
       element?.destroy();

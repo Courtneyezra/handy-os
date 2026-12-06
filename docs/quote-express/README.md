@@ -5,6 +5,15 @@ check, and where it departs from it. The page is described in
 [the web guide](../../apps/web/README.md#the-customers-quote-page); its server side in
 [the API guide](../../apps/api/README.md#the-express-pages-server-side).
 
+## The ready-to-pay sheet
+
+Since the approved checkout plan, **Book** and **Change** open one sheet, **Book your visit**
+(`CheckoutSheet.tsx`), in place of the grown bar and Review and pay. The founder's quote page setting
+turns it off, which brings the two panels back; the rows and departures below that name them describe
+that setting. [The web guide](../../apps/web/README.md#the-customers-quote-page) describes the sheet,
+and `CheckoutSheet.test.tsx` holds it. The screens below that show the grown bar and Review and pay
+are of the two panels.
+
 ## Screens at 390×844
 
 Taken from the page itself, running against the browser lane's fixture API (`tools/e2e`), with its
@@ -28,15 +37,15 @@ The numbers follow the handover's own screens; 08 to 10 and 12 there are the wal
 
 ## The acceptance checks (handover section 9)
 
-| Check                                                                                                                                                                                                                                           | Held by                                                                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| From the link to the wallet sheet in one tap with defaults; three taps or fewer with a different day. **Changed by the founder:** Book, then the wallet on Review and pay (two taps); with a different day, the strip, Book, the wallet (three) | `ExpressPage.test.tsx`, "two taps to pay" and "reaches the wallet sheet in three taps with a different day: strip, Book, wallet". The card path in the iPhone lane's first-time customer journey                              |
-| Only one yellow button visible at any scroll position                                                                                                                                                                                           | `ExpressPage.test.tsx`, "only one yellow button": one on the quote, in the grown bar and on the review sheet; on the sheet with a wallet the card is the quieter outline button beneath it. The iPhone lane checks its colour |
-| The grown bar scrolls to "How would you like to pay?" at 390×844                                                                                                                                                                                | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits between the top of the bar and the Book button                                                                 |
-| A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no shipping address, so no visit day is offered in it           | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                 |
-| No paid item is ever pre-selected                                                                                                                                                                                                               | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) and `ExpressPage.test.tsx`, "pre-selects no paid item"                                                   |
-| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `tools/e2e/iphone.spec.ts`, "Express respects reduced motion across loading, choices and waiting for booking", which also holds Review and pay's short fade                                                                   |
-| Every variation preset completes loading → Book → paid with no errors                                                                                                                                                                           | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                       |
+| Check                                                                                                                                                                                                                                           | Held by                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| From the link to the wallet sheet in one tap with defaults; three taps or fewer with a different day. **Changed by the founder:** Book, then the wallet on Review and pay (two taps); with a different day, the strip, Book, the wallet (three) | `ExpressPage.test.tsx`, "two taps to pay" and "reaches the wallet sheet in three taps with a different day: strip, Book, wallet". `CheckoutSheet.test.tsx` holds the sheet's two taps. The card path in the iPhone lane's first-time customer journey                                                                    |
+| Only one yellow button visible at any scroll position                                                                                                                                                                                           | `ExpressPage.test.tsx`, "only one yellow button": one on the quote, in the grown bar and on the review sheet; on the sheet with a wallet the card is the quieter outline button beneath it. `CheckoutSheet.test.tsx` holds that the sheet's footer is the wallet or one yellow button. The iPhone lane checks its colour |
+| The grown bar scrolls to "How would you like to pay?" at 390×844. **Now the sheet:** how to pay scrolls clear of its footer                                                                                                                     | `tools/e2e/iphone.spec.ts`, "customer approves two of three lines…": at exactly 390×844 the whole section sits above the sheet's footer, with its button on screen. No browser journey holds the grown bar's own scroll                                                                                                  |
+| A wallet sheet day change updates the total, pay today and "due after the job". **Withdrawn by the founder:** the wallet charges exactly what Review and pay shows and asks for no shipping address, so no visit day is offered in it           | `ExpressPage.test.tsx`, "the visit day in the wallet sheet": never offered, even with `walletVisitDays` on. `walletSheet.test.ts` and `stripeWallet.test.ts` still hold the dormant mechanism                                                                                                                            |
+| No paid item is ever pre-selected                                                                                                                                                                                                               | `choice.test.ts`, "the visit chosen on arrival" (never Priority, even when marked popular; never a route-banded day) `ExpressPage.test.tsx`, "pre-selects no paid item", and `CheckoutSheet.test.tsx`, "nothing dearer chosen"                                                                                           |
+| `prefers-reduced-motion` disables the shimmer, sweep and toast animations                                                                                                                                                                       | `tools/e2e/iphone.spec.ts`, "Express respects reduced motion across loading, choices and waiting for booking", which also holds the booking sheet's short fade                                                                                                                                                           |
+| Every variation preset completes loading → Book → paid with no errors                                                                                                                                                                           | `ExpressPage.test.tsx`, "every variation completes": each preset, and each with every page variation in the parity test                                                                                                                                                                                                  |
 
 The handover's section 4 rule, that presentation never changes a price, is the parity test in
 `ExpressPage.test.tsx` (the total, the deposit, the balance, the receipt and the checkout request
@@ -56,12 +65,12 @@ version attribution and deduplication. The event meanings from section 6 are:
 | `gift_changed`       | A gift tile is tapped                                                         | `id`, checked against the gifts on offer       |
 | `gift_removed`       | "No thanks"                                                                   |                                                |
 | `day_changed`        | A day or visit is chosen                                                      | `source`: `strip`, `panel`, `card` or `wallet` |
-| `panel_opened`       | Change                                                                        |                                                |
+| `panel_opened`       | Change on the bar; in the sheet, the day choices opening                      |                                                |
 | `addon_toggled`      | An add-on is added or removed                                                 | `id`                                           |
 | `pay_option`         | Deposit or in full is chosen                                                  | `deposit` or `full`                            |
 | `nudge_shown`        | The hesitation nudge appears                                                  |                                                |
 | `book_tapped`        | Book on a sticky bar, a named handyman’s too; the old page’s pay button       |                                                |
-| `wallet_shown`       | The wallet's button is shown, ready, on Review and pay                        | `apple` or `google`. `card` is no longer sent  |
+| `wallet_shown`       | The wallet's button is shown, ready, on the sheet or Review and pay           | `apple` or `google`. `card` is no longer sent  |
 | `wallet_day_changed` | Not sent while the wallet offers no visit day                                 |                                                |
 | `paid`               | The payment lands. Written by the API's webhook, never accepted from the page | `amount`, and `deposit` or `full`              |
 
@@ -71,25 +80,25 @@ These are not in the handover. They are kept for whichever page the link is show
 that ends without a payment leaves its cause. Each kind is kept the first time for a quote version:
 the record says what has happened on a quote, not how many times.
 
-| Event                   | When                                                                                                                      | Detail                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `book_blocked`          | Book, or the wallet button beside it, could not go on                                                                     | `reason`: `no_days`, `day`, `early_start` or `pricing`      |
-| `review_shown`          | Review and pay opens                                                                                                      | `handyman` when it is a named handyman’s offer              |
-| `review_left`           | Review and pay is closed, or Change is tapped on it                                                                       | `via`: `close` or `change`; `handyman` for a named offer    |
-| `address_asked`         | The service address is asked for                                                                                          |                                                             |
-| `address_invalid`       | The page sends a field of it back                                                                                         | `field`, never what was typed                               |
-| `address_saved`         | It is saved                                                                                                               |                                                             |
-| `pay_tapped`            | Pay by card, or the wallet button                                                                                         | `method`: `card` or `wallet`; `handyman` for a named offer  |
-| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                                 |                                                             |
-| `payment_waiting`       | The page shows a payment already in progress                                                                              |                                                             |
-| `payment_resumed`       | Finish paying                                                                                                             |                                                             |
-| `payment_cancel_tapped` | Cancel on that payment                                                                                                    |                                                             |
-| `payment_returned`      | The customer is back from the card page by the address it sends a payer to; not proof that the money landed               |                                                             |
-| `payment_left`          | The customer is back from the card page by its back link, without paying                                                  |                                                             |
-| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                                    |                                                             |
-| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved under the wallet, or the wallet failing | `at`: the step; `reason`: a closed word                     |
-| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                                     | `at`: the step; `reason`: the refusal’s code or the failure |
-| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                                     | `reason`: a closed word                                     |
+| Event                   | When                                                                                                             | Detail                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `book_blocked`          | Book, the sheet's footer or the wallet button could not go on                                                    | `reason`: `no_days`, `day`, `early_start`, `pricing`, `card` |
+| `review_shown`          | The sheet, or Review and pay, opens                                                                              | `handyman` when it is a named handyman’s offer               |
+| `review_left`           | It is closed, or Change is tapped on Review and pay                                                              | `via`: `close` or `change`; `handyman` for a named offer     |
+| `address_asked`         | The service address is asked for                                                                                 |                                                              |
+| `address_invalid`       | The page sends a field of it back                                                                                | `field`, never what was typed                                |
+| `address_saved`         | It is saved                                                                                                      |                                                              |
+| `pay_tapped`            | Pay by card, or the wallet button                                                                                | `method`: `card` or `wallet`; `handyman` for a named offer   |
+| `wallet_cancelled`      | The wallet sheet is closed without paying                                                                        |                                                              |
+| `payment_waiting`       | The page shows a payment already in progress                                                                     |                                                              |
+| `payment_resumed`       | Finish paying                                                                                                    |                                                              |
+| `payment_cancel_tapped` | Cancel on that payment                                                                                           |                                                              |
+| `payment_returned`      | The customer is back from the card page by the address it sends a payer to; not proof that the money landed      |                                                              |
+| `payment_left`          | The customer is back from the card page by its back link, without paying                                         |                                                              |
+| `payment_unconfirmed`   | The page stops waiting for the payment to be confirmed                                                           |                                                              |
+| `page_error`            | A failure only the page can see: no answer, one not the API’s, a price that moved, or the wallet or card failing | `at`: the step; `reason`: a closed word                      |
+| `refused`               | A route on the way to paying answers no, or fails. Written by the API                                            | `at`: the step; `reason`: the refusal’s code or the failure  |
+| `card_declined`         | The provider says a card attempt was declined. Written by the webhook                                            | `reason`: a closed word                                      |
 
 Not recorded: a report from a page that is offline, which is dropped, and a return from the card
 page by the browser’s own back button, which comes back to the quote without either address.
@@ -101,7 +110,7 @@ events, joined by booking id.
 
 Each is a switch in the `quoting.quote_page` setting, off by default, so every link sees the
 baseline until one is switched on through the one settings writer. There is no settings screen for
-it yet.
+the tests yet; the founder's settings page changes only the same setting's checkout choices.
 
 | Test                                       | Switch                   | Baseline                | Other arm                 |
 | ------------------------------------------ | ------------------------ | ----------------------- | ------------------------- |
@@ -124,6 +133,10 @@ it yet.
 
 Beyond the decisions listed in [the handover's README](../handover/quote-express/README.md):
 
+- **One ready-to-pay sheet (the approved checkout plan).** Sections 3.4 to 3.6 become one sheet,
+  with the day and the deposit already chosen, the day choices opening in place, Priority in its own
+  row, one suggested extra, and a footer that is the wallet's button or takes the card in the page.
+  Its trust row, shared with Review and pay, names the guarantee the Handy Guarantee.
 - **Review and pay for everyone (founder, 16 Nov 2026).** A repair is not an impulse buy, so
   sections 3.3 to 3.6 change: the sticky bar always shows the yellow Book button, wallet or not; the
   wallet's own button no longer replaces it, and "Card and more options" is gone. Book opens Review

@@ -60,6 +60,7 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
+  loadQuotePageConfig,
   loadReviewLinePence,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
@@ -408,6 +409,56 @@ const dateOptions: Editable<'date_options'> = {
       by,
       reason,
     );
+  },
+};
+
+const EXTRAS_WORDS = {
+  one_then_after: 'one suggested extra',
+  all_before: 'every extra on offer',
+  after_only: 'none',
+} as const;
+const PRESET_WORDS = {
+  soonest_cheaper: 'the soonest cheaper day',
+  soonest_standard: 'the soonest standard day',
+} as const;
+
+const quotePage: Editable<'quote_page'> = {
+  async current(scope) {
+    return (await loadQuotePageConfig(scope)).checkout;
+  },
+  check: () => [],
+  changes(before, after) {
+    const sheet = (e: FounderSettingEdit<'quote_page'>) =>
+      e.readyToPay ? 'one ready-to-pay sheet' : 'two panels';
+    return [
+      ...changed('Book opens', sheet(before), sheet(after)),
+      ...changed(
+        'Extras before paying',
+        EXTRAS_WORDS[before.extrasOffered],
+        EXTRAS_WORDS[after.extrasOffered],
+      ),
+      ...changed('Day already chosen', PRESET_WORDS[before.dayPreset], PRESET_WORDS[after.dayPreset]),
+      ...changed(
+        'Priority in its own row',
+        before.priorityRow ? 'yes' : 'no',
+        after.priorityRow ? 'yes' : 'no',
+      ),
+    ];
+  },
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        'No price changes. Open quotes show the new checkout the next time the page is read.',
+        ...(edit.readyToPay
+          ? []
+          : ['With two panels the other three choices wait until the sheet is back on.']),
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const config = await loadQuotePageConfig(scope);
+    await setQuotingSetting(scope, 'quoting.quote_page', { ...config, checkout: edit }, by, reason);
   },
 };
 
@@ -824,6 +875,7 @@ const quoteCall: Editable<'quote_call'> = {
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
+  quote_page: quotePage,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,

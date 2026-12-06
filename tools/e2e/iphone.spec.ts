@@ -42,9 +42,9 @@ const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' 
 /** Book from the bar, pay on the provider's card page, and come back booked. */
 async function bookAndPayByCard(page: Page) {
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
-  await expect(review).toBeVisible();
-  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
   const booked = page.getByRole('dialog', { name: /^You’re booked/ });
   await expect(booked).toBeVisible();
@@ -185,9 +185,11 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(bookBar(page)).toBeVisible();
   await shot(page, info, '01-customer-quote');
   await bookBar(page).getByRole('button', { name: 'Change' }).tap();
-  await expect(page.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await sheet.getByRole('button', { name: 'Change the day' }).tap();
+  await expect(sheet.getByRole('list', { name: 'Dates and prices' })).toBeVisible();
   await shot(page, info, '02-customer-date');
-  await page.getByRole('button', { name: 'Done' }).tap();
+  await sheet.getByRole('button', { name: 'Close and go back to your quote' }).tap();
   const bookedScreen = await bookAndPayByCard(page);
   await shot(page, info, '03-customer-deposit-booked');
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
@@ -355,49 +357,56 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
-  // The nearest nearby day is already hers, at the Flex price. Change grows the bar.
+  // The nearest nearby day is already hers, at the Flex price. Change opens the sheet.
   const bar = bookBar(page);
   await bar.getByRole('button', { name: 'Change' }).tap();
-  const calendar = page.getByRole('list', { name: 'Dates and prices' });
-  await expect(calendar.getByRole('button', { name: /Mon 12 Oct/ })).toHaveAttribute('aria-pressed', 'true');
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  const visit = sheet.getByRole('region', { name: 'Your visit' });
+  await expect(visit).toContainText(/Mon,? 12 Oct/);
   // Nothing that costs extra is chosen for her: not Priority, not an add-on, and the deposit.
-  await expect(page.getByRole('button', { name: /^Priority/ })).toHaveAttribute('aria-pressed', 'false');
-  // The grown bar scrolls to how to pay on a 390×844 screen (the handover's acceptance check): the
-  // whole section sits between the top of the bar and the Book button below it.
+  await expect(sheet.getByRole('button', { name: /^Priority/ })).toHaveAttribute('aria-pressed', 'false');
   await page.setViewportSize({ width: 390, height: 844 });
-  const howToPay = page.getByRole('radiogroup', { name: 'How would you like to pay?' });
-  await page.locator('.ex-panel').evaluate((element) => {
-    const panel = element as unknown as { scrollTo(x: number, y: number): void; scrollHeight: number };
-    panel.scrollTo(0, panel.scrollHeight);
-  });
+  const howToPay = sheet.getByRole('radiogroup', { name: 'How would you like to pay?' });
   await expect(howToPay.getByRole('radio', { name: /today/ })).toHaveAttribute('aria-checked', 'true');
+  // How to pay can be scrolled clear of the footer, whose button stays on a 390×844 screen.
+  await howToPay.evaluate((element) =>
+    (element as unknown as BrowserElement).scrollIntoView({ block: 'center' }),
+  );
+  const footer = sheet.locator('.ex-checkout-foot');
   const payBox = (await howToPay.boundingBox())!;
-  const barBox = (await bar.boundingBox())!;
-  const bookBox = (await bar.locator('.ex-book').boundingBox())!;
-  expect(payBox.y).toBeGreaterThanOrEqual(barBox.y);
-  expect(payBox.y + payBox.height).toBeLessThanOrEqual(bookBox.y);
+  const footBox = (await footer.boundingBox())!;
+  const bookBox = (await footer.locator('.ex-book').boundingBox())!;
+  expect(payBox.y).toBeGreaterThanOrEqual(0);
+  expect(payBox.y + payBox.height).toBeLessThanOrEqual(footBox.y);
   expect(bookBox.y + bookBox.height).toBeLessThanOrEqual(844);
   await shot(page, info, 'wp7-02a-how-to-pay');
-  // She adds a photo report, at the one price for everyone, then offers a second nearby day.
-  const add = page.getByRole('button', { name: 'Add Photo report' });
+  // She adds the photo report, at the one price for everyone, then offers a second nearby day.
+  const extras = sheet.getByRole('region', { name: /^Add to this visit/ });
+  await expect(extras).toContainText('Photo report +£15');
+  const add = extras.getByRole('button', { name: 'Add Photo report' });
   await expect(add).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('list', { name: 'Add to this visit' })).toContainText('Photo report · +£15');
   await add.tap();
-  await expect(page.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+  await expect(extras.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await shot(page, info, 'wp7-02b-photo-report-added');
-  // Wait for the add-on to be priced: until then the bar does not know how many nearby days Flex takes.
-  await expect(bar).toContainText('pick up to 3');
-  await expect(bar.getByRole('button', { name: /^Book · £\d+/ })).toBeVisible();
-  await calendar.getByRole('button', { name: /Tue 13 Oct/ }).tap();
-  await expect(bar).toContainText('Mon 12, Tue 13');
+  await sheet.getByRole('button', { name: 'Change the day' }).tap();
+  const calendar = sheet.getByRole('list', { name: 'Dates and prices' });
+  await expect(calendar.getByRole('button', { name: /Mon,? 12 Oct/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Wait for the add-on to be priced: until then the sheet does not know how many nearby days Flex takes.
+  await expect(visit).toContainText('Pick up to 3');
+  await calendar.getByRole('button', { name: /Tue,? 13 Oct/ }).tap();
+  await expect(visit).toContainText('Mon 12, Tue 13');
   await shot(page, info, 'wp7-03-flex-dates');
-  // Still one yellow button, and it now names the amount.
-  await expect(page.locator('.ex-book')).toHaveCount(1);
-  await expect(bar.getByRole('button', { name: /^Book · £\d+/ })).toBeVisible();
-  const bookedScreen = await bookAndPayByCard(page);
+  // One yellow button in the sheet, and it names the amount.
+  await expect(sheet.locator('.ex-book')).toHaveCount(1);
+  await sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const bookedScreen = page.getByRole('dialog', { name: /^You’re booked/ });
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   const status = page.getByRole('region', { name: 'Your booking' });
   await expect(status).toBeVisible();
@@ -466,22 +475,18 @@ test('Express respects reduced motion across loading, choices and waiting for bo
   await still(page.locator('.ex-toast'));
   await expect(page.locator('.ex-nudge')).toBeVisible({ timeout: 25_000 });
   await still(page.locator('.ex-nudge'));
-  await bookBar(page).getByRole('button', { name: 'Change' }).tap();
-  await expect(page.locator('.ex-panel')).toBeVisible();
-  await still(page.locator('.ex-bar'));
-  await still(page.locator('.ex-panel'));
-  await still(page.locator('.ex-scrim'));
-  await page.getByRole('button', { name: 'Done', exact: true }).tap();
   await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
-  await expect(page.getByRole('dialog', { name: 'Review and pay' })).toBeVisible();
-  // Review and pay is the one thing that still moves here: a short fade, with nothing sliding or
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(sheet).toBeVisible();
+  // The booking sheet is the one thing that still moves here: a short fade, with nothing sliding or
   // shrinking (the approved preview: "With Reduce Motion on, use a short fade, not nothing").
   await expect(page.locator('.ex-sheet')).toHaveCSS('animation-name', 'ex-fade');
   await expect(page.locator('.ex-sheet')).toHaveCSS('animation-duration', '0.2s');
   await still(page.locator('.ex-sheet-body'));
   await still(page.locator('.ex-sheet-foot'));
-  await still(page.locator('.ex-visit'));
   await still(page.locator('.ex-page'));
+  await sheet.getByRole('button', { name: 'Change the day' }).tap();
+  await still(page.locator('.ex-fold'));
   // Closed and read in one step: the leaving sheet is gone too soon for several.
   const leaving = await page.evaluate(`new Promise((resolve) => {
     document.querySelector('[aria-label="Close and go back to your quote"]').click();
@@ -505,7 +510,7 @@ test('Express respects reduced motion across loading, choices and waiting for bo
 });
 
 // The approved preview: "Book: the booking screen slides up while the page steps back".
-test('Book slides Review and pay up while the page steps back, and closing puts the page back', async ({
+test('Book slides the booking sheet up while the page steps back, and closing puts the page back', async ({
   page,
   request,
 }, info) => {
@@ -527,6 +532,7 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
   const top = async () => Math.round((await body.boundingBox())!.y);
 
   await book.tap();
+  await expect(page.getByRole('dialog', { name: 'Book your visit' })).toBeVisible();
   await expect(body).toHaveCSS('animation-name', 'ex-sheet');
   // At rest the sheet leaves a strip of the page above it, and the page there has shrunk.
   await expect.poll(top).toBe(44);
@@ -549,7 +555,7 @@ test('Book slides Review and pay up while the page steps back, and closing puts 
 
   // A tap on that strip closes it.
   await page.touchscreen.tap(60, 30);
-  await expect(page.getByRole('dialog', { name: 'Review and pay' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Book your visit' })).toHaveCount(0);
   await expect(page.locator('.ex-sheet')).toHaveCount(0);
   await expect(behind).toHaveCSS('transform', 'none');
   await expect(behind).toHaveCSS('clip-path', 'none');

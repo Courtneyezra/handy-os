@@ -11,6 +11,7 @@ import type {
   FlexTier,
   PaymentOption,
   QuoteCheckoutRequest,
+  QuoteDayPreset,
   QuotePageView,
   ServiceOption,
 } from '@handy-os/contracts';
@@ -135,6 +136,8 @@ export interface ExpressChoiceOptions {
   picked: readonly ServiceOption[];
   /** Choose a day on arrival (the baseline), or leave it for the customer (the A/B test's other arm). */
   presetDay: boolean;
+  /** Which day that is. */
+  dayPreset?: QuoteDayPreset;
   onGiftRefused: () => void;
   onOptionRefused: () => void;
 }
@@ -147,12 +150,13 @@ export function useExpressChoice({
   gift,
   picked,
   presetDay,
+  dayPreset = 'soonest_cheaper',
   onGiftRefused,
   onOptionRefused,
 }: ExpressChoiceOptions): ExpressChoice {
   const viewTiers = quote.dateTiers;
   const [choice, setChoice] = useState<VisitChoice>(() =>
-    presetDay ? defaultChoice(viewTiers, view.dates) : { kind: 'none' },
+    presetDay ? defaultChoice(viewTiers, view.dates, dayPreset) : { kind: 'none' },
   );
   /** Whether the customer has chosen for themselves: after that the page never chooses for them. */
   const touched = useRef(false);
@@ -231,13 +235,13 @@ export function useExpressChoice({
       return;
     }
     if (!touched.current && presetDay) {
-      const standing = defaultChoice(tiers, dates);
+      const standing = defaultChoice(tiers, dates, dayPreset);
       if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
       return;
     }
     const valid = validChoice(choice, tiers, dates);
     if (valid !== choice) setChoice(valid);
-  }, [choice, tiers, dates, settling, presetDay, tierId]);
+  }, [choice, tiers, dates, settling, presetDay, dayPreset, tierId]);
 
   // Pick a Day's route band for the day picked: a day that adds to the price is the API's to total.
   const dayBand =
@@ -379,7 +383,7 @@ export function useExpressChoice({
     if (banded) void refetchDay();
   }, [repriced, banded, client.price, refetchChoice, refetchDay]);
 
-  const standardChoice = defaultChoice(tiers, dates);
+  const standardChoice = defaultChoice(tiers, dates, dayPreset);
   const prices = selectExpressPrices(
     {
       standard: standardChoice,
