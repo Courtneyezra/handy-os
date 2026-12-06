@@ -56,9 +56,8 @@ export type PostcodeDirectory = ((postcode: string) => EnquiryLocation | null) &
  * The directory the processes run with. A full postcode the operator listed is placed at its own
  * point. Any other is placed at the centre of its postcode district, marked as approximate, so the
  * job is still offered automatically; this holds whether or not `HANDY_POSTCODE_LOCATIONS` is set.
- * A district with no point is not placed: priced work nobody can be placed for reaches Ben's
- * unassigned queue, and the early "nobody to offer" card is raised only when a directory is set
- * (`listed`), as before (docs/deploy.md).
+ * A district with no point is not placed, and its price still goes: no card is raised for it and
+ * matching asks about skills alone (`eligibleForJob`).
  */
 export function postcodeDirectory(json: string | undefined): PostcodeDirectory {
   const listed = !!json?.trim();

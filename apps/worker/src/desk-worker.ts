@@ -90,7 +90,7 @@ export const PRODUCTION_DESK_FLAGS = {
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
   providers: Providers;
-  /** Trusted local postcode coordinates. Unplaced locations go to Ben. */
+  /** Trusted local postcode coordinates. An unplaced location does not hold the price. */
   locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean };
   /** The same voice and recording adapters used by the API bridge. */
   bridge?: BridgeDeps;

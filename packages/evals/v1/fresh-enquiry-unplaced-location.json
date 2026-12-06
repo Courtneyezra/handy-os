@@ -24,7 +24,7 @@
           "checkpoints": [
             {
               "id": "ben-location",
-              "title": "A directory gap allows pricing; the quote goes at once and Ben gets placement to confirm before any handyman can claim it or put himself forward",
+              "title": "A directory gap allows pricing; the quote goes at once and Ben gets the placement question from the desk",
               "quote": "sent",
               "forBen": true
             }
@@ -33,5 +33,5 @@
       ]
     }
   ],
-  "note": "15 October 2026: missing postcode placement is a data gap, not a scoping blocker. Supported work is priced; Ben confirms placement before matching can offer it. Customer picks (21 Nov 2026): the chain's offer is gone; placement still comes before the job reaches any handyman on the Feed. The old check that no offer pack was ready goes with the chain. Quotes send themselves: an unplaced postcode no longer holds the price for Ben, who still has the placement question from the desk."
+  "note": "15 October 2026: missing postcode placement is a data gap, not a scoping blocker. Supported work is priced. Customer picks (21 Nov 2026): the chain's offer is gone. The old check that no offer pack was ready goes with the chain. Quotes send themselves: an unplaced postcode no longer holds the price for Ben, and the placement card that held it is retired. Ben keeps the placement question from the desk, but nothing makes it come before a skilled vetted handyman can see and claim the job."
 }
