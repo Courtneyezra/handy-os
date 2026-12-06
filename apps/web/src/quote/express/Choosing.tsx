@@ -21,10 +21,12 @@ const DOWS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 /**
  * Handy's price on offer: its Priority is the API's own offer, within 48 hours with no day to pick,
  * so the tiers' Priority days are not shown. `priorityPence` is null where it offers none.
- * `flexible` is its Let us pick, shown only where the API offers it, and null where it does not.
+ * `today` is the parts of today it sells at Priority's price, and `flexible` its Let us pick, each
+ * shown only where the API offers it, and null where it does not.
  */
 export interface HandyPrice {
   priorityPence: number | null;
+  today: NonNullable<NonNullable<QuotePicksView['instant']>['today']> | null;
   flexible: NonNullable<QuotePicksView['instant']>['flexible'];
 }
 
@@ -134,6 +136,68 @@ export function PriorityChoice({
               })}
         />
       )}
+    </>
+  );
+}
+
+/**
+ * Today on Handy's price, at Priority's price: the part of today chosen, the other part where both
+ * are still to be had, and Priority's request to start early, which booking it needs.
+ */
+export function TodayChoice({
+  state,
+  handyPrice,
+  onChoose,
+  off,
+  tickRef,
+}: Choosing & {
+  /** What a tap on the chosen row goes back to. */
+  off: VisitChoice;
+  tickRef?: Ref<HTMLInputElement>;
+}) {
+  const offer = handyPrice?.today;
+  if (!offer) return null;
+  const { choice } = state;
+  const on = choice.kind === 'today';
+  const only = offer.slots.length === 1 ? offer.slots[0]! : null;
+  return (
+    <>
+      <button
+        type="button"
+        className="ex-row"
+        data-kind="priority"
+        aria-pressed={on}
+        onClick={() => onChoose(on ? off : { kind: 'today', day: offer.day, slot: offer.slots[0]! })}
+      >
+        <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
+        <span className="ex-row-name">
+          Today{' '}
+          <span>
+            ·{' '}
+            {only
+              ? `${SLOT_LABELS[only].name.toLowerCase()}, ${SLOT_LABELS[only].hours}`
+              : 'morning or afternoon'}
+          </span>
+        </span>
+        <span className="ex-row-price">{pounds(offer.totalPence)}</span>
+      </button>
+      {on && offer.slots.length > 1 && (
+        <div className="ex-parts" role="radiogroup" aria-label="Time today">
+          {offer.slots.map((part) => (
+            <button
+              key={part}
+              type="button"
+              role="radio"
+              className="ex-part"
+              aria-checked={choice.slot === part}
+              onClick={() => onChoose({ kind: 'today', day: offer.day, slot: part })}
+            >
+              {SLOT_LABELS[part].name} · {SLOT_LABELS[part].hours}
+            </button>
+          ))}
+        </div>
+      )}
+      {on && <EarlyStartTick state={state} {...(tickRef ? { inputRef: tickRef } : {})} />}
     </>
   );
 }

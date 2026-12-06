@@ -229,7 +229,13 @@ export function useExpressChoice({
   // page keeps its own default current: fresh nearby days, or a gift's extra time, can move it.
   useEffect(() => {
     if (settling) return;
-    if (choice.kind !== 'none' && choice.kind !== 'priority_48h' && tierId && !tierNamed(tiers, tierId)) {
+    if (
+      choice.kind !== 'none' &&
+      choice.kind !== 'priority_48h' &&
+      choice.kind !== 'today' &&
+      tierId &&
+      !tierNamed(tiers, tierId)
+    ) {
       touched.current = true;
       setChoice({ kind: 'none' });
       return;
@@ -374,7 +380,8 @@ export function useExpressChoice({
   const choose = useCallback((next: VisitChoice) => {
     touched.current = true;
     setChoice(next);
-    if (next.kind !== 'priority' && next.kind !== 'priority_48h') setEarlyStart(false);
+    if (next.kind !== 'priority' && next.kind !== 'priority_48h' && next.kind !== 'today')
+      setEarlyStart(false);
   }, []);
   const refetchChoice = choicePrice.refetch;
   const refetchDay = dayPrice.refetch;

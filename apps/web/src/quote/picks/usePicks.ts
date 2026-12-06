@@ -46,8 +46,9 @@ export function payingThrough(client: QuoteClient, instantOffered: boolean): Quo
   if (!instantOffered || !client.bookInstant) return client;
   // Her kept lines, her tier and its days are charged, as on the old checkout. Pick a Day carries a
   // day and its part beside the tier: the booking refuses it without them. Priority on Handy's price
-  // is the tier alone (a day sent with it is refused), and Let us pick the tier with the days she
-  // crossed out; on a job a handyman leads Priority carries a day.
+  // is the tier alone (a day sent with it is refused), but for today, which carries today and its
+  // part; Let us pick is the tier with the days she crossed out; on a job a handyman leads Priority
+  // carries a day.
   const instant = (request: QuoteCheckoutRequest & Pick<QuoteBookInstantRequest, 'notDays'>) => {
     const {
       day,

@@ -17,6 +17,7 @@ interface Fixture {
     noDays: { token: string };
     tiered: { token: string };
     tieredUrgent: { token: string };
+    tieredToday: { token: string };
   };
 }
 
@@ -179,6 +180,60 @@ test('the instant price on a quote with date tiers, booked on the Pick a Day day
   await expect(booked).toContainText('Dev is coming');
   await expect(booked).toContainText(new RegExp(`Booked for \\w{3},? ${shown[2]} Oct`));
   await shot(page, info, 'picks-01e-tiered-booked');
+});
+
+// The captain's ask: a same-day visit when a handyman has room. At 11am the quote's three lines still
+// fit this afternoon, so today leads the day strip at Priority's price, and paying books it.
+test('today is sold at Priority’s price while a handyman can still come, and paying books it', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
+  await fixtureClock(page);
+  await page.goto(`/quote/${fixture.customerPage.tieredToday.token}`);
+  // Safari's engine writes the en-GB day with a comma ("Wed, 7 Oct"); Chromium writes none.
+  await expect(page.getByText(/^Earliest: today, Wed,? 7 Oct/)).toBeVisible();
+  const today = dayStrip(page).getByRole('button', { name: /^Today, Wed,? 7 Oct, £\d+/ });
+  await today.tap();
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  await expect(bookBar(page)).toContainText('Today · afternoon');
+  await shot(page, info, 'picks-01h-today-strip');
+
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const sheet = page.getByRole('dialog', { name: 'Book your visit' });
+  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(
+    /Today, Wed,? 7 Oct · afternoon, 2pm to 6pm/,
+  );
+  await expect(sheet.getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Paying waits for the request to start early, as Priority's does.
+  const pay = sheet.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ });
+  await pay.tap();
+  await expect(sheet.getByText('Tick the box to book today.')).toBeVisible();
+  await expect(sheet.getByRole('checkbox')).toBeFocused();
+  await shot(page, info, 'picks-01i-today-review');
+  await sheet.getByRole('checkbox').check();
+  await expect(sheet.getByText('Tick the box to book today.')).toHaveCount(0);
+  const booking = page.waitForResponse(
+    (r) => r.url().endsWith('/picks/instant') && r.request().method() === 'POST',
+  );
+  await pay.tap();
+  const answer = await booking;
+  expect(answer.request().postDataJSON()).toMatchObject({
+    tier: 'priority',
+    day: '2026-10-07',
+    slot: 'pm',
+    startWithinCancellationPeriod: true,
+  });
+  expect(answer.status()).toBe(200);
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toContainText(/Booked for Wed,? 7 Oct/);
+  // Today is already inside the 24 hours a free move needs.
+  await expect(booked).not.toContainText('Move it free');
+  await shot(page, info, 'picks-01j-today-booked');
 });
 
 test('the same job sold fast-track reads its premium back on the booking sheet', async ({

@@ -587,6 +587,8 @@ const server = serve({
           tiered: { token: customerPage.tokens.tiered },
           // The same quote wanted urgently: only Priority has a day inside her window.
           tieredUrgent: { token: customerPage.tokens.tieredUrgent },
+          // The tiered quote again, booked today at Priority's price.
+          tieredToday: { token: customerPage.tokens.tieredToday },
         },
       });
     // The journey's quote link as the customer was sent it, and what is queued for his job.

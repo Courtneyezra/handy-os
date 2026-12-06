@@ -90,6 +90,7 @@ export {
   resolveDay,
   SAME_DAY_AM_CUTOFF_HOUR,
   SAME_DAY_PM_CUTOFF_HOUR,
+  sameDayHalves,
   startDays,
   workingDaysFrom,
   type CapacityBasis,

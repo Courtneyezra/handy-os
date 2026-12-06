@@ -517,6 +517,10 @@
 .ex-strip-day[aria-pressed='true'] .ex-strip-tag {
   color: var(--ex-ink);
 }
+.ex-strip-day[data-today] .ex-strip-tag svg {
+  display: block;
+  color: var(--amber-400);
+}
 
 /* ---------------------------------------------------------------- sticky bar */
 .ex-bar-layer {

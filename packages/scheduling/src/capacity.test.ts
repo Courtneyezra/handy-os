@@ -4,7 +4,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { withCollectionTrip } from './availability-settings';
-import { dayFits, daysNeeded, resolveDay, startDays, type DayCapacity, type DayFacts } from './capacity';
+import {
+  dayFits,
+  daysNeeded,
+  resolveDay,
+  sameDayHalves,
+  startDays,
+  type DayCapacity,
+  type DayFacts,
+} from './capacity';
 import { dayHalves, halfCapacity, timeRangeCoversSlot } from './slot-times';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
@@ -152,6 +160,42 @@ describe('one day', () => {
     const lateEvening = new Date('2026-09-04T23:30:00Z'); // Saturday 5 September, 00:30 in the UK
     expect(resolveDay(facts({ day: '2026-09-04' }), lateEvening)).toMatchObject({ basis: 'past' });
     expect(resolveDay(facts({ day: '2026-09-05' }), lateEvening)).toMatchObject({ offered: true });
+  });
+});
+
+// Intent (the captain, Dec 2026): "implement a same day booking feature if we have the capacity".
+// Today is bookable only where he can still get there, the room kept between jobs being his drive,
+// and finish inside the part of the day.
+describe('booking today', () => {
+  const LEAD = 45;
+  /** What today, Tuesday 6 October, can take at a UK clock time, given what is already in the diary. */
+  const halves = (iso: string, minutes: number, over: Partial<DayFacts> = {}) => {
+    const now = new Date(iso);
+    return sameDayHalves(resolveDay(facts({ day: '2026-10-06', ...over }), now), minutes, now, LEAD);
+  };
+
+  it('offers a part of today only where he can arrive in time to finish the job in it', () => {
+    // 11:00: he can be there at 11:45, leaving 75 minutes of the morning.
+    expect(halves('2026-10-06T10:00:00Z', 60)).toEqual(['am', 'pm']);
+    expect(halves('2026-10-06T10:00:00Z', 120)).toEqual(['pm']);
+    // 14:30: at 15:15, leaving 165 minutes of the afternoon.
+    expect(halves('2026-10-06T13:30:00Z', 165)).toEqual(['pm']);
+    expect(halves('2026-10-06T13:30:00Z', 166)).toEqual([]);
+  });
+
+  it('counts the work already in a part of today as still to come', () => {
+    // 14:00, with an hour's job and its 45 minutes' room in the afternoon: of the 195 minutes left
+    // from 14:45, 90 are free.
+    const taken = { taken: { am: 0, pm: 60 }, between: { am: 0, pm: 45 } };
+    expect(halves('2026-10-06T13:00:00Z', 90, taken)).toEqual(['pm']);
+    expect(halves('2026-10-06T13:00:00Z', 91, taken)).toEqual([]);
+  });
+
+  it('offers nothing after the cut-offs, on any other day, or for work longer than a half day', () => {
+    expect(halves('2026-10-06T14:00:00Z', 30)).toEqual([]); // 15:00
+    expect(halves('2026-10-06T08:00:00Z', 241)).toEqual([]);
+    const now = new Date('2026-10-06T08:00:00Z');
+    expect(sameDayHalves(resolveDay(facts({ day: '2026-10-07' }), now), 60, now, LEAD)).toEqual([]);
   });
 });
 

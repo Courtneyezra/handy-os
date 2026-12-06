@@ -30,6 +30,7 @@ type PlainDay = QuotePageView['dates'][number];
  *   day       one exact day and part of it (Pick a Day, or the quote's one price where it has no tiers)
  *   priority  a day inside the next working day or 48 hours, at its published premium
  *   priority_48h  Priority on the instant price: the same promise and premium, with no day picked
+ *   today     a part of today on the instant price, at Priority's price: the API's own offer
  *   relax     no day: one is picked later in its window (the Relax tier). On Handy's price it is
  *             "Let us pick", with the days she crossed out
  */
@@ -39,6 +40,7 @@ export type VisitChoice =
   | { kind: 'day'; day: string; slot: DiarySlot }
   | { kind: 'priority'; day: string; slot: DiarySlot }
   | { kind: 'priority_48h' }
+  | { kind: 'today'; day: string; slot: DiarySlot }
   | { kind: 'relax'; notDays?: string[] };
 
 const NONE: VisitChoice = { kind: 'none' };
@@ -46,8 +48,12 @@ const NONE: VisitChoice = { kind: 'none' };
 export const tierNamed = (tiers: readonly Tier[], name: FlexTier): Tier | null =>
   tiers.find((tier) => tier.tier === name) ?? null;
 
-/** The date tier a choice books at. Null for no choice, and for a quote that offers no tiers. */
+/**
+ * The date tier a choice books at. Null for no choice, and for a quote that offers no tiers. Today
+ * is always Priority: the API sells today no other way.
+ */
 export function tierOfChoice(choice: VisitChoice, tiers: readonly Tier[]): FlexTier | null {
+  if (choice.kind === 'today') return 'priority';
   if (!tiers.length) return null;
   switch (choice.kind) {
     case 'nearby':
@@ -128,8 +134,9 @@ export function validChoice(
   switch (choice.kind) {
     case 'none':
     case 'priority_48h':
-      // The instant price's Priority is the API's own offer, and the page drops the choice with it:
-      // the tiers' days never decide it.
+    case 'today':
+      // The instant price's Priority and today are the API's own offers, and the page drops the
+      // choice with them: the tiers' days never decide it.
       return choice;
     case 'relax':
       return tierNamed(tiers, 'relax') ? choice : NONE;
@@ -261,7 +268,9 @@ export function checkoutRequestFor(
   return {
     paymentOption: extras.paymentOption,
     ...(tier ? { tier } : {}),
-    ...(choice.kind === 'day' || choice.kind === 'priority' ? { day: choice.day, slot: choice.slot } : {}),
+    ...(choice.kind === 'day' || choice.kind === 'priority' || choice.kind === 'today'
+      ? { day: choice.day, slot: choice.slot }
+      : {}),
     ...(choice.kind === 'nearby' ? { days: [...choice.days].sort() } : {}),
     ...(choice.kind === 'relax' && choice.notDays?.length ? { notDays: [...choice.notDays].sort() } : {}),
     ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
@@ -292,6 +301,8 @@ export function choiceShort(choice: VisitChoice): string {
       return `Priority · ${shortDay(choice.day)}`;
     case 'priority_48h':
       return 'Within 48 hours';
+    case 'today':
+      return `Today · ${SLOT_LABELS[choice.slot].name.toLowerCase()}`;
     case 'relax':
       return 'We pick the day';
     default:
@@ -313,6 +324,8 @@ export function choiceLong(choice: VisitChoice, handymanName: string | null): st
       return `Priority · ${longDay(choice.day)}, ${SLOT_LABELS[choice.slot].name.toLowerCase()}`;
     case 'priority_48h':
       return 'Priority · within 48 hours';
+    case 'today':
+      return `Today, ${longDay(choice.day)} · ${SLOT_LABELS[choice.slot].name.toLowerCase()}, ${SLOT_LABELS[choice.slot].hours}`;
     case 'relax':
       return 'We pick the day and tell you ahead';
     default:

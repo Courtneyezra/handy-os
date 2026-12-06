@@ -53,6 +53,12 @@ from that measurement; ordinary availability still includes live holds.
 The pricing use of these measurements belongs to the
 [quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
 
+`sameDayHalves` says which halves of today a piece of work booked now can still be done in. He
+must get there first (the caller passes the lead time, the room kept between jobs), and the work and
+what the half already holds must both fit between his arrival and the half's end. Work over half a
+day is never booked today, and a half past its cut-off has no free time to offer. Proved by
+`src/capacity.test.ts` ("booking today").
+
 Bookings record the `dayHalves` start from the resolver's working window when placed. Date changes
 use that recorded start for the late-fee clock and the check that work has already started, even
 if the diary's hours later change.

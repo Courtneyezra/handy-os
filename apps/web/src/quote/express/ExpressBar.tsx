@@ -15,7 +15,15 @@ import { pounds } from '../format';
 import type { QuoteClient } from '../api';
 import { optionPriceWords } from '../ServiceOptions';
 import { SharedWindowNote, useWidening, type Widening } from '../WindowNote';
-import { DayCalendar, DayParts, LetUsPick, PayRows, PriorityChoice, type HandyPrice } from './Choosing';
+import {
+  DayCalendar,
+  DayParts,
+  LetUsPick,
+  PayRows,
+  PriorityChoice,
+  TodayChoice,
+  type HandyPrice,
+} from './Choosing';
 import { choiceShort, NO_DAY_WORDS, noDayOnOffer, type VisitChoice } from './choice';
 import type { ExpressChoice } from './useExpressChoice';
 
@@ -30,7 +38,7 @@ export interface ExpressBarProps {
   onClose: () => void;
   state: ExpressChoice;
   handymanName: string | null;
-  /** The instant price's own Priority and Let us pick, where it is on offer. */
+  /** The instant price's own Priority, today and Let us pick, where it is on offer. */
   handyPrice?: HandyPrice | null;
   /** The priced add-ons on offer. Empty when there are none, or once some are lines of the quote. */
   offered: readonly ServiceOptionOffer[];
@@ -98,7 +106,9 @@ export function ExpressBar(props: ExpressBarProps) {
         ? 'Later dates'
         : 'Pick a day'
       : state.blocker === 'early_start' &&
-          (state.choice.kind === 'priority' || state.choice.kind === 'priority_48h')
+          (state.choice.kind === 'priority' ||
+            state.choice.kind === 'priority_48h' ||
+            state.choice.kind === 'today')
         ? 'Tick to confirm'
         : `Book · ${today}`
     : 'Book';
@@ -216,8 +226,10 @@ function Panel({
 
       {state.availability &&
         noDayOnOffer(state.availability.tiers, state.availability.dates) &&
+        !handyPrice?.today &&
         !(searched?.laterDates && widening.target) && <p className="ex-nodays">{NO_DAY_WORDS}</p>}
 
+      <TodayChoice state={state} handyPrice={handyPrice} onChoose={onChoose} off={state.standard} />
       <PriorityChoice
         state={state}
         handyPrice={handyPrice}

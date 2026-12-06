@@ -95,6 +95,11 @@ export function walletVisitOptions(input: {
         return { displayName: `Priority · ${longDay(c.day)}`, detail: SLOT_LABELS[c.slot].name };
       case 'priority_48h':
         return { displayName: 'Priority · within 48 hours', detail: 'Your handyman confirms the day' };
+      case 'today':
+        return {
+          displayName: `Today, ${longDay(c.day)} · ${SLOT_LABELS[c.slot].name}`,
+          detail: `Arrives ${SLOT_LABELS[c.slot].hours}`,
+        };
       case 'relax':
         return { displayName: 'Let us pick the day', detail: 'We tell you the day ahead' };
       default:

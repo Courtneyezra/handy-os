@@ -374,7 +374,8 @@ export async function totalsOf(
 
 /**
  * The tiers as the page offers them, each priced for every line (or the lines already kept).
- * Priority is left off while the diary has no day in its reach.
+ * Priority is left off while the diary has no day in its reach and `today` is false: on Handy's
+ * price it is also what today is sold at (`picksToday`), which no tier's days hold.
  * The service options added are priced on that tier's work.
  */
 export async function tiersOnPage(
@@ -387,13 +388,14 @@ export async function tiersOnPage(
   terms: PaymentTerms,
   nextWorkingDay: string | null = null,
   options: readonly ServiceOption[] = [],
+  today = false,
 ): Promise<QuoteDateTier[]> {
   const rules = await choices.tiersOf(scope, version);
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const tiers: QuoteDateTier[] = [];
   for (const rule of rules) {
     const days = tierDays(rule, dates, firstDay, priorityEnds);
-    if (rule.premium && days.length === 0) continue;
+    if (rule.premium && days.length === 0 && !today) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
     let totals;
@@ -548,6 +550,7 @@ export async function chargedDue(
  *
  * `instant` is Handy's price, which nobody holds yet: there Priority names no day, and every open
  * place in its reach is tried (`priorityPlaces`), `windowEnds` the last day of the customer's window.
+ * The one day Priority names is today, in a part of it `today` offers: today is sold no other way.
  * Relax there is the flexible booking, which names no day either: `notDays` are the ones she
  * crossed out.
  */
@@ -559,7 +562,12 @@ export async function resolveChoice(
   dates: readonly DiaryDate[],
   firstDay: string,
   nextWorkingDay: string | null = null,
-  instant: { windowEnds: string | null; notDays?: readonly string[] } | null = null,
+  instant: {
+    windowEnds: string | null;
+    notDays?: readonly string[];
+    /** Today, and the parts of it somebody can still reach (`picksToday`); none where nobody can. */
+    today: { day: string; slots: readonly DiarySlot[] };
+  } | null = null,
 ): Promise<ResolvedChoice> {
   const {
     version: picked,
@@ -574,7 +582,17 @@ export async function resolveChoice(
   const resolved = { version: picked, tier, accepted, declined, charged, options: added.priced };
 
   if (instant && rule?.premium) {
-    // A day sent is one the customer was shown as theirs, which this booking would not promise.
+    if (request.day === instant.today.day && !request.days) {
+      if (!request.slot || !instant.today.slots.includes(request.slot))
+        throw new ChoiceRefused('slot_unavailable');
+      return {
+        ...resolved,
+        places: [{ day: request.day, slot: request.slot }],
+        priorityThrough: null,
+        flexible: null,
+      };
+    }
+    // Any other day sent is one the customer was shown as theirs, which this booking would not promise.
     if (request.day || request.days) throw new ChoiceRefused('tier_unavailable');
     const reach = priorityPlaces(rules, dates, firstDay, nextWorkingDay, instant.windowEnds);
     if (!reach) throw new ChoiceRefused('slot_unavailable');
@@ -585,6 +603,8 @@ export async function resolveChoice(
     if (request.day || request.days || !charged.discountPence) throw new ChoiceRefused('tier_unavailable');
     return { ...resolved, places: [], priorityThrough: null, flexible: { notDays: instant.notDays ?? [] } };
   }
+  // Today is not the calendar's: it is sold only as Priority, above.
+  if (instant && request.day === instant.today.day) throw new ChoiceRefused('tier_unavailable');
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
