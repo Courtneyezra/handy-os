@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { holdPriceForBen } from './testing';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
@@ -41,7 +42,6 @@ import {
   QuotingSettingError,
   setQuotingSetting,
   loadPriceFactors,
-  DEFAULT_REVIEW_LINE_PENCE,
 } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
@@ -733,11 +733,7 @@ describe('the quote agent’s draft', () => {
 
   it('marks every line approved when Ben approves a price held for them', async () => {
     const jobId = await newJob(seeded.first);
-    const reviewLine = (pence: number) =>
-      withBusiness(t.db, seeded.first, (scope) =>
-        setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
-      );
-    await reviewLine(10_000);
+    await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
     const drafted = await draftAgentQuote(
       t.db,
       seeded.first,
@@ -753,7 +749,6 @@ describe('the quote agent’s draft', () => {
         ],
       }),
     );
-    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     // Nothing is sent for a version nobody approved.
     const providers = createFakeProviders();
     expect(
@@ -1080,17 +1075,12 @@ describe('a change to the work on a quote a handyman once approved', () => {
     // The two versions as the record held them while a handyman was still to decide the change: it was
     // written beside the approved price, which it had not replaced.
     await asRecorded(approvedId, sql`status = 'superseded'`);
-    const reviewLine = (pence: number) =>
-      withBusiness(t.db, business(), (scope) =>
-        setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
-      );
     // Nor had it been approved: held here for Ben's check, so nothing approves it as it is written.
-    await reviewLine(10_000);
+    await withBusiness(t.db, business(), (scope) => holdPriceForBen(scope, jobId));
     const left = await draftAgentQuote(t.db, business(), {
       ...withHandle(jobId, approvedId, 'change-1'),
       sourceVersionId: undefined,
     });
-    await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
     await asRecorded(left.versionId, sql`status = 'revision', approved_by = null, approved_at = null`);
     await asRecorded(approvedId, sql`status = 'approved'`);
 

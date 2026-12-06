@@ -22,7 +22,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **Nothing to book is Ben's at once.** A price page that goes out as a guide range only raises
   his `ben_owns` card, or `nobody_to_offer` while no handyman is eligible (`raiseIfNothingToBook`).
   `unclear-job-no-offers`, `offer-lapses-after-a-day`.
-- **A big or complex price waits for Ben first**
+- **A complex price waits for Ben first**
   ([the check](../quoting/README.md#a-price-checked-before-it-goes)). Until he passes it the Feed
   shows no price or picks for the job and no card for its guide is raised; the claim clock runs from
   his release, however long ago the job was posted. Proved by

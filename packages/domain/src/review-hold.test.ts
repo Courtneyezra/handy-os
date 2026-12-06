@@ -1,6 +1,7 @@
 /**
- * The founder's ruling 159 (big is "£500 or more"; complex is 5+ lines, 2+ days, a survey needed or
- * 5+ separate jobs) and the approved plan that adds area work with no measurements.
+ * The founder's ruling 159 (complex is 5+ lines, 2+ days, a survey needed or 5+ separate jobs; its
+ * £500 price check was removed on the captain's word: every AI quote goes to the customer) and the
+ * approved plan that adds area work with no measurements.
  */
 import { describe, expect, it } from 'vitest';
 import { givesAreaMeasurement, reviewReasons, type ReviewHoldInput } from './review-hold';
@@ -8,8 +9,6 @@ import { givesAreaMeasurement, reviewReasons, type ReviewHoldInput } from './rev
 const tap = { category: 'plumbing_minor', description: 'Replace the leaking kitchen tap' };
 
 const smallJob: ReviewHoldInput = {
-  pricePence: 20_000,
-  moneyLinePence: 50_000,
   lines: [tap],
   onSiteMinutes: 90,
   dayMinutes: 480,
@@ -21,14 +20,8 @@ const smallJob: ReviewHoldInput = {
 const reasonsFor = (change: Partial<ReviewHoldInput>) => reviewReasons({ ...smallJob, ...change });
 
 describe('which prices a person checks before they go', () => {
-  it('lets a £200 one-line job sell at once', () => {
+  it('lets a one-line job sell at once', () => {
     expect(reviewReasons(smallJob)).toEqual([]);
-  });
-
-  it('checks a price at the money line or above it', () => {
-    expect(reasonsFor({ pricePence: 49_999 })).toEqual([]);
-    expect(reasonsFor({ pricePence: 50_000 })).toEqual(['over_money_line']);
-    expect(reasonsFor({ pricePence: 60_000, moneyLinePence: 75_000 })).toEqual([]);
   });
 
   it('checks five lines or more', () => {
@@ -51,11 +44,7 @@ describe('which prices a person checks before they go', () => {
   });
 
   it('gives every reason that applies', () => {
-    expect(reasonsFor({ pricePence: 90_000, onSiteMinutes: 900, surveyNeeded: true })).toEqual([
-      'over_money_line',
-      'two_days',
-      'survey_needed',
-    ]);
+    expect(reasonsFor({ onSiteMinutes: 900, surveyNeeded: true })).toEqual(['two_days', 'survey_needed']);
   });
 });
 

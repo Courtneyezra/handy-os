@@ -34,7 +34,6 @@ import {
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
-  loadReviewLinePence,
   loadServiceOptionsConfig,
   loadQuotePageConfig,
   loadWelcomeGiftConfig,
@@ -170,9 +169,6 @@ async function statements(
             : [{ label: `Hourly: ${category.replaceAll('_', ' ')}`, value: pounds(pence) }],
         ),
       ],
-    },
-    review_line: {
-      summary: `Prices of ${pounds(await loadReviewLinePence(scope))} or more, and complex jobs, are checked before they go`,
     },
     date_options: {
       summary: flex.tiers.map((tier) => tier.label).join(', '),

@@ -369,3 +369,47 @@ export async function draftTestQuote(
 
 /** Production-blocked fixture writer for historical charge-boundary snapshots. */
 export { setTestQuotePricing } from './price-writer';
+
+/**
+ * Makes the job one a person checks before its price goes: five separate jobs asked for, the
+ * reason `many_jobs` gives (`reviewReasons` in @handy-os/domain). Its scope version stays as it is,
+ * so a draft already or yet to be made still matches it.
+ */
+export async function holdPriceForBen(scope: BusinessScope, jobId: string): Promise<void> {
+  await scope.tx
+    .update(schema.jobs)
+    .set({ scope: { lines: Array.from({ length: 5 }, (_, i) => ({ lineId: `held_${i + 1}` })) } })
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const [job] = await scope.tx
+    .select({ scopeVersion: schema.jobs.scopeVersion })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: systemActor('test'),
+    subjectId: jobId,
+    payload: { scopeVersion: job!.scopeVersion },
+    jobId,
+    idempotencyKey: `test:hold-for-ben:${jobId}:${randomUUID()}`,
+  });
+}
+
+/** Takes the hold `holdPriceForBen` put on a job back off, so a later price of it goes out at once. */
+export async function letPriceGo(scope: BusinessScope, jobId: string): Promise<void> {
+  await scope.tx
+    .update(schema.jobs)
+    .set({ scope: {} })
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const [job] = await scope.tx
+    .select({ scopeVersion: schema.jobs.scopeVersion })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: systemActor('test'),
+    subjectId: jobId,
+    payload: { scopeVersion: job!.scopeVersion },
+    jobId,
+    idempotencyKey: `test:let-price-go:${jobId}:${randomUUID()}`,
+  });
+}
