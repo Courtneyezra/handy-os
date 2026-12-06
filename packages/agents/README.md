@@ -806,7 +806,9 @@ below names the test or journey that proves it.
   answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
   empty day picker: name no date or lead time and flag Ben to find a day. The page's earliest start,
   which the quote message named, goes again only when they ask when it can be done, inside the bubble
-  that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?"). For an expired quote,
+  that answers them (live scenario 204 sent it as a bubble of its own to "am I booked in?");
+  `send_message` refuses it said again once we gave it and they did not ask when (a later run sent
+  it to "See you Thursday?"; [`page-truth.test.ts`](src/tools/lead/page-truth.test.ts)). For an expired quote,
   send its link for the one self-service refresh; after that refresh has been used, flag Ben to
   reissue. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the
   N+1 fixture `n1-quote-question-reads-quote` through the binding
