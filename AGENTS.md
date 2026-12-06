@@ -114,6 +114,9 @@ type to `EVENT_REGISTRY` in `packages/contracts`. Run `pnpm db:generate`, then
 
 **Change state.** Inside `withBusiness`, change the row and call `appendEvent` with the row's id as
 `subjectId`. Give the event an idempotency key that is the same when the same change is retried.
+A `withBusiness` transaction is one database connection: await its queries one at a time, never
+through `Promise.all`. `pg` 9 refuses a query sent while another is running, and so does the test
+database.
 
 **Add a setting.** Add its key to `SETTINGS_REGISTRY` in `packages/contracts/src/settings.ts`, give it
 a typed reader with a default in the package that owns it, and write it only through that package's

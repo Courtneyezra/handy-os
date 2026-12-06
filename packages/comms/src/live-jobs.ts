@@ -32,6 +32,7 @@ import {
   restrictedScopeReview,
   requiresScopeReview,
   scopeReadPending,
+  anyScopeReadPending,
   approvedScopeJobIds,
   raiseCommunicationRecovery,
   resolveCommunicationRecovery,
@@ -605,10 +606,7 @@ export async function readHeldTurn(
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, hold.turnIds)))
     .orderBy(asc(turns.occurredAt), asc(turns.id));
   let attributedJobId = rows.find((row) => row.id === turnId)?.jobId;
-  if (
-    attributedJobId &&
-    (await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
-  ) {
+  if (attributedJobId && (await anyScopeReadPending(scope, hold.turnIds))) {
     const selections = await scope.tx
       .select({ actor: events.actor })
       .from(events)
@@ -627,11 +625,7 @@ export async function readHeldTurn(
     (await requiresScopeReview(scope, hold.turnIds)) ||
     (!!attributedJobId &&
       (await materialReviewForJob(scope, attributedJobId, rows.map(turnWords).join('\n'))));
-  if (
-    attributedJobId &&
-    !materialReviewRequired &&
-    !(await Promise.all(hold.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)
-  )
+  if (attributedJobId && !materialReviewRequired && !(await anyScopeReadPending(scope, hold.turnIds)))
     return null;
   const jobIds = attributedJobId
     ? [attributedJobId]
@@ -756,7 +750,10 @@ export async function routeHeldTurn(
   if (
     !input.by.startsWith('party:') &&
     (held.materialReviewRequired ||
-      (await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))).some(Boolean))
+      (await anyScopeReadPending(
+        scope,
+        held.messages.map((message) => message.id),
+      )))
   )
     return 'absent';
   for (const message of held.messages)
@@ -786,9 +783,10 @@ export async function routeHeldTurn(
       subjectId: input.turnId,
       payload: {
         jobId: input.jobId,
-        scopeReadPending: (
-          await Promise.all(held.messages.map((message) => scopeReadPending(scope, message.id)))
-        ).some(Boolean),
+        scopeReadPending: await anyScopeReadPending(
+          scope,
+          held.messages.map((message) => message.id),
+        ),
       },
       idempotencyKey: `turn.job_attributed:owner:${input.turnId}:${input.jobId}`,
       jobId: input.jobId,

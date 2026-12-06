@@ -176,7 +176,8 @@ export async function importSnapshot(
           );
         if (imported) return imported.subjectId;
         const id = stable(scope.businessId, `party:${sourceKey}`);
-        const matches = await Promise.all(addresses.map((a) => findPartyByAddress(scope, a)));
+        const matches: Awaited<ReturnType<typeof findPartyByAddress>>[] = [];
+        for (const a of addresses) matches.push(await findPartyByAddress(scope, a));
         const heldIds = new Set(matches.filter((m) => m !== null).map((m) => m.partyId));
         if (heldIds.size > 1)
           throw new Skip('identifiers belong to different parties; manual identity reconciliation required');

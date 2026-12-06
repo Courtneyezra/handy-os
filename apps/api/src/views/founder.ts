@@ -567,28 +567,26 @@ function amountPence(context: unknown): number | null {
 export async function founderView(scope: BusinessScope, now: Date): Promise<FounderView> {
   const week = lastClosedWeek(now);
   const month = lastClosedMonth(now);
-  const [weekStatsThis, previousWeekStats, monthThis, monthBefore, openRefunds] = await Promise.all([
-    weekStats(scope, week),
-    weekStats(scope, previousWeek(week)),
-    monthStats(scope, month),
-    monthStats(scope, previousMonth(month)),
-    scope.tx
-      .select({
-        publicKey: exceptions.publicKey,
-        jobId: exceptions.jobId,
-        context: exceptions.context,
-        raisedAt: exceptions.raisedAt,
-      })
-      .from(exceptions)
-      .where(
-        and(
-          eq(exceptions.businessId, scope.businessId),
-          eq(exceptions.kind, 'refund'),
-          eq(exceptions.assignee, 'founder'),
-          isNull(exceptions.resolvedAt),
-        ),
+  const weekStatsThis = await weekStats(scope, week);
+  const previousWeekStats = await weekStats(scope, previousWeek(week));
+  const monthThis = await monthStats(scope, month);
+  const monthBefore = await monthStats(scope, previousMonth(month));
+  const openRefunds = await scope.tx
+    .select({
+      publicKey: exceptions.publicKey,
+      jobId: exceptions.jobId,
+      context: exceptions.context,
+      raisedAt: exceptions.raisedAt,
+    })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.kind, 'refund'),
+        eq(exceptions.assignee, 'founder'),
+        isNull(exceptions.resolvedAt),
       ),
-  ]);
+    );
   // A refund card is always raised on a job.
   const records = await loadJobs(
     scope,

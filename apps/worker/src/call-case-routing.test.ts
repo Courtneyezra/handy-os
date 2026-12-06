@@ -330,9 +330,10 @@ describe('an inbound call goes through the case router before it is put on a job
       caseId: customer.fence.jobId,
     });
     expect(await bridgeJob(bridgeId)).toBe(customer.fence.jobId);
-    const [fence, tap] = await withBusiness(t.db, business, (scope) =>
-      Promise.all([loadCaseFile(scope, customer.fence.file.id), loadCaseFile(scope, customer.tap.file.id)]),
-    );
+    const [fence, tap] = await withBusiness(t.db, business, async (scope) => [
+      await loadCaseFile(scope, customer.fence.file.id),
+      await loadCaseFile(scope, customer.tap.file.id),
+    ]);
     expect(fence!.file.turns.some((turn) => turn.channel === 'call')).toBe(true);
     expect(tap!.file.turns.some((turn) => turn.channel === 'call')).toBe(false);
   });
@@ -358,9 +359,10 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(sent()).toHaveLength(2);
     expect(sent()[1]!.body).toContain('fence repair');
     expect(tap).not.toBe(fence);
-    const [tapFile, fenceFile] = await withBusiness(t.db, business, (scope) =>
-      Promise.all([loadCaseFile(scope, customer.tap.file.id), loadCaseFile(scope, customer.fence.file.id)]),
-    );
+    const [tapFile, fenceFile] = await withBusiness(t.db, business, async (scope) => [
+      await loadCaseFile(scope, customer.tap.file.id),
+      await loadCaseFile(scope, customer.fence.file.id),
+    ]);
     expect(tapFile!.file.stage).toBe('scoping');
     expect(fenceFile!.file.stage).toBe('scoping');
     expect(fenceFile!.file.sends).toHaveLength(1);

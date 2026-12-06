@@ -259,13 +259,11 @@ async function invoiceClaims(scope: BusinessScope): Promise<InvoicePdfClaims> {
       | 'invoice.insured'
       | 'invoice.next_day_slots',
   ) => readMoneySetting(scope, key);
-  const [liability, review, dbs, insured, nextDay] = await Promise.all([
-    text('invoice.public_liability'),
-    text('invoice.review_summary'),
-    text('invoice.dbs'),
-    text('invoice.insured'),
-    text('invoice.next_day_slots'),
-  ]);
+  const liability = await text('invoice.public_liability');
+  const review = await text('invoice.review_summary');
+  const dbs = await text('invoice.dbs');
+  const insured = await text('invoice.insured');
+  const nextDay = await text('invoice.next_day_slots');
   return {
     badges: [liability, review, dbs, insured].filter((claim): claim is string => claim !== undefined),
     footer: [nextDay, insured].filter((claim): claim is string => claim !== undefined),

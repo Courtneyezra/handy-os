@@ -230,18 +230,15 @@ export async function seedFeedFixtures(
       .where(and(eq(schema.feedPosts.businessId, scope.businessId), eq(schema.feedPosts.status, 'live')));
     for (const post of seeded) await takeDownFeedPost(scope, { postId: post.id, by: BY, now: input.now });
     const customer = await person(scope, 'Feed Customer');
-    const [tariq, callum, dean, craig, mo, joel, kofi] = await Promise.all(
-      ['Tariq', 'Callum', 'Dean', 'Craig', 'Mo', 'Joel', 'Kofi'].map((name) =>
-        person(scope, `${name} Example`),
-      ),
-    );
+    const named: string[] = [];
+    for (const name of ['Tariq', 'Callum', 'Dean', 'Craig', 'Mo', 'Joel', 'Kofi'])
+      named.push(await person(scope, `${name} Example`));
+    const [tariq, callum, dean, craig, mo, joel, kofi] = named;
     const alex = input.withPhoto;
     // More handymen, so the dots on a tape gather into a peak.
-    const crowd = await Promise.all(
-      ['Ade', 'Ben', 'Carl', 'Dom', 'Eli', 'Finn', 'Gaz', 'Hal', 'Ian', 'Jay', 'Kit', 'Lee'].map((name) =>
-        person(scope, `${name} Example`),
-      ),
-    );
+    const crowd: string[] = [];
+    for (const name of ['Ade', 'Ben', 'Carl', 'Dom', 'Eli', 'Finn', 'Gaz', 'Hal', 'Ian', 'Jay', 'Kit', 'Lee'])
+      crowd.push(await person(scope, `${name} Example`));
     /** Each of the crowd's times for a post, one row of minutes per part. */
     const crowdTimes = (...parts: number[][]): [string, ...number[]][] =>
       crowd.map((partyId, index) => [partyId, ...parts.map((minutes) => minutes[index % minutes.length]!)]);
