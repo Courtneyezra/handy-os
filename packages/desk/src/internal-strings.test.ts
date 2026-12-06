@@ -626,6 +626,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     briefCompletedAt: x('CaseFile.briefCompletedAt'),
     scopeReviewTurnId: x('CaseFile.scopeReviewTurnId'),
     requoteAskedTurnId: x('CaseFile.requoteAskedTurnId'),
+    requoteChange: { added: ['put up a bathroom mirror'] },
     contactRevision: x('CaseFile.contactRevision'),
     contactJobId: x('CaseFile.contactJobId'),
     id: x('CaseFile.id'),

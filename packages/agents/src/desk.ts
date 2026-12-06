@@ -269,6 +269,7 @@ import {
   type Route,
 } from './router';
 import { describeOnTurn, scope, type ScopingDeps } from './scoping-specialist';
+import { jobsNamed } from './job-coverage';
 import { SAME_ADDRESS_ASKED, mediaDeclined, mediaReceived, workBesideRegulated } from './scoping-tools';
 import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
@@ -580,6 +581,8 @@ interface RunContext {
   asksNothing?: boolean;
   /** The customer changed the work on this turn: re-priced before the reply, or to confirm first. */
   repriced?: RepriceOutcome | 'confirm';
+  /** She was asked whether to update her quote for work she added: her sent quote's link has no line for it. */
+  updatePending?: boolean;
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
   redraft?: boolean;
   runId: string;
@@ -1304,6 +1307,34 @@ export class Desk implements DeskLike {
   }
 
   /**
+   * Put the work her change added on the job list, as the facts the quote agent's job list is read from
+   * (`jobsNamed`): without this a quote already sent never learns of a job added after it. The added
+   * jobs join the list as one `job_type` value, as Scoping writes it. Work she withdrew is already read
+   * by the re-price intake from the thread. Returns the jobs this added to the list: one that repeats a
+   * listed job as written is left out, so the re-price never owes it a second line.
+   */
+  private recordAddedWork(file: CaseFile, changeTurn: Turn, change: { added: readonly string[] }): string[] {
+    const listed = jobsNamed(file);
+    // A job of the same kind as a listed one (a second tap) is still a job she named: only a repeat of
+    // a listed job as written is already on the list.
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const added = change.added.filter((job) => !listed.some((title) => same(title, job)));
+    if (!added.length) return [];
+    const fact = recordFact(
+      file,
+      {
+        key: 'job_type',
+        value: [...listed, ...added].join('; '),
+        source: { kind: 'thread', turnId: changeTurn.id },
+        by: DESK_APPROVER,
+      },
+      this.fileDeps(),
+    );
+    if (!fact.ok) this.log(`re-price: the added work was not kept on the case file (${fact.reason})`);
+    return added;
+  }
+
+  /**
    * Re-price the quote for the change the customer just made to its work (`DeskDeps.reprice`), through
    * the quoting lane and the one price writer. Null when the change is a person's to review or the
    * re-price could not be done: the caller holds it, and Ben's card says her quote is frozen.
@@ -1315,6 +1346,7 @@ export class Desk implements DeskLike {
     client: ModelClient,
     ctx: RunContext,
     calls: ModelCallRecord[],
+    added: readonly string[] = [],
   ): Promise<RepriceOutcome | null> {
     const reprice = this.deps.reprice;
     const lane = this.deps.quoting;
@@ -1336,7 +1368,7 @@ export class Desk implements DeskLike {
           now: this.now,
           file: this.fileDeps(),
           gatePassed: true,
-          reprice: begun,
+          reprice: { ...begun, added },
           onDrafted: (d) => {
             stored = d;
           },
@@ -1347,6 +1379,16 @@ export class Desk implements DeskLike {
       if (drafted.error || !draft) {
         this.log(
           `re-price: the quote for conversation ${file.id} was not re-priced (${drafted.error ?? drafted.note ?? 'no draft'}); the change is held for a person`,
+        );
+        return null;
+      }
+      // A draft that settles as unchanged when she added work is no answer to her yes: nothing was
+      // written, so it goes to a person like any re-price that could not be done. A draft that charges
+      // differently without the added job's line cannot arise: the intake's second ask and the quote
+      // agent's dropped-job refusal require the line before anything is written.
+      if (added.length && draft.unchanged) {
+        this.log(
+          `re-price: the quote for conversation ${file.id} came back unchanged for the work she added; the change is held for a person`,
         );
         return null;
       }
@@ -1622,9 +1664,15 @@ export class Desk implements DeskLike {
     const scopeEvidence = restrictedEvidence ?? (priorCommunication?.scopeAmendment ? 'uncertain' : null);
     // Her yes to the desk's question about a change she asked about last turn (`./requote.ts`).
     // The re-price drafts from the words of the change itself, not from her yes.
-    const confirmed = confirmsRequote(file, turn);
+    const confirmed = confirmsRequote(file, turn, classifiedRoute?.requoteAnswer);
     const changeTurn = confirmed ? file.turns.find((t) => t.id === file.requoteAskedTurnId) : undefined;
-    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) delete file.requoteAskedTurnId;
+    const pendingChange = confirmed ? file.requoteChange : undefined;
+    if (file.requoteAskedTurnId && file.requoteAskedTurnId !== turn.id) {
+      delete file.requoteAskedTurnId;
+      delete file.requoteChange;
+    }
+    // Her yes puts the work the change added on the job list, so the re-price owes each job a line.
+    const recorded = pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
@@ -1651,10 +1699,15 @@ export class Desk implements DeskLike {
     ) {
       if (confirmed)
         ctx.repriced =
-          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls)) ?? undefined;
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, recorded)) ??
+          undefined;
       else {
         file.requoteAskedTurnId = turn.id;
+        const read = classifiedRoute?.scopeAmendment;
+        file.requoteChange = { added: read?.added ?? [] };
         ctx.repriced = 'confirm';
+        // Her quote has no line for the work she added until she says yes: the reply never offers its link unasked.
+        if (file.requoteChange.added.length) ctx.updatePending = true;
       }
     }
     const amendmentItem =
@@ -4465,6 +4518,7 @@ export class Desk implements DeskLike {
         runId: ctx.runId,
         jobId: ctx.jobId ?? file.contactJobId ?? null,
         ...(ctx.repriced ? { repriced: ctx.repriced } : {}),
+        ...(ctx.updatePending ? { updatePending: true } : {}),
         ...(ctx.redraft ? { redraft: true } : {}),
         ...(ctx.complaintCarded ? { complaintCarded: true } : {}),
         ...(ctx.complaintWithHandyman ? { complaintWithHandyman: ctx.complaintWithHandyman } : {}),

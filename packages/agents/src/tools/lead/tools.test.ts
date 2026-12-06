@@ -45,6 +45,7 @@ import {
   mediaAnswersReopen,
   reopenUnaskable,
   wordsOnlyOf,
+  unaskedLinkRefusal,
   hiddenQuoteRefusal,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -4312,7 +4313,10 @@ describe('the two prices of a quote that carries the Fixed-price guarantee line'
 // was told "the next step is the link" and then to "try the same link again shortly".
 describe('the state of the customer’s quote link', () => {
   const LINK = 'https://quotes.invalid/q/abc';
-  const quoted = (link: NonNullable<LeadCase['quote']>['link'], change?: 'unchanged' | 'updated') =>
+  const quoted = (
+    link: NonNullable<LeadCase['quote']>['link'],
+    change?: 'unchanged' | 'updated' | 'confirm',
+  ) =>
     leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link, ...(change ? { change } : {}) } });
   const context = (link: NonNullable<LeadCase['quote']>['link']) =>
     toolContext(quoted(link), {
@@ -4384,6 +4388,22 @@ describe('the state of the customer’s quote link', () => {
     expect(hiddenQuoteRefusal({ ref: 'q1', status: 'sent' }, `Here it is: ${LINK}`)).toBeNull();
   });
 
+  it('keeps the old link out of a reply while added work waits for her yes, unless she asks for it', () => {
+    const quote = { ref: 'q1', status: 'sent' as const, change: 'confirm' as const, updatePending: true };
+    const thread = (text: string) => [{ n: 1, from: 'customer' as const, text, at: null, media: [] }];
+    const reply = 'Here you go: https://handy.example/q/abc';
+    expect(unaskedLinkRefusal({ quote, thread: thread('Also a mirror please') }, reply)).toMatch(
+      /did not ask for it/,
+    );
+    expect(unaskedLinkRefusal({ quote, thread: thread('Can you send the link again?') }, reply)).toBeNull();
+    expect(
+      unaskedLinkRefusal(
+        { quote: { ...quote, updatePending: false }, thread: thread('Also a mirror please') },
+        reply,
+      ),
+    ).toBeNull();
+  });
+
   it('tells the lead where the link stands and what became of a change made on the turn', () => {
     expect(quoteLinkLines(quoted('frozen')).join('\n')).toMatch(/A PERSON IS CHECKING[\s\S]*Promise no time/);
     expect(quoteLinkLines(quoted('repricing')).join('\n')).toMatch(
@@ -4395,6 +4415,12 @@ describe('the state of the customer’s quote link', () => {
     expect(quoteLinkLines(quoted('open', 'updated')).join('\n')).toMatch(
       /goes to them as your reply on this turn[\s\S]*Never say the updated quote is coming/,
     );
+    // Work she added after the quote went is not on her link until she says yes (HAO-527).
+    expect(
+      quoteLinkLines({
+        quote: { ref: 'q1', status: 'sent', link: 'expired', change: 'confirm', updatePending: true },
+      }).join('\n'),
+    ).toMatch(/added work:[\s\S]*do not send the link unless they ask for it[\s\S]*quote link: expired/);
     expect(renderCase(quoted('frozen'), 'inbound', configFor('quoted'))).toContain(
       'quote link: A PERSON IS CHECKING',
     );
