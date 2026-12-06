@@ -1,8 +1,9 @@
 /**
  * When Ben rings (HAO-544, part 2): an hour after Book is tapped without paying, otherwise the next
  * working morning after the quote was opened, only in call hours (Monday to Friday, 8 AM to 6 PM);
- * nothing under the ring line or after the customer booked, declined or asked not to be rung; and a
- * ring left to the end of its call-hours day lapses to the desk's follow-up. December UK time is UTC.
+ * nothing under the ring line or after the customer booked, said no to a call or asked not to be rung;
+ * and a ring left to the end of the next call-hours day after the Book tap or first open lapses to the
+ * desk's follow-up. December UK time is UTC.
  * Every expected time is typed from the days given: Monday 7 December 2026.
  */
 import { ringState, type RingInput } from '@handy-os/domain';

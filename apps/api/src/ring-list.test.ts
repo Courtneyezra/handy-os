@@ -128,6 +128,27 @@ async function quoted(title: string, sentAt: string, minutes = 300) {
     jobId,
     partyId,
     writes,
+    /** Prices the job again and approves the new version at the same line: a changed quote. */
+    requote: (when: string, minutes = 320) =>
+      withBusiness(t.db, business, async (scope) => {
+        // The work changed, so the price is a new version rather than the one on record.
+        await scope.tx
+          .update(schema.jobs)
+          .set({ scopeVersion: 2 })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        await appendEvent(scope, {
+          type: 'job.enquiry_projected',
+          actor: BY,
+          subjectId: jobId,
+          payload: { scopeVersion: 2 },
+          idempotencyKey: `ring:scope:${jobId}`,
+          jobId,
+        });
+        await priceTestJob(scope, jobId, minutes);
+        const version = (await loadQuoteForJob(scope, jobId))!.current!.id;
+        if (!(await approveForPicks(scope, version, new Date(when)))) throw new Error('not approved');
+        return version;
+      }),
     onThePage: (name: QuotePageInteractionName, when: string, detail: QuotePageInteractionDetail = {}) =>
       withBusiness(t.db, business, (scope) =>
         recordQuotePageInteraction(
@@ -308,6 +329,8 @@ describe('who stays on the list, and who comes off it', () => {
   let prefersText: Quoted;
   let letItPass: Quoted;
   let paidLater: Quoted;
+  let tenants: Quoted;
+  let lateTap: Quoted;
 
   /** The desk's record of the customer, as it leaves their call offer and what they said about calls. */
   const fileOf = (customer: Quoted, over: { callOffer?: object; party?: object; turns?: object[] }) =>
@@ -376,6 +399,26 @@ describe('who stays on the list, and who comes off it', () => {
     prefersText = await open('Texting job');
     letItPass = await open('Let it pass job');
     paidLater = await open('Paid later job');
+    tenants = await open('Tenant repair');
+    // The quote went out before the job was found to be a tenant's repair.
+    await withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: business.parties.operator })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, tenants.jobId)));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: BY,
+        subjectId: tenants.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `ring:tenant:${tenants.jobId}`,
+        jobId: tenants.jobId,
+      });
+    });
+    // Sent nine days before the customer taps Book: the ring is still owed an hour after the tap.
+    lateTap = await quoted('Late tap job', '2026-12-16T09:00:00Z');
+    await lateTap.onThePage('quote_opened', '2026-12-16T09:05:00Z');
+    await lateTap.onThePage('book_tapped', '2026-12-25T09:00:00Z');
     await fileOf(spoke, { party: { alreadyRung: true } });
     await fileOf(refused, { callOffer: offer('declined', 'they said no to the call', true) });
     await fileOf(prefersText, {
@@ -397,6 +440,15 @@ describe('who stays on the list, and who comes off it', () => {
     expect(titles).toContain('Let it pass job');
     expect(titles).not.toContain('Refused job');
     expect(titles).not.toContain('Texting job');
+  });
+
+  it('leaves off a tenant repair, whose landlord Ben already keeps in touch with', async () => {
+    expect(await listed(tuesday('08:30'))).not.toContain('Tenant repair');
+  });
+
+  it('rings an hour after a Book tap even when the quote was sent more than a week before', async () => {
+    expect(await listed('2026-12-25T09:59:00Z')).not.toContain('Late tap job');
+    expect(await listed('2026-12-25T10:30:00Z')).toContain('Late tap job');
   });
 
   it('takes a due customer off the list when they pay after the ring fell due', async () => {
@@ -494,6 +546,52 @@ describe("Ben's answer on a ring", () => {
       rung: { quotes: 1, paid: 0 },
       notRung: { quotes: 2, paid: 0 },
       rest: { quotes: 2, paid: 1 },
+    });
+  });
+
+  it('counts a job in the week its first big quote was approved, however many versions it has', async () => {
+    const changed = await quoted('Changed quote job', '2026-12-29T09:00:00Z');
+    await changed.onThePage('quote_opened', '2026-12-29T09:05:00Z');
+    const first = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, changed.jobId))!.current!.id,
+    );
+    await withBusiness(t.db, business, (scope) =>
+      closeRingItem(
+        scope,
+        { versionId: first, outcome: 'rung', by: partyActor(business.parties.operator) },
+        new Date('2026-12-30T09:00:00Z'),
+      ),
+    );
+    const second = await changed.requote('2027-01-05T09:00:00Z');
+    expect(second).not.toBe(first);
+    await withBusiness(t.db, business, (scope) =>
+      recordQuotePageInteraction(
+        scope,
+        {
+          versionId: second,
+          name: 'paid',
+          detail: { amountPence: 3_000, mode: 'deposit' },
+          variation: QUOTE_PAGE_BASELINE,
+          by: partyActor(changed.partyId),
+        },
+        new Date('2027-01-05T10:00:00Z'),
+      ),
+    );
+    const weekOf = (start: string, end: string) =>
+      withBusiness(t.db, business, (scope) =>
+        ringWeek(scope, { start: new Date(start), end: new Date(end) }),
+      );
+    expect(await weekOf('2026-12-28T00:00:00Z', '2027-01-04T00:00:00Z')).toMatchObject({
+      rung: { quotes: 1, paid: 1 },
+      notRung: { quotes: 0, paid: 0 },
+      rest: { quotes: 0, paid: 0 },
+    });
+    expect(await weekOf('2027-01-04T00:00:00Z', '2027-01-11T00:00:00Z')).toMatchObject({
+      rung: { quotes: 0, paid: 0 },
+      notRung: { quotes: 0, paid: 0 },
+      rest: { quotes: 0, paid: 0 },
     });
   });
 

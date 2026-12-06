@@ -18,7 +18,7 @@ import { ringState, type RingState } from '@handy-os/domain';
 import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { quotePageStepsOf } from './follow-up-record';
 import { unbookedQuotesSent } from './quiet-quotes';
 
@@ -97,16 +97,31 @@ async function closedRings(scope: BusinessScope, versionIds: readonly string[]) 
 /**
  * The unbooked quotes at or over the ring line whose ring has fallen due or lapsed, and nothing else:
  * only those need the heavier reads. A quote sent more than `QUOTE_QUIET_WATCH_DAYS` ago is no longer
- * watched, which bounds the work however old the unbooked quotes grow. A tenant's repair is left out:
+ * watched; only a quote opened or Book-tapped within that many days is read, which bounds the work
+ * however old the unbooked quotes grow. A tenant's repair is left out:
  * its landlord has their own reminders and Ben already keeps in touch with them. A customer who has
  * said no to a call or asked not to be rung, or whose ring item is closed, is not due.
  */
 export async function ringCandidates(scope: BusinessScope, now: Date): Promise<RingCandidate[]> {
   const { ringLinePence } = await readHouseRules(scope);
   if (ringLinePence <= 0) return [];
+  // A ring falls due from the customer's first open or Book tap and lapses a day on, so only a quote
+  // with one of those in the watch window can have a ring to show, however long ago its link went.
+  const active = await scope.tx
+    .selectDistinct({ versionId: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'quote_page.interaction'),
+        inArray(sql`${events.payload}->>'name'`, ['quote_opened', 'book_tapped']),
+        gte(events.occurredAt, new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000)),
+      ),
+    );
   const unbooked = await unbookedQuotesSent(scope, {
-    from: new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000),
+    from: new Date(0),
     until: new Date(now.getTime() + 1),
+    only: active.map((row) => row.versionId),
   });
   if (!unbooked.length) return [];
   const rows = await scope.tx
@@ -275,8 +290,8 @@ export async function ringWeek(scope: BusinessScope, window: { start: Date; end:
     rest: { ...empty },
   };
   if (ringLinePence <= 0) return result;
-  const versions = await scope.tx
-    .select({ id: quoteVersions.id, jobId: quotes.jobId })
+  const every = await scope.tx
+    .select({ id: quoteVersions.id, jobId: quotes.jobId, approvedAt: quoteVersions.approvedAt })
     .from(quoteVersions)
     .innerJoin(
       quotes,
@@ -286,10 +301,27 @@ export async function ringWeek(scope: BusinessScope, window: { start: Date; end:
       and(
         eq(quoteVersions.businessId, scope.businessId),
         gte(quoteVersions.totalPence, ringLinePence),
-        gte(quoteVersions.approvedAt, window.start),
-        lt(quoteVersions.approvedAt, window.end),
+        isNotNull(quoteVersions.approvedAt),
       ),
     );
+  // A job belongs to the week its first quote at the line was approved; all its versions are read.
+  const firstAt = new Map<string, Date>();
+  for (const { jobId, approvedAt } of every)
+    if (approvedAt && (!firstAt.get(jobId) || approvedAt < firstAt.get(jobId)!))
+      firstAt.set(jobId, approvedAt);
+  const weekJobs = [...firstAt]
+    .filter(([, first]) => first >= window.start && first < window.end)
+    .map(([jobId]) => jobId);
+  const versions = weekJobs.length
+    ? await scope.tx
+        .select({ id: quoteVersions.id, jobId: quotes.jobId })
+        .from(quoteVersions)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+        )
+        .where(and(eq(quoteVersions.businessId, scope.businessId), inArray(quotes.jobId, weekJobs)))
+    : [];
   const closed = await closedRings(
     scope,
     versions.map((version) => version.id),
