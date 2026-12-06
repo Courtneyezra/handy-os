@@ -330,3 +330,21 @@ export {
   visitReport,
 } from './home-visits';
 export { addPaper, papersOfLandlord, preparePaper } from './home-papers';
+export {
+  agentDraftLines,
+  mediaDescriptionsOf,
+  quoteAgentInput,
+  quoteAgentTools,
+  readQuoteAgentJob,
+  settledQuoteDraft,
+  type PriorLines,
+  type QuoteAgentJob,
+  type QuoteIntakeLine,
+} from './quote-agent-inputs';
+export {
+  customerHasBeenInTouch,
+  DeskQuoteDraftError,
+  draftQuoteForOperator,
+  fillQuoteJobsForOperator,
+  type DeskQuoteDraftDeps,
+} from './desk-quote-draft';

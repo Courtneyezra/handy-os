@@ -207,9 +207,11 @@ export interface QuoteAgentInput {
   mediaAnalysis?: string[];
   /**
    * What a handyman found on site: only what is added or changes is drafted, beside the work already
-   * agreed, and agreed work that is not to be done is named.
+   * agreed, and agreed work that is not to be done is named. With `typed`, words the office typed or
+   * pasted onto a quote it is making: they only add to the work listed.
    */
   foundWork?: {
+    typed?: boolean;
     description: string;
     agreed: ReadonlyArray<{ lineKey: string; description: string; minutes: number }>;
     /** What he was asked about it and answered. Given, he is asked nothing more. */
@@ -469,7 +471,24 @@ const named = (prior: PriorAttempt | null, keys: readonly string[]): string =>
 /** The ref an agreed line goes by in the prompt: its own key could be read as a drafted line's. */
 const agreedRef = (index: number): string => `A${index + 1}`;
 
+/** Words the office typed: a customer may have written them, so "I" is nobody in particular. */
+function typedWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
+  return [
+    `Work the office is adding to a quote it is making, typed by them or pasted from a customer's message:\n${found.description}`,
+    `Work already listed on this quote (ref | work | hours):\n${
+      found.agreed
+        .map((line, index) => `${agreedRef(index)} | ${line.description} | ${line.minutes / 60}`)
+        .join('\n') || '(nothing yet)'
+    }`,
+    'Gas work (anything done to a gas appliance, a boiler, a gas pipe, valve or meter, or a smell of gas) is never a line and needs a Gas Safe registered engineer: when the words include any, set gas_work true and ask nothing about it.',
+    'Who supplies: set customer_supplies true only for a part the words say the customer already has or will supply.',
+    'Draft one line for each separate piece of work in those words, however short they are. Never repeat work already listed, and change or remove none of it: replaces is null and removed_lines is empty.',
+    'Every piece of work gets its line now, with what you allow for written as assumptions. open_questions here are for the office to check before sending: never hold a line back for an answer.',
+  ];
+}
+
 function foundWorkPrompt(found: NonNullable<QuoteAgentInput['foundWork']>): string[] {
+  if (found.typed) return typedWorkPrompt(found);
   return [
     `What the handyman found on site, as he showed, said and wrote it:\n${found.description}`,
     `Work already agreed and priced on this job (ref | work | hours):\n${found.agreed
@@ -1016,12 +1035,13 @@ export async function runQuoteAgent(
     const prior = await call('prior_attempt', {}, () => tools.prior_attempt());
 
     // Only what he said and typed: the video's reading goes on to what the picture shows.
-    const hisWords = input.foundWork
-      ? [
-          input.foundWork.description.split(/\bShown:/)[0]!,
-          ...(input.foundWork.replies ?? []).map((reply) => reply.answer),
-        ].join('\n')
-      : '';
+    const hisWords =
+      input.foundWork && !input.foundWork.typed
+        ? [
+            input.foundWork.description.split(/\bShown:/)[0]!,
+            ...(input.foundWork.replies ?? []).map((reply) => reply.answer),
+          ].join('\n')
+        : '';
     const allOurs = onlyHandymanSupplies(hisWords);
     const generate = (correction?: string) => {
       const user = userPrompt(input, catalogue, past, prior);

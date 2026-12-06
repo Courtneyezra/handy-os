@@ -1,10 +1,11 @@
 /**
- * Intent (the founder, 4 Dec 2026): Ben makes a quote by hand on the desk, on a phone too, checks
- * what the customer will read and sends it.
+ * Intent: the approved manual quote plan. Ben makes a quote on the desk, on a phone too, checks
+ * what the customer will read and sends it; Handy drafts it from the customer's message when he
+ * asks, and fills in a job he types.
  */
 import { expect, test } from '@playwright/test';
 
-test('Ben quotes a job from New quote, checks it and sends it, on iPhone', async ({ page }, info) => {
+test('Ben has Handy draft a quote, adds a job, checks it and sends it, on iPhone', async ({ page }, info) => {
   const attach = async (name: string) =>
     info.attach(name, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
   await page.goto('/');
@@ -19,8 +20,18 @@ test('Ben quotes a job from New quote, checks it and sends it, on iPhone', async
     .tap();
 
   const card = page.getByRole('region', { name: 'Quote', exact: true });
-  await card.getByRole('textbox', { name: 'Add a job in your own words' }).fill('Rehang the back door');
+  await expect(card.getByRole('button', { name: /Type it yourself/ })).toBeVisible();
+  await attach('two ways to start');
+  await card.getByRole('button', { name: /Handy drafts it/ }).tap();
+  const jobs = card.getByRole('list', { name: 'Jobs' });
+  await expect(
+    jobs.getByRole('listitem', { name: 'Rehang the back door so it closes freely' }),
+  ).toBeVisible();
+  await expect(jobs.getByRole('listitem', { name: 'Put up two shelves in the alcove' })).toBeVisible();
+
+  await card.getByRole('textbox', { name: 'Add a job in your own words' }).fill('oil the side gate');
   await card.getByRole('button', { name: 'Add', exact: true }).tap();
+  await expect(jobs.getByRole('listitem', { name: 'Oil the side gate hinges' })).toBeVisible();
   const check = card.getByRole('button', { name: 'Check it', exact: true });
   await expect(check).toBeEnabled();
   await attach('making the quote');

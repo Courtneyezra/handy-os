@@ -3,7 +3,13 @@
  * will, and sends it. Every figure is the server's reading of the jobs as they stand; the card adds
  * up nothing of its own.
  */
-import { greetingFirstName, type ManualQuoteJob, type ManualQuotePreview } from '@handy-os/contracts';
+import {
+  greetingFirstName,
+  MAX_HANDY_WORDS,
+  MAX_TITLE_LENGTH,
+  type ManualQuoteJob,
+  type ManualQuotePreview,
+} from '@handy-os/contracts';
 import type { ManualQuoteSent, ManualQuoteStartView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Message, OutlineIcon } from '@handy-os/ui';
@@ -11,10 +17,11 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiFailure } from '../api/client';
 import { LIVE_REFRESH_MS, useApiClient, useRoute } from '../api/hooks';
-import { keepDraft, readDraft, type QuoteDraft } from '../lib/deskQuote';
+import { keepDraft, readDraft, wordsFor, type HandyAsk, type QuoteDraft } from '../lib/deskQuote';
 import { minutesLabel } from '../lib/format';
 import { ConversationSide } from './DeskCard';
-import { partsWords, QuoteJobRow } from './DeskQuoteParts';
+import { askedAgain, HandyNotes, JobAsk, QuoteStart, useHandyAsks, withoutAsk } from './DeskQuoteHandy';
+import { partsWords, QuoteJobRow, type PricedJob } from './DeskQuoteParts';
 import { QUOTE_FROZEN_LABEL } from './DeskExceptions';
 
 /** Long enough that a typed title or price is not asked about letter by letter. */
@@ -41,8 +48,11 @@ function useSettled(value: string | null): string | null {
 }
 
 /** The jobs as the server is asked about them: an emergency takes no typed price. */
-function requestOf(jobs: readonly ManualQuoteJob[], emergency: boolean) {
+function requestOf(draft: QuoteDraft) {
+  const { jobs, emergency } = draft;
+  const words = wordsFor(draft);
   return {
+    ...(words ? { words } : {}),
     jobs: jobs.map(({ typedPricePence, title, ...job }) => ({
       ...job,
       title: title.trim(),
@@ -178,6 +188,22 @@ function ReadBack({
           );
         })}
       </ul>
+      {preview.options && (
+        <ul className="hq-read" aria-label="Either-or options">
+          {preview.options.map((option) => (
+            <li key={option.lineKey}>
+              <span className="hq-name">
+                <b>{option.title}</b>
+                <small>
+                  Instead of {preview.jobs.find((job) => job.lineKey === option.insteadOf)?.title} ·{' '}
+                  {minutesLabel(option.minutes)}
+                </small>
+              </span>
+              <b>{formatPence(option.amountPence)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
       {preview.longerVisitDiscountPence !== null && (
         <p className="dk-quiet">Longer visit: {formatPence(preview.longerVisitDiscountPence)} off</p>
       )}
@@ -270,7 +296,8 @@ function Editor({
   );
   const [view, setView] = useState<'make' | 'check'>('make');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [removed, setRemoved] = useState<{ job: ManualQuoteJob; at: number } | null>(null);
+  const [removed, setRemoved] = useState<{ jobs: ManualQuoteJob[] } | null>(null);
+  const addField = useRef<HTMLTextAreaElement>(null);
   const [adding, setAdding] = useState('');
   const [talking, setTalking] = useState(false);
   const [sent, setSent] = useState<{ result: ManualQuoteSent; preview: ManualQuotePreview } | null>(null);
@@ -279,11 +306,31 @@ function Editor({
   const { jobs, emergency } = draft;
   const names = draft.partNames;
   const titled = jobs.every((job) => job.title.trim());
-  const request = !sent && jobs.length && titled ? requestOf(jobs, emergency) : null;
+  const request = !sent && jobs.length && titled ? requestOf(draft) : null;
+  useHandyAsks(jobId, draft, setDraft);
+  const asks = draft.asks ?? [];
+  const wholeAsk = asks.find((ask) => ask.kind === 'whole');
+  const jobAsk = (lineKey: string) =>
+    asks.find((ask): ask is HandyAsk & { kind: 'job' } => ask.kind === 'job' && ask.lineKey === lineKey);
+  // A job Handy has still to fill in would go as typed.
+  const filling = asks.some(
+    (ask) => ask.kind === 'job' && !ask.failed && jobs.some((job) => job.lineKey === ask.lineKey),
+  );
   const preview = usePreview(jobId, request);
   const thread = useThread(jobId);
   const priced = jobs.length ? preview.data : undefined;
-  const pricedJob = (lineKey: string) => priced?.jobs.find((one) => one.lineKey === lineKey);
+  const pricedJob = (lineKey: string): PricedJob | undefined => {
+    const option = priced?.options?.find((one) => one.lineKey === lineKey);
+    if (!option) return priced?.jobs.find((one) => one.lineKey === lineKey);
+    return {
+      ...option,
+      handyAmountPence: option.amountPence,
+      typed: false,
+      tooLow: false,
+      steps: [],
+      materials: [],
+    };
+  };
   // Names the server gives the listed parts of a standing quote, which Ben did not pick here.
   const readNames = priced?.jobs.reduce<Record<string, string>>((found, job) => {
     jobs
@@ -323,17 +370,18 @@ function Editor({
       : thread.inbound.filter((message) => !draft.heard || message.at > draft.heard);
 
   const changed = JSON.stringify([jobs, emergency]) !== JSON.stringify([standing.jobs, standing.emergency]);
+  const waiting = asks.length > 0;
   useEffect(() => {
     // A quote with its jobs removed is dropped; one that matches the job's own needs no keeping.
-    if (!sent) keepDraft(jobId, changed && jobs.length ? draft : null);
-  }, [jobId, draft, changed, jobs.length, sent]);
+    if (!sent) keepDraft(jobId, (changed && jobs.length) || waiting ? draft : null);
+  }, [jobId, draft, changed, jobs.length, waiting, sent]);
 
   const send = useMutation({
     mutationFn: async (shown: ManualQuotePreview) => {
       const result = await client.post(
         'deskManualQuoteSend',
         { jobId },
-        { ...requestOf(jobs, emergency), previewKey: shown.previewKey },
+        { ...requestOf(draft), previewKey: shown.previewKey },
       );
       // Here, not in the card: Ben may have closed it before the answer came.
       keepDraft(jobId, null);
@@ -357,24 +405,40 @@ function Editor({
     setDraft((was) => ({ ...was, ...next }));
   };
   const setJobs = (next: ManualQuoteJob[]) => change({ jobs: next });
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    const title = adding.trim();
-    if (!title) return;
-    setJobs([
-      ...jobs,
-      {
-        lineKey: crypto.randomUUID(),
-        title,
-        category: 'general_fixing',
-        minutes: 60,
-        materials: [],
-        steps: [],
-        assumptions: [],
-        notIncluded: [],
-      },
-    ]);
+  const add = (event?: FormEvent) => {
+    event?.preventDefault();
+    const words = adding.trim();
+    if (!words || jobs.length >= 100) return;
+    const job: ManualQuoteJob = {
+      lineKey: crypto.randomUUID(),
+      title: words.split('\n')[0]!.slice(0, MAX_TITLE_LENGTH).trim(),
+      category: 'general_fixing',
+      minutes: 60,
+      materials: [],
+      steps: [],
+      assumptions: [],
+      notIncluded: [],
+    };
+    const listed = jobs.filter((one) => one.title.trim()).map(({ title, minutes }) => ({ title, minutes }));
+    change({
+      jobs: [...jobs, job],
+      ...(start.handyFills
+        ? {
+            asks: [
+              ...asks,
+              { id: crypto.randomUUID(), kind: 'job', lineKey: job.lineKey, words, listed, placeholder: job },
+            ],
+          }
+        : {}),
+    });
     setAdding('');
+  };
+  const draftIt = () => change({ asks: [...asks, { id: crypto.randomUUID(), kind: 'whole' }], notes: [] });
+  // An either-or option has no place without the job it is the other choice for.
+  const removeJob = (lineKey: string) => {
+    const goes = (job: ManualQuoteJob) => job.lineKey === lineKey || job.insteadOf === lineKey;
+    setRemoved({ jobs });
+    setJobs(jobs.filter((job) => !goes(job)));
   };
 
   const conversation = (
@@ -592,7 +656,9 @@ function Editor({
         footer={
           <>
             <span className="hq-total" role="status">
-              {!jobs.length ? (
+              {filling ? (
+                'Handy is filling in a job'
+              ) : !jobs.length ? (
                 'Nothing added yet'
               ) : !titled ? (
                 'Give every job a title'
@@ -610,7 +676,7 @@ function Editor({
             <button
               type="button"
               className="hb-btn hq-go"
-              disabled={!jobs.length || !titled || !settled || low}
+              disabled={!jobs.length || !titled || !settled || low || filling}
               onClick={() => {
                 setView('check');
                 // Read again as he looks: the customer may have written, or the price list changed.
@@ -637,31 +703,55 @@ function Editor({
             </button>
           </p>
         )}
-        {!jobs.length && !removed && <p className="dk-quiet">Add each job below.</p>}
+        {wholeAsk || (start.handyDrafts && !start.versionId && !jobs.length && !removed) ? (
+          <QuoteStart
+            ask={wholeAsk}
+            empty={!jobs.length}
+            name={firstName(writer)}
+            onDraft={draftIt}
+            onType={() => addField.current?.focus()}
+            onAgain={() => setDraft((was) => askedAgain(was, wholeAsk!.id))}
+          />
+        ) : null}
+        {!jobs.length && !removed && (!start.handyDrafts || wholeAsk?.failed) && (
+          <p className="dk-quiet">Add each job below.</p>
+        )}
         <ul className="hq-jobs" aria-label="Jobs">
-          {jobs.map((job, index) => (
-            <QuoteJobRow
-              key={job.lineKey}
-              job={job}
-              priced={pricedJob(job.lineKey)}
-              names={partNames}
-              open={open.has(job.lineKey)}
-              emergency={emergency}
-              onOpen={() =>
-                setOpen((was) => {
-                  const next = new Set(was);
-                  if (!next.delete(job.lineKey)) next.add(job.lineKey);
-                  return next;
-                })
-              }
-              onChange={(next) => setJobs(jobs.map((one, at) => (at === index ? next : one)))}
-              onNames={(found) => change({ partNames: { ...names, ...found } })}
-              onRemove={() => {
-                setRemoved({ job, at: index });
-                setJobs(jobs.filter((one) => one.lineKey !== job.lineKey));
-              }}
-            />
-          ))}
+          {jobs.map((job, index) => {
+            const ask = jobAsk(job.lineKey);
+            const pair = job.insteadOf ? jobs.find((one) => one.lineKey === job.insteadOf) : undefined;
+            return (
+              <QuoteJobRow
+                key={job.lineKey}
+                job={job}
+                priced={pricedJob(job.lineKey)}
+                names={partNames}
+                open={open.has(job.lineKey)}
+                emergency={emergency}
+                insteadOf={pair?.title}
+                handy={
+                  ask && (
+                    <JobAsk
+                      ask={ask}
+                      title={job.title}
+                      onAgain={() => setDraft((was) => askedAgain(was, ask.id))}
+                      onKeep={() => setDraft((was) => withoutAsk(was, ask.id))}
+                    />
+                  )
+                }
+                onOpen={() =>
+                  setOpen((was) => {
+                    const next = new Set(was);
+                    if (!next.delete(job.lineKey)) next.add(job.lineKey);
+                    return next;
+                  })
+                }
+                onChange={(next) => setJobs(jobs.map((one, at) => (at === index ? next : one)))}
+                onNames={(found) => change({ partNames: { ...names, ...found } })}
+                onRemove={() => removeJob(job.lineKey)}
+              />
+            );
+          })}
         </ul>
         {removed && (
           <p className="hq-undo" role="status">
@@ -670,7 +760,10 @@ function Editor({
               type="button"
               className="dk-link"
               onClick={() => {
-                setJobs([...jobs.slice(0, removed.at), removed.job, ...jobs.slice(removed.at)]);
+                setJobs([
+                  ...removed.jobs.map((job) => jobs.find((one) => one.lineKey === job.lineKey) ?? job),
+                  ...jobs.filter((one) => !removed.jobs.some((job) => job.lineKey === one.lineKey)),
+                ]);
                 setRemoved(null);
               }}
             >
@@ -678,14 +771,21 @@ function Editor({
             </button>
           </p>
         )}
+        <HandyNotes draft={draft} />
         <form className="hq-add" onSubmit={add}>
-          <input
+          <textarea
+            ref={addField}
             className="hs-field"
             aria-label="Add a job in your own words"
             placeholder="Add a job in your own words"
-            maxLength={160}
+            maxLength={start.handyFills ? MAX_HANDY_WORDS : MAX_TITLE_LENGTH}
+            rows={Math.min(6, adding.split('\n').length + Math.floor(adding.length / 40))}
             value={adding}
             onChange={(event) => setAdding(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              add(event);
+            }}
           />
           <button type="submit" className="hb-btn" disabled={!adding.trim() || jobs.length >= 100}>
             Add

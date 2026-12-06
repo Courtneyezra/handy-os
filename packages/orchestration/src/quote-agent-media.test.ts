@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { CaseFile } from '@handy-os/desk';
-import { mediaDescriptionsOf } from './quote-agent-lane';
+import { mediaDescriptionsOf } from './quote-agent-inputs';
 
 const described = (id: string, kind: 'image' | 'video', description: string | null) => ({
   id,
