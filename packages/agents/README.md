@@ -173,8 +173,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   which is cheaper, the draft prices both as an either-or pair and nobody is asked: the customer
   picks on the quote. The model marks such a question `choice`; with a pair standing it is dropped
   from the draft, so it neither reopens the gate nor becomes a "Still to confirm" assumption. A
-  choice priced one way is asked for once more as the pair, and asked as any question if the answer
-  still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
+  choice priced one way is asked for once more as the pair, in the one corrective request the draft
+  may make, and asked as any question if the answer still prices one way. Proved by `src/quoting/quote-agent.test.ts`. The lead agent's instructions
   (`src/turn/prompt.ts`) have it answer "which one is cheaper?" before the quote by saying both will
   be priced on it, and never ask that choice again.
 - **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
