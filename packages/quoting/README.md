@@ -609,10 +609,13 @@ the quote goes on it (the message is that turn's reply), the queued `quote.send_
 handyman's or Ben's approval through the API. Where the composer fails, its words are refused after
 its retries, it drops the link, or none is wired, the short fixed message goes (`quoteFallbackWords`:
 the greeting, the link and the sign-off). Outside her window the approved templates go as before, and
-the email keeps the fixed words (`quoteReadyWords`). Handy's price approved under picks still queues its
-send at once; the turn that made it and the queue share the version's key at the gate, so one message
-goes whichever is first. Proved by `price-writer.test.ts` ("sends the composer's words", "sends the
-short fixed message") and golden conversation 219.
+the email keeps the fixed words (`quoteReadyWords`). Where the lead's answer on the turn rides in the
+message, the delivery reads the business's approved knowledge-base words with it
+(`QuoteMessageFacts.approvedWords`), so a sentence of them the answer says goes as written. Handy's
+price approved under picks still queues its send at once; the turn that made it and the queue share
+the version's key at the gate, so one message goes whichever is first. Proved by
+`price-writer.test.ts` ("sends the composer's words", "sends the short fixed message", "hands the
+composer the business's approved words") and golden conversation 219.
 
 A link recorded as sent also queues the quote's follow-ups, timed from the message that carried it
 (`follow-up-times.ts`, `follow-up-queue.ts`). The

@@ -17,7 +17,13 @@ import {
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
-import { openException, transitionJobStage } from '@handy-os/desk';
+import {
+  approveKnowledgeEntry,
+  listKnowledgeBase,
+  markKnowledgeFactChecked,
+  openException,
+  transitionJobStage,
+} from '@handy-os/desk';
 import {
   createTestDatabase,
   failure,
@@ -1527,8 +1533,11 @@ describe('sending the approved quote', () => {
     expect(wire).not.toHaveProperty('template');
   });
 
-  /** An instant version approved and sent inside her window, its words written by `compose`. */
-  const sendInstant = async (compose?: (facts: QuoteMessageFacts) => Promise<string>) => {
+  /**
+   * An instant version approved and sent inside her window, its words written by `compose`, with the
+   * desk's `answer` on the turn where one rides.
+   */
+  const sendInstant = async (compose?: (facts: QuoteMessageFacts) => Promise<string>, answer?: string) => {
     const { jobId, quoteId, versionId: draftId } = await draftedJob();
     await withBusiness(t.db, seeded.first, (scope) =>
       overrideInstantPrice(scope, { jobId, instant: true, by: TEST }),
@@ -1546,6 +1555,7 @@ describe('sending the approved quote', () => {
       versionId,
       publicSiteOrigin: 'https://quotes.example.invalid',
       now: new Date(),
+      ...(answer ? { answer } : {}),
       ...(compose
         ? {
             compose: (f: QuoteMessageFacts) => {
@@ -1570,6 +1580,21 @@ describe('sending the approved quote', () => {
       /^Hi \S+ 👋\n\nComposed words\.\n\n👉 See your quote: https:\/\/quotes\.example\.invalid\/q\/\S+\n\nHandy Services$/,
     );
     expect(delivered).toMatchObject({ outcome: 'sent', sent: { body: wire.body } });
+  });
+
+  // Ruling 140's guarantee row, asked about on the turn the quote goes: the desk's answer rides in the
+  // message, and the composer has the approved words it must keep as written, within 12 months.
+  it("hands the composer the business's approved words with the desk's answer", async () => {
+    const guarantee = await withBusiness(t.db, seeded.first, async (scope) => {
+      const entry = (await listKnowledgeBase(scope)).find((e) => e.key === 'guarantee')!;
+      if (entry.factCheck === 'needed') await markKnowledgeFactChecked(scope, entry.id, TEST);
+      await approveKnowledgeEntry(scope, entry.id, entry.draft!, TEST, () => true);
+      return entry.draft!.words;
+    });
+    const compose = async (f: QuoteMessageFacts) =>
+      `Hi ${f.firstName} 👋\n\n${f.answer}\n\n👉 See your quote: ${f.link}\n\nHandy Services`;
+    const { facts } = await sendInstant(compose, guarantee);
+    expect(facts[0]).toMatchObject({ answer: guarantee, approvedWords: expect.arrayContaining([guarantee]) });
   });
 
   it('sends the short fixed message when the composer fails, is not wired, or drops the link', async () => {
