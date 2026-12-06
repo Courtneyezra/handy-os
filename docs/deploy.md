@@ -89,7 +89,7 @@ dashboard, with Cloudflare's proxy on as the approved plan says. Old links sent 
 
 ## Accounts and variables
 
-Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
+Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL; boot refuses any other mode. The app opens its own pool of ten connections and connects with `sslmode=verify-full`, which is how the database driver already reads `require`: the server's certificate and its host name are both checked, and a future driver upgrade that gives `require` a weaker meaning does not loosen that.
 
 `HANDY_PRODUCTION_HOST_MARKER` is a fragment of that hostname, eight characters or more. A tool built for tests refuses to run when `HANDY_HOST` is `production`, when `NODE_ENV` is `production`, or when the database host contains that fragment.
 
