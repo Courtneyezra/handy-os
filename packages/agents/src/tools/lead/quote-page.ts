@@ -27,6 +27,8 @@ export interface QuotePageSentences {
   payInFull?: string;
   /** Priority on Handy's price, only while the page offers it: the room ruling 284 asks for. */
   priority?: string;
+  /** Today on Handy's price, at Priority's price, only while the page offers a part of it. */
+  today?: string;
   /** Let us pick on Handy's price, only while the page offers it. */
   flexible?: string;
 }
@@ -58,6 +60,14 @@ const datesOf = (page: QuotePageFacts): string => {
   return `On your link you pick your day, and ${cheaper.join(' and ')} ${cheaper.length > 1 ? 'come' : 'comes'} in cheaper.`;
 };
 
+/** The parts of today as the page names them (apps/web's format.ts `SLOT_LABELS`). */
+const todayParts = (slots: readonly ('am' | 'pm' | 'full_day')[]): string =>
+  slots.includes('am') && slots.includes('pm')
+    ? 'morning or afternoon'
+    : slots.includes('pm')
+      ? 'afternoon'
+      : 'morning';
+
 /** The page's sentences. */
 export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
   const months = page.guaranteeMonths;
@@ -80,6 +90,12 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
       ? {
           priority:
             'Your link also has Priority: done within 48 hours with no day to pick, at the higher price shown there.',
+        }
+      : {}),
+    // ExpressBar.tsx: "Today · afternoon", at Priority's price. Not beside "no dates to show online".
+    ...(page.kind === 'instant' && page.firstDay && page.today?.length
+      ? {
+          today: `Your link can also book today, in the ${todayParts(page.today)}, at the Priority price shown there, while that time is free.`,
         }
       : {}),
     // ExpressBar.tsx: "Let us pick", "We tell you the day at least 48 hours before."

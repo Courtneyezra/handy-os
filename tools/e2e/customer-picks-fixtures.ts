@@ -14,7 +14,10 @@
  * or town, so its booked page asks for the full address.
  *
  * `tiered` is drafted as the quote agent drafts it, with the date tiers from config and no nearby
- * day suggested yet, so Handy's price opens on Pick a Day's first day.
+ * day suggested yet, so Handy's price opens on Pick a Day's first day. Its three lines take an
+ * afternoon, so at the fixture clock (11am) today's afternoon is on offer too, at Priority's price.
+ *
+ * `tieredToday` is the same quote again, for a booking of today that leaves `tiered` unbooked.
  *
  * `guide` is a job Ben keeps to the guide range: nothing on its page can be booked.
  *
@@ -48,7 +51,15 @@ const VETTED_ON = new Date('2026-10-01T09:00:00Z');
 const GAS = 'gas_fitting';
 
 export type CustomerPicksName =
-  'instant' | 'fastTrack' | 'postcodeOnly' | 'guide' | 'unsure' | 'noDays' | 'tiered' | 'tieredUrgent';
+  | 'instant'
+  | 'fastTrack'
+  | 'postcodeOnly'
+  | 'guide'
+  | 'unsure'
+  | 'noDays'
+  | 'tiered'
+  | 'tieredUrgent'
+  | 'tieredToday';
 export interface CustomerPicksFixtures {
   tokens: Record<CustomerPicksName, string>;
   jobs: Record<CustomerPicksName, string>;
@@ -127,13 +138,14 @@ export async function seedCustomerPicksFixtures(
     ['noDays', true],
     ['tiered', true],
     ['tieredUrgent', true],
+    ['tieredToday', true],
   ] as const) {
     // Nobody holds the job: the system approves Handy's price, as it does for a job sent under picks.
     const fixture = await seedQuoteFixture(db, business, {
       handyman: '',
       lead: false,
       title: `Picks ${name}`,
-      ...(name === 'tiered' || name === 'tieredUrgent'
+      ...(name === 'tiered' || name === 'tieredUrgent' || name === 'tieredToday'
         ? {
             choice: {
               explanation: 'The dripping tap, three shelves and the sticking back door.',

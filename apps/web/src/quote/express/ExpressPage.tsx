@@ -27,7 +27,7 @@ import {
 } from '@handy-os/contracts';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
-import { MessageCircle, ShieldCheck } from 'lucide-react';
+import { MessageCircle, ShieldCheck, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { clockLabel, pounds, whatsappLink } from '../format';
@@ -254,18 +254,42 @@ export function ExpressPage({
     (tierNamed(quote.dateTiers, 'relax') &&
       (declined.length > 0 ? kept.data?.instant?.flexible : picks?.instant?.flexible)) ||
     null;
+  // Today on Handy's price, the same way, and priced as Priority: only with the Priority tier the
+  // page prices it by.
+  const todayOffer =
+    (tierNamed(quote.dateTiers, 'priority') &&
+      (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
+    null;
   const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
   const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
   const priorityGone = Boolean(picks) && !priorityOffer && (declined.length === 0 || Boolean(kept.data));
+  const todayChosen = choice.kind === 'today';
+  const todayGone =
+    Boolean(picks) &&
+    !(choice.kind === 'today' && todayOffer?.day === choice.day && todayOffer.slots.includes(choice.slot)) &&
+    (declined.length === 0 || Boolean(kept.data));
   // Only a priced visit has a standard choice to go back to.
   const standardKnown = state.availability !== null;
   const { choose, standard } = state;
   useEffect(() => {
     // The last open place for it went while she was choosing.
-    if (((priorityChosen && priorityGone) || (flexibleChosen && flexibleGone)) && standardKnown)
+    if (
+      ((priorityChosen && priorityGone) || (flexibleChosen && flexibleGone) || (todayChosen && todayGone)) &&
+      standardKnown
+    )
       choose(standard);
-  }, [priorityChosen, priorityGone, flexibleChosen, flexibleGone, standardKnown, standard, choose]);
+  }, [
+    priorityChosen,
+    priorityGone,
+    flexibleChosen,
+    flexibleGone,
+    todayChosen,
+    todayGone,
+    standardKnown,
+    standard,
+    choose,
+  ]);
   // Every day the first available handyman can come, as the API offers them: the strip shows the
   // first few. Each is a day the checkout accepts.
   const bookable = state.calendar.filter((cell) => cell.nearby || cell.standard);
@@ -274,6 +298,7 @@ export function ExpressPage({
   // anywhere, so the next step is a message.
   const noDays = Boolean(
     !view.checkout &&
+    !todayOffer &&
     !(view.window?.laterDates && view.window.wider && client.widenWindow) &&
     !view.datesRefreshing &&
     state.availability &&
@@ -425,7 +450,7 @@ export function ExpressPage({
     />
   );
   const handyPrice = instantOn
-    ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
+    ? { priorityPence: priorityOffer?.totalPence ?? null, today: todayOffer, flexible: flexibleOffer }
     : null;
   /** What stands between a tap and paying, when something does. */
   const blockedBy = (): QuoteBookBlock => {
@@ -453,8 +478,9 @@ export function ExpressPage({
       if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
       return openSheet('book');
     }
-    // Priority on Handy's price takes its early start request on the sheet, which paying waits for.
-    const toSheet = state.ready || (priorityChosen && state.blocker === 'early_start');
+    // Priority on Handy's price, and today, take the early start request on the sheet, which paying
+    // waits for.
+    const toSheet = state.ready || ((priorityChosen || todayChosen) && state.blocker === 'early_start');
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
     // With no day on offer there is nothing to choose: the bar's button is the message instead.
     if (noDays) return;
@@ -686,7 +712,7 @@ export function ExpressPage({
     !addressNeeded &&
     walletOffered &&
     Boolean(walletKind) &&
-    !(priorityChosen && !state.earlyStart);
+    !((priorityChosen || todayChosen) && !state.earlyStart);
   useEffect(() => {
     if (walletOnReview && walletKind) countWallet(walletKind);
   }, [walletOnReview, walletKind, countWallet]);
@@ -710,7 +736,8 @@ export function ExpressPage({
       )
     : tiers;
   const cheapest = Math.min(...leadTiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
-  const strip = bookable.slice(0, STRIP_DAYS);
+  // Today leads the strip where it is on offer, and takes one of its places.
+  const strip = bookable.slice(0, todayOffer ? STRIP_DAYS - 1 : STRIP_DAYS);
   const onVisit = visitLines(quote.lines, declined);
   const facts = presentationFacts(onVisit, state.availability);
   const selectedDay = (day: string) =>
@@ -911,15 +938,50 @@ export function ExpressPage({
                             )}
                           </p>
                         )}
-                        {!view.checkout && !rangeOnly && strip.length > 0 && (
+                        {!view.checkout && !rangeOnly && (strip.length > 0 || todayOffer) && (
                           <div className="ex-strip">
                             <p>
-                              <strong>Earliest: {longDay(strip[0]!.day)}</strong>
+                              <strong>
+                                Earliest:{' '}
+                                {todayOffer ? `today, ${longDay(todayOffer.day)}` : longDay(strip[0]!.day)}
+                              </strong>
                               {flex?.days.length
                                 ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
                                 : ''}
                             </p>
                             <ul aria-label="Pick a day">
+                              {todayOffer && (
+                                <li>
+                                  <button
+                                    type="button"
+                                    className="ex-strip-day"
+                                    data-today
+                                    aria-pressed={todayChosen}
+                                    aria-label={`Today, ${longDay(todayOffer.day)}, ${pounds(todayOffer.totalPence)}, Priority${
+                                      todayChosen ? ', your day' : ''
+                                    }`}
+                                    onClick={() =>
+                                      chooseFrom('strip', {
+                                        kind: 'today',
+                                        day: todayOffer.day,
+                                        slot: todayOffer.slots[0]!,
+                                      })
+                                    }
+                                  >
+                                    <span className="ex-strip-dow">Today</span>
+                                    <span className="ex-strip-num">{dateOf(todayOffer.day)}</span>
+                                    <span className="ex-strip-price">{pounds(todayOffer.totalPence)}</span>
+                                    {/* The word Priority is wider than a chip on a phone: the bar's Priority bolt says it. */}
+                                    <span className="ex-strip-tag">
+                                      {todayChosen ? (
+                                        'Your day'
+                                      ) : (
+                                        <Zap size={10} strokeWidth={2.8} aria-hidden="true" />
+                                      )}
+                                    </span>
+                                  </button>
+                                </li>
+                              )}
                               {strip.map((cell) => {
                                 const on = selectedDay(cell.day);
                                 return (

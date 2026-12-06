@@ -173,6 +173,7 @@ import {
   noteBookedWithinLimit,
   PicksBookRefusal,
   picksDiary,
+  picksToday,
   answerGap,
   quotePicksView,
   closeInstantCheckout,
@@ -672,7 +673,8 @@ async function quoteOnPage(
   choices: QuoteChoices,
   options: {
     charged?: PricedLine[];
-    dates?: { dates: DiaryDate[]; firstDay: string; nextWorkingDay: string | null };
+    /** `today`: Handy's price can still book a part of today, at Priority's price. */
+    dates?: { dates: DiaryDate[]; firstDay: string; nextWorkingDay: string | null; today?: boolean };
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
     paid?: boolean;
@@ -716,6 +718,8 @@ async function quoteOnPage(
           options.dates.firstDay,
           terms,
           options.dates.nextWorkingDay,
+          [],
+          options.dates.today ?? false,
         )
       : [],
     headline: words(messaging?.contextualHeadline),
@@ -1378,11 +1382,12 @@ async function pageBody(
   // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates, nextWorkingDay } = insideWindow(diary, windowed);
+  const today = payable && !standing.handyman && (await picksToday(scope, standing.jobId, minutes, now));
   const quote = await quoteOnPage(
     scope,
     version,
     choices,
-    payable ? { dates: { dates, firstDay, nextWorkingDay } } : {},
+    payable ? { dates: { dates, firstDay, nextWorkingDay, today: Boolean(today) } } : {},
   );
   const gift = payable && standing.handyman ? await giftOnPage(scope, standing, version) : {};
   // The service options are the same for everyone: the business's, at its price, before booking.
@@ -1661,7 +1666,16 @@ async function startCheckout(
     dates,
     addDays(ukDay(now), 1),
     nextWorkingDay,
-    instant ? { windowEnds: window?.through ?? null, notDays: request.notDays } : null,
+    instant
+      ? {
+          windowEnds: window?.through ?? null,
+          notDays: request.notDays,
+          today: {
+            day: ukDay(now),
+            slots: (await picksToday(scope, standing.jobId, minutes, now))?.slots ?? [],
+          },
+        }
+      : null,
   );
   // Priority starts inside the 14-day cancellation period: only at the customer's express request
   // (CCR reg 36), which the booking keeps with the words they were shown.
@@ -2338,6 +2352,36 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   }
 
   /**
+   * Today as `startCheckout` would book it now on these lines: Priority's charge, and the parts of
+   * today an eligible handyman can still reach and finish the work in (`picksToday`). Null where the
+   * quote offers no Priority, or nobody can do it today.
+   */
+  async function todayOnPage(
+    scope: BusinessScope,
+    jobId: string,
+    version: QuoteVersionView,
+    declined: readonly string[],
+    now: Date,
+  ) {
+    const chosen = await tierOnPage(scope, version, declined, 'priority');
+    if (!chosen) return null;
+    const { version: picked, accepted, charged } = chosen;
+    const keptLines = picked.lines.filter((line) => accepted.includes(line.lineKey));
+    const today = await picksToday(
+      scope,
+      jobId,
+      await diaryMinutes(scope, onSiteMinutes(keptLines), keptLines),
+      now,
+    );
+    if (!today) return null;
+    return {
+      ...today,
+      ...(await chargedDue(scope, picked, charged.lines)),
+      premiumPence: charged.premiumPence,
+    };
+  }
+
+  /**
    * The picks part of the price page: Handy's price or guide range, and what is booked.
    * `?declined=key1,key2` (the line keys she crossed off) prices Handy's instant price on the jobs she
    * keeps, exactly as booking that choice charges it (`chargeChoice`, `chargedDue`): a
@@ -2363,6 +2407,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const instant = {
           ...view.instant,
           priority: await priorityOnPage(scope, standing.jobId, standing.version, declined, now),
+          today: await todayOnPage(scope, standing.jobId, standing.version, declined, now),
           flexible: await flexibleOnPage(scope, standing.jobId, standing.version, declined, now),
         };
         if (!declined.length) return { ...view, instant };
@@ -3026,6 +3071,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             : await picksDiary(scope, standing.jobId, minutes, now),
           await windowOf(scope, standing.jobId, now),
         );
+        const today = !standing.handyman && (await picksToday(scope, standing.jobId, minutes, now));
         // A job Handy sells by guide range only shows the range round this choice's price.
         const guide =
           !standing.handyman && !(await instantPriceOf(scope, standing.jobId)).instant
@@ -3051,6 +3097,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           await loadPaymentTerms(scope),
           nextWorkingDay,
           adding,
+          Boolean(today),
         );
         return {
           ...totals,

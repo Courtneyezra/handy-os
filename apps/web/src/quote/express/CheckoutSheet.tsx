@@ -36,6 +36,7 @@ import {
   PayRows,
   PriceReceipt,
   PriorityChoice,
+  TodayChoice,
   TrustRow,
   VisitJobs,
   type HandyPrice,
@@ -73,7 +74,10 @@ const PARKED = {
   pointerEvents: 'none',
 } as const;
 
-/** Priority is on offer and nothing else is: no day on the calendar and no "let us pick". */
+/**
+ * Priority is on offer and nothing else is: no day on the calendar and no "let us pick". Today on
+ * Handy's price is sold as Priority, so it leaves Priority the only visit.
+ */
 export function onlyPriority(state: ExpressChoice, handyPrice: HandyPrice | null): boolean {
   const priority = handyPrice
     ? handyPrice.priorityPence !== null
@@ -139,6 +143,12 @@ function visitWords(
       };
     case 'priority_48h':
       return { when: 'Within 48 hours', note: 'Our fastest visit', more: null };
+    case 'today':
+      return {
+        when: `Today, ${longDay(choice.day)} · ${part(choice.slot)}, ${SLOT_LABELS[choice.slot].hours}`,
+        note: 'At Priority’s price',
+        more: null,
+      };
     case 'relax':
       return {
         when: 'We pick the day',
@@ -420,15 +430,23 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
 
   const priorityRows = (
     <>
+      <TodayChoice
+        state={state}
+        handyPrice={handyPrice}
+        onChoose={props.onChoose}
+        off={state.standard}
+        tickRef={tick}
+      />
       <PriorityChoice
         state={state}
         handyPrice={handyPrice}
         onChoose={props.onChoose}
         off={state.standard}
-        askFirst={allPriority}
+        // Today chosen shows its own tick: one request to start early on the sheet at a time.
+        askFirst={allPriority && choice.kind !== 'today'}
         tickRef={tick}
       />
-      {hint('early_start', 'Tick the box to book Priority.')}
+      {hint('early_start', `Tick the box to book ${choice.kind === 'today' ? 'today' : 'Priority'}.`)}
     </>
   );
 

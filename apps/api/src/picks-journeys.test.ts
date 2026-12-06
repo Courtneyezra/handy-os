@@ -3049,6 +3049,114 @@ describe('a paid instant job keeps its day', () => {
   });
 
   /**
+   * The captain: "implement a same day booking feature if we have the capacity". Today is sold on
+   * Handy's price only as Priority, at its charge, in a part of today a handyman can still reach and
+   * finish the work in, the room kept between jobs being his drive there.
+   */
+  describe('today, at Priority’s price', () => {
+    type Job = Awaited<ReturnType<typeof herJob>>;
+    /** Tuesday, the morning after she was sent her price. */
+    const TODAY = '2026-11-24';
+    const at = (time: string) => vi.setSystemTime(new Date(`${TODAY}T${time}:00Z`));
+    const TODAY_PM = {
+      tier: 'priority',
+      day: TODAY,
+      slot: 'pm',
+      paymentOption: 'deposit_then_balance',
+      startWithinCancellationPeriod: true,
+    };
+    const picksPage = async (job: Job) =>
+      QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}`)).json());
+    const refusalOf = async (answer: Response | Promise<Response>) => {
+      const response = await answer;
+      return [response.status, await response.json()];
+    };
+
+    it('is offered at Priority’s charge while a handyman can still get there, and paying books it', async () => {
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      at('10:00');
+
+      const { instant } = await picksPage(job);
+      expect(instant!.today).toMatchObject({
+        day: TODAY,
+        totalPence: instant!.priority!.totalPence,
+        depositPence: instant!.priority!.depositPence,
+        premiumPence: instant!.priority!.premiumPence,
+      });
+      expect(instant!.today!.slots).toContain('pm');
+      const unasked = await job.book({ ...TODAY_PM, startWithinCancellationPeriod: undefined });
+      expect(await refusalOf(unasked)).toEqual([409, { error: 'early_start_required' }]);
+
+      await job.pay(await job.book(TODAY_PM));
+      expect(
+        await t.admin(
+          `select amount_pence::int as amount from checkouts where business_id = $1 and job_id = $2`,
+          [business.businessId, job.jobId],
+        ),
+      ).toEqual([{ amount: instant!.today!.depositPence }]);
+      expect(await placesOf(job.jobId)).toEqual([
+        expect.objectContaining({ who: 'Dev', status: 'confirmed', day: TODAY, slot: 'pm' }),
+      ]);
+      expect((await picksPage(job)).booked).toMatchObject({ day: TODAY, slot: 'pm', priority: false });
+    }, 300_000);
+
+    it('is not sold at Handy’s price on a quote with no Priority', async () => {
+      const job = await herJob({ only: 'Dev' });
+      at('10:00');
+      expect((await picksPage(job)).instant!.today ?? null).toBeNull();
+      const plain = { day: TODAY, slot: 'pm', paymentOption: 'deposit_then_balance' };
+      expect(await refusalOf(job.book(plain))).toEqual([409, { error: 'tier_unavailable' }]);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+    }, 300_000);
+
+    it('is sold as no other date tier, and no part of it nobody can still reach', async () => {
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      at('10:00');
+      const plain = { day: TODAY, slot: 'pm', paymentOption: 'deposit_then_balance' };
+      expect(await refusalOf(job.book({ ...plain, tier: 'pick_a_day' }))).toEqual([
+        409,
+        { error: 'tier_unavailable' },
+      ]);
+
+      // 12:30: the morning has shut.
+      at('12:30');
+      expect((await picksPage(job)).instant!.today!.slots).toEqual(['pm']);
+      expect(await refusalOf(job.book({ ...TODAY_PM, slot: 'am' }))).toEqual([
+        409,
+        { error: 'slot_unavailable' },
+      ]);
+
+      // 15:00: so has the afternoon.
+      at('15:00');
+      expect((await picksPage(job)).instant!.today).toBeNull();
+      expect(await refusalOf(job.book(TODAY_PM))).toEqual([409, { error: 'slot_unavailable' }]);
+      expect(await claimsOf(job.jobId)).toEqual([]);
+      expect(await placesOf(job.jobId)).toEqual([]);
+    }, 300_000);
+
+    it('holds today with a handyman who can still get there, not a nearer one whose day ends too soon', async () => {
+      const job = await herJob({ drafted: true });
+      // Joel, the nearest, works 09:00 to 17:00 today, so his afternoon is 13:00 to 17:00. At 13:00
+      // he could be there at 13:45, leaving him 195 minutes of it; the others' afternoon is 14:00
+      // to 18:00, all of it still ahead of them.
+      expect(
+        await changeDay(job, 'Joel', { day: TODAY, isAvailable: true, startTime: '09:00', endTime: '17:00' }),
+      ).toMatchObject({ saved: true });
+      at('13:00');
+
+      await job.pay(await job.book(TODAY_PM));
+      const [claim] = await t.admin<{ minutes: number }>(
+        'select minutes from job_claims where business_id = $1 and job_id = $2',
+        [business.businessId, job.jobId],
+      );
+      expect(claim!.minutes).toBeGreaterThan(195);
+      const [place] = await placesOf(job.jobId);
+      expect(place).toMatchObject({ status: 'confirmed', day: TODAY, slot: 'pm' });
+      expect(place!.who).not.toBe('Joel');
+    }, 300_000);
+  });
+
+  /**
    * Whoever books her paid day books what she chose at checkout, as a booking with a named handyman
    * does: a line she crossed off is no work for him (PRD requirement 20), and Priority's express
    * request to start inside the cancellation period stays on the booking with when she made it (CCR

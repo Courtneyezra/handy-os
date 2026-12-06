@@ -39,6 +39,7 @@ function tileOf(choice: VisitChoice): [string, string] {
       return [weekdayOf(choice.days[0]!), dateOf(choice.days[0]!)];
     case 'day':
     case 'priority':
+    case 'today':
       return [weekdayOf(choice.day), dateOf(choice.day)];
     case 'priority_48h':
       return ['Within', '48h'];
@@ -102,7 +103,7 @@ export function ReviewSheet({
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
-  const askEarlyStart = state.choice.kind === 'priority_48h';
+  const askEarlyStart = state.choice.kind === 'priority_48h' || state.choice.kind === 'today';
   const walletReady = walletUsable && !address && !(askEarlyStart && !state.earlyStart);
   return (
     <div

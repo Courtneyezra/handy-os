@@ -15,6 +15,9 @@
  *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
  *                 paid with no date (`paid_without_date`), and nothing goes up to claim; while that
  *                 card is open she may pick another day herself (`./paid-day`).
+ *   TODAY         Handy's price also sells the parts of today an eligible handyman can still reach
+ *                 and finish the work in (`picksToday`): only as Priority, at its price, with the
+ *                 part of the day picked. Paying books it as any picked day is booked.
  *   FLEXIBLE      ("Let us pick") a booking at a lower price with no day picked, done by a date she
  *                 is told. One eligible diary holds a place `FLEXIBLE_HELD_FROM_DAYS` or more days
  *                 out, the least driving first (`./flexible`). Paying puts the job up for grabs at
@@ -87,6 +90,7 @@ import {
 } from '@handy-os/quoting';
 import {
   addDays,
+  betweenJobsMinutes,
   bookedStart,
   capacityOverDays,
   daysFor,
@@ -101,6 +105,7 @@ import {
   MULTI_DAY_SLACK_DAYS,
   requestBookingMove,
   releaseBooking,
+  sameDayHalves,
   setTypedDay,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
@@ -454,6 +459,46 @@ export async function picksDiary(
   return anyDay ? diary : keptToTenantDays(scope, jobId, diary);
 }
 
+/**
+ * The parts of today an eligible handyman can still reach and finish the job in, booked now
+ * (`sameDayHalves`, his lead time the room kept between jobs): what Handy's price may sell for today,
+ * always as Priority. The job's own held place is read past and a barred handyman's parts are not
+ * his to offer, as in `picksDiary`. Null when no part of today is left.
+ */
+export async function picksToday(
+  scope: BusinessScope,
+  jobId: string,
+  minutes: number,
+  now: Date,
+): Promise<{ day: string; slots: DiarySlot[] } | null> {
+  const day = ukDay(now);
+  const own = await loadJobBooking(scope, jobId);
+  const ignored = own?.status === 'held' ? own.id : undefined;
+  const lead = await betweenJobsMinutes(scope);
+  const open = new Set<DiarySlot>();
+  for (const handyman of await eligibleHandymen(scope, jobId, now)) {
+    const [capacity] = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: handyman.partyId,
+        from: day,
+        days: 1,
+        ...(ignored ? { ignoreBookingId: ignored } : {}),
+      },
+      now,
+    );
+    const bar = await barredUntil(scope, handyman.partyId, now);
+    for (const slot of capacity ? sameDayHalves(capacity, Math.max(minutes, 1), now, lead) : [])
+      if (!bar || bar <= bookedStart(day, slot)) open.add(slot);
+  }
+  const slots = [...open].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]);
+  const kept = await keptToTenantDays(scope, jobId, {
+    dates: slots.length ? [{ day, slots }] : [],
+    nextWorkingDay: null,
+  });
+  return kept.dates[0] ?? null;
+}
+
 /** The days an eligible handyman's diary could start the job, soonest first: Handy's price's days. */
 export async function instantDays(
   scope: BusinessScope,
@@ -519,6 +564,22 @@ export async function instantPagePriority(
     now,
   );
   return priorityPlaces(tiers, dates, firstDay, nextWorkingDay, windowEnds) !== null;
+}
+
+/**
+ * The parts of today Handy's price's page offers at Priority's price now (apps/api's view): what the
+ * desk may say of it. Null where the version sells no Priority or nobody can do it today.
+ */
+export async function instantPageToday(
+  scope: BusinessScope,
+  jobId: string,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<{ day: string; slots: DiarySlot[] } | null> {
+  const { tiers } = await instantPageDiary(scope, jobId, version, now);
+  if (!tiers.some((tier) => tier.premium)) return null;
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  return picksToday(scope, jobId, await diaryMinutes(scope, onSiteMinutes(kept), kept), now);
 }
 
 /**
@@ -618,6 +679,8 @@ export async function holdClaimDay(
   );
   // Every diary this may write, locked in one order, so two bookings cannot wait on each other.
   for (const partyId of candidates.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
+  // Today is held only where he can still get there and finish in that part of the day.
+  const lead = day === ukDay(now) ? await betweenJobsMinutes(scope) : null;
   for (const { partyId: contractorPartyId } of candidates) {
     const bar = bars.get(contractorPartyId);
     if (bar && bar > bookedStart(day, slot)) continue;
@@ -644,6 +707,9 @@ export async function holdClaimDay(
       now,
     );
     if (!daysFor(capacities, slot, minutes)) continue;
+    const reachable: readonly DiarySlot[] | null =
+      lead === null || stands ? null : sameDayHalves(capacities[0]!, minutes, now, lead);
+    if (reachable && !reachable.includes(slot)) continue;
     return holdSlot(
       scope,
       {
@@ -868,7 +934,11 @@ export async function startInstantBooking(
     : null;
   let place: { day: string; slot: DiarySlot } | null = null;
   if (!flex) {
-    const days = (await picksDiary(scope, input.jobId, minutes, now, input.anyDay)).dates;
+    // Today is not the calendar's: only the parts of it somebody can still reach are on offer.
+    const days =
+      input.day === ukDay(now)
+        ? [await picksToday(scope, input.jobId, minutes, now)].filter((d) => d !== null)
+        : (await picksDiary(scope, input.jobId, minutes, now, input.anyDay)).dates;
     const slot = slotFor(input.slot!, minutes);
     if (days.some((d) => d.day === input.day && d.slots.includes(slot))) place = { day: input.day!, slot };
     if (!place) throw new PicksBookRefusal('slot_unavailable');

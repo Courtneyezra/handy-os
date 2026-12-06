@@ -79,6 +79,12 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   job nobody claims reaches Ben as `unclaimed_priority`. `instantPagePriority` answers whether the
   price page offers it now, which is when the desk may mention it. A job a handyman already leads sells Priority as a day from their diary.
   Proved by the picks journeys ("Priority as a faster Handy’s price").
+- **Today is Priority's** (`picksToday`): Handy's price also sells the parts of today an eligible
+  handyman can still reach, after the room kept between jobs, and finish the work in (`sameDayHalves`,
+  @handy-os/scheduling). It is sold only at Priority's price, only where the quote has a Priority tier
+  (`instantPageToday`, which is when the desk may name it). Paying books the part chosen as any picked
+  day is booked, with no Priority promise on the claim, and a hold today passes over a handyman who can
+  no longer get there in time. Proved by the picks journeys ("today, at Priority’s price").
 - **A flexible booking** (the customer's **Let us pick**: Handy's price less the `relax` tier's
   saving on labour) is paid with no day. The price page offers it only while the commercial checks
   allow the saving and some eligible handyman has a place to hold (`instantPageFlexible`); the desk
