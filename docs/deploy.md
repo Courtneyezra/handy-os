@@ -337,7 +337,7 @@ Who does each step is in brackets. Nothing customer-facing points at production 
 
 A release is a merge to `main` whose checks pass. `railway.ts` declares each service's GitHub source with `checkSuites`, so Railway builds and deploys all four services from a commit only after every check on it has passed. A merge whose checks fail deploys nothing, and a commit whose checks are still running waits. The four services start together, with no fixed order: the captain chose this over the order the first deploy uses.
 
-Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished.
+Because the order is not fixed, a migration must be safe while the previous version still serves. A worker or a web app can start before the API's pre-deploy command has finished. The pending migrations run in one transaction that holds every table it locks until it commits, so a migration takes `events` before `event_outbox`, the order the event path and the desk queue's claim take them; `handy_apply_guards()` keeps that order.
 
 **A new worker waits for its migrations.** Before it starts anything that reads the database (the
 queue, the desk, the durable workflows and every clock), the worker compares the migrations its
