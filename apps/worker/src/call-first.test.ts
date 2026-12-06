@@ -787,9 +787,12 @@ describe('production call-first', () => {
     expect(reminders).toHaveLength(1);
     // One card for the missed callback: the reminder replaces the booking's own, which frees its time.
     const open = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
-    expect(open.filter((row) => row.conversationId === a.conversationId).map((row) => row.reason)).toEqual([
-      'call_back_now',
-    ]);
+    // The chat shown as the callback rang (call_thread) is not a second card to ring them.
+    expect(
+      open
+        .filter((row) => row.conversationId === a.conversationId && row.reason !== 'call_thread')
+        .map((row) => row.reason),
+    ).toEqual(['call_back_now']);
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, b.conversationId, slot, now(), null),
