@@ -199,7 +199,7 @@ export async function recentChat(
   scope: BusinessScope,
   conversationId: string,
   now: Date,
-): Promise<QuoteChatLine[]> {
+): Promise<{ chat: QuoteChatLine[]; greeted: boolean }> {
   const rows = await scope.tx
     .select({ direction: schema.turns.direction, body: schema.turns.body })
     .from(schema.turns)
@@ -215,7 +215,10 @@ export async function recentChat(
     )
     .orderBy(desc(schema.turns.occurredAt), desc(schema.turns.id))
     .limit(QUOTE_CHAT_LINES * 2);
-  return rows
+  // Greeted counts every message of ours in the window, quote link or not: a link-only earlier
+  // message still means she has heard from us, though it stays out of the chat the writer reads.
+  const greeted = rows.some((row) => row.direction === 'outbound');
+  const chat = rows
     .filter((row) => row.body.trim() && !row.body.includes(quoteLinkPath('')))
     .slice(0, QUOTE_CHAT_LINES)
     .reverse()
@@ -223,6 +226,7 @@ export async function recentChat(
       from: row.direction === 'inbound' ? ('customer' as const) : ('handy' as const),
       text: row.body.trim().slice(0, QUOTE_CHAT_LINE_CHARS),
     }));
+  return { chat, greeted };
 }
 
 /** Writes the WhatsApp quote message to the framework (`quoteMessageComposer` in @handy-os/agents). */
@@ -894,8 +898,9 @@ async function tryQuoteLink(
         ? (await approvedKnowledge(scope, input.now ?? new Date())).map((entry) => entry.words)
         : [],
       preparedThrough: await customerInputSequence(scope, job.customerPartyId),
-      
-      chat: conversation ? await recentChat(scope, conversation.conversationId, input.now ?? new Date()) : [],
+      chat: conversation
+        ? await recentChat(scope, conversation.conversationId, input.now ?? new Date())
+        : { chat: [], greeted: false },
       reach: await quoteSendReach(scope, job.customerPartyId),
     };
   });
@@ -922,8 +927,8 @@ async function tryQuoteLink(
     updated: prepared.updated,
     answer: input.answer ?? null,
     ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),
-    chat: prepared.chat,
-    greeted: prepared.chat.some((line) => line.from === 'handy'),
+    chat: prepared.chat.chat,
+    greeted: prepared.chat.greeted,
   };
   // The WhatsApp words, composed to the framework; the short fixed message where the composer fails
   // or is not wired. Whatever it wrote, a message without the link exactly as given never goes.

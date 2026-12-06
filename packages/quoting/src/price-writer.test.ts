@@ -1624,7 +1624,7 @@ describe('sending the approved quote', () => {
     const now = new Date();
     const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
     const business = seeded.first;
-    const chat = await withBusiness(t.db, business, async (scope) => {
+    const read = await withBusiness(t.db, business, async (scope) => {
       const conversationId = randomUUID();
       await scope.tx.insert(schema.conversations).values({
         id: conversationId,
@@ -1667,7 +1667,7 @@ describe('sending the approved quote', () => {
       await script(turn);
       return recentChat(scope, conversationId, now);
     });
-    return chat;
+    return read;
   };
 
   type TurnOptions = {
@@ -1677,7 +1677,7 @@ describe('sending the approved quote', () => {
   };
 
   it('reads only the WhatsApp chat of the last 24 hours, oldest first, without quote links or failed sends', async () => {
-    const chat = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+    const { chat } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
       await turn('Too old, a day and a bit ago', 25);
       await turn('By text, not the window channel', 5, { channel: 'sms' });
       await turn('Never reached her', 4, { direction: 'outbound', status: 'failed' });
@@ -1691,8 +1691,16 @@ describe('sending the approved quote', () => {
     ]);
   });
 
+  it('counts a message of ours that carries the quote link as greeting her, though it stays out of the chat', async () => {
+    const { chat, greeted } = await chatOf(seeded.first.parties.landlordAgent, async (turn) => {
+      await turn('Your quote is here https://quotes.example.invalid/q/abc', 2, { direction: 'outbound' });
+    });
+    expect(chat).toEqual([]);
+    expect(greeted).toBe(true);
+  });
+
   it('keeps the newest 8 messages of the window, oldest first', async () => {
-    const chat = await chatOf(seeded.first.parties.tenant, async (turn) => {
+    const { chat } = await chatOf(seeded.first.parties.tenant, async (turn) => {
       for (let i = 1; i <= 9; i += 1) await turn(`Message ${i}`, 10 - i);
     });
     expect(chat.map((line) => line.text)).toEqual(Array.from({ length: 8 }, (_, i) => `Message ${i + 2}`));
