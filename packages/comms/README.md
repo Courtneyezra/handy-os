@@ -90,7 +90,8 @@ sender and a conversation a person holds, so a message the desk will not answer 
 Staging's provider wrapper refuses numbers off the allowlist. The desk repeats it every 20 seconds
 until its send begins; the gate then asks again before each later bubble of a desk reply that names
 the customer's message (`typingFor`). A person's reply never does. The call has its own 2-second
-limit, is never awaited by a send, and a failure is logged and ignored. Setting the worker's
+limit, is never awaited by a send, and a failure is logged and ignored; a refusal's line names
+Twilio's HTTP status and, when Twilio gives them, its error code and message. Setting the worker's
 `HANDY_TYPING_INDICATOR=off` turns it off without a code change. Proved by `src/typing.test.ts`,
 `src/gate.test.ts` and the worker's `lead-agent.test.ts`.
 

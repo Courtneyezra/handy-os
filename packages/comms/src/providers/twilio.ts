@@ -114,11 +114,27 @@ export function createTwilioProvider(config: TwilioConfig): MessagingProvider {
         {
           method: 'POST',
           headers: { authorization, 'content-type': 'application/json' },
-          body: JSON.stringify({ channel: 'whatsapp', messageId }),
+          // Upper case: Twilio's v3 schema allows only `WHATSAPP`. Its documentation's parameter
+          // table shows `whatsapp`, and every call sending that was answered HTTP 400.
+          body: JSON.stringify({ channel: 'WHATSAPP', messageId }),
           signal: AbortSignal.timeout(config.typingTimeoutMs ?? 2_000),
         },
       );
-      if (!response.ok) throw new Error(`Twilio typing indicator answered HTTP ${response.status}`);
+      if (!response.ok) {
+        const answer = ((await response.json().catch(() => null)) ?? {}) as {
+          code?: unknown;
+          message?: unknown;
+        };
+        const reason = [
+          typeof answer.code === 'number' ? `error ${answer.code}` : '',
+          typeof answer.message === 'string' ? answer.message : '',
+        ]
+          .filter(Boolean)
+          .join(': ');
+        throw new Error(
+          `Twilio typing indicator answered HTTP ${response.status}${reason ? ` (Twilio ${reason})` : ''}`,
+        );
+      }
     },
     lineType: async (phone) => {
       const lookup = `${(config.lookupUrl ?? 'https://lookups.twilio.com').replace(/\/$/, '')}/v2/PhoneNumbers/${encodeURIComponent(phone)}?Fields=line_type_intelligence`;
