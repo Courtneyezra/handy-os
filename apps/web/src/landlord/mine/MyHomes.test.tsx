@@ -10,6 +10,7 @@ import type { MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { fakeSignedIn } from '../../session/fake';
 import { meAs } from '../../test/fixtures';
 import { answer, refusal, renderApp } from '../../test/harness';
 
@@ -103,7 +104,8 @@ describe('a signed-in landlord’s repairs', () => {
   it('draws the price needing a yes with its approval on the quote page, and the booked day', async () => {
     renderApp({ answers: base, at: '/my-homes' });
     const list = await screen.findByRole('list', { name: 'Repairs' });
-    expect(screen.getByText('Priya Example, 2 homes')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Priya Example/ }));
+    expect(within(screen.getByRole('dialog', { name: 'Your account' })).getByText('2 homes')).toBeVisible();
     const [first, second] = within(list)
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.closest('li')!);
@@ -154,12 +156,50 @@ describe('a signed-in landlord’s repairs', () => {
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(path()).toBe(`/my-homes/repairs/${HINGE}`));
     const messages = await screen.findByRole('region', { name: "Maya's messages" });
+    const fold = within(messages).getByRole('button', { name: /Maya's messages with Handy/ });
+    expect(fold).toHaveTextContent('3 messages · last on 3 December');
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(within(messages).queryAllByRole('listitem')).toHaveLength(0);
+    await userEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
     const rows = within(messages).getAllByRole('listitem');
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent('The hinge is loose');
     expect(rows[1]).toHaveTextContent('A phone call');
     expect(rows[2]).toHaveTextContent('A message Handy keeps to itself');
     expect(screen.queryByRole('link', { name: 'Ask Handy' })).toBeNull();
+  });
+});
+
+describe('the landlord’s frame', () => {
+  it('keeps the four tabs on screen with a count of what needs a yes, and each opens its page', async () => {
+    renderApp({ answers: base, at: '/my-homes' });
+    await screen.findByRole('list', { name: 'Repairs' });
+    const tabs = screen.getByRole('navigation', { name: 'Your homes' });
+    expect(
+      within(tabs)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Repairs1 need you', 'Homes', 'Visits', 'Plan']);
+    expect(within(tabs).getByRole('link', { name: /^Repairs/ })).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(within(tabs).getByRole('link', { name: 'Homes' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Homes' })).toBeVisible();
+    expect(within(tabs).getByRole('link', { name: 'Homes' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('reaches the price page from Approve and signs out from the account menu', async () => {
+    const signOut = vi.fn(async () => {});
+    renderApp({ session: fakeSignedIn({ signOut }), answers: base, at: '/my-homes' });
+    const approve = await screen.findByRole('link', { name: 'Approve £144' });
+    expect(approve).toHaveAttribute('href', QUOTE);
+    await userEvent.click(screen.getByRole('button', { name: /Priya Example/ }));
+    expect(screen.getByRole('link', { name: 'Ask Handy on WhatsApp' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('wa.me/447700900960'),
+    );
+    expect(screen.getByRole('link', { name: 'Privacy notice' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
   });
 });
 
