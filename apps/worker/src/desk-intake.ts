@@ -113,9 +113,11 @@ import {
   asksForCall,
   raiseBookingCancelled,
   raiseEscalation,
+  raiseLeadFlag,
   open,
   openConversationEscalation,
   openCaseFilesOf,
+  recordFact,
   openEnquiryJob,
   partyOf,
   regulatedLineFor,
@@ -148,12 +150,17 @@ import {
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
+import {
+  plainAcknowledgement,
+  emergencyIn,
+  LEAD_FLAG_FACT,
+  type Emergency,
+  type OpenCase,
+} from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
   classifyBurst,
-  raiseEmergencyCard,
   recordedRouting,
   routerQuestionsOf,
   type RoutedBurst,
@@ -161,6 +168,7 @@ import {
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
+import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
 import { raiseRouterCard, routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
@@ -295,17 +303,13 @@ function ambiguousEmergency(text: string, classification: RoutedBurst): Emergenc
   );
 }
 
-/**
- * What an ambiguous message's router reading puts on Ben's desk: a low-confidence or urgent reading
- * alone is no card (ruling 284, the founder's decision of 18 Nov 2026); the customer is asked which job instead.
- */
+/** What an ambiguous message's router reading puts in front of Ben: a complaint or a legal threat. */
 function cardedEscalations(classification: RoutedBurst): RoutedBurst['escalations'] {
-  return classification.escalations.filter((reason) => reason !== 'low_confidence' && reason !== 'urgent');
+  return classification.escalations.filter((reason) => reason === 'complaint' || reason === 'legal');
 }
 
-function ambiguousReplyKind(classification: RoutedBurst, emergency: boolean): RouterReplyKind {
-  // An emergency keeps its card and its acknowledgement beside the safety line (ruling 279).
-  const carded = emergency ? classification.escalations : cardedEscalations(classification);
+function ambiguousReplyKind(classification: RoutedBurst): RouterReplyKind {
+  const carded = cardedEscalations(classification);
   return carded.includes('complaint') ? 'complaint' : carded.length ? 'acknowledgement' : 'question';
 }
 
@@ -805,6 +809,35 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
     });
 }
 
+/**
+ * Ben's note for an emergency in a message that names no one job. Its words are read with the card
+ * from a case file of the conversation, so the card itself holds nothing a person wrote.
+ */
+async function noteAmbiguousEmergency(
+  scope: BusinessScope,
+  input: { partyId: string; conversationId: string; turnId: string; emergency: Emergency; at: Date },
+): Promise<void> {
+  const { turnId, conversationId, at } = input;
+  const about = (await openCaseFilesOf(scope, input.partyId, true)).find(
+    (held) => held.conversationId === conversationId,
+  );
+  if (about) {
+    const kept = recordFact(
+      about.file,
+      {
+        key: LEAD_FLAG_FACT,
+        value: `emergency (${input.emergency.kind}): the safety advice goes with the question of which job it is`,
+        source: { kind: 'thread', turnId },
+        by: DESK_INTAKE,
+      },
+      { now: () => at },
+    );
+    if (!kept.ok) throw new Error(`the emergency's note was not kept: ${kept.reason}`);
+    await saveCaseFile(scope, about, { by: DESK_INTAKE, now: at });
+  }
+  await raiseLeadFlag(scope, { turnId, conversationId, jobId: null, by: DESK_INTAKE, at });
+}
+
 async function prepare(
   scope: BusinessScope,
   turnId: string,
@@ -852,21 +885,14 @@ async function prepare(
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
         .orderBy(asc(turns.occurredAt), asc(turns.id));
       const emergency = ambiguousEmergency(held.map(turnWords).join('\n'), classification);
-      if (emergency)
-        await raiseEmergencyCard(scope, {
-          turnId: pending.turnId,
-          emergency,
-          escalations: classification.escalations,
-          by: DESK_INTAKE,
-          at: now,
-        });
+      if (emergency) await queueLandlordEmergencyNotice(scope, pending.turnId, now);
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
         routerReply: {
           partyId: from.partyId,
           turnId: decisionTurnId,
-          kind: ambiguousReplyKind(classification, !!emergency),
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: held.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),
@@ -1087,17 +1113,19 @@ async function prepare(
           return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
       }
       await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
-      if (emergency)
-        await raiseEmergencyCard(scope, {
+      // Any other reading is no card: the customer is asked which job, an emergency with its safety
+      // line and a note for Ben, and the message is answered on the one they name.
+      if (emergency) {
+        await noteAmbiguousEmergency(scope, {
+          partyId: from.partyId,
+          conversationId: row.conversationId,
           turnId: burst[0]!.id,
           emergency,
-          escalations: classification.escalations,
-          by: DESK_INTAKE,
           at: now,
         });
-      // A low-confidence or urgent reading alone is no card (ruling 284, the founder's decision of 18 Nov 2026): the customer
-      // is asked which job, and the message is answered on the one they name.
-      else if (carded.length)
+        await queueLandlordEmergencyNotice(scope, burst[0]!.id, now);
+      }
+      if (carded.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
           escalations: carded,
@@ -1113,7 +1141,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
-          kind: ambiguousReplyKind(classification, !!emergency),
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: burst.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),

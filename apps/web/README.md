@@ -134,7 +134,7 @@ tracker and the web form:
 - **The desk's exceptions** (`/desk`): the one ranked queue of what needs a person, each item carrying
   what happened, why it stopped and what can be done, and the actions that close it (resolve, assign a
   handyman, offer it round again, take it to the founder or back), each sent to the API.
-  A `lead_flag` card shows the note for that turn, when available (the lead's, or the desk's naming
+  A `lead_flag` note shows what was noted for that turn, when available (the lead's, or the desk's naming
   a question the quote, sent in its approved words, left unanswered), and leaves the
   conversation running; Ben reads it and presses **Got it**. The API projects
   the note from the erasable case file, never from exception context or the event record.
@@ -548,7 +548,9 @@ behind a header above the card. The top bar switches between three views, **Card
   - **Stage**: new, chatting, quote being priced, quote with the customer and booked, including later
     weeks. **Handyman**: nobody yet, then each handyman.
   - **Latest**: this week's enquiries, customer messages and calls, what the desk did, and handymen
-    setting off, arriving and finishing, newest first. Messages in a row from one conversation are one
+    setting off, arriving and finishing, newest first. A stop the desk honoured on its own, and a card
+    [closed because the desk now handles it](../../docs/comms-recovery.md#cards-the-desk-no-longer-raises),
+    are listed there too. Messages in a row from one conversation are one
     line. The list is capped, and says how far back it goes when it is cut. **Live conversations**
     (`/desk/activity`, what the desk did on its own) is linked at its foot.
 - **Notes**, under Good to know: a complaint passed to the handyman, a question about work Handy does

@@ -428,7 +428,7 @@ export const MISSING_FOR: Record<HeldKind, Missing> = {
   },
   lead_escalation: {
     kind: 'rule',
-    name: "PRD.md requirement 2: complaints, legal, safety and pricing demands are Ben's",
+    name: "the owner's approved plan: complaints, legal threats, refunds and money, abuse, a child and doubtful identity are Ben's",
   },
   lead_turn_failed: { kind: 'tool', name: "the lead agent's turn loop, which did not finish the turn" },
   not_serviceable_proposed: {

@@ -34,7 +34,7 @@ import { contextReadPayload, type CustomerContextBlock } from './customer-contex
 import { GUARANTEE_FOR, pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
-import { draftRetriesOf, draftSuperseded, modelRetriesOf } from './model-retry';
+import { draftRetriesOf, draftSuperseded, modelRetriesOf, releaseOvertakenFailures } from './model-retry';
 import { transitionJobStage } from './transition';
 
 const { caseFiles, events, invoices, jobs, landlords, objectives } = schema;
@@ -303,6 +303,7 @@ export async function saveCaseFile(
     .for('update');
   if (!current || current.revision !== held.revision) throw new CaseFileConflictError(file.id);
   restoreQuotePresentations(file, stored(current).file);
+  releaseOvertakenFailures(file, about.now ?? new Date());
   const revision = held.revision + 1;
   const open = !isClosed(file.stage);
   const written = await scope.tx

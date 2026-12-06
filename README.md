@@ -1078,10 +1078,10 @@ including its variables, retain their punctuation.
   asks "Just to check, did you mean to stop all messages from us?" as its only question, deferring
   other questions and media requests. An unavailable-media notice can accompany it. A bare yes
   confirms the stop only after the confirmation reply was successfully sent; a failed or refused
-  send never authorizes withdrawal. Other uncertain readings put only the preference to Ben, without
-  changing consent, and the rest of the message is answered; a failed reading holds the turn. Except an unsure
-  `none` whose source has no potential contact-withdrawal wording, or an unsure no-call reading
-  whose source has neither withdrawal wording nor a contact channel. Otherwise a stop sent by
+  send never authorizes withdrawal. A sure stop is honoured at once with nothing for Ben to do, and
+  listed in his Activity. An unsure wish not to be rung is honoured as read, since less contact is the
+  safe way to be wrong; any other unsure reading changes no consent and the rest of the message is
+  answered. Only a failed reading holds the turn for Ben. A stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
   `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement
@@ -1108,7 +1108,7 @@ including its variables, retain their punctuation.
   offers it, Let us pick. Flex and Relax are named only on a handyman's quote where he selected them (the founder, 26 Nov 2026). If that turn answers the last outbound message's figure written by Ben or the
   handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
   does not count as their own offer. Payment terms, including instalments, payment plans and
-  deposits, still go to Ben.
+  deposits, are noted for Ben in his Activity list and hold nothing.
 - Asked who or what priced a quote they have been sent, the customer gets one fixed sentence chosen
   by who approved its price: it names Handy AI for a price the system or a person approved from the
   job, and says a handyman's own price is theirs. Where no sentence would be true, the desk says it
@@ -1158,7 +1158,7 @@ including its variables, retain their punctuation.
 - An emergency written to us by WhatsApp, SMS or the web form gets its safety advice (the gas line
   first) and a push to ring us now on the business's own number for calls, its sender identity
   (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
-  messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
+  messaging"), at any hour. Ben gets a note in his Activity list, with nothing for him to do, and the
   conversation carries on: the next message is scoped as any other. A web form's and an SMS's go by SMS,
   and an email's by email (the founder's decision of 18 Nov 2026). A request to ring them follows the call path: an immediate request rings the recorded Ben
   bridge at any hour; a stated time is answered by carrying on in the chat. With no number of its own, the business offers the
@@ -1166,12 +1166,12 @@ including its variables, retain their punctuation.
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
   new one after it is. [Ruling 283](docs/rulings.md) owns the danger-now boundary and the urgent
   work that continues through scoping. An emergency a model reads that the words do not show is
-  answered too, with Ben's urgent card on top that holds nothing. For urgent work, the desk offers
+  answered too, and noted for Ben the same way. For urgent work, the desk offers
   Priority only when Priority capacity is confirmed, never from a knowledge-base entry alone. The one
   confirmation is a Handy's price page that offers Priority: `read_quote` then gives the page's own
   sentence for it, which the desk sends word for word. The current `propose_slots` output cannot
   confirm that tier: without that signal, the desk says “We can check
-  for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
+  for a sooner option”, notes it for Ben, and carries on without promising an
   option or follow-up. The job's urgency is recorded through the
   [customer timeframe](docs/customer-timeframe.md), whose display the [web guide](apps/web/README.md) owns;
   a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, nothing is booked and the customer is asked to tell us what is happening in the chat.

@@ -73,7 +73,7 @@ import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { amendableJob, reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
 import { scopeReprice } from './quote-reprice';
-import { raiseEmergencyCard } from './case-routing';
+import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 /**
@@ -371,23 +371,17 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             ),
         }
       : {}),
-    // An emergency's reply pushes them to ring the business's own number for calls, and Ben's card
-    // for it holds nothing (ruling 279).
+    // An emergency's reply pushes them to ring the business's own number for calls (ruling 279).
     ringUs:
       deps.desk?.ringUs ??
       (async () =>
         (await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call')))?.address ?? null),
-    emergencyCard:
-      deps.desk?.emergencyCard ??
-      ((_file, turn, emergency) =>
+    emergencyHeard:
+      deps.desk?.emergencyHeard ??
+      ((_file, turn) =>
         withBusiness(db, context, async (scope) => {
           await deps.assertCurrent?.(scope);
-          await raiseEmergencyCard(scope, {
-            turnId: turn.id,
-            emergency,
-            by: systemActor('desk'),
-            at: (deps.now ?? (() => new Date()))(),
-          });
+          await queueLandlordEmergencyNotice(scope, turn.id, (deps.now ?? (() => new Date()))());
         })),
     // What the lead agent puts on Ben's list beside a reply that went is a card that holds nothing:
     // the conversation carries on (the `lead_flag` reason).
@@ -677,7 +671,8 @@ export async function workDeskQueue(
                       : kind === 'complaint'
                         ? DEFAULT_FIXED_LINES.complaint
                         : DEFAULT_FIXED_LINES.escalation_ack),
-                idempotencyKey: `case_${kind}:${turnId}`,
+                // Its own key beside an emergency's: the which-job question for the same turn follows it.
+                idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
               },
               {
                 providers: deps.providers,

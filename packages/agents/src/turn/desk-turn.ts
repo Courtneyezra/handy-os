@@ -67,6 +67,7 @@ import {
   windowOf,
   DRAFT_START_HOLD,
   LEAD_TURN_FAILED_HOLD,
+  QUOTE_PROMISE_REMOVED_HOLD,
   isModelRetry,
   messagesOf,
   modelFailureIsTransient,
@@ -129,11 +130,6 @@ export interface LeadDeskDeps {
     turn: { turnId: string | null; runId: string; jobId: string | null },
     decision: LeadGateRecord,
   ): Promise<void>;
-  escalateHandyman?(
-    file: CaseFile,
-    turn: Turn,
-    jobId: string | null,
-  ): Promise<{ ok: true } | { ok: false; reason: string }>;
   openCase?(file: CaseFile, turn: Turn, note: string): Promise<void>;
   /** The services the tools read through, for this conversation. */
   ports(file: CaseFile, leadCase: LeadCase): LeadPorts;
@@ -316,7 +312,7 @@ export interface LeadDeskOutcome {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** Escalations a person reads first: put on top of the desk. */
-const ON_TOP = new Set(['complaint', 'safety', 'legal', 'abuse', 'minor']);
+const ON_TOP = new Set(['complaint', 'legal', 'abuse', 'minor']);
 
 const TEXT_REMINDER = 'call_request';
 
@@ -654,33 +650,28 @@ function applyEffect(
         `lead agent: the customer said ${effect.response} in chat about ${effect.lineIds.length} line(s) of quote ${effect.quoteRef}; acceptance is on the quote page`,
       );
       return false;
+    // A flag is a note, never a hold: the caller puts it on Ben's activity list (`noted`).
     case 'flag_human':
-      if (effect.reason === 'new_job') return false;
-      // A photo the desk could not describe is on Ben's list already, from the intake: one card, not two.
-      if (
-        effect.reason === 'media_review' &&
-        file.held.some((item) => item.reason.startsWith('customer_media_review:'))
-      )
-        return false;
-      hooks.hold('lead_flag', `${effect.reason}: ${effect.note}`);
-      return true;
+      return false;
     case 'escalate':
-      return effect.target === 'ben';
+      return true;
     case 'reply':
       return false;
   }
 }
 
+/** Whether something of this case's is a person's: a matter held for them, or one this turn hands to Ben. */
+function personsMatter(file: CaseFile, effects: readonly LeadEffect[], said: string | null): boolean {
+  if (file.held.length) return true;
+  if (effects.some((e) => e.kind === 'escalate')) return true;
+  // Stress or anger is raised after the turn's effects (ruling 238), too late for a case already closed.
+  return !!(said && (stressMatch(said) || angerMatch(said)));
+}
+
 /**
- * Whether closing this case as work we do not do leaves nothing for a person to decide (the
- * founder's instruction of 23 Nov 2026: closing a quiet case needs no approval). Quiet means all of:
- *
- *   - the case is still being scoped in chat: nothing was quoted, booked or paid for;
- *   - nothing on it is held for Ben (a complaint, a refund, a safety item, any other card of his);
- *   - the turn itself hands him nothing: no escalation to him, no flag, and no stress or anger in
- *     the customer's words (ruling 238), which would be raised on a case already closed.
- *
- * Anything else stays a proposal on his desk, as before.
+ * Whether a turn-away the autonomy ladder holds at approve may close by rule all the same: the case
+ * is still being scoped in chat, nothing quoted, booked or paid for, and nothing on it is a person's
+ * (the founder, 23 Nov 2026: closing a quiet case needs no approval).
  */
 export function quietToClose(
   file: CaseFile,
@@ -689,15 +680,7 @@ export function quietToClose(
   said: string | null,
 ): boolean {
   if (leadCase.state !== 'chat_scoping' || leadCase.quote) return false;
-  if (file.held.length) return false;
-  if (
-    effects.some(
-      (e) =>
-        (e.kind === 'escalate' && e.target === 'ben') || (e.kind === 'flag_human' && e.reason !== 'new_job'),
-    )
-  )
-    return false;
-  return !(said && (stressMatch(said) || angerMatch(said)));
+  return !personsMatter(file, effects, said);
 }
 
 /**
@@ -770,16 +753,15 @@ async function confirmedSameAddress(
   if (!rec.ok) hooks.log(`lead agent: the same-address confirmation was not written (${rec.reason})`);
 }
 
-/**
- * A flag the lead raised beside its reply rather than in place of it: a question for Ben, or a
- * business question with no knowledge-gaps list to put it on. A request the customer made of Ben or
- * a photo to review is held as before.
- */
-const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: 'flag_human' }> =>
+/** A flag that goes to Ben's activity list. A new job is its own case, and says itself there. */
+const noted = (file: CaseFile, effect: LeadEffect): effect is Extract<LeadEffect, { kind: 'flag_human' }> =>
   effect.kind === 'flag_human' &&
-  (effect.reason === 'question_for_ben' ||
-    effect.reason === 'other' ||
-    effect.reason === 'fact_not_approved');
+  effect.reason !== 'new_job' &&
+  // A photo the desk could not describe is on Ben's list already, from the intake: one card, not two.
+  !(
+    effect.reason === 'media_review' &&
+    file.held.some((item) => item.reason.startsWith('customer_media_review:'))
+  );
 
 const QUOTE_THING =
   '(?:an? )?(?:(?:rough|free|quick|ballpark) )?(?:quote|quotation|price|estimate|idea of (?:the )?(?:price|cost))';
@@ -925,6 +907,19 @@ async function answerBesideQuote(
   return { ...quoted, sent: { ...sent, window } };
 }
 
+/** What the one rewrite of a refused reply may use: it reads and replies, and does nothing else. */
+const REWRITE_TOOLS: ReadonlySet<string> = new Set([
+  'send_message',
+  'business_facts',
+  'check_area',
+  'propose_slots',
+  'read_quote',
+  'read_case_notes',
+]);
+
+/** The gate's refusals that are about what a message says. */
+const REFUSED_WORDS = /^(?:empty|personal_contact):/;
+
 /**
  * The quote went as the turn's reply (`LeadPorts.deliverQuote`): it is kept on the conversation and
  * the state's nudges start from it, as from any reply to the customer's turn.
@@ -999,11 +994,10 @@ async function quoteWentAsReply(
 }
 
 /**
- * The lead's turn, with its flags settled once the reply's fate is known: beside a reply that went, a
- * flag is a card on Ben's desk that holds nothing, so the conversation carries on (the `lead_flag`
- * reason; ruling 254's "notify Ben, no hold" for gas beside other work, golden 120); with no reply
- * gone, it is held, so the customer's turn waits with Ben. What they asked on a turn whose draft
- * waits for its retries, and the lead's own words did not reply to, is a card that holds nothing.
+ * The lead's turn, with its notes put on Ben's activity list once the reply's fate is known: every
+ * flag is a note that holds nothing, reply or none (the `lead_flag` reason). A note nobody could
+ * keep is held instead, so it is not lost. What they asked on a turn whose draft waits for its
+ * retries, and the lead's own words did not reply to, is such a note too.
  */
 export async function leadDeskTurn(
   file: CaseFile,
@@ -1024,12 +1018,8 @@ export async function leadDeskTurn(
   // An approved template answers no question. With no words of the lead's gone, Ben's draft card waits
   // for the retries and the quote a retry sends reads no question: this is the one time he can be told.
   const answered = !!outcome.sent && !outcome.result?.reply?.template;
-  const notes = [
-    ...flags.map((why) => ({ why, holdsNothing: !!outcome.sent })),
-    ...(answered ? [] : awaitingDraft.map((why) => ({ why, holdsNothing: true }))),
-  ];
-  for (const { why, holdsNothing } of notes) {
-    if (holdsNothing && hooks.card && (await hooks.card(why))) continue;
+  for (const why of [...flags, ...(answered ? [] : awaitingDraft)]) {
+    if (hooks.card && (await hooks.card(why))) continue;
     hooks.hold('lead_flag', why);
     held = true;
   }
@@ -1253,11 +1243,7 @@ async function leadTurn(
           c.whosePlaceSaid = whosePlaceSaid(file);
           return presentation;
         },
-        escalate: async ({ target, reason, note }) => {
-          if (target === 'handyman')
-            return lead.escalateHandyman
-              ? lead.escalateHandyman(file, turn, c.jobId)
-              : { ok: false, reason: 'handyman dispatch is not configured' };
+        escalate: async ({ reason, note }) => {
           // One card a matter: a reason the router or an earlier turn already put on Ben's desk is
           // not raised again (the founder's decision of 18 Nov 2026 raises each as an escalation, ranked as one).
           if (!file.held.some((item) => escalationsInHold(item.reason).includes(reason as Escalation)))
@@ -1360,7 +1346,7 @@ async function leadTurn(
     let held = false;
     for (const effect of r.effects) {
       if (gaps.has(effect)) continue;
-      if (flagBeside(effect)) {
+      if (noted(file, effect)) {
         flags.push(`${effect.reason}: ${effect.note}`);
         continue;
       }
@@ -1369,20 +1355,21 @@ async function leadTurn(
       if (effect.kind === 'transition' && effect.to === 'not_serviceable') {
         // Said twice on one turn (an out-of-area postcode, then the move itself), it closes once.
         if (isClosed(file.stage)) continue;
-        const quiet =
-          effect.autonomy !== 'auto' &&
-          quietToClose(file, c, r.effects, trigger === 'inbound' ? turn.body : null);
-        if (effect.autonomy === 'auto' || quiet) {
-          held =
-            (await closeNotServiceable(
-              file,
-              c,
-              lead,
-              hooks,
-              quiet
-                ? 'the lead agent closed work we do not do: nothing on the case needs a person'
-                : 'the lead agent closed work we do not do: the autonomy ladder has it at auto',
-            )) || held;
+        const said = trigger === 'inbound' ? turn.body : null;
+        if (effect.autonomy === 'auto' || quietToClose(file, c, r.effects, said)) {
+          // A case with a person's matter on it stays open with them; the turn-away raises nothing.
+          if (personsMatter(file, r.effects, said)) {
+            hooks.log('lead agent: a turn-away leaves the case open: something on it is a person’s');
+            continue;
+          }
+          // A job with a quote on it cannot move to not_serviceable, and is not the turn-away's to end.
+          if (c.quote) {
+            flags.push('turn_away: declined as work we do not do; the case stays open with its quote');
+            continue;
+          }
+          if (await closeNotServiceable(file, c, lead, hooks, 'the lead agent closed work we do not do'))
+            held = true;
+          else flags.push('turn_away: declined as work we do not do, and the case is closed');
           continue;
         }
       }
@@ -1478,11 +1465,7 @@ async function leadTurn(
   const noDays = leadCase.state === 'quoted' && pickerEmpty;
   if (
     noDays &&
-    !result.effects.some(
-      (e) =>
-        (e.kind === 'escalate' && e.target === 'ben') ||
-        (e.kind === 'flag_human' && e.reason !== 'new_job' && e.reason !== 'fact_not_approved'),
-    ) &&
+    !result.effects.some((e) => e.kind === 'escalate') &&
     !file.held.some((item) => item.reason.includes('to ben, no_dates:'))
   ) {
     hooks.hold('lead_escalation', 'to ben, no_dates: the diary has no day to offer this job');
@@ -1501,7 +1484,7 @@ async function leadTurn(
       : null;
   if (
     feeling &&
-    !result.effects.some((e) => e.kind === 'escalate' && e.target === 'ben') &&
+    !result.effects.some((e) => e.kind === 'escalate') &&
     !file.held.some((item) => item.reason.includes(`to ben, ${feeling}:`))
   ) {
     hooks.hold('lead_escalation', `to ben, ${feeling}: the customer's words carry ${feeling} (ruling 238)`);
@@ -1628,224 +1611,274 @@ async function leadTurn(
   // so its clocks still start, and a tenant who still owes their days is asked for them.
   if (hooks.redraft && !result.reply && ((wait && !uncovered && !undrafted) || daysOwed))
     result = { ...result, reply: { text: '', template: null }, replyAutonomy: 'auto' };
-  if (!result.reply) {
-    const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
-    if (refused) {
-      hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
-      held = true;
-    }
-    // A form lead with no mobile and no email address cannot be answered by the desk at all: the
-    // enquiry is Ben's, said so on his card, whether or not the agent tried to reply.
-    if (!held && trigger === 'inbound' && turn.kind === 'form' && leadCase.formReach === 'ben') {
-      hooks.hold(
-        'send_refused',
-        'the web form lead left no mobile number and no email address, so no acknowledgement could be sent: ring them',
-      );
-      held = true;
-    }
-    return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
-  }
-
-  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
-  const window = windowOf(party, channel, hooks.now);
-  const template =
-    !undrafted && result.reply.template
-      ? {
-          id: result.reply.template,
-          variables: {
-            '1': party.name ?? 'there',
-            '2':
-              result.reply.template === 'web_enquiry_ack_context' ? formMessageOf(turn.body) : jobTopic(file),
-          },
-        }
-      : null;
-  // A reply staged on a move to ready that the turn then took back (the extraction pass's brief
-  // rechecked at the gate, loop.ts `recordBrief`) promises no quote either: the case is still scoping
-  // (the sweep rerun, 26 Oct 2026: s006 promised the quote on every turn and none was drafted).
-  const unbacked =
-    file.stage !== 'ready' &&
-    !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
-    RE_QUOTE_PROMISE.test(result.reply.text);
-  // A price a person is still checking is promised no time, whatever the reply says (ruling 273).
-  const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
-  // The turn that made the held price keeps nothing about the quote but the line; a later turn may
-  // still answer about it, with no time in it.
-  const timed =
-    wait?.promise === 'review'
-      ? withoutQuotePromise(result.reply.text)
-      : checking
-        ? withoutQuoteTiming(result.reply.text)
-        : result.reply.text;
-  const forTenant = drafted && !unbacked && !(checking && daysKnown) ? tenant : undefined;
-  const staged = !forTenant
-    ? timed
-    : tenantRepairWords(
-        timed,
-        {
-          priceSent: forTenant.priceSentToLandlord,
-          daysKnown,
-          nobodyFree,
-          readied,
-          photoWanted: !leadCase.thread.some((m) =>
-            m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
-          ),
-        },
-        (said) => render(channel, said, { name: party.name }).ok,
-      );
-  // The tenant's own lines name the price going to their landlord, which is no promise to strip.
-  const corrected =
-    (undrafted && !forTenant) || unbacked
-      ? withoutQuotePromise(staged)
-      : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
-  // A held price keeps its line when nobody can be offered the job either.
-  let withWait =
-    wait &&
-    (!uncovered || wait.promise === 'review') &&
-    (!undrafted || wait.promise === 'review') &&
-    !unbacked &&
-    !template &&
-    result.replyAutonomy !== 'approve'
-      ? withQuoteWait(staged, wait.line)
-      : null;
-  const waited = withWait !== null ? wait : null;
-  if (withWait !== null && wait) {
-    const rest = staged
-      .split(/\n\s*\n/)
-      .flatMap(sentencesOf)
-      .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence));
-    while (!render(channel, withWait, { name: party.name }).ok && rest.length) {
-      rest.pop();
-      withWait = [...rest, wait.line].join('\n\n');
-    }
-  }
-  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269). A
-  // tenant's own lines have already replaced it, and were fitted to the channel as the last words.
-  const text =
-    waited?.promise === 'review' && withWait !== null
-      ? withWait
-      : uncovered && !forTenant && RE_QUOTE_PROMISE.test(result.reply.text)
-        ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
-        : waited && withWait !== null
-          ? withWait
-          : corrected;
-  if (!template && !text) {
-    // The draft's own item says what happened, and decides when Ben hears of it.
-    if (unstarted)
-      return {
-        result,
-        sent: null,
-        held: true,
-        note: 'lead agent: the draft did not start and nothing else was said',
-      };
-    const why =
-      'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';
-    hooks.hold('lead_turn_failed', why, true);
-    return { result, sent: null, held: true, note: `lead agent: ${why}` };
-  }
-  const words = template ? filled(template.id, template.variables) : text;
-  const rendered = template ? null : render(channel, words, { name: party.name });
-  if (rendered && !rendered.ok) {
-    hooks.hold('reply_not_rendered', `the lead reply could not be rendered (${rendered.reason})`);
-    return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
-  }
-  const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
-  const named = await handymanNameHold(file, party, lead, leadCase, words);
-  if (named) {
-    hooks.hold('send_refused', named);
-    return { result, sent: null, held: true, note: `lead agent: ${named}` };
-  }
-  // A reply that answers a question (a person's released answer, or an ask of theirs reported
-  // answered) runs the quote's follow-ups on from itself. After any other reply their message stays
-  // the last word, which stops them.
-  const answers =
-    (trigger === 'released' && !hooks.redraft) ||
-    (trigger === 'inbound' &&
-      !hooks.asksNothing &&
-      !!result.requestOutcomes?.some(
-        (said) => said.outcome === 'answered' && leadCase.requests?.some((r) => r.id === said.requestId),
-      ));
-  if (result.replyAutonomy === 'approve') {
-    const offer = result.effects.find((e) => e.kind === 'offer_call');
-    hooks.hold(
-      'send_proposed',
-      `send_proposed: the autonomy ladder has this ${trigger === 'nudge' ? 'nudge' : 'reply'} at approve, so Ben approves it before it goes (${key})`,
-      false,
-      {
-        channel,
-        body: bubbles.map((b) => b.text).join('\n\n'),
-        template,
-        runId: hooks.runId,
-        key,
-        ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
-        ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
-        ...(answers ? { answers } : {}),
-      },
-    );
-    return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
-  }
-  const sent = await hooks.send({
-    channel,
-    window,
-    bubbles,
-    key,
-    ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
-    template,
-  });
-  if (!sent.ok) {
-    if (sent.reason === 'outside working hours') return { result, sent: null, held, note: sent.reason };
-    hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
-    return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
-  }
-  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
-  // nobody was promised a time for (`no_handyman`, `review`) is already Ben's, so nothing is timed.
-  if (
-    waited &&
-    waited.promise !== 'no_handyman' &&
-    waited.promise !== 'review' &&
-    hooks.jobId &&
-    lead.quoteWaitSent
-  )
-    await lead
-      .quoteWaitSent(file, {
-        jobId: hooks.jobId,
-        versionId: waited.versionId,
-        turnId: sent.turnId,
-        sentAt: hooks.now.toISOString(),
-      })
-      .catch((error: unknown) => {
-        rethrowObsoleteWork(error);
-        hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
-      });
-  // A held price goes later, in its fixed words: what only the approved words answered now is Ben's.
-  if (trigger === 'inbound' && wait?.promise === 'review' && (template || words === wait.line)) {
-    const unanswered = unansweredNote(
-      'The price waits for its check and goes in its approved words, so',
-      hooks.questions,
-    );
-    if (unanswered) flags.push(unanswered);
-  }
-  if (hooks.nudge) {
-    const outbound = file.turns.find((t) => t.id === sent.turnId);
-    if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
-  }
-  recordReplyWent(file, party, hooks, result, sent);
-  if (answers && hooks.jobId)
-    await lead.quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId }).catch((error: unknown) => {
-      rethrowObsoleteWork(error);
-      hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
+  /** The case as it stands now that the turn's actions are on it. */
+  const caseNow = async (): Promise<LeadCase> => {
+    const read = leadCaseOf(file, turn, party, {
+      now: hooks.now,
+      jobId: hooks.jobId,
+      callFirst: hooks.callFirst,
     });
-  // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
-  const current = leadCaseOf(file, turn, party, {
-    now: hooks.now,
-    jobId: hooks.jobId,
-    callFirst: hooks.callFirst,
-  });
-  const nextConfig = await configFor(lead.enrich ? await lead.enrich(file, current) : current);
-  if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
-    await lead.nudges
-      ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })
-      .catch((error: unknown) =>
-        hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+    return lead.enrich ? lead.enrich(file, read) : read;
+  };
+  // A staged reply the desk or the send check refuses for its words is written once more with the
+  // reason; a second refusal holds it. (The send tool's own refusals reach the model inside the pass.)
+  // That pass can only read and reply: the turn's other actions are done, and any it made would be
+  // dropped, or would hold the customer for Ben unseen.
+  let rewritten = false;
+  const rewrite = async (reply: string, reason: string): Promise<boolean> => {
+    if (rewritten || !config) return false;
+    rewritten = true;
+    const moved = await caseNow();
+    const entry = await configFor(moved);
+    if (!entry) return false;
+    const narrowed = { ...entry, tools: entry.tools.filter((tool) => REWRITE_TOOLS.has(tool)) };
+    const next = await runPass(
+      {
+        ...leadCase,
+        state: moved.state,
+        brief: moved.brief,
+        quote: moved.quote,
+        refusedReply: { reply, reason },
+      },
+      narrowed,
+    );
+    const base = Math.max(0, ...result.decisions.map((d) => d.step));
+    record({ ...next, decisions: next.decisions.map((d) => ({ ...d, step: d.step + base })) }, narrowed);
+    await flush();
+    result = { ...result, calls: [...result.calls, ...next.calls] };
+    if (!next.reply) return false;
+    result = {
+      ...result,
+      reply: next.reply,
+      replyAutonomy: result.replyAutonomy === 'approve' ? 'approve' : next.replyAutonomy,
+      ...(next.requestOutcomes ? { requestOutcomes: next.requestOutcomes } : {}),
+    };
+    return true;
+  };
+
+  const answer = async (): Promise<LeadDeskOutcome> => {
+    if (!result.reply) {
+      const refused = result.toolCalls.findLast((c) => c.name === 'send_message' && c.refused);
+      if (refused) {
+        hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
+        held = true;
+      }
+      // A form lead with no mobile and no email address cannot be answered by the desk at all: the
+      // enquiry is Ben's, said so on his card, whether or not the agent tried to reply.
+      if (!held && trigger === 'inbound' && turn.kind === 'form' && leadCase.formReach === 'ben') {
+        hooks.hold(
+          'send_refused',
+          'the web form lead left no mobile number and no email address, so no acknowledgement could be sent: ring them',
+        );
+        held = true;
+      }
+      return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
+    }
+
+    const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
+    const window = windowOf(party, channel, hooks.now);
+    const template =
+      !undrafted && result.reply.template
+        ? {
+            id: result.reply.template,
+            variables: {
+              '1': party.name ?? 'there',
+              '2':
+                result.reply.template === 'web_enquiry_ack_context'
+                  ? formMessageOf(turn.body)
+                  : jobTopic(file),
+            },
+          }
+        : null;
+    // A reply staged on a move to ready that the turn then took back (the extraction pass's brief
+    // rechecked at the gate, loop.ts `recordBrief`) promises no quote either: the case is still scoping
+    // (the sweep rerun, 26 Oct 2026: s006 promised the quote on every turn and none was drafted).
+    const unbacked =
+      file.stage !== 'ready' &&
+      !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
+      RE_QUOTE_PROMISE.test(result.reply.text);
+    // A price a person is still checking is promised no time, whatever the reply says (ruling 273).
+    const checking = wait?.promise === 'review' || !!leadCase.quote?.checking;
+    // The turn that made the held price keeps nothing about the quote but the line; a later turn may
+    // still answer about it, with no time in it.
+    const timed =
+      wait?.promise === 'review'
+        ? withoutQuotePromise(result.reply.text)
+        : checking
+          ? withoutQuoteTiming(result.reply.text)
+          : result.reply.text;
+    const forTenant = drafted && !unbacked && !(checking && daysKnown) ? tenant : undefined;
+    const staged = !forTenant
+      ? timed
+      : tenantRepairWords(
+          timed,
+          {
+            priceSent: forTenant.priceSentToLandlord,
+            daysKnown,
+            nobodyFree,
+            readied,
+            photoWanted: !leadCase.thread.some((m) =>
+              m.from === 'customer' ? m.media.length > 0 : RE_MEDIA_ASK.test(m.text),
+            ),
+          },
+          (said) => render(channel, said, { name: party.name }).ok,
+        );
+    // The tenant's own lines name the price going to their landlord, which is no promise to strip.
+    const corrected =
+      (undrafted && !forTenant) || unbacked
+        ? withoutQuotePromise(staged)
+        : staged || (checking ? QUOTE_WAIT_REVIEW_LINE : '');
+    // A held price keeps its line when nobody can be offered the job either.
+    let withWait =
+      wait &&
+      (!uncovered || wait.promise === 'review') &&
+      (!undrafted || wait.promise === 'review') &&
+      !unbacked &&
+      !template &&
+      result.replyAutonomy !== 'approve'
+        ? withQuoteWait(staged, wait.line)
+        : null;
+    const waited = withWait !== null ? wait : null;
+    if (withWait !== null && wait) {
+      const rest = staged
+        .split(/\n\s*\n/)
+        .flatMap(sentencesOf)
+        .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence));
+      while (!render(channel, withWait, { name: party.name }).ok && rest.length) {
+        rest.pop();
+        withWait = [...rest, wait.line].join('\n\n');
+      }
+    }
+    // A promise nobody can be offered to keep is put off in the business's voice (ruling 269). A
+    // tenant's own lines have already replaced it, and were fitted to the channel as the last words.
+    const text =
+      waited?.promise === 'review' && withWait !== null
+        ? withWait
+        : uncovered && !forTenant && RE_QUOTE_PROMISE.test(result.reply.text)
+          ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
+          : waited && withWait !== null
+            ? withWait
+            : corrected;
+    if (!template && !text) {
+      // The draft's own item says what happened, and decides when Ben hears of it.
+      if (unstarted)
+        return {
+          result,
+          sent: null,
+          held: true,
+          note: 'lead agent: the draft did not start and nothing else was said',
+        };
+      const why = `${QUOTE_PROMISE_REMOVED_HOLD}: the case moved back to scoping or the draft could not proceed, and nothing else was said`;
+      hooks.hold('lead_turn_failed', why, true);
+      return { result, sent: null, held: true, note: `lead agent: ${why}` };
+    }
+    const words = template ? filled(template.id, template.variables) : text;
+    const rendered = template ? null : render(channel, words, { name: party.name });
+    if (rendered && !rendered.ok) {
+      if (await rewrite(words, `it could not be rendered (${rendered.reason})`)) return answer();
+      hooks.hold('reply_not_rendered', `the lead reply could not be rendered (${rendered.reason})`);
+      return { result, sent: null, held: true, note: 'lead agent: the reply could not be rendered' };
+    }
+    const bubbles: RenderedBubble[] = template ? [{ text: words, gapMs: 0 }] : rendered!.bubbles;
+    const named = await handymanNameHold(file, party, lead, leadCase, words);
+    if (named) {
+      if (await rewrite(words, named)) return answer();
+      hooks.hold('send_refused', named);
+      return { result, sent: null, held: true, note: `lead agent: ${named}` };
+    }
+    // A reply that answers a question (a person's released answer, or an ask of theirs reported
+    // answered) runs the quote's follow-ups on from itself. After any other reply their message stays
+    // the last word, which stops them.
+    const answers =
+      (trigger === 'released' && !hooks.redraft) ||
+      (trigger === 'inbound' &&
+        !hooks.asksNothing &&
+        !!result.requestOutcomes?.some(
+          (said) => said.outcome === 'answered' && leadCase.requests?.some((r) => r.id === said.requestId),
+        ));
+    if (result.replyAutonomy === 'approve') {
+      const offer = result.effects.find((e) => e.kind === 'offer_call');
+      hooks.hold(
+        'send_proposed',
+        `send_proposed: the autonomy ladder has this ${trigger === 'nudge' ? 'nudge' : 'reply'} at approve, so Ben approves it before it goes (${key})`,
+        false,
+        {
+          channel,
+          body: bubbles.map((b) => b.text).join('\n\n'),
+          template,
+          runId: hooks.runId,
+          key,
+          ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
+          ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
+          ...(answers ? { answers } : {}),
+        },
       );
-  return { result, sent: { ...sent, window }, held, note: `lead agent: ${result.rationale}` };
+      return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
+    }
+    const sent = await hooks.send({
+      channel,
+      window,
+      bubbles,
+      key,
+      ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
+      template,
+    });
+    if (!sent.ok) {
+      if (sent.reason === 'outside working hours') return { result, sent: null, held, note: sent.reason };
+      // Any other refusal is not about the words, so other words would meet it too.
+      if (REFUSED_WORDS.test(sent.reason) && (await rewrite(words, sent.reason))) return answer();
+      hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
+      return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
+    }
+    // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
+    // nobody was promised a time for (`no_handyman`, `review`) is already Ben's, so nothing is timed.
+    if (
+      waited &&
+      waited.promise !== 'no_handyman' &&
+      waited.promise !== 'review' &&
+      hooks.jobId &&
+      lead.quoteWaitSent
+    )
+      await lead
+        .quoteWaitSent(file, {
+          jobId: hooks.jobId,
+          versionId: waited.versionId,
+          turnId: sent.turnId,
+          sentAt: hooks.now.toISOString(),
+        })
+        .catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
+        });
+    // A held price goes later, in its fixed words: what only the approved words answered now is Ben's.
+    if (trigger === 'inbound' && wait?.promise === 'review' && (template || words === wait.line)) {
+      const unanswered = unansweredNote(
+        'The price waits for its check and goes in its approved words, so',
+        hooks.questions,
+      );
+      if (unanswered) flags.push(unanswered);
+    }
+    if (hooks.nudge) {
+      const outbound = file.turns.find((t) => t.id === sent.turnId);
+      if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;
+    }
+    recordReplyWent(file, party, hooks, result, sent);
+    if (answers && hooks.jobId)
+      await lead
+        .quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId })
+        .catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);
+        });
+    // A reply to the customer's turn waits on them, so the state's nudges start; a nudge starts none.
+    const nextConfig = await configFor(await caseNow());
+    if ((trigger === 'inbound' || hooks.redraft) && nextConfig?.nudges.length)
+      await lead.nudges
+        ?.sent(file, { turnId: sent.turnId, sentAt: hooks.now.toISOString(), nudges: nextConfig.nudges })
+        .catch((error: unknown) =>
+          hooks.log(`lead agent: the nudge schedule did not start (${messageOf(error)})`),
+        );
+    return { result, sent: { ...sent, window }, held, note: `lead agent: ${result.rationale}` };
+  };
+  return answer();
 }

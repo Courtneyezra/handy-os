@@ -18,6 +18,7 @@ export * from './exceptions';
 export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 export * from './communication-recovery';
 export * from './model-retry';
+export * from './strict-handoffs';
 export * from './fixed-lines';
 export * from './guards';
 export * from './handyman-naming';

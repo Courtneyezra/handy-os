@@ -652,10 +652,10 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         {
-          name: 'escalate',
-          input: { target: 'ben', reason: 'other', note: 'the customer cannot say what kind of tap it is' },
+          name: 'flag_human',
+          input: { reason: 'question_for_ben', note: 'the customer cannot say what kind of tap it is' },
         },
-        leadSend('No problem. Ben will pick this up.'),
+        leadSend('No problem. Could you send a photo of the tap?'),
       ],
     };
   if (/what.*(?:quote|deposit)|how much.*deposit/i.test(text))
@@ -666,15 +666,15 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [leadSend("We can't listen to voice notes here. Could you type it out for us?")],
     };
-  // A price pressed for before the job is scoped: the scope has stopped converging, so Ben has it.
+  // A price pressed for before the job is scoped: the scope has stopped converging, so Ben reads a note.
   if (/give a price/i.test(text))
     return {
       tools: [
         {
-          name: 'escalate',
-          input: { target: 'ben', reason: 'pricing', note: 'customer asks Ben about pricing' },
+          name: 'flag_human',
+          input: { reason: 'question_for_ben', note: 'a price pressed for on a job that is not clear yet' },
         },
-        leadSend('Ben will pick this up.'),
+        leadSend("We'd rather not guess at a price without knowing what it is."),
       ],
     };
   // A haggle is the desk's (ruling 277): it reads her own page for what it shows, and nothing goes to Ben.
@@ -1213,7 +1213,11 @@ export function createV1Door(
     // tells the customer the quote will follow (an unplaced postcode is Ben's to come back on);
     // fresh-enquiry-unplaced-location's is not.
     locatePostcode: postcodeLocations(
-      JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0), 'NG11 8DR': milesNorth(0) }),
+      JSON.stringify(
+        Object.fromEntries(
+          ['NG1 1AA', 'NG9 1AB', 'NG9 2AB', 'NG10 3PQ', 'NG11 8DR'].map((code) => [code, milesNorth(0)]),
+        ),
+      ),
     ),
     // As the production worker runs it: each burst is put on a case first, SMS and email included (the founder's decision of 18 Nov 2026).
     ...PRODUCTION_DESK_FLAGS,
@@ -2919,6 +2923,17 @@ export function createV1Door(
       // Ben has vetted a general fixer near the job, so the one quote for both jobs has someone to go to.
       if (journey.id === 'two-small-jobs-one-visit') {
         const partyId = await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
+        await withBusiness(db, business, (scope) =>
+          vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: FIXTURE }, now()),
+        );
+      }
+      // A job nobody can take has a card of its own; with a fixer near, a stop's "nothing waiting for
+      // Ben" reads the stop alone.
+      if (['stop-and-opt-out', 'ben-lifts-a-stop-messages-flow-again'].includes(journey.id)) {
+        const partyId = await addTestHandyman(db, business, {
+          skills: ['general_fixing', 'plumbing'],
+          now: now(),
+        });
         await withBusiness(db, business, (scope) =>
           vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-11-01', by: FIXTURE }, now()),
         );

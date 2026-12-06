@@ -11,6 +11,7 @@ import {
   houseRulesFrom,
   houseRulesWords,
   outOfAreaWords,
+  QUOTE_CALL_LINE,
   ServiceAreas,
 } from './settings';
 
@@ -122,6 +123,14 @@ describe('the house rules', () => {
     expect(changed).toMatch(/only when the customer asks/);
     expect(changed).toMatch(/Use no emoji at all/);
     expect(changed).toMatch(/A quote message offers no call/);
+  });
+
+  it('have a customer who takes up a big quote’s call offered the desk’s own call (the owner’s rule)', () => {
+    const words = houseRulesWords(DEFAULT_HOUSE_RULES);
+    expect(QUOTE_CALL_LINE).toBe("If it helps to talk it through, just reply here and we'll arrange a call.");
+    expect(words).toMatch(
+      /A customer who takes it up is asking for a call: offer it with offer_call, in the words it gives\./,
+    );
   });
 
   it('say an honest no to an address outside the area, naming where we work', () => {

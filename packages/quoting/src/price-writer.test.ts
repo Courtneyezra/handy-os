@@ -1675,7 +1675,7 @@ describe('sending the approved quote', () => {
     });
   });
 
-  it('offers a call with whoever does the job on a quote at or over the threshold, while the house rules say so (D4)', async () => {
+  it('offers a call on a quote at or over the threshold, while the house rules say so (D4)', async () => {
     const send = async (threshold: number, line: boolean) => {
       await withBusiness(t.db, seeded.first, async (scope) => {
         await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
@@ -1700,7 +1700,7 @@ describe('sending the approved quote', () => {
     };
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
-    expect(low.body).toMatch(/whoever is doing the job will give you a ring\.\n\nHandy Services$/);
+    expect(low.body).toContain(`${QUOTE_CALL_LINE}\n\nHandy Services`);
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);

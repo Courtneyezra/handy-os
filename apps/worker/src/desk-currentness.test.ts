@@ -199,19 +199,8 @@ it.each([
     expect(stored.file.parties[0]!.personId).toBe(lead.partyId);
   } else {
     expect(stored).toBeNull();
-    const cards = await withBusiness(t.db, seeded.first, listOpenExceptions);
-    expect(cards.find((row) => row.conversationId === lead.conversationId)).toMatchObject({
-      reason: 'communication_unresolved_hold',
-      context: {
-        recovery: {
-          communicationReview: {
-            requiresConfirmation: false,
-            sourceTurnIds: [lead.turnId],
-            proposedKind: 'all_contact',
-          },
-        },
-      },
-    });
+    // The owner's approved plan: a sure opt-out is honoured at once, with no card.
+    expect(await cardsOn(lead.conversationId)).toEqual([]);
   }
   expect(
     await t.admin(
@@ -250,12 +239,7 @@ it.each([
   if (expectedScope === 'all') {
     await writes('Text only please.');
     await workDeskQueue(t.db, seeded.first, deps);
-    expect(await withBusiness(t.db, seeded.first, listOpenExceptions)).toContainEqual(
-      expect.objectContaining({
-        conversationId: lead.conversationId,
-        reason: 'communication_unresolved_hold',
-      }),
-    );
+    expect(await cardsOn(lead.conversationId)).toEqual([]);
   }
 
   const sent = providers.messaging.sent.length;
@@ -268,12 +252,7 @@ it.each([
     expect(later.file.parties[0]!.prefersText).toBe(true);
   } else {
     expect(providers.messaging.sent).toHaveLength(sent);
-    expect(await withBusiness(t.db, seeded.first, listOpenExceptions)).toContainEqual(
-      expect.objectContaining({
-        conversationId: lead.conversationId,
-        reason: 'communication_unresolved_hold',
-      }),
-    );
+    expect(await cardsOn(lead.conversationId)).toEqual([]);
   }
   expect(
     await t.admin('select scope,lifted_at from consents where business_id=$1 and recorded_from_turn_id=$2', [
@@ -282,6 +261,11 @@ it.each([
     ]),
   ).toEqual([{ scope: expectedScope, lifted_at: null }]);
 });
+
+const cardsOn = async (conversationId: string) =>
+  (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
+    (row) => row.conversationId === conversationId,
+  );
 
 /** The seeded handyman holds the job. Holding it twice changes nothing. */
 async function holdJob(jobId: string) {

@@ -31,7 +31,6 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   EMERGENCY_ADVICE,
-  ringUsLineText,
   SAFETY_LINES,
   emergencyDelivery,
   whichJobLine,
@@ -271,20 +270,44 @@ export const APPROVED_SMS_TEMPLATES = {
  */
 export async function emergencySms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
   if (sender !== 'agent.desk' && sender !== 'system.case_router') return false;
-  const said = (text: string) =>
-    text
-      .replace(/\n\s*---\s*\n/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  return (await emergencyCopy(scope))(body);
+}
+
+const oneLine = (text: string) =>
+  text
+    .replace(/\n\s*---\s*\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Whether words are an emergency's reply as this business sends it. */
+async function emergencyCopy(scope: BusinessScope): Promise<(body: string) => boolean> {
   const call = await senderIdentityFor(scope, 'call');
   const advice = [...Object.values(SAFETY_LINES), ...Object.values(EMERGENCY_ADVICE)];
-  const ring = call ? ringUsLineText(call.address) : null;
-  const heard = said(body);
-  return [null, ...advice].some(
-    (first) =>
-      (!!first || !!ring) &&
-      said(emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address }).body) === heard,
+  const copies = new Set(
+    [null, ...advice]
+      .filter((first) => !!first || !!call)
+      .map((first) =>
+        oneLine(emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address }).body),
+      ),
   );
+  return (body) => copies.has(oneLine(body));
+}
+
+/** Whether an emergency's reply has gone to this conversation. */
+async function toldOfEmergency(scope: BusinessScope, conversationId: string): Promise<boolean> {
+  const sent = await scope.tx
+    .select({ body: schema.turns.body })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.businessId, scope.businessId),
+        eq(schema.turns.conversationId, conversationId),
+        eq(schema.turns.direction, 'outbound'),
+        inArray(schema.turns.status, ['sent', 'delivered']),
+      ),
+    );
+  const isCopy = await emergencyCopy(scope);
+  return sent.some((turn) => isCopy(turn.body ?? ''));
 }
 
 export async function emergencyFollowupSms(
@@ -295,11 +318,7 @@ export async function emergencyFollowupSms(
 ): Promise<boolean> {
   if (!conversationId || (sender !== 'agent.desk' && sender !== 'system.case_router')) return false;
   const cards = await scope.tx
-    .select({
-      reason: schema.exceptions.reason,
-      context: schema.exceptions.context,
-      conversationId: schema.exceptions.conversationId,
-    })
+    .select({ reason: schema.exceptions.reason, context: schema.exceptions.context })
     .from(schema.exceptions)
     .where(
       and(
@@ -308,42 +327,38 @@ export async function emergencyFollowupSms(
         inArray(schema.exceptions.reason, ['urgent', 'safety']),
       ),
     );
-  const normalize = (text: string) =>
-    text
-      .replace(/\n\s*---\s*\n/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const said = normalize(body);
-  const emergencies = cards.filter((card) => card.reason === 'urgent' || card.reason === 'safety');
-  if (!emergencies.length) return false;
+  const said = oneLine(body);
+  // The reply itself is the evidence: an emergency is a note, and cards of these two reasons are older ones.
+  const emergency =
+    cards.some((card) => card.reason === 'urgent' || card.reason === 'safety') ||
+    (await toldOfEmergency(scope, conversationId));
+  if (!emergency) return false;
   if (sender === 'system.case_router') {
-    for (const id of new Set(
-      emergencies.map((card) => card.conversationId).filter((id): id is string => !!id),
-    )) {
-      const holds = (
-        await Promise.all(
-          (['form', 'sms', 'whatsapp'] as const).map((channel) => unresolvedJobHolds(scope, id, channel)),
+    const holds = (
+      await Promise.all(
+        (['form', 'sms', 'whatsapp'] as const).map((channel) =>
+          unresolvedJobHolds(scope, conversationId, channel),
+        ),
+      )
+    ).flat();
+    for (const hold of holds) {
+      const rows = await scope.tx
+        .select({ id: schema.jobs.id, title: schema.objectives.title })
+        .from(schema.jobs)
+        .innerJoin(
+          schema.objectives,
+          and(
+            eq(schema.objectives.businessId, schema.jobs.businessId),
+            eq(schema.objectives.id, schema.jobs.objectiveId),
+          ),
         )
-      ).flat();
-      for (const hold of holds) {
-        const rows = await scope.tx
-          .select({ id: schema.jobs.id, title: schema.objectives.title })
-          .from(schema.jobs)
-          .innerJoin(
-            schema.objectives,
-            and(
-              eq(schema.objectives.businessId, schema.jobs.businessId),
-              eq(schema.objectives.id, schema.jobs.objectiveId),
-            ),
-          )
-          .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, hold.jobIds)));
-        if (
-          normalize(
-            whichJobLine(hold.jobIds.map((jobId) => rows.find((row) => row.id === jobId)?.title ?? null)),
-          ) === said
-        )
-          return true;
-      }
+        .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, hold.jobIds)));
+      if (
+        oneLine(
+          whichJobLine(hold.jobIds.map((jobId) => rows.find((row) => row.id === jobId)?.title ?? null)),
+        ) === said
+      )
+        return true;
     }
   }
 
@@ -353,7 +368,7 @@ export async function emergencyFollowupSms(
     EMERGENCY_UNBRIDGED_LINE,
     CALL_IN_CHAT_LINE,
     CALL_UNCONNECTED_LINE,
-  ].some((line) => normalize(line) === said);
+  ].some((line) => oneLine(line) === said);
 }
 
 /**

@@ -63,9 +63,9 @@ export const LEAD_AUTONOMY_AT_LAUNCH: Readonly<Record<LeadTool, AutonomyLevel>> 
 };
 
 /**
- * The level of a transition by its target: the agent moves a scoped case on by itself; it proposes
- * `not_serviceable` for Ben to approve; every other target is never the agent's (a quote is sent,
- * accepted and booked by people and payments, not by a model).
+ * The level of a transition by its target: the agent moves a scoped case on by itself and closes work
+ * we do not do; every other target is never the agent's (a quote is sent, accepted and booked by
+ * people and payments, not by a model).
  */
 export const LEAD_TRANSITION_AUTONOMY: Readonly<Record<LeadState, AutonomyLevel>> = {
   chat_scoping: 'never',
@@ -73,7 +73,7 @@ export const LEAD_TRANSITION_AUTONOMY: Readonly<Record<LeadState, AutonomyLevel>
   quoted: 'never',
   booked: 'never',
   post_job: 'never',
-  not_serviceable: 'approve',
+  not_serviceable: 'auto',
 };
 
 /** One nudge of a state's schedule: so long after the agent's last message with no reply. */

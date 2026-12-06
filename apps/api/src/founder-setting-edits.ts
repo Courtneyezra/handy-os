@@ -777,9 +777,7 @@ const callOffer: Editable<'call_offer'> = {
         AGENT_RULE_NOTE,
         'A customer who asks for a call is always rung, and an emergency is handled as before, whatever this says.',
         ...(rules.quoteCallLine && edit.thresholdPence !== rules.callThresholdPence
-          ? [
-              `Quotes of ${pounds(edit.thresholdPence)} or more will offer a call with whoever is doing the job.`,
-            ]
+          ? [`Quotes of ${pounds(edit.thresholdPence)} or more will offer a call.`]
           : []),
       ],
     };
@@ -811,7 +809,7 @@ const quoteCall: Editable<'quote_call'> = {
       notes: edit.enabled
         ? [
             `A quote of ${pounds(threshold)} or more goes out with: “${QUOTE_CALL_LINE}”`,
-            'When the customer asks for the call, it goes to whoever is doing the job, through the business number. Outside the 24-hour window only the approved quote template is sent.',
+            'A customer who asks for the call before paying is rung by Ben. Once they have paid, their message goes to the handyman who holds the job. Outside the 24-hour window only the approved quote template is sent.',
           ]
         : ['A customer who asks for a call is still rung.'],
     };

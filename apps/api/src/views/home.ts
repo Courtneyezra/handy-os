@@ -35,6 +35,7 @@ import {
   isWatchItem,
   QUOTE_QUIET_WATCH_DAYS,
   RETIRED_CARDS_ACTOR,
+  STRICT_HANDOFFS_ACTOR,
   type DeskHomeView,
   type FlowStage,
   type HomeFlowJob,
@@ -573,6 +574,7 @@ async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> 
       actor: events.actor,
       kind: exceptions.kind,
       jobId: exceptions.jobId,
+      conversationJobId: conversations.jobId,
       partyId: conversations.partyId,
     })
     .from(events)
@@ -591,7 +593,7 @@ async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> 
       and(
         inWindow(scope, now),
         eq(events.type, 'exception.resolved'),
-        inArray(events.actor, [RETIRED_CARDS_ACTOR, CALL_CARDS_ACTOR]),
+        inArray(events.actor, [RETIRED_CARDS_ACTOR, CALL_CARDS_ACTOR, STRICT_HANDOFFS_ACTOR]),
       ),
     )
     .orderBy(desc(events.seq))
@@ -600,18 +602,21 @@ async function closedBySystem(scope: BusinessScope, now: Date): Promise<Source> 
     from: cutAt(rows, HOME_DONE_LIMIT),
     happenings: rows.map((row): Happening => {
       const call = row.actor === CALL_CARDS_ACTOR;
+      const handoff = row.actor === STRICT_HANDOFFS_ACTOR;
       return {
         id: row.id,
         seq: row.seq,
         at: row.at,
-        kind: call
-          ? 'call_card_closed'
-          : row.kind === 'message_unsent'
-            ? 'notice_card_closed'
-            : 'offer_card_closed',
-        jobId: row.jobId,
+        kind: handoff
+          ? 'handoff_card_closed'
+          : call
+            ? 'call_card_closed'
+            : row.kind === 'message_unsent'
+              ? 'notice_card_closed'
+              : 'offer_card_closed',
+        jobId: handoff ? (row.jobId ?? row.conversationJobId) : row.jobId,
         // The other closed cards are about a handyman, so they name no customer.
-        customerPartyId: call ? row.partyId : null,
+        customerPartyId: call || handoff ? row.partyId : null,
         handymanPartyId: null,
       };
     }),
@@ -657,6 +662,47 @@ async function jobSteps(scope: BusinessScope, now: Date): Promise<Source> {
         handymanPartyId: by,
       };
     }),
+  };
+}
+
+/** The stops the desk honoured on its own: each reading that took a conversation for a sure stop. */
+async function stopsHonoured(scope: BusinessScope, now: Date): Promise<Source> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      seq: events.seq,
+      at: events.occurredAt,
+      jobId: turns.jobId,
+      conversationJobId: conversations.jobId,
+      partyId: conversations.partyId,
+    })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        inWindow(scope, now),
+        eq(events.type, 'router.decided'),
+        sql`${events.payload}->>'action' = 'communication.classified'`,
+        sql`${events.payload}->'arguments'->>'previousControl' is not null`,
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT);
+  return {
+    from: cutAt(rows, HOME_DONE_LIMIT),
+    happenings: rows.map((row): Happening => ({
+      id: row.id,
+      seq: row.seq,
+      at: row.at,
+      kind: 'stop_honoured',
+      jobId: row.jobId ?? row.conversationJobId,
+      customerPartyId: row.partyId,
+      handymanPartyId: null,
+    })),
   };
 }
 
@@ -775,6 +821,7 @@ async function latestOf(
     await doneForYou(scope, now),
     await closedBySystem(scope, now),
     await jobSteps(scope, now),
+    await stopsHonoured(scope, now),
     await customersWriting(scope, now, [...names.keys()]),
   ];
   const cuts = sources.flatMap((source) => (source.from === null ? [] : [source.from]));

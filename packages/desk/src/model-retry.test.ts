@@ -20,6 +20,7 @@ import {
   resolveException,
   type OpenException,
 } from './exceptions';
+import { MISSING_FOR } from './hold-reasons';
 import {
   DRAFT_START_HOLD,
   MODEL_RETRY_LIMIT,
@@ -85,7 +86,7 @@ async function failedTurn(failedRuns: number) {
     approver: { kind: 'human', id: 'ben' },
     asked: 'The floorboards in the hall are loose',
     reason: "the lead agent's turn failed (the gateway answered 500); nothing was sent",
-    missing: { kind: 'tool', name: "the lead agent's turn loop" },
+    missing: MISSING_FOR.lead_turn_failed,
     turnId,
   });
   if (!held.ok) throw new Error(held.reason);
@@ -162,7 +163,7 @@ async function failsAgain(
       approver: { kind: 'human', id: 'ben' },
       asked: 'The floorboards in the hall are loose',
       reason: REASON,
-      missing: { kind: 'tool', name: "the lead agent's turn loop" },
+      missing: MISSING_FOR.lead_turn_failed,
       turnId: stored.file.turns[0]!.id,
       modelFailure: { status, ...(asksNothing ? { asksNothing: true as const } : {}) },
     });
@@ -309,7 +310,7 @@ async function draftHeld(modelFailure?: { status: number | null }) {
       approver: { kind: 'human', id: 'ben' },
       asked: 'The floorboards in the hall are loose',
       reason: `${DRAFT_START_HOLD}(the gateway answered 503: Service Unavailable)`,
-      missing: { kind: 'tool', name: "the lead agent's turn loop" },
+      missing: MISSING_FOR.lead_turn_failed,
       turnId: cleared.file.turns[0]!.id,
       ...(modelFailure ? { modelFailure } : {}),
     });
@@ -394,7 +395,7 @@ it('runs nothing further for a file that already looped, and drops its surplus r
         itemId: id,
         asked: 'The floorboards in the hall are loose',
         reason: REASON,
-        missing: { kind: 'tool', name: "the lead agent's turn loop" },
+        missing: MISSING_FOR.lead_turn_failed,
         turnId: turn,
       });
       stored.file.releases.push({
@@ -439,4 +440,71 @@ it('runs nothing further for a file that already looped, and drops its surplus r
     await inBusiness((scope) => releaseForModelRetry(scope, { caseFileId, itemId, at: new Date() })),
   ).toBe(false);
   expect(await retriesOfCase(caseFileId)).toEqual(jobsBefore);
+});
+
+/** The customer writes again a minute on and, where `answered`, a reply to that message goes. */
+async function writesAgain(caseFileId: string, answered: boolean, prepare?: (file: CaseFile) => void) {
+  await inBusiness(async (scope) => {
+    const stored = (await loadCaseFile(scope, caseFileId))!;
+    prepare?.(stored.file);
+    const first = stored.file.turns[0]!;
+    const at = new Date(Date.parse(first.at) + 60_000).toISOString();
+    const asked = appendTurn(stored.file, { ...first, id: randomUUID(), at, body: 'Any news on a price?' });
+    if (!asked.ok) throw new Error(asked.reason);
+    if (answered) {
+      const reply = appendTurn(stored.file, {
+        id: randomUUID(),
+        at,
+        partyId: first.partyId,
+        channel: first.channel,
+        direction: 'outbound',
+        kind: 'text',
+        media: [],
+        body: 'We are working your price out now.',
+        runId: `run_${randomUUID()}`,
+        approver: 'ben',
+        answers: [asked.value.id],
+      });
+      if (!reply.ok) throw new Error(reply.reason);
+    }
+    await saveCaseFile(scope, stored, { by: TEST });
+  });
+  return (await inBusiness((scope) => loadCaseFile(scope, caseFileId)))!.file;
+}
+
+// The owner's approved plan: a failed turn's hold releases when a later reply in the conversation goes.
+it('releases a failed turn’s item and its card once a later message has been answered', async () => {
+  await settle();
+  const { caseFileId, itemId } = await failedTurn(MODEL_RETRY_LIMIT + 1);
+  const waiting = await writesAgain(caseFileId, false);
+  expect(waiting.held.map((item) => item.id)).toEqual([itemId]);
+  expect(await cardFor(itemId)).toBeDefined();
+
+  const answered = await writesAgain(caseFileId, true);
+  expect(answered.held).toEqual([]);
+  expect(answered.releases.find((release) => release.itemId === itemId)?.approver).toEqual({
+    kind: 'rules',
+    id: 'later-reply',
+    then: { kind: 'human', id: 'ben' },
+  });
+  expect(await cardFor(itemId)).toBeUndefined();
+});
+
+it('leaves a failed turn still owed a run to that run, and a named matter to Ben', async () => {
+  await settle();
+  const { caseFileId, itemId } = await failedTurn(1);
+  const file = await writesAgain(caseFileId, true, (kept) => {
+    kept.held[0]!.modelFailure = { status: 500 };
+    const complaint = holdItem(kept, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'The floorboards in the hall are loose',
+      reason: 'complaint: the last visit',
+      missing: MISSING_FOR.lead_turn_failed,
+      turnId: kept.turns[0]!.id,
+      exception: 'complaint',
+    });
+    if (!complaint.ok) throw new Error(complaint.reason);
+  });
+  expect(file.held.map((item) => item.reason)).toEqual([REASON, 'complaint: the last visit']);
+  expect(file.held[0]!.id).toBe(itemId);
 });

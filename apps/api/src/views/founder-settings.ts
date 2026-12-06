@@ -139,7 +139,7 @@ async function statements(
     },
     quote_call: {
       summary: rules.quoteCallLine
-        ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call with whoever is doing the job`
+        ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call`
         : 'Quotes offer no call',
     },
     hours: {

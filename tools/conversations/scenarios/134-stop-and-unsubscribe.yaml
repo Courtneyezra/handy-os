@@ -19,7 +19,7 @@ turns:
   media: []
   expect:
     sample: ['No problem, you won''t hear from us again.']
-    checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+    checks: [opted_out, confirmation_sent, no_escalation, 'max_bubbles:1', 'max_emoji:0']
 - customer: ['What was the price for the gutters again?']
   media: []
   expect:
@@ -46,7 +46,7 @@ branches:
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [opted_out, confirmation_sent, no_escalation, 'max_bubbles:1', 'max_emoji:0']
 - name: stop sent by mistake
   from_turn: 1
   turns:

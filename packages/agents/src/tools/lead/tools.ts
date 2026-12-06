@@ -195,6 +195,16 @@ export async function ladderLevel(ctx: LeadToolContext, action: LadderAction): P
   return level;
 }
 
+/** An address outside the service area is work we do not do, turned away at the ladder's level. */
+async function turnAwayOutOfArea(ctx: LeadToolContext) {
+  const level = await ladderLevel(ctx, 'transition.not_serviceable');
+  ctx.effects.push({
+    kind: 'transition',
+    to: 'not_serviceable',
+    autonomy: level === 'auto' ? 'auto' : 'approve',
+  });
+}
+
 /** The knowledge base as this turn read it, once: the approved entries. */
 export async function knowledgeFor(ctx: LeadToolContext) {
   return (ctx.state.knowledge ??= await ctx.ports.knowledge());
@@ -470,8 +480,8 @@ async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
 /** What a tool tells the agent when the address is outside the service area (Q6a). */
 const outOfAreaNote = (line: string | undefined) =>
   line
-    ? `This address is outside the area we cover. Reply with this line as written: "${line}" No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.`
-    : 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.';
+    ? `This address is outside the area we cover. Reply with this line as written: "${line}" No call offer, no promise to check or come back, no quote, no question about the job.`
+    : 'This address is outside our service area. Tell the customer honestly that we cannot take the job and no quote will be issued.';
 
 function isOutOfAreaReply(text: string, line: string): boolean {
   const normalized = text.replace(/\s+/g, ' ').trim();
@@ -1299,7 +1309,7 @@ const updateBrief: LeadToolDef<{
     const outsideArea =
       typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode));
     if (outsideArea) {
-      ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+      await turnAwayOutOfArea(ctx);
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
       reconcileOutOfAreaReply(ctx);
     } else if (typeof postcode === 'string') await ctx.ports.postcodeLanded?.(postcode);
@@ -1555,7 +1565,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         'one reply per turn: this turn has already staged its reply, so stop calling tools and give your closing answer',
       );
     if ((await ladderLevel(ctx, replyAction(ctx))) === 'never')
-      return atNever(replyAction(ctx), 'flag_human so a person writes this reply');
+      return atNever(replyAction(ctx), 'give your closing answer');
     if (!c.window.open) {
       if (!args.template)
         return refuse('the 24-hour window is shut: only an approved template may be sent; give its id');
@@ -1568,7 +1578,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       // A form lead with no mobile and no email address is Ben's to ring: no template reaches them.
       if (c.channel === 'form' && c.formReach === 'ben')
         return refuse(
-          'this web form lead left no mobile number and no email address, so nothing can be sent to them: hand it to Ben with flag_human',
+          'this web form lead left no mobile number and no email address, so nothing can be sent to them: note it with flag_human',
         );
       if (args.template === 'web_enquiry_ack_context' && !awaitsFormAcknowledgement(c))
         return refuse('the contextual acknowledgement is only for a new web-form enquiry');
@@ -2035,7 +2045,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
     // The honest no to work we don't take on (ruling 271: "A full re-roof isn't something we take on")
-    // is said once Ben has the case on this turn, who approves the close; the rest is still checked.
+    // is said on a turn that turns the case away or notes the work for Ben; the rest is still checked.
     const declining = ctx.effects.some(
       (e) =>
         (e.kind === 'escalate' && e.target === 'ben') ||
@@ -2134,7 +2144,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
 const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
   name: 'transition',
   description:
-    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or propose not_serviceable for work the business does not do: the case then closes by rule, or Ben approves it first when something on it needs a person. Every other move is a person’s or a payment’s.',
+    'Move the case on: to ready once the brief has everything the category needs (the gate decides), or to not_serviceable for work the business does not do: decline it kindly in your reply, and the case closes unless something on it is already Ben’s. Every other move is a person’s or a payment’s.',
   input: z.strictObject({ to_stage: z.enum(LEAD_STATES) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -2146,7 +2156,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         ? await ladderLevel(ctx, 'transition.not_serviceable')
         : LEAD_TRANSITION_AUTONOMY[args.to_stage];
     if (autonomy === 'never')
-      return atNever('transition.not_serviceable', 'flag_human so a person decides whether we do this work');
+      return atNever('transition.not_serviceable', 'flag_human so Ben knows we may not do this work');
     if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
     // Moved on this turn already: the move stands and is not made twice (the sweep, 27 Oct 2026: s004).
     if (args.to_stage === 'ready' && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
@@ -2169,7 +2179,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     if (args.to_stage === 'ready') {
       const postcode = c.brief.fields.postcode?.value ?? c.brief.fields.location?.value ?? c.location;
       if (typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode))) {
-        ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+        await turnAwayOutOfArea(ctx);
         ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
         reconcileOutOfAreaReply(ctx);
         return ok({ proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) });
@@ -2498,25 +2508,26 @@ const FLAG_REASONS = [
   'customer_request',
   'media_review',
   'new_job',
+  'safety',
   'other',
 ] as const satisfies readonly FlagReason[];
 
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on Ben’s knowledge-gaps list, holding nothing; question_for_ben and other put what Ben must answer or decide on his list beside your reply, holding nothing; customer_request and media_review put a request or photo on his list. Flag only what Ben must answer or decide, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
+    'Note a side matter in Ben’s activity list without stopping the conversation: it holds nothing, nobody writes to the customer because of it, and your reply is still theirs. new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on the knowledge-gaps list; question_for_ben, customer_request, media_review, safety and other are notes. Note only what Ben should know, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
-    // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
-    if (saysNothing(note)) return refuse('say in a few words what Ben needs to look at, or flag nothing');
+    // A placeholder ("noop", "n/a") is no flag at all: it would put an empty note on Ben's desk.
+    if (saysNothing(note)) return refuse('say in a few words what Ben should know, or flag nothing');
     const own = args.reason === 'fact_not_approved' ? null : ownToAnswer(ctx.leadCase);
     if (own && (args.reason === 'other' || args.reason === 'question_for_ben'))
       return refuse(OWN_TO_ANSWER[own]);
     // A note of our own next step is the reply's job, not Ben's (sweep s038: "Postcode not yet given; ask on next turn").
     if ((args.reason === 'other' || args.reason === 'question_for_ben') && RE_OWN_NEXT_STEP.test(note))
       return refuse(
-        'flag only what Ben must answer or decide: asking the customer for the postcode, a photo, a video or a detail is your reply, so ask it there or later and flag nothing',
+        'flag only what Ben should know: asking the customer for the postcode, a photo, a video or a detail is your reply, so ask it there or later and flag nothing',
       );
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
@@ -2530,16 +2541,14 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   },
 };
 
+/** The only matters that put a customer in front of Ben, as the owner chose them. */
 const ESCALATION_REASONS = [
   'complaint',
   'legal',
-  'safety',
-  'pricing',
+  'refund',
   'abuse',
   'minor',
   'identity',
-  'quote_clarification',
-  'other',
 ] as const satisfies readonly EscalationReason[];
 
 const escalate: LeadToolDef<{
@@ -2549,17 +2558,13 @@ const escalate: LeadToolDef<{
 }> = {
   name: 'escalate',
   description:
-    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, terms of payment or a demand to set a price (never a discount ask, which is ours to answer: ruling 277), abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+    'Hand a matter to Ben, only for: complaint (our work has gone wrong), legal (a legal threat or legal question about us), refund (a refund asked for, or money that does not match what we hold), abuse, minor (a child), identity (someone may not be who they say). Nothing else goes to him: prices are the quote’s, everything else you answer, and flag_human notes what he should know.',
   input: z.strictObject({
     target: z.enum(ESCALATION_TARGETS),
     reason: z.enum(ESCALATION_REASONS),
     note: z.string(),
   }),
   async run(args, ctx) {
-    if (args.target === 'handyman' && args.reason !== 'quote_clarification')
-      return refuse('only a question about the quote goes to the handyman; everything else is Ben’s');
-    if (args.reason === 'quote_clarification' && ctx.leadCase.quote === null && !ctx.leadCase.landlordRepairs)
-      return refuse('there is no quote to clarify');
     // A complaint the desk put on Ben's desk already: the reply answers it warmly, nothing goes again.
     if (ctx.leadCase.complaintWithHandyman && args.reason === 'complaint')
       return refuse(
@@ -2573,7 +2578,7 @@ const escalate: LeadToolDef<{
     // read_quote cannot run for an unproven contact, so only a person can say who priced their quote.
     const identityFirst =
       args.reason === 'identity' && !ctx.leadCase.identity.proven && whoPricedAsked(ctx.leadCase);
-    if (own && !identityFirst && ['complaint', 'pricing', 'identity', 'other'].includes(args.reason))
+    if (own && !identityFirst && ['complaint', 'identity'].includes(args.reason))
       return refuse(OWN_TO_ANSWER[own]);
     if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
     const note = args.note.trim().slice(0, 300);

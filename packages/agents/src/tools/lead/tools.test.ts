@@ -822,7 +822,7 @@ describe('the guards', () => {
     },
   );
 
-  it('moves a case to ready only when the gate passes, proposes not_serviceable for Ben, and refuses the rest', async () => {
+  it('moves a case to ready only when the gate passes, closes work we do not do, and refuses the rest', async () => {
     const tools = ALL;
     const noGate = toolContext();
     expect((await runLeadTool('transition', { to_stage: 'ready' }, tools, noGate)).refused).toMatch(
@@ -843,7 +843,7 @@ describe('the guards', () => {
     expect(
       (await runLeadTool('transition', { to_stage: 'not_serviceable' }, tools, out)).refused,
     ).toBeUndefined();
-    expect(out.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect(out.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' }]);
     expect((await runLeadTool('transition', { to_stage: 'booked' }, tools, toolContext())).refused).toMatch(
       /by a person or a payment/,
     );
@@ -1043,21 +1043,27 @@ describe('the guards', () => {
     expect(await send("Sorry to hear that, I'll look into it 🙂", escalated)).toMatch(/serious message/);
   });
 
-  // Ruling 271 (golden conversation 118): the honest no is said once Ben has the case to close.
-  it('says the honest no to work we do not take on only once Ben has the case', async () => {
+  // Ruling 271 (golden conversation 118), under the owner's approved plan: work we do not do is
+  // declined by the desk, on a turn that turns the case away or notes the work for Ben.
+  it('says the honest no to work we do not take on only on a turn that turns it away or notes it', async () => {
     const no = "A full re-roof isn't something we take on, sorry.";
     const send = async (text: string, ctx = toolContext()) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
     expect(await send(no)).toMatch(/is a claim about the business/);
-    const withBen = () => {
+    const turnedAway = () => {
       const ctx = toolContext();
-      ctx.effects.push({ kind: 'escalate', target: 'ben', reason: 'other', note: 'a full re-roof' });
+      ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'auto' });
       return ctx;
     };
-    expect(await send(no, withBen())).toBeUndefined();
-    expect(await send("We don't do roofs, but the tap we can sort.", withBen())).toBeUndefined();
+    const noted = () => {
+      const ctx = toolContext();
+      ctx.effects.push({ kind: 'flag_human', reason: 'question_for_ben', note: 'a full re-roof' });
+      return ctx;
+    };
+    expect(await send(no, turnedAway())).toBeUndefined();
+    expect(await send("We don't do roofs, but the tap we can sort.", noted())).toBeUndefined();
     // The no carries nothing else about the business with it.
-    expect(await send(`${no} We're fully insured for smaller jobs.`, withBen())).toMatch(
+    expect(await send(`${no} We're fully insured for smaller jobs.`, turnedAway())).toMatch(
       /is a claim about the business/,
     );
   });
@@ -1221,7 +1227,7 @@ describe('the guards', () => {
   ] as const)('refuses a %s flag that is our own next step (sweep s038): %s', async (reason, note) => {
     const ctx = toolContext();
     expect((await runLeadTool('flag_human', { reason, note }, ALL, ctx)).refused).toMatch(
-      /flag only what Ben must answer or decide/,
+      /flag only what Ben should know/,
     );
     expect(ctx.effects).toEqual([]);
   });
@@ -1500,55 +1506,60 @@ describe('the guards', () => {
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(/Scoping still needs: nothing/);
   });
 
-  it.each(['ben', 'handyman'] as const)(
-    'reports %s escalation success only after dispatch',
-    async (target) => {
-      const calls: string[] = [];
-      const ctx = toolContext(leadCase({ quote: { ref: 'q1', status: 'sent' } }), {
-        ports: {
-          knowledge: () => [],
-          escalate: async (input) => {
-            calls.push(input.target);
-            return { ok: false, reason: 'dispatch failed' };
-          },
+  it('reports a hand-over as made only once it is made', async () => {
+    const calls: string[] = [];
+    const ctx = toolContext(leadCase({ quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        knowledge: () => [],
+        escalate: async (input) => {
+          calls.push(input.target);
+          return { ok: false, reason: 'dispatch failed' };
         },
-      });
-      const input = {
-        target,
-        reason: target === 'ben' ? 'complaint' : 'quote_clarification',
-        note: 'Please clarify the work.',
-      };
-      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBe('dispatch failed');
-      expect(ctx.effects).toEqual([]);
-      ctx.ports.escalate = async (input) => {
-        calls.push(input.target);
-        return { ok: true };
-      };
-      expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBeUndefined();
-      expect(calls).toEqual([target, target]);
-      expect(ctx.effects).toEqual([{ kind: 'escalate', ...input }]);
-    },
-  );
+      },
+    });
+    const input = { target: 'ben', reason: 'complaint', note: 'Unhappy with the work.' };
+    expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBe('dispatch failed');
+    expect(ctx.effects).toEqual([]);
+    ctx.ports.escalate = async (input) => {
+      calls.push(input.target);
+      return { ok: true };
+    };
+    expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBeUndefined();
+    expect(calls).toEqual(['ben', 'ben']);
+    expect(ctx.effects).toEqual([{ kind: 'escalate', ...input }]);
+  });
 
-  it('sends a quote question to the handyman, everything else to Ben', async () => {
-    expect(
-      (
-        await runLeadTool(
-          'escalate',
-          { target: 'handyman', reason: 'complaint', note: 'unhappy' },
-          ALL,
-          toolContext(),
-        )
-      ).refused,
-    ).toMatch(/only a question about the quote/);
+  // The owner's approved list of what reaches Ben; every other matter is the desk's.
+  it.each(['complaint', 'legal', 'refund', 'abuse', 'minor', 'identity'])('hands Ben %s', async (reason) => {
     const ctx = toolContext(leadCase(), {
       ports: { knowledge: () => [], escalate: async () => ({ ok: true }) },
     });
-    expect(
-      (await runLeadTool('escalate', { target: 'ben', reason: 'complaint', note: 'unhappy' }, ALL, ctx))
-        .refused,
-    ).toBeUndefined();
-    expect(ctx.effects).toEqual([{ kind: 'escalate', target: 'ben', reason: 'complaint', note: 'unhappy' }]);
+    const input = { target: 'ben', reason, note: 'The customer raised it in their last message.' };
+    expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toBeUndefined();
+    expect(ctx.effects).toEqual([{ kind: 'escalate', ...input }]);
+  });
+
+  it.each([
+    ['ben', 'pricing'],
+    ['ben', 'safety'],
+    ['ben', 'other'],
+    ['ben', 'quote_clarification'],
+    ['handyman', 'quote_clarification'],
+  ])('refuses a hand-over to %s for %s', async (target, reason) => {
+    const dispatched: string[] = [];
+    const ctx = toolContext(leadCase({ quote: { ref: 'q1', status: 'sent' } }), {
+      ports: {
+        knowledge: () => [],
+        escalate: async (hand) => {
+          dispatched.push(hand.reason);
+          return { ok: true };
+        },
+      },
+    });
+    const input = { target, reason, note: 'The customer raised it in their last message.' };
+    expect((await runLeadTool('escalate', input, ALL, ctx)).refused).toMatch(/do not fit escalate/);
+    expect(dispatched).toEqual([]);
+    expect(ctx.effects).toEqual([]);
   });
 });
 
@@ -4109,7 +4120,7 @@ describe('a hand-over carries its reason', () => {
     'refuses a hand-over whose note says nothing: "%s"',
     async (note) => {
       const c = ctx();
-      const run = await runLeadTool('escalate', { target: 'ben', reason: 'other', note }, ALL, c.ctx);
+      const run = await runLeadTool('escalate', { target: 'ben', reason: 'legal', note }, ALL, c.ctx);
       expect(run.refused).toMatch(/a hand-over needs its reason/);
       expect(c.dispatched).toEqual([]);
       expect(c.ctx.effects).toEqual([]);
@@ -4118,14 +4129,14 @@ describe('a hand-over carries its reason', () => {
 
   it('hands over with a real reason, as flag_human flags with one', async () => {
     const c = ctx();
-    const note = 'Customer wants to pay in instalments; terms of payment are Ben’s.';
+    const note = 'Customer says the amount taken does not match the quote.';
     expect(
-      (await runLeadTool('escalate', { target: 'ben', reason: 'pricing', note }, ALL, c.ctx)).refused,
+      (await runLeadTool('escalate', { target: 'ben', reason: 'refund', note }, ALL, c.ctx)).refused,
     ).toBeUndefined();
     expect(c.dispatched).toEqual([note]);
     expect(
       (await runLeadTool('flag_human', { reason: 'other', note: 'placeholder' }, ALL, c.ctx)).refused,
-    ).toMatch(/what Ben needs to look at/);
+    ).toMatch(/what Ben should know/);
   });
 });
 

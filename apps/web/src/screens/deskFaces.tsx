@@ -163,7 +163,7 @@ const NOTES: Record<string, { label: string; decision: (first: string, handyman:
     decision: (first, handyman) => `${handyman} has ${first}’s complaint`,
   },
   regulated_work: { label: 'Work we don’t do', decision: (first) => `${first} asked about regulated work` },
-  lead_flag: { label: 'Question for you', decision: (first) => `The desk has a question about ${first}` },
+  lead_flag: { label: 'Note for you', decision: (first) => `The desk left a note about ${first}` },
   commercial_acceptance_pullback: { label: 'Price notice', decision: () => 'A price rule was eased' },
 };
 

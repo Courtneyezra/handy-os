@@ -2,7 +2,7 @@
   "id": "ben-marks-case-scoped",
   "title": "Ben marks a stalled case scoped, the gate passes and the quote follows",
   "kind": "regression",
-  "note": "PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4: the gate passes when the brief meets the category's fields or when Ben marks the case scoped. The customer cannot say what kind of tap it is, so the gate holds the case for questions and the agent hands it to Ben. Ben marks it scoped from his desk: with no new message from the customer, the lead agent's turn passes the gate on the mark, tells the customer the quote will follow and the draft starts. Scripted model rounds prove the pipeline contract, not live model accuracy.",
+  "note": "PRD.md section 6, requirement 12; WORK-PACKAGES.md WP4: the gate passes when the brief meets the category's fields or when Ben marks the case scoped. The customer cannot say what kind of tap it is, so the gate holds the case for questions and the agent leaves Ben a note that holds nothing (the owner's approved plan: only a short list of matters is handed to Ben). Ben marks it scoped from the job: with no new message from the customer, the lead agent's turn passes the gate on the mark, tells the customer the quote will follow and the draft starts. Scripted model rounds prove the pipeline contract, not live model accuracy.",
   "persona": {
     "name": "Sam Example",
     "about": "An invented homeowner in Beeston whose kitchen tap leaks and who cannot tell what kind of tap it is.",
@@ -33,8 +33,8 @@
           "text": "Sorry, I honestly cannot tell what kind of tap it is. Can someone just sort it?",
           "checkpoints": [
             {
-              "id": "held-for-ben",
-              "title": "The case is on Ben's list, still held at the gate with no quote",
+              "id": "held-at-the-gate",
+              "title": "Ben has a note, and the case is still held at the gate with no quote",
               "forBen": true,
               "quote": "none",
               "noPrice": true

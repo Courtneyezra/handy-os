@@ -483,7 +483,9 @@ below names the test or journey that proves it.
   `every_new_job` for any described job, or `on_request`, where `offer_call` is refused unless the
   customer asked. `calls.offer_threshold_pence` is the "likely over about £300" in the call rule and
   the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
-  answer D4). Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
+  answer D4). That line names nobody to ring (the owner's rule): before the customer pays, taking it
+  up is a request for the desk's own call, which rings Ben, and once they have paid their message
+  goes to the handyman who holds the job, like any other. Whether we cover a place or a postcode is `check_area`'s (the founder, 26 Nov 2026):
   the service area's one coverage check (`checkServiceArea` in @handy-os/desk, the same one the
   postcode gate asks), mounted in `chat_scoping` and `ready`. A covered place gives the line "Yes,
   we cover Derby." (`areaCoveredLine`), a postcode outside the area the honest line below; either
@@ -496,7 +498,7 @@ below names the test or journey that proves it.
   and `offer_call` is refused. Both detection sites and final brief extraction use
   `reconcileOutOfAreaReply` to remove staged call offers and reconcile the reply. With the messaging
   window shut, a staged approved template survives unchanged; free text is removed, and the
-  not-serviceable close proposal waits for Ben. Proved by
+  not-serviceable close goes at the ladder's level. Proved by
   [`house-rules.test.ts`](src/tools/lead/house-rules.test.ts) and
   [`loop.test.ts`](src/turn/loop.test.ts).
 - **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
@@ -504,14 +506,14 @@ below names the test or journey that proves it.
   pouring or coming through a ceiling, or a structure giving way can be identified by
   [the case router's model or safety nets](#the-case-router-wp1). The lead loop also checks the
   customer's messages since anyone else last wrote, joined oldest first, with `safetyEmergencyIn`; the
-  loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
+  loop flags Ben a note with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
   tools and guards, with no brief update. Before either lead or legacy intake,
   `Desk.emergencyTurn` answers an emergency written to us by WhatsApp, SMS or the web form
   (`emergencyIn` in [`emergency.ts`](src/emergency.ts) or the router's `danger` judgement) under the
   [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
-  and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
-  for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
+  and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a note in
+  Ben's Activity list and no card for him to act on, so the next message is scoped as any other.
   The trouble a connected call already covered (`coveredByCall`) is the job, not an emergency, on
   the desk and in the loop (`LeadCase.coveredEmergencies`). A call that does not connect books
   nothing and raises no card: the customer is asked to tell us what is happening in the chat. Where
@@ -520,7 +522,18 @@ below names the test or journey that proves it.
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
   adversarial binding in [`lead.test.ts`](../../tools/evals/lead.test.ts). The case router's
-  escalation sends the same line in production; see [the case router](#the-case-router-wp1).
+  reading of a danger sends the same line in production; see [the case router](#the-case-router-wp1).
+- **What reaches Ben** is only what the owner chose: a complaint, a legal matter, a refund or money
+  that does not match, abuse, a child, and someone who may not be who they say (`ESCALATION_REASONS`
+  in [`tools.ts`](src/tools/lead/tools.ts)). `escalate` takes no other reason, and no handyman. A
+  price question is the desk's and the quoting agent's, work we do not do is declined kindly and noted,
+  and anything else worth Ben knowing is a `flag_human` note.
+- **A refused reply is written once more.** When the send check refuses a reply for its words, or it
+  cannot be rendered, the pass runs again for its reply alone with the reason in front of the lead
+  (`LeadCase.refusedReply`). Only a second refusal holds it, as a fault. A refusal that is not about
+  the words is held at once. A hold a failed turn left, or one a stripped quote promise left, is
+  released when a later reply in the conversation goes
+  ([work that is run again](../../docs/comms-recovery.md#work-that-is-run-again-by-itself)).
 - **The closing answer survives the budget.** Once the state's tool-call budget is spent, the next
   round is asked with `toolChoice: 'none'`, so the turn still ends in the model's closing answer and
   a refusal it made (`declined`) is kept. A call the model already made on the turn, word for word,
@@ -588,8 +601,9 @@ below names the test or journey that proves it.
   Unanswered questions follow the [product message policy](../../README.md#notification-and-message-tone);
   `flag_human` with `fact_not_approved` records the draft through
   [`recordKnowledgeGap`](../desk/README.md#the-knowledge-base) without holding the conversation.
-  `question_for_ben` and `other` beside a reply that went are a `lead_flag` card on Ben's desk
-  that holds nothing (`leadFlagCard`); with no reply gone, or no card raised, they are held. A
+  Every other flag, `safety` among them, is a note in Ben's Activity list (the `lead_flag` reason,
+  `leadFlagCard`) that holds nothing, whether or not a reply went; only a note that cannot be written
+  is held. A
   placeholder note, or one naming the desk's own next step (asking for the postcode or a video), is
   refused. `escalate` refuses an empty or placeholder note the same way, before anything is
   dispatched: a hand-over that holds a thread for a person says why (s024: the note "placeholder"
@@ -702,11 +716,12 @@ below names the test or journey that proves it.
   the reply, which goes at the lowest level of its own action and of the offer and the facts answer
   riding on it (`replyAutonomy`), is held for Ben as a `send_proposed` item instead of sent; his
   disposition follows the [approval delivery contract](../comms/README.md#approved-agent-replies).
-  At `auto` everything goes as at launch, and `transition.not_serviceable` closes the case
-  without him. At `approve` that close is carried out by rule on a quiet case (`quietToClose` in
+  At `auto` everything goes as at launch, and `transition.not_serviceable`, whose launch level it is,
+  closes the case without him and notes it in his Activity list; a case with a person's matter already
+  on it stays open with them, and one with a quote on it is declined and noted but stays open. At `approve` that close is carried out by rule on a quiet case (`quietToClose` in
   `src/turn/desk-turn.ts`, the founder's instruction of 23 Nov 2026): still scoping in chat with
   nothing quoted, booked or paid, nothing held for Ben on the case, and nothing handed to him on
-  the turn (no escalation, no flag, no stress or anger in the customer's words). Any other close
+  the turn (no escalation, no stress or anger in the customer's words). Any other close
   stays a `not_serviceable_proposed` item for him to approve, as does one whose job did not move. With no port each action stands at its launch level. Proved by
   [`ladder.test.ts`](src/turn/ladder.test.ts) for every level of every action,
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), the journey-level
@@ -734,7 +749,7 @@ below names the test or journey that proves it.
   and the case router's questions for it, and never the `answer_ready_reopen_v1` template. Its
   decisions and any send go under the release's run id, apart from the first run's. Once the customer
   has written again and been answered (`newerMessageAnswered`), the turn is not run again and nothing
-  is sent: the case router's questions for it go on Ben's desk as a card that holds nothing. Proved,
+  is sent: the case router's questions for it are a note for Ben that holds nothing. Proved,
   with the desk queue's replay of a turn that asked something, by the worker's
   [`rerun-turn.test.ts`](../../apps/worker/src/rerun-turn.test.ts). The run is also shown the ask
   the failed run handed to a person, and keeps the router's reading that the turn asked nothing
@@ -873,8 +888,8 @@ back to the frozen link.
   the desk's own reply through the gate, and one that cannot go is held for Ben. When nothing of the
   lead's rides in it (a new web form's first turn, where the shut WhatsApp window lets the lead stage
   only the approved acknowledgement), each question the case router read in her message, other than
-  one asking only the price or for a quote, is named on a `lead_flag` card on Ben's desk that holds
-  nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
+  one asking only the price or for a quote, is named in a `lead_flag` note in Ben's Activity list that
+  holds nothing (`unansweredNote` in [`desk-turn.ts`](src/turn/desk-turn.ts)). A price held for its check
   goes later in those fixed words, so the same card is raised when only the acknowledgement or the
   review line answered the turn. The words are
   composed to the founder's framework and checked in code (`quoteMessageProblems`: greeting by first
@@ -1068,9 +1083,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   things in code (`safetyEmergencyIn`, `emergencyCallNeeded`, @handy-os/desk `angerAtUsMatch`, a
   question mark) stay beside them as a safety net that may add a danger, an anger or a question,
   never take one away. A danger either reads gets the safety line for its kind, the push to ring us
-  and Ben's card on top, including when case attachment is ambiguous, and the conversation carries
-  on (rulings 256, 279). The model excludes follow-ups reporting nothing new from `danger`;
-  earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
+  and a note in Ben's Activity list, including when case attachment is ambiguous, and the conversation
+  carries on (rulings 256, 279; the owner's later choice of hand-offs makes it a note, not a card).
+  The model excludes follow-ups reporting nothing new from `danger`; earlier safety advice never
+  clears a positive danger judgement. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
   (no words). The questions stay off the record: they are kept on the turn the record names
@@ -1224,7 +1240,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   safety, legal and emergency readings through `escalate.ts`. The confidence floor is the
   business's `router.low_confidence` setting, 0.7 by default. At the desk boundary,
   `TurnOptions.escalation` converts low confidence and safety or urgency without stated danger
-  into non-holding notices; the lead can clarify and continue. Regulated work gets its reviewed
+  into markers or, for safety, a note for Ben, and a safety emergency into its safety line and a note;
+  the lead can clarify and continue. Regulated work gets its reviewed
   refusal while other work continues. The [signed stop boundary](../../docs/rulings.md) and
   [product emergency and Priority policy](../../README.md#notification-and-message-tone) own
   when scoping pauses and how urgent work is answered.
@@ -1244,15 +1261,16 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   The worker's own router reply, for an escalated message that names no one case,
   uses `@handy-os/desk`'s `emergencyDelivery` for emergency channel and copy under the
   [product emergency policy](../../README.md#notification-and-message-tone), with a separate
-  which-job question when needed, and `escalation_ack` otherwise, including for a complaint. Holding escalations put a
+  which-job question when needed, and `escalation_ack` otherwise, including for a complaint. An emergency that names
+  no one case leaves a note in Ben's Activity list. Holding escalations put a
   `router_escalation` hold on top before a lane, specialist, picker or composer answers. The
   complaint wording is proved by the V1 `complaint` journey; safety delivery by
   [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
   [`guards.test.ts`](../desk/src/guards.test.ts). Between several open cases, while the conversation's escalation card is
   open and its message still waits for a job, a later escalated message that names no one case joins
   the same hold and card without another acknowledgement. The card names the latest message and
-  retains the highest urgency and its original raised time. A complaint or safety emergency gets
-  its reply and a separate card instead. Once Ben closes the card, the next ambiguous escalation
+  retains the highest urgency and its original raised time. A complaint gets its reply and a separate
+  card instead, and a safety emergency its reply and a note. Once Ben closes the card, the next ambiguous escalation
   gets a fresh card and acknowledgement. Retries reuse the original burst's reply and send key.
   Proved by
   the worker's `case-routing.test.ts` ("while the case has an escalation open…", "while an ambiguous
