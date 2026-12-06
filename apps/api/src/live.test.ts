@@ -114,6 +114,10 @@ describe('GET /v1/desk/live', () => {
       await new Promise((r) => setTimeout(r, 30));
       hub.endAll();
       expect(await reading).toContain(': connected');
+      // The hub keeps taking streams: production calls endAll after every listener reconnect.
+      const again = await live(base);
+      expect(again.status).toBe(200);
+      expect(await readUntil(again, (text) => text.includes(': connected'))).toContain(': connected');
     } finally {
       stop();
     }
