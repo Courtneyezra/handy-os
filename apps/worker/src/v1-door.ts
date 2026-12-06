@@ -748,7 +748,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['job_type', 'clear overflowing front gutters'],
           ['postcode', 'NG10 3PQ'],
         ]),
-        leadSend('Thanks Karen. Is it a two-storey house, and is the downpipe blocked too?'),
+        leadSend('Thanks Karen. Is it a two-storey house?'),
       ],
     };
   // Boxing in pipework is everyday work no other category names (odd_jobs), never a tap job.
@@ -756,9 +756,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return {
       tools: [
         oddJobsBrief(n, { job_type: 'box in exposed bathroom pipework', postcode: 'NG11 8DR' }),
-        leadSend(
-          'Thanks Nadia. Roughly how long is the run of pipe, and would you like it painted to match?',
-        ),
+        leadSend('Thanks Nadia. Roughly how long is the run of pipe?'),
       ],
     };
   // Her answer to the one question (ruling 268): the brief is settled, the case ready, the quote to follow.
@@ -790,7 +788,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
           ['job_type', 'refelt shed roof'],
           ['postcode', 'NG12 5GH'],
         ]),
-        leadSend('Thanks Fiona. Roughly what size is the shed, and is the boarding underneath still sound?'),
+        leadSend('Thanks Fiona. Roughly what size is the shed?'),
       ],
     };
   if (/about 8 by 6/i.test(text))
