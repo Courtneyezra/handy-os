@@ -894,8 +894,10 @@ export function reminderMonthDue(monthsIn: number): number | null {
  * Move one running plan on to today: end it on its last day, raise the month that has begun and queue
  * a reminder that has fallen due.
  *
- * Only the current month is raised, so an outage never takes several months at once, and none while an
- * earlier one has run out of tries.
+ * One month is raised at a time, the oldest not yet raised, and none while an earlier one is still
+ * owed. A month that passed while a charge had run out of tries is therefore raised once that charge
+ * is paid, a run of the clock after another, so the fee is taken for every month of the plan but never
+ * for several at once.
  */
 async function advancePlan(scope: BusinessScope, planId: string, now: Date): Promise<void> {
   const plan = await lockPlan(scope, planId);
@@ -908,12 +910,14 @@ async function advancePlan(scope: BusinessScope, planId: string, now: Date): Pro
   if (!plan.endsOn && month !== null && month === number)
     await queuePlanNotice(scope, plan.id, 'reminder', `${plan.id}:${month}`, now);
   const charges = await planCharges(scope, plan.id);
-  if (charges.some((charge) => charge.periodNumber >= number || charge.status === 'failed')) return;
+  if (owedCharge(charges)) return;
+  const next = Math.max(0, ...charges.map((charge) => charge.periodNumber)) + 1;
+  if (next > number) return;
   const homes = await chargeableHomes(scope, plan);
   if (!homes.length) return;
   await raiseCharge(scope, plan, {
-    periodNumber: number,
-    periodStart: planPeriodStart(plan.joinedOn!, number),
+    periodNumber: next,
+    periodStart: planPeriodStart(plan.joinedOn!, next),
     homes,
     tryOn: today,
     at: now,

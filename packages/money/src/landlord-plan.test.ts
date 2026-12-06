@@ -217,12 +217,13 @@ describe('the monthly charge', () => {
     expect(await state()).toEqual([3, 'failed', null]);
     expect(await cardsForBen(chargeId)).toHaveLength(1);
 
-    // No later month piles up behind it.
+    // No later month piles up behind it, though two pass.
     await clock(plan, '2026-12-07');
+    await clock(plan, '2027-01-07');
     expect(await charges(plan.planId)).toHaveLength(2);
 
     plan.provider.declineCards(null);
-    now = on('2026-12-08');
+    now = on('2027-01-08');
     const { url } = await openCardPage(plan.money, {
       planId: plan.planId,
       successUrl: 'https://app.example.invalid/done',
@@ -239,6 +240,19 @@ describe('the monthly charge', () => {
     expect(await cardsForBen(chargeId)).toEqual([]);
     expect(await planRow(plan.planId)).toMatchObject({ cardLast4: '1881' });
     expect(taken(plan.provider)).toEqual([3000, 3000]);
+
+    // The months that passed while it was failed are taken now, one on each pass of the clock.
+    await clock(plan, '2027-01-08');
+    expect(taken(plan.provider)).toEqual([3000, 3000, 3000]);
+    await clock(plan, '2027-01-08');
+    await clock(plan, '2027-01-08');
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 3000, 'paid'],
+      ['2026-11-07', 3000, 'paid'],
+      ['2026-12-07', 3000, 'paid'],
+      ['2027-01-07', 3000, 'paid'],
+    ]);
+    expect(taken(plan.provider)).toEqual([3000, 3000, 3000, 3000]);
     await balanced();
   });
 });
