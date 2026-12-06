@@ -71,6 +71,13 @@ export interface MessagingProvider {
    * the gate waits on a timer; a fake answers at once and keeps what it was asked to wait.
    */
   pace?(ms: number): Promise<void>;
+  /**
+   * Shows the customer "typing" on WhatsApp against their message, which also marks it read. Twilio
+   * keeps it up to 25 seconds or until a reply is delivered; calling again extends it. A provider
+   * without the feature leaves it out. Only `showTyping` in the comms package calls it, after the
+   * gate's checks; it never throws to a caller there.
+   */
+  showTyping?(request: { to: string; messageId: string }): Promise<void>;
 }
 
 export interface EmailMessage {

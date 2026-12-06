@@ -60,6 +60,31 @@ describe('the Twilio adapter', () => {
     });
   });
 
+  it('asks for the v3 typing indicator against a customer message with the existing sign-in, and only for a message sid', async () => {
+    const { fetch, calls } = stubFetch(() => json(202, {}));
+    const twilio = createTwilioProvider({ ...config, fetch });
+    const sid = `SM${'a1'.repeat(16)}`;
+    await twilio.showTyping!({ to: '+447700900401', messageId: sid });
+    await twilio.showTyping!({ to: '+447700900401', messageId: 'not-a-sid' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://messaging.twilio.com/v3/Indicators/Typing.json');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect((calls[0]!.init.headers as Record<string, string>).authorization).toBe(
+      `Basic ${Buffer.from('ACtest:token').toString('base64')}`,
+    );
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ channel: 'whatsapp', messageId: sid });
+  });
+
+  it('fails the typing call when Twilio refuses it, for the caller to ignore', async () => {
+    const { fetch } = stubFetch(() => json(403, {}));
+    await expect(
+      createTwilioProvider({ ...config, fetch }).showTyping!({
+        to: '+447700900401',
+        messageId: `SM${'a1'.repeat(16)}`,
+      }),
+    ).rejects.toThrow('HTTP 403');
+  });
+
   it('rejects symbolic ContentSids before making any provider request', () => {
     const { fetch, calls } = stubFetch(() => json(201, { sid: 'SM124' }));
     const provider = createTwilioProvider({ ...config, fetch });

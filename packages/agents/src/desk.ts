@@ -321,9 +321,18 @@ export interface CallOfferActs {
   ): Promise<{ ok: true; bridgeId: string } | { ok: false; detail: string }>;
 }
 
+/** Twilio shows the indicator for 25 seconds; asking again every 20 keeps it up. */
+const TYPING_REPEAT_MS = 20_000;
+
 export interface DeskDeps extends CaseFileDeps {
   /** THE ONE EXIT. Every word the desk sends goes through this and nowhere else. */
   gate: OutboundGate;
+  /**
+   * Shows the customer "typing" on WhatsApp against their message while the desk writes its reply
+   * (comms' `showTyping`, which applies the gate's opt-out and staging checks). Its answer is never
+   * read and a failure never delays the reply. Unset, no indicator is shown.
+   */
+  typing?: (request: { toPartyId: string; messageId: string }) => Promise<unknown>;
   /** The model client. Unset, the model layer's own (./models/layer.ts), which reads no key until a call is made. */
   client?: ModelClient;
   log?: (line: string) => void;
@@ -4308,7 +4317,40 @@ export class Desk implements DeskLike {
     );
   }
 
+  /**
+   * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
+   * and again every 20 seconds (Twilio ends it after 25), until the turn is done. Only the lead's
+   * inbound read reaches here, after the held, opted-out and spam turns have returned.
+   */
   private async leadTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    client: ModelClient,
+    ctx: RunContext,
+    calls: ModelCallRecord[],
+    trigger: LeadTrigger = 'inbound',
+    nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
+  ): Promise<DeskResult> {
+    const messageId =
+      trigger === 'inbound' && turn.direction === 'inbound' && turn.channel === 'whatsapp'
+        ? turn.deliveryId?.replace(/^whatsapp:/, '')
+        : undefined;
+    const typing = this.deps.typing;
+    if (!messageId || !typing)
+      return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    const show = () =>
+      void Promise.resolve(typing({ toPartyId: party.personId, messageId })).catch(() => undefined);
+    show();
+    const again = setInterval(show, TYPING_REPEAT_MS);
+    try {
+      return await this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    } finally {
+      clearInterval(again);
+    }
+  }
+
+  private async leadTurnWriting(
     file: CaseFile,
     turn: Turn,
     party: Party,
@@ -4664,6 +4706,12 @@ export class Desk implements DeskLike {
     if (control) return { ok: false, reason: controlRefusal(control) };
     const key = `desk:${file.id}:${input.key}`;
     const refusals = (file.refusedSends ?? []).filter((k) => k === key).length;
+    const typingFor =
+      input.channel === 'whatsapp' && this.deps.typing
+        ? file.turns
+            .findLast((t) => t.direction === 'inbound' && t.channel === 'whatsapp' && t.deliveryId)
+            ?.deliveryId?.replace(/^whatsapp:/, '')
+        : undefined;
     let result;
     try {
       result = await this.deps.gate.send({
@@ -4673,6 +4721,7 @@ export class Desk implements DeskLike {
           .map((source) => source.id),
         ...(input.datePicker ? { datePicker: true } : {}),
         ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
+        ...(typingFor ? { typingFor } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,
         ...(file.contactRevision ? { contactRevision: file.contactRevision } : {}),

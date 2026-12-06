@@ -34,6 +34,7 @@ import {
   type BridgeDeps,
   type CustomerMediaDeps,
   type VoiceNoteDeps,
+  showTyping,
 } from '@handy-os/comms';
 import {
   approvedKnowledge,
@@ -347,6 +348,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       now: deps.now,
       assertCurrent: deps.assertCurrent,
     }),
+    typing: (request) => showTyping(db, context, { providers: deps.providers }, request),
     ...(deps.leadAgent
       ? {
           lead:

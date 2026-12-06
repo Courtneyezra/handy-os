@@ -669,6 +669,33 @@ describe('the lead agent in the worker', () => {
     );
   });
 
+  // HAO-525 part 3: the customer sees "typing" while the desk writes, never while a person holds the thread.
+  it('shows the customer typing against their newest WhatsApp message while the lead writes, and not while a person holds the thread', async () => {
+    const phone = mobile();
+    const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?', 'Can you get under the sink?']);
+    const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const [{ provider_message_id: sid }] = await t.admin<{ provider_message_id: string }>(
+      `select provider_message_id from inbound_receipts where business_id = $1 order by created_at desc limit 1`,
+      [business.id],
+    );
+    expect(providers.messaging.typing.filter((x) => x.to === phone)).toEqual([{ to: phone, messageId: sid }]);
+
+    const ben = partyActor(business.parties.operator);
+    await withBusiness(t.db, business, (scope) =>
+      takeThread(scope, {
+        conversationId: first.conversationId,
+        by: ben,
+        idempotencyKey: `take-typing:${phone}`,
+      }),
+    );
+    await writesIn(phone, 'Single lever mixer');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(providers.messaging.typing.filter((x) => x.to === phone)).toHaveLength(1);
+  });
+
   it('is muted while a person holds the thread, and answers again once released', async () => {
     const phone = mobile();
     const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?', 'Can you get under the sink?']);

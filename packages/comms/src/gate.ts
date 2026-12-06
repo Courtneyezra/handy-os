@@ -250,6 +250,11 @@ interface MessageContent {
   contactRevision?: string;
   datePicker?: boolean;
   /**
+   * The customer's WhatsApp message this desk reply answers. Between a reply's bubbles the gate asks
+   * for the typing indicator against it again; a failure never delays a bubble.
+   */
+  typingFor?: string;
+  /**
    * The words are the desk's own reply, held for a person and approved unchanged
    * (`sendProposedReply`): by SMS they answer as the desk's would. Read for `desk.human_reply` only.
    */
@@ -424,6 +429,7 @@ interface Plan {
   approver: Actor;
   datePicker?: boolean;
   unansweredSince?: string;
+  typingFor?: string;
   fallback?: boolean;
   /** WhatsApp has refused this number and nothing else may carry the words: no provider is asked. */
   refusedNumber?: true;
@@ -1079,6 +1085,7 @@ async function decide(
       approver: who,
       datePicker: message.datePicker,
       unansweredSince: message.unansweredSince,
+      typingFor: message.sender === 'agent.desk' ? message.typingFor : undefined,
       inboundSequence,
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
@@ -1811,6 +1818,10 @@ async function deliver(
   if (whatsapp.ok) {
     const attempts = [whatsapp];
     for (const burst of later) {
+      if (plan.typingFor && providers.messaging.showTyping)
+        void providers.messaging
+          .showTyping({ to: plan.to, messageId: plan.typingFor })
+          .catch(() => undefined);
       await (providers.messaging.pace
         ? providers.messaging.pace(typingGap(burst))
         : new Promise<void>((done) => setTimeout(done, typingGap(burst))));

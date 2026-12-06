@@ -28,6 +28,8 @@ export interface FakeMessagingProvider extends MessagingProvider {
   readonly lineTypes: Map<string, LineType | 'error'>;
   /** Every number a lookup was asked about, in order. */
   readonly lookedUp: string[];
+  /** Every typing indicator asked for, in order. */
+  readonly typing: Array<{ to: string; messageId: string }>;
   /** Every gap the gate waited before a later burst of a WhatsApp reply, in milliseconds. */
   readonly paced: number[];
 }
@@ -42,6 +44,7 @@ export function createFakeMessagingProvider(
   const lineTypes = new Map<string, LineType | 'error'>();
   const lookedUp: string[] = [];
   const paced: number[] = [];
+  const typing: Array<{ to: string; messageId: string }> = [];
   let n = 0;
   const refuse = (channel: string, to: string) => {
     const key = `${channel}:${to}`;
@@ -54,6 +57,10 @@ export function createFakeMessagingProvider(
     lineTypes,
     lookedUp,
     paced,
+    typing,
+    async showTyping(request) {
+      typing.push(request);
+    },
     async pace(ms) {
       paced.push(ms);
     },
