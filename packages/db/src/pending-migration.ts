@@ -8,9 +8,14 @@ interface JournalEntry {
   tag: string;
 }
 
-/** Both drivers answer `execute` with the rows under `rows`; Drizzle's type leaves the shape open. */
-async function rowsOf<T>(db: Pick<Database, 'execute'>, query: ReturnType<typeof sql>): Promise<T[]> {
-  return ((await db.execute(query)) as unknown as { rows: T[] }).rows;
+/**
+ * The one row a single-row select answers. Both drivers answer `execute` with the rows under `rows`;
+ * Drizzle's type leaves the shape open.
+ */
+async function onlyRow<T>(db: Pick<Database, 'execute'>, query: ReturnType<typeof sql>): Promise<T> {
+  const [row] = ((await db.execute(query)) as unknown as { rows: T[] }).rows;
+  if (!row) throw new Error('the database answered a single-row select with no row');
+  return row;
 }
 
 /**
@@ -33,13 +38,13 @@ export async function pendingMigration(
     null,
   );
   if (!newest) return null;
-  const [{ recorded }] = await rowsOf<{ recorded: boolean }>(
+  const { recorded } = await onlyRow<{ recorded: boolean }>(
     db,
     sql`select to_regclass('drizzle.__drizzle_migrations') is not null as recorded`,
   );
   if (!recorded) return newest.tag;
   // `created_at` is a bigint: node-postgres reads it as a string.
-  const [{ applied }] = await rowsOf<{ applied: string | number | bigint | null }>(
+  const { applied } = await onlyRow<{ applied: string | number | bigint | null }>(
     db,
     sql`select max(created_at) as applied from drizzle.__drizzle_migrations`,
   );
