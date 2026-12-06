@@ -53,6 +53,7 @@ import type { ModelClient } from '../../models/clients';
 import { attachCase, NO_CASE_INTENTS } from './attach';
 import {
   acknowledgementContinuation,
+  asksUsToDoWork,
   caseBelts,
   safetyEmergencyIn,
   complaintStated,
@@ -325,10 +326,20 @@ async function readRoute(
     input.channel === 'whatsapp' && !input.openCases.length && input.mediaCount > 0 && !input.text.trim();
   // The model sees no picture, only that there is one and no words, so nothing it reads there shows
   // the sender is not a customer, and taking its word would leave the message unanswered.
+  // A stranger with no open case who asks us to do work is never dropped as a supplier's or spam: the
+  // standing direction is to answer through AI quoting, not leave them waiting (Mateo, 4 Dec 2026).
+  const strangerAsking =
+    !!lowered &&
+    lowered.intent === 'supplier_or_spam' &&
+    input.contact.kind === 'customer' &&
+    !input.openCases.length &&
+    !!asksUsToDoWork(input.text);
   const reading: CaseReading | null =
     lowered && wordlessFirstMedia && NO_CASE_INTENTS.has(lowered.intent)
       ? { ...lowered, intent: 'unclear' }
-      : lowered;
+      : strangerAsking
+        ? { ...lowered, intent: 'new_enquiry' }
+        : lowered;
   const read: RouterIntent = reading?.intent ?? 'unclear';
   const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
   const belts =

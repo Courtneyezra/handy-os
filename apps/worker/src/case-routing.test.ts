@@ -222,6 +222,26 @@ it('answers a first message that is only a photo, though the model reads it as a
   ).not.toBeNull();
 });
 
+// Mateo, 4 Dec 2026: a letting agent's repairs contact was read as spam and left unanswered. The
+// standing direction is to answer through AI quoting, not to hand them to Ben.
+it('answers a stranger asking for repairs, though the model reads it as spam, with no card for Ben', async () => {
+  const phone = mobile();
+  const arrived = await writesIn(
+    phone,
+    'Hi, I run repairs for a lettings agent. Can you fix a leaking tap at one of our flats?',
+  );
+  await workDeskQueue(
+    t.db,
+    business,
+    worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 0.95 }))),
+  );
+  expect(sentTo(phone).length).toBeGreaterThan(0);
+  expect(
+    await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)),
+  ).not.toBeNull();
+  expect(await cardsOn(arrived.conversationId)).toEqual([]);
+});
+
 /** Ben's cards on a conversation, but for the call card a new lead gets (the founder's call decision of 18 Nov 2026 removes it). */
 const cardsOn = async (conversationId: string) =>
   (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
