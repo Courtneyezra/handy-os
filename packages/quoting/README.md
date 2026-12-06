@@ -299,6 +299,12 @@ approval alone is not evidence of a send. For the resulting review messages and 
 [the web app README](../../apps/web/README.md).
 Every time that moved is recorded on `estimate_adjustments`, against the line's category.
 
+Once the link has gone, its job moves from enquiry or scoping to quoted (`system:quote`), and stays
+there until the customer accepts; a job she has already paid for is never moved back, though the
+queued send of its link runs after. Jobs sent a link before this move existed are moved by the
+deploy's migrate step (`backfillQuotedStages`, run for each business), and a second run moves
+nothing. Proved by `src/price-writer.test.ts` ("the job’s stage once its quote has gone").
+
 The floor and the ceiling the engine held each line to are stored on the line, so the price can be
 audited from the rows. The step table, the step cap and his proposed labour share are settings. His
 share is taken of the labour net of VAT: the VAT is Handy's as the seller. A receipt is added in full on top.

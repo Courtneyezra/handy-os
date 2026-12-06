@@ -163,7 +163,8 @@ tracker and the web form:
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
-  (`/desk/jobs`), with **Build a quote** for Ben, which opens the quote card below. Jobs whose current
+  (`/desk/jobs`), with **Build a quote** for Ben on a job being scoped and **Change quote** on one
+  whose quote has gone, each opening the quote card below. Jobs whose current
   [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
   it marks urgency, not confirmed Priority capacity or a booked tier. All jobs also badges an open
   job **Keep an eye** with why (big, complex, commercial); the badge notifies nobody. A

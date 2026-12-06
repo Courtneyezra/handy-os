@@ -127,6 +127,7 @@ export {
   quoteLinksWereSent,
   requeueRefusedQuoteLink,
   lastSentQuote,
+  backfillQuotedStages,
   quoteLink,
   publicSiteOriginOf,
   requeueQuoteFollowUps,
