@@ -56,6 +56,7 @@ import {
   unansweredLandlordSince,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { dateChangePicker, holdDateChange } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -1070,6 +1071,24 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(chargedFor(repair.jobId)).toHaveLength(1);
     const told = sentTo(repair.landlordPhone);
     expect(told.join('\n')).toContain('we have booked it and taken the £54.00 deposit from your saved card');
+
+    // With no tenant day to keep to, the landlord can still move the visit to any day with room.
+    const picker = await withBusiness(t.db, business, (scope) =>
+      dateChangePicker(scope, repair.jobId, now()),
+    );
+    expect(picker.dates.map((entry) => entry.day)).toContain('2027-05-14');
+    await withBusiness(t.db, business, (scope) =>
+      holdDateChange(
+        scope,
+        {
+          jobId: repair.jobId,
+          day: '2027-05-14',
+          slot: picker.dates.find((entry) => entry.day === '2027-05-14')!.slots[0]!,
+          by,
+        },
+        now(),
+      ),
+    );
 
     // Days that reach the job afterwards send no price to approve and leave Ben nothing to send.
     await withBusiness(t.db, business, (scope) =>

@@ -66,7 +66,8 @@ freeing his held day and withdrawing his price (`lapseOffer`).
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card.
-  A tenant's repair keeps to the days the tenant gave, in either diary.
+  A tenant's repair keeps to the days the tenant gave, in either diary; an emergency the landlord's plan
+  booked with no tenant day is open to any day, as its first booking was.
   The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
   claim as sold keeps them, so the founder's week still counts a Let us pick booking.
   Proved by the picks journeys and the quote page's tests.
