@@ -18,7 +18,8 @@ tracker and the web form:
   never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the
   picture clears it away and brings it back. He swipes sideways, with no navigation buttons: the
   picture runs across with the next one beside it, the sheet stays put and its words change in place,
-  and one bar pinned to the top of the card fills as he goes. Page one has the title, the district,
+  and one bar pinned to the top of the card fills as he goes. Page one has the title, the district, the
+  extras the customer added as one line ("Also booked"; `JobCard.test.tsx`),
   his pay, the customer's day and a strip of every picture (one of a part goes to that part); it
   leans now and again to show the next picture's edge, and does not pull up. Each part has a slide:
   its name, sizes and supply note, and pulled up, the description, what is and is not included and

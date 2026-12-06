@@ -108,14 +108,18 @@ export const GUARANTEE_PROMISES = [
 export const GuaranteePromise = z.enum(GUARANTEE_PROMISES);
 export type GuaranteePromise = z.infer<typeof GuaranteePromise>;
 /**
- * The order the four service options are set out in: presentation only. No price, offer or charge
- * reads it, and every option stays on offer at its own price whatever the order.
+ * Service options named, each at most once: the customer's choice on a booking, whose prices and
+ * minutes the checkout charges, and the order they are set out in (`ExtrasOrder`).
  */
 export const ServiceOptionSet = z
   .array(z.enum(SERVICE_OPTIONS))
   .max(SERVICE_OPTIONS.length)
   .refine((options) => new Set(options).size === options.length, { message: 'each option once' });
-/** A partial order is read as it stands: an option it does not name goes last. */
+/**
+ * The order the four service options are set out in: presentation only. No price, offer or charge
+ * reads it, and every option stays on offer at its own price whatever the order. A partial order is
+ * read as it stands: an option it does not name goes last.
+ */
 export const ExtrasOrder = ServiceOptionSet;
 export type ExtrasOrder = z.infer<typeof ExtrasOrder>;
 /** The extras as set out for a customer nothing is known about. */

@@ -195,6 +195,12 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
     .from(tasks)
     .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  // Booking made a task of every quote line, the service options too: those are the post's extras line.
+  const optionTitles = lines.filter((line) => serviceOptionOfLine(line)).map((line) => line.title);
+  for (const title of optionTitles) {
+    const at = booked.findIndex((task) => task.title === title);
+    if (at >= 0) booked.splice(at, 1);
+  }
   if (booked.length)
     return booked.map((task, index) =>
       // A task carries no estimate of its own until it is verified: its quote line's stands in.

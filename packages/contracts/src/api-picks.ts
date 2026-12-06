@@ -10,7 +10,7 @@
  * handyman's surname or contact.
  *
  * The Feed's routes are in `FEED_ROUTES` (./api-feed); the price page's are `PICKS_QUOTE_PAGE_ROUTES`. Imports only from
- * ./vocabulary, ./money and zod.
+ * ./vocabulary, ./money, ./customer-picture and zod.
  */
 import { z } from 'zod';
 import { ServiceOptionSet } from './customer-picture';

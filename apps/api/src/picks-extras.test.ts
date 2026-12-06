@@ -19,6 +19,7 @@ import {
   memoryObjectStore,
   postJobToFeed,
   readFeed,
+  reviseJobPost,
   setContractorProfile,
   vetHandyman,
 } from '@handy-os/orchestration';
@@ -262,6 +263,12 @@ it('lists the extras she added on the job’s Feed post as their own line, not a
   });
   expect(started.status).toBe(200);
   expect((await pay(((await started.json()) as { payUrl: string }).payUrl)).status).toBe(200);
+  // The post is brought to the quote as booked (a re-price does this): the paid job's tasks include
+  // one for every line, the extra's too, and the post must not time it.
+  await withBusiness(t.db, business, async (scope) => {
+    const current = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+    await reviseJobPost(scope, { jobId: fixture.jobId, versionId: current.id, by: BY, now: NOW });
+  });
   const feed = await withBusiness(t.db, business, (scope) =>
     readFeed(scope, { partyId: sam, plays: true }, { limit: 20 }, { store: memoryObjectStore() }),
   );
