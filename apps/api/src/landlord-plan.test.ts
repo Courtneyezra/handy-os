@@ -249,6 +249,8 @@ describe('a plan whose payment is failing', () => {
       nextTryOn: null,
       later: { months: 2, pence: 6000 },
     });
+    // March is already among the months behind, so the next payment is April's.
+    expect(shown.nextCharge).toEqual({ on: '2027-04-04', pence: 3000 });
     vi.setSystemTime(NOW);
   });
 });

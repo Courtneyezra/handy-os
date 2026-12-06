@@ -310,6 +310,11 @@ describe('the months skipped while a payment was failing', () => {
     await clock(plan, '2027-10-08');
     expect(await planRow(plan.planId)).toMatchObject({ status: 'ended', endReason: 'left' });
     expect(await charges(plan.planId)).toHaveLength(2);
+    const ended = await t.admin<{ notice: string }>(
+      "select payload->>'notice' as notice from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' like 'ended%'",
+      [business.businessId],
+    );
+    expect(ended).toEqual([{ notice: 'ended_owing' }]);
 
     await payWithNewCard(plan, '2027-10-08');
     expect(await planRow(plan.planId)).toMatchObject({ cardLast4: '1881' });

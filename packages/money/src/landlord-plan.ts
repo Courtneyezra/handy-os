@@ -296,8 +296,12 @@ async function endPlan(
       if (charge.status === 'due' || charge.status === 'failed')
         await voidCharge(scope, charge.id, input.by, input.at);
   await forgetCard(scope, plan.id, input.at, input.reason === 'erased');
-  if (input.reason !== 'not_completed' && input.reason !== 'erased')
-    await queuePlanNotice(scope, plan.id, 'ended', plan.id, input.at);
+  // Still holding the card after forgetCard means months are still to be taken: say so, not that
+  // nothing more will be.
+  if (input.reason !== 'not_completed' && input.reason !== 'erased') {
+    const owing = (await lockPlan(scope, plan.id)).cardMethod !== null;
+    await queuePlanNotice(scope, plan.id, owing ? 'ended_owing' : 'ended', plan.id, input.at);
+  }
 }
 
 /**

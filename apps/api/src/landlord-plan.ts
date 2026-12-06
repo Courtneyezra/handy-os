@@ -80,7 +80,11 @@ export async function myPlan(
   let leaving: MyPlan['leaving'] = null;
   if (plan?.status === 'active') {
     const current = planPeriodAt(plan.joinedOn!, today);
-    const raised = charges.some((charge) => charge.periodNumber >= current);
+    // While an earlier month is owed the current one is raised after it, so it is not the next payment.
+    const behindNow = owedCharge(charges) ? await monthsToRaise(scope, plan, now) : [];
+    const raised =
+      charges.some((charge) => charge.periodNumber >= current) ||
+      behindNow.some((month) => month.periodNumber === current);
     const on = planPeriodStart(plan.joinedOn!, raised ? current + 1 : current);
     const homes = (await chargeableHomes(scope, plan)).length;
     if (homes && (!plan.endsOn || on < plan.endsOn))

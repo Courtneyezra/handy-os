@@ -127,6 +127,7 @@ export const LANDLORD_PLAN_NOTICES = [
   'payment_gave_up',
   'reminder',
   'ended',
+  'ended_owing',
 ] as const;
 export type LandlordPlanNotice = (typeof LANDLORD_PLAN_NOTICES)[number];
 
@@ -145,6 +146,8 @@ export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> =
     'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
   ended:
     'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
+  ended_owing:
+    'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
 };
 
 /** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
