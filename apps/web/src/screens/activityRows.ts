@@ -90,6 +90,10 @@ export interface ActivityRow {
   /** What stands at the row's end: an age, a booked day, or a word. */
   time: string;
   nudge?: Nudge;
+  /** On a customer's row in Latest: the customer was active lately, so a green dot pulses. */
+  live?: boolean;
+  /** On a customer's row in Latest: every action of theirs this week, newest first. */
+  actions?: ActivityRow[];
 }
 
 export interface ActivityGroup {
@@ -405,6 +409,26 @@ function rowOf(entry: Entry, sort: ActivitySort, home: DeskHomeView | undefined,
 
 const LONDON_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' });
 
+/** The customer's own doings; the dot pulses while the newest of them is this recent. */
+const CUSTOMER_KINDS: ReadonlySet<HomeDone['kind']> = new Set([
+  'enquiry',
+  'customer_wrote',
+  'customer_called',
+]);
+export const LATELY_MINUTES = 60;
+
+function actionRow(item: HomeDone, now: Date): ActivityRow {
+  return {
+    key: item.id,
+    opens: item.jobId ? { kind: 'job', jobId: item.jobId } : null,
+    tone: item.kind === 'booked' || item.kind === 'finished' ? 'ok' : 'ring',
+    title: DONE_WORDS[item.kind](item.handymanName),
+    about: join(item.title, item.district),
+    time: spanLabel(new Date(item.at), now),
+  };
+}
+
+/** One row per customer, in the day group of their newest action. An item with no customer stays alone. */
 function latestGroups(home: DeskHomeView, now: Date): ActivityGroup[] {
   const before = new Date(`${home.day}T12:00:00Z`);
   before.setUTCDate(before.getUTCDate() - 1);
@@ -414,20 +438,35 @@ function latestGroups(home: DeskHomeView, now: Date): ActivityGroup[] {
     { key: 'yesterday', title: 'Yesterday', rows: [] },
     { key: 'earlier', title: 'Earlier this week', rows: [] },
   ];
+  // `done` is newest first, so the first item of a customer is their newest.
+  const byCustomer = new Map<string, HomeDone[]>();
+  const lone: HomeDone[][] = [];
   for (const item of home.done) {
-    const day = LONDON_DAY.format(new Date(item.at));
-    groups[day === home.day ? 0 : day === yesterday ? 1 : 2]!.rows.push({
-      key: item.id,
-      opens: item.jobId
-        ? { kind: 'job', jobId: item.jobId }
-        : item.customerPartyId
-          ? { kind: 'customer', partyId: item.customerPartyId }
-          : null,
-      tone: item.kind === 'booked' || item.kind === 'finished' ? 'ok' : 'ring',
-      title: DONE_WORDS[item.kind](item.handymanName),
-      about: join(item.title, item.district),
-      time: spanLabel(new Date(item.at), now),
-    });
+    if (!item.customerPartyId) {
+      lone.push([item]);
+      continue;
+    }
+    const mine = byCustomer.get(item.customerPartyId);
+    if (mine) mine.push(item);
+    else byCustomer.set(item.customerPartyId, [item]);
+  }
+  const lately = now.getTime() - LATELY_MINUTES * 60_000;
+  for (const items of [...byCustomer.values(), ...lone].sort((a, b) => first(b[0]!.at, a[0]!.at))) {
+    const newest = items[0]!;
+    const day = LONDON_DAY.format(new Date(newest.at));
+    const action = actionRow(newest, now);
+    const row: ActivityRow = {
+      ...action,
+      key: newest.customerPartyId ?? newest.id,
+      opens: newest.customerPartyId ? { kind: 'customer', partyId: newest.customerPartyId } : action.opens,
+    };
+    if (newest.customerPartyId) {
+      row.title = newest.customerName ?? action.title;
+      row.about = join(action.title, newest.title, newest.district);
+      row.live = items.some((item) => CUSTOMER_KINDS.has(item.kind) && new Date(item.at).getTime() >= lately);
+      row.actions = items.map((item) => actionRow(item, now));
+    }
+    groups[day === home.day ? 0 : day === yesterday ? 1 : 2]!.rows.push(row);
   }
   return groups.filter((group) => group.rows.length);
 }

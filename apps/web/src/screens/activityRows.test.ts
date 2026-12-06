@@ -261,48 +261,90 @@ describe('by stage and by handyman', () => {
 });
 
 describe('latest', () => {
-  it('divides the list by the day in London, and opens what each line is about', () => {
-    const happened = (n: number, at: string, over: Partial<DeskHomeView['done'][number]> = {}) => ({
-      id: uuid(n),
-      at,
-      kind: 'booked' as const,
-      jobId: uuid(40),
-      title: 'Hang a mirror',
-      district: 'NG1',
-      handymanName: 'Craig Example',
-      ...over,
-    });
-    const home = emptyDeskHome({
-      day: '2026-10-07',
-      done: [
-        // Half past midnight in London, in summer time: the 7th, though not yet by UTC.
-        happened(1, '2026-10-06T23:30:00.000Z', {
-          kind: 'customer_called',
-          jobId: null,
-          customerPartyId: uuid(500),
-          title: 'No job yet',
-          district: null,
-          handymanName: null,
-        }),
-        happened(2, '2026-10-06T12:00:00.000Z'),
-        happened(3, '2026-10-05T12:00:00.000Z', { kind: 'set_off' }),
-      ],
-    });
-    const groups = activityGroups(
+  const happened = (n: number, at: string, over: Partial<DeskHomeView['done'][number]> = {}) => ({
+    id: uuid(n),
+    at,
+    kind: 'booked' as const,
+    jobId: uuid(40),
+    customerPartyId: uuid(500),
+    customerName: 'Test Customer',
+    title: 'Hang a mirror',
+    district: 'NG1',
+    handymanName: 'Craig Example',
+    ...over,
+  });
+  const latest = (done: DeskHomeView['done'], now: string) =>
+    activityGroups(
       'latest',
       'longest',
-      { home, queue: undefined, cards: [], notes: [], settings: null },
-      new Date('2026-10-07T10:00:00Z'),
+      {
+        home: emptyDeskHome({ day: '2026-10-07', done }),
+        queue: undefined,
+        cards: [],
+        notes: [],
+        settings: null,
+      },
+      new Date(now),
+    );
+
+  it('shows one row per customer under the day of their newest action, with every action beneath', () => {
+    const groups = latest(
+      [
+        // Half past midnight in London, in summer time: the 7th, though not yet by UTC.
+        happened(1, '2026-10-06T23:30:00.000Z', { kind: 'customer_wrote' }),
+        happened(2, '2026-10-06T12:00:00.000Z'),
+        happened(3, '2026-10-05T12:00:00.000Z', { kind: 'set_off' }),
+        happened(4, '2026-10-05T09:00:00.000Z', {
+          customerPartyId: uuid(501),
+          customerName: 'Other Customer',
+          jobId: uuid(41),
+        }),
+      ],
+      '2026-10-07T10:00:00Z',
     );
     expect(
-      groups.map((group) => [group.title, group.rows.map((row) => [row.title, row.about, row.opens])]),
+      groups.map((group) => [
+        group.title,
+        group.rows.map((row) => [row.title, row.about, row.opens, row.actions?.length]),
+      ]),
     ).toEqual([
-      ['Today', [['Customer rang', 'No job yet', { kind: 'customer', partyId: uuid(500) }]]],
-      ['Yesterday', [['Booked with Craig Example', 'Hang a mirror · NG1', { kind: 'job', jobId: uuid(40) }]]],
+      [
+        'Today',
+        [
+          [
+            'Test Customer',
+            'Customer wrote · Hang a mirror · NG1',
+            { kind: 'customer', partyId: uuid(500) },
+            3,
+          ],
+        ],
+      ],
       [
         'Earlier this week',
-        [['Craig Example set off', 'Hang a mirror · NG1', { kind: 'job', jobId: uuid(40) }]],
+        [
+          [
+            'Other Customer',
+            'Booked with Craig Example · Hang a mirror · NG1',
+            { kind: 'customer', partyId: uuid(501) },
+            1,
+          ],
+        ],
       ],
     ]);
+    expect(groups[0]!.rows[0]!.actions!.map((action) => [action.title, action.opens])).toEqual([
+      ['Customer wrote', { kind: 'job', jobId: uuid(40) }],
+      ['Booked with Craig Example', { kind: 'job', jobId: uuid(40) }],
+      ['Craig Example set off', { kind: 'job', jobId: uuid(40) }],
+    ]);
+  });
+
+  it('marks a customer live only for their own action in the last 60 minutes', () => {
+    const rows = (done: DeskHomeView['done'], now: string) => latest(done, now).flatMap((g) => g.rows);
+    const wrote = happened(1, '2026-10-07T09:30:00.000Z', { kind: 'customer_wrote' });
+    expect(rows([wrote], '2026-10-07T10:00:00Z')[0]!.live).toBe(true);
+    expect(rows([wrote], '2026-10-07T10:31:00Z')[0]!.live).toBe(false);
+    // The desk's own recent action says nothing of the customer.
+    const desk = happened(2, '2026-10-07T09:55:00.000Z', { kind: 'quote_sent' });
+    expect(rows([desk], '2026-10-07T10:00:00Z')[0]!.live).toBe(false);
   });
 });

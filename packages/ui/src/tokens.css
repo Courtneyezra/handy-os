@@ -144,6 +144,7 @@
   --desk-accent-dim: rgba(127, 220, 255, 0.14);
   --desk-accent-glow: rgba(127, 220, 255, 0.35);
   --desk-on-accent: #05070d;
+  --desk-live: #4ade80;
   --desk-warn: #ffa257;
   --desk-warn-dim: rgba(255, 162, 87, 0.14);
   --desk-danger: #ff6b52;
@@ -171,6 +172,7 @@
   --desk-accent-text: #086391;
   --desk-accent-dim: rgba(14, 143, 208, 0.1);
   --desk-accent-glow: rgba(14, 143, 208, 0.25);
+  --desk-live: #15803d;
   --desk-warn: #9a5210;
   --desk-warn-dim: rgba(217, 122, 31, 0.12);
   --desk-danger: #b03a20;

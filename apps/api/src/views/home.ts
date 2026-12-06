@@ -80,6 +80,7 @@ const {
   jobs,
   objectives,
   offers,
+  parties,
   payments,
   properties,
   quoteVersions,
@@ -790,15 +791,41 @@ async function latestOf(
     .filter((one) => !one.jobId || facts.has(one.jobId))
     .sort((a, b) => b.at.getTime() - a.at.getTime() || b.seq - a.seq);
   const shown = placed.slice(0, HOME_DONE_LIMIT);
+  const jobIds = [...new Set(shown.flatMap((one) => (one.jobId ? [one.jobId] : [])))];
+  const jobCustomers = new Map(
+    jobIds.length
+      ? (
+          await scope.tx
+            .select({ id: jobs.id, customer: jobs.customerPartyId })
+            .from(jobs)
+            .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, jobIds)))
+        ).map((row) => [row.id, row.customer])
+      : [],
+  );
+  const customerOf = (one: Happening) =>
+    one.customerPartyId ?? (one.jobId ? (jobCustomers.get(one.jobId) ?? null) : null);
+  const customerIds = [...new Set(shown.flatMap((one) => customerOf(one) ?? []))];
+  const customerNames = customerIds.length
+    ? new Map(
+        (
+          await scope.tx
+            .select({ id: parties.id, name: parties.displayName })
+            .from(parties)
+            .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, customerIds)))
+        ).map((row) => [row.id, row.name]),
+      )
+    : new Map<string, string>();
   return {
     done: shown.map((one): HomeDone => {
       const job = one.jobId ? facts.get(one.jobId)! : null;
+      const customer = customerOf(one);
       return {
         id: one.id,
         at: one.at.toISOString(),
         kind: one.kind,
         jobId: one.jobId,
-        ...(!one.jobId && one.customerPartyId ? { customerPartyId: one.customerPartyId } : {}),
+        ...(customer ? { customerPartyId: customer } : {}),
+        ...(customer && customerNames.get(customer) ? { customerName: customerNames.get(customer)! } : {}),
         title: job?.title ?? 'No job yet',
         district: job?.district ?? null,
         handymanName: one.handymanPartyId ? (names.get(one.handymanPartyId) ?? null) : null,

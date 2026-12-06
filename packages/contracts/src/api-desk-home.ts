@@ -216,8 +216,9 @@ export const HomeDone = z.strictObject({
   kind: z.enum(HOME_DONE_KINDS),
   /** Null for a message or a call from a customer who has no job yet. */
   jobId: id.nullable(),
-  /** The customer whose message or call has no job, so the desk can open their record. */
+  /** The customer it is about (the job's, or whoever wrote or rang), so the desk can group by them and open their record. */
   customerPartyId: id.optional(),
+  customerName: z.string().optional(),
   title,
   district: HomeDistrict.nullable(),
   /** The handyman an offer, a booking or a step of the visit names. */
