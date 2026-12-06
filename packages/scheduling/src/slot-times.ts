@@ -6,19 +6,29 @@
  * A time of day is 'HH:MM', so two of them compare as text.
  */
 
+import { EVENING_HOURS } from '@handy-os/domain';
+
 export type SlotType = 'am' | 'pm' | 'full_day';
-/** The two halves a day's capacity is counted in. */
+/** The two halves a day's daytime capacity is counted in. */
 export type HalfDay = 'am' | 'pm';
+/** Every stretch of a day work can take: its two halves, and its evening. No booking slot names the evening. */
+export type DayPart = HalfDay | 'evening';
 export const HALF_DAYS: readonly HalfDay[] = ['am', 'pm'];
 
-export const SLOT_TIMES: Readonly<Record<SlotType, { start: string; end: string }>> = {
+export const SLOT_TIMES: Readonly<Record<SlotType | 'evening', { start: string; end: string }>> = {
   am: { start: '09:00', end: '13:00' },
   pm: { start: '14:00', end: '18:00' },
   full_day: { start: '09:00', end: '18:00' },
+  evening: { start: EVENING_HOURS.startTime, end: EVENING_HOURS.endTime },
 };
 
-/** The minutes of work a slot holds. A full day is its two halves. */
-export const SLOT_CAPACITY_MIN: Readonly<Record<SlotType, number>> = { am: 240, pm: 240, full_day: 480 };
+/** The minutes of work a slot holds. A full day is its two halves, never the evening. */
+export const SLOT_CAPACITY_MIN: Readonly<Record<SlotType | 'evening', number>> = {
+  am: 240,
+  pm: 240,
+  full_day: 480,
+  evening: 180,
+};
 
 /** The hours a day's window opens. A missing end of the window is the edge of the working day. */
 export interface DayWindow {

@@ -365,6 +365,7 @@ export {
 } from './review-hold';
 export * from './feed-job';
 export { usualDaysWords, type UsualDay } from './usual-days';
+export { daytimeHours, EVENING_HOURS } from './evening';
 export {
   coverageOf,
   placeKey,

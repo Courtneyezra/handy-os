@@ -1,0 +1,2 @@
+ALTER TABLE "availability_exceptions" ADD COLUMN "evening" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "availability_patterns" ADD COLUMN "evening" boolean DEFAULT false NOT NULL;

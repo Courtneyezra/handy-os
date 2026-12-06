@@ -25,7 +25,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { usualDaysWords } from '@handy-os/domain';
-import { and, desc, eq, gte, like, lte, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, like, lte, ne, or } from 'drizzle-orm';
 import { availabilityVouchDays, nudgeClock } from './availability-settings';
 import { setStandingDay } from './availability';
 import { isEngaged } from './resolver';
@@ -47,7 +47,10 @@ const nudgeKey = (partyId: string, day: string) => `availability.nudge:${partyId
 export const weekNudgeText = (firstName: string, days: string, link: string): string =>
   `Hi ${firstName}, are these still your usual working days? ${days}. Reply YES and customers can keep booking them. If any date is different, mark it at ${link} first, then reply YES.`;
 
-/** The days of his standing week that are on: what he is asked about, and what his Yes vouches for. */
+/**
+ * The days of his standing week with the daytime or the evening on: what he is asked about, and what
+ * his Yes vouches for.
+ */
 async function usualDays(scope: BusinessScope, partyId: string) {
   const rows = await scope.tx
     .select()
@@ -56,7 +59,7 @@ async function usualDays(scope: BusinessScope, partyId: string) {
       and(
         eq(availabilityPatterns.businessId, scope.businessId),
         eq(availabilityPatterns.partyId, partyId),
-        eq(availabilityPatterns.isActive, true),
+        or(eq(availabilityPatterns.isActive, true), eq(availabilityPatterns.evening, true)),
       ),
     );
   return rows.flatMap((row) =>
@@ -235,7 +238,8 @@ export async function confirmWeekFromReply(
         dayOfWeek: day.dayOfWeek,
         startTime: day.startTime,
         endTime: day.endTime,
-        isActive: true,
+        isActive: day.isActive,
+        evening: day.evening,
         by: partyActor(reply.partyId),
       },
       reply.at,

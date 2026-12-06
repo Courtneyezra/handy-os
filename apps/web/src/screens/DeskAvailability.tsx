@@ -1,6 +1,6 @@
 /**
  * One handyman's working days, as Ben keeps them or as he keeps his own: the standing week, the days
- * off and one-off days, and the fortnight ahead as customers are offered it. Saving vouches for what
+ * off and one-off days, the evenings, and the fortnight ahead as customers are offered it. Saving vouches for what
  * is saved in the name of whoever saves it; a day nobody has vouched for is never offered, and a
  * usual weekday confirmed too long ago is shown closed until the usual days are confirmed again. Ben's
  * screen and the handyman's (`HandymanDays`) are the one panel on the one route.
@@ -12,7 +12,7 @@ import type {
   HandymanAvailabilityView,
   StandingWeekState,
 } from '@handy-os/contracts';
-import { usualDaysWords } from '@handy-os/domain';
+import { daytimeHours, usualDaysWords } from '@handy-os/domain';
 import { Button, Chip, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
@@ -221,21 +221,34 @@ const kindOf = (hours: { startTime: string; endTime: string } | null): DayKind =
 
 /** How a diary reads a day, and the hours a kind writes: one rule for the calendar and the date row. */
 function diaryReader(diary: HandymanAvailabilityView) {
+  const weekRow = (day: string) =>
+    diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
+  const typedOn = (day: string) => diary.typedDays.find((item) => item.day === day);
   const usual = (day: string) => {
-    const row = diary.week.find((item) => item.dayOfWeek === new Date(`${day}T12:00:00Z`).getUTCDay());
+    const row = weekRow(day);
     return row?.isActive && row.vouchedBy && row.startTime < row.endTime
       ? { startTime: row.startTime, endTime: row.endTime, lapsed: row.lapsed }
       : null;
   };
+  /** Whether a day's evening is on, as saved. A bank holiday shuts a usual one. */
+  const storedEvening = (day: string): boolean => {
+    const typed = typedOn(day);
+    if (typed) return typed.evening;
+    const row = weekRow(day);
+    const holiday = diary.diary.find((item) => item.day === day)?.basis === 'bank_holiday';
+    return Boolean(row?.evening && row.vouchedBy && !row.lapsed) && !holiday;
+  };
   const storedKind = (day: string): DayKind => {
-    const typed = diary.typedDays.find((item) => item.day === day);
+    const typed = typedOn(day);
     // A weekday customers are not offered, never confirmed or confirmed too long ago, shows as off.
-    if (!typed) return usual(day)?.lapsed ? 'off' : kindOf(usual(day));
-    return kindOf(
-      typed.isAvailable && typed.startTime && typed.endTime
+    const hours = !typed
+      ? usual(day)?.lapsed
+        ? null
+        : usual(day)
+      : typed.isAvailable && typed.startTime && typed.endTime
         ? { startTime: typed.startTime, endTime: typed.endTime }
-        : null,
-    );
+        : null;
+    return kindOf(hours && daytimeHours(hours, storedEvening(day)));
   };
   /** The hours a kind writes: his usual hours for that weekday, cut at midday for a half. */
   const hoursFor = (day: string, kind: Exclude<DayKind, 'off'>) => {
@@ -246,7 +259,7 @@ function diaryReader(diary: HandymanAvailabilityView) {
       ? { startTime: base.startTime < MIDDAY ? base.startTime : DEFAULT_HOURS.startTime, endTime: MIDDAY }
       : { startTime: MIDDAY, endTime: base.endTime > MIDDAY ? base.endTime : DEFAULT_HOURS.endTime };
   };
-  return { storedKind, hoursFor };
+  return { storedKind, storedEvening, hoursFor };
 }
 
 /** The weekdays of the four weeks from this week's Monday, as ISO days. */
@@ -268,18 +281,22 @@ function calendarDays(today: string): string[] {
  * and the afternoon below: green is open for customers to book, amber is booked, dark is off. A tap
  * moves an open day on (off, full day, morning, afternoon); nothing opens. The days he changed are
  * saved together a moment after his last tap, as typed days in his name. A day with work on it opens
- * the job instead, and the jobs booked in these weeks are listed underneath.
+ * the job instead, and the jobs booked in these weeks are listed underneath. A day with its evening on
+ * says so on its card; a tap moves only its daytime, though a tap to off takes the evening too.
  */
 function DiaryCalendar({
   diary,
   today,
   jobs,
   keeper,
+  children,
 }: {
   diary: HandymanAvailabilityView;
   today: string;
   jobs: readonly AssignedJobCard[];
   keeper: Keeper;
+  /** What sits between the calendar and the way out of it. */
+  children: ReactNode;
 }) {
   const [said, setSaid] = useState<string | null>(null);
   /** What he has tapped and the server has not yet shown back. */
@@ -300,7 +317,7 @@ function DiaryCalendar({
     forget,
   );
 
-  const { storedKind, hoursFor } = diaryReader(diary);
+  const { storedKind, storedEvening, hoursFor } = diaryReader(diary);
   const kindNow = (day: string): DayKind => tapped[day] ?? storedKind(day);
   const flush = () => {
     const changed = Object.entries(waiting.current);
@@ -369,16 +386,23 @@ function DiaryCalendar({
               : kind === 'full' || kind === slot
                 ? 'free'
                 : 'shut';
+          const evening = tapped[day] !== 'off' && storedEvening(day);
           const className = `t-${half('am')} b-${half('pm')}${day === today ? ' today' : ''}`;
           const words = [
             dayWords(day),
             KIND_SAYS[kind],
+            evening ? 'evening on' : null,
             here.length ? `${here.length} ${here.length === 1 ? 'job' : 'jobs'} booked` : null,
             homes.length ? `${homes.length} home ${homes.length === 1 ? 'visit' : 'visits'} booked` : null,
           ]
             .filter(Boolean)
             .join(', ');
-          const date = <b>{new Date(`${day}T12:00:00Z`).getUTCDate()}</b>;
+          const date = (
+            <>
+              <b>{new Date(`${day}T12:00:00Z`).getUTCDate()}</b>
+              {evening && <small className="hs-cal-eve">6–9pm</small>}
+            </>
+          );
           return (
             <li key={day}>
               {here[0] || (keeper === 'self' && homes[0]) ? (
@@ -425,6 +449,7 @@ function DiaryCalendar({
           {said}
         </p>
       )}
+      {children}
       {keeper === 'self' && (
         <Link href="/me" className="hs-cal-exit" aria-label="Back to Me">
           <OutlineIcon>
@@ -462,6 +487,95 @@ function DiaryCalendar({
   );
 }
 
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/**
+ * The evening of each usual weekday, switched on and off apart from its daytime. Writing a weekday
+ * vouches for all of it, so switching the evening on where the daytime is waiting to be confirmed
+ * asks first.
+ */
+function UsualEvenings({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
+  const [said, setSaid] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const save = useDiaryChange(view.partyId, keeper, setSaid);
+  const rowOn = (dayOfWeek: number) => view.week.find((row) => row.dayOfWeek === dayOfWeek);
+  const isOn = (dayOfWeek: number) => {
+    const row = rowOn(dayOfWeek);
+    return Boolean(row?.evening && row.vouchedBy && !row.lapsed);
+  };
+  const nameOf = (dayOfWeek: number) => WEEKDAYS[(dayOfWeek + 6) % 7]!;
+  const write = (dayOfWeek: number, evening: boolean) => {
+    const row = rowOn(dayOfWeek);
+    const { isActive, startTime, endTime } = row ?? { isActive: false, ...DEFAULT_HOURS };
+    setConfirming(null);
+    save.send({ week: [{ dayOfWeek, isActive, evening, startTime, endTime }] }, () =>
+      setSaid(`Saved: ${nameOf(dayOfWeek)} evenings ${evening ? 'on' : 'off'}.`),
+    );
+  };
+  const press = (dayOfWeek: number) => {
+    setSaid(null);
+    const row = rowOn(dayOfWeek);
+    const on = isOn(dayOfWeek);
+    if (!on && row?.isActive && (!row.vouchedBy || row.lapsed)) setConfirming(dayOfWeek);
+    else write(dayOfWeek, !on);
+  };
+  const asking = confirming === null ? undefined : rowOn(confirming);
+  return (
+    <div className="hs-evenings" role="group" aria-label="Usual evenings, 6pm to 9pm">
+      <p aria-hidden="true">
+        <b>Usual evenings · 6pm to 9pm</b>
+      </p>
+      <div className="hs-evening-days">
+        {WEEKDAYS.map((name, index) => {
+          const dayOfWeek = (index + 1) % 7;
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-label={`${name} evenings`}
+              aria-pressed={isOn(dayOfWeek)}
+              disabled={save.busy}
+              onClick={() => press(dayOfWeek)}
+            >
+              {name.slice(0, 3)}
+            </button>
+          );
+        })}
+      </div>
+      {asking && (
+        <div className="hs-card hs-stack" role="group" aria-label="Confirm the daytime too">
+          <p>{`This also confirms ${nameOf(asking.dayOfWeek)} ${usualHours(asking)} as a usual day customers can book.`}</p>
+          <div className="hs-row">
+            <Button
+              variant={PRIMARY[keeper]}
+              disabled={save.busy}
+              onClick={() => write(asking.dayOfWeek, true)}
+            >
+              Confirm and switch on
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirming(null)}>
+              Change nothing
+            </Button>
+          </div>
+        </div>
+      )}
+      {save.choice}
+      {/* A switch shows its own state, so on his screen "Saved" is for a screen reader. */}
+      {said && (
+        <p role="status" className={keeper === 'self' && said.startsWith('Saved') ? 'hs-sr' : undefined}>
+          {said}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A usual day's daytime hours in words, as they are sold with its evening on. */
+function usualHours(row: HandymanAvailabilityView['week'][number]): string {
+  const { startTime, endTime } = daytimeHours(row, true) ?? row;
+  return `${startTime} to ${endTime}`;
+}
+
 /**
  * Reopens a lapsed usual week without waiting for the weekly question: it writes the days that are on
  * back as they stand, which vouches for them in the name of whoever pressed. The days are named
@@ -470,15 +584,16 @@ function DiaryCalendar({
 function ConfirmWeek({ view, keeper }: { view: HandymanAvailabilityView; keeper: Keeper }) {
   const [said, setSaid] = useState<string | null>(null);
   const save = useDiaryChange(view.partyId, keeper, setSaid);
-  const on = view.week.filter((row) => row.isActive);
+  const on = view.week.filter((row) => row.isActive || row.evening);
   const lapsed = on.some((row) => row.lapsed);
   const confirm = () => {
     setSaid(null);
     save.send(
       {
-        week: on.map(({ dayOfWeek, isActive, startTime, endTime }) => ({
+        week: on.map(({ dayOfWeek, isActive, evening, startTime, endTime }) => ({
           dayOfWeek,
           isActive,
+          evening,
           startTime,
           endTime,
         })),
@@ -572,7 +687,9 @@ function AvailabilityPanel({
         today={ukToday(now)}
         jobs={[...(work.data?.booked ?? []), ...(work.data?.verifying ?? [])]}
         keeper={keeper}
-      />
+      >
+        <UsualEvenings view={view} keeper={keeper} />
+      </DiaryCalendar>
     </div>
   );
 }
@@ -603,8 +720,9 @@ const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short'
 
 /**
  * A handyman's diary as one row of dates that slides, for Ben to set a day by hand: pick a date, then
- * Off, AM, PM or Full day. Each press is saved at once as a typed day in Ben's name, through the same
- * route and the same clash question as the calendar. `booked` marks the halves with work on them.
+ * Off, AM, PM or Full day, or switch its evening. Each press is saved at once as a typed day in Ben's
+ * name, through the same route and the same clash question as the calendar. `booked` marks the halves
+ * with work on them.
  */
 export function DiaryRow({
   partyId,
@@ -618,26 +736,43 @@ export function DiaryRow({
   const today = ukToday(now);
   const [picked, setPicked] = useState<string | null>(null);
   const [tapped, setTapped] = useState<Readonly<Record<string, DayKind>>>({});
+  const [tappedEvening, setTappedEvening] = useState<Readonly<Record<string, boolean>>>({});
   const [said, setSaid] = useState<string | null>(null);
+  const forget = () => {
+    setTapped({});
+    setTappedEvening({});
+  };
   const rail = useRef<HTMLOListElement>(null);
   const save = useDiaryChange(
     partyId,
     'desk',
     (words) => {
-      setTapped({});
+      forget();
       setSaid(words);
     },
-    () => setTapped({}),
+    forget,
   );
   if (diary.isPending) return <Loading label="Loading his diary" />;
   if (diary.isError) return <Failed what="his diary" onRetry={() => void diary.refetch()} />;
-  const { storedKind, hoursFor } = diaryReader(diary.data);
+  const { storedKind, storedEvening, hoursFor } = diaryReader(diary.data);
   const days = calendarDays(today).filter((day) => day >= today);
   const day = picked ?? days[0] ?? today;
   const kindNow = (one: string): DayKind => tapped[one] ?? storedKind(one);
+  const eveningNow = (one: string): boolean =>
+    tappedEvening[one] ?? (tapped[one] !== 'off' && storedEvening(one));
+  const anyEvening = days.some(eveningNow);
+  const setEvening = (evening: boolean) => {
+    setSaid(null);
+    setTappedEvening((current) => ({ ...current, [day]: evening }));
+    save.send({ days: [{ day, evening }] }, () => {
+      forget();
+      setSaid(`Saved: ${dayWords(day)}, evening ${evening ? 'on' : 'off'}.`);
+    });
+  };
   const set = (kind: DayKind) => {
     setSaid(null);
     setTapped((current) => ({ ...current, [day]: kind }));
+    if (kind === 'off') setTappedEvening(({ [day]: _, ...others }) => others);
     save.send(
       {
         days: [
@@ -645,7 +780,7 @@ export function DiaryRow({
         ],
       },
       () => {
-        setTapped({});
+        forget();
         setSaid(`Saved: ${dayWords(day)}, ${KIND_SAYS[kind]}.`);
       },
     );
@@ -674,7 +809,11 @@ export function DiaryRow({
                   type="button"
                   className={one === day ? 'picked' : undefined}
                   aria-pressed={one === day}
-                  aria-label={`${dayWords(one)}, ${KIND_SAYS[kind]}${home.length ? ', home visit booked' : ''}`}
+                  aria-label={[
+                    `${dayWords(one)}, ${KIND_SAYS[kind]}`,
+                    eveningNow(one) ? ', evening on' : '',
+                    home.length ? ', home visit booked' : '',
+                  ].join('')}
                   onClick={() => {
                     setPicked(one);
                     setSaid(null);
@@ -686,6 +825,7 @@ export function DiaryRow({
                   <span className="dk-halves" aria-hidden="true">
                     <i className={half('am')} />
                     <i className={half('pm')} />
+                    {anyEvening && <i className={eveningNow(one) ? 'free' : 'shut'} />}
                   </span>
                 </button>
               </li>
@@ -710,6 +850,16 @@ export function DiaryRow({
               {label}
             </button>
           ))}
+        </span>
+        <span className="dk-seg">
+          <button
+            type="button"
+            aria-pressed={eveningNow(day)}
+            disabled={save.busy}
+            onClick={() => setEvening(!eveningNow(day))}
+          >
+            Evening 6–9pm
+          </button>
         </span>
       </div>
       {save.choice}

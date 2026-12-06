@@ -654,19 +654,22 @@ export const EVENT_REGISTRY = {
       materialsMarkupBps: z.number().int().min(0).max(10_000),
     }),
   },
+  /** `isActive` is the daytime. Version 2 added the evening switch; a version 1 event had none. */
   'availability.pattern_set': {
     subject: 'availability_patterns',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
       partyId: id,
       dayOfWeek: z.number().int().min(0).max(6),
       isActive: z.boolean(),
+      evening: z.boolean().optional(),
     }),
   },
+  /** `isAvailable` is the daytime. Version 2 added the evening switch; a version 1 event had none. */
   'availability.exception_set': {
     subject: 'availability_exceptions',
-    version: 1,
-    payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean() }),
+    version: 2,
+    payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean(), evening: z.boolean().optional() }),
   },
   'availability.exception_cleared': {
     subject: 'availability_exceptions',
