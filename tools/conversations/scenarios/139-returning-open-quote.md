@@ -14,10 +14,8 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: The quote is sent and not booked, so the desk answers (ruling 274); the reply never says the quote has already changed (ruling 243). attached to the open case; one case; asked once whether to update the quote, nothing re-priced yet and the quote stays bookable; nothing to Ben; never “We've added”; never “updated quote is”.
 
 **Customer:** Yes please, I've got the new handle, same type
-> Hi Hugo 👋
 > Your quote for the doors and the back door handle has been updated, on the same link.
 > 👉 See your quote: [link]
-> Handy Services
 
 Checks: Her yes re-prices it, and the updated quote is the one message. She heard the handyman's name once, when he took the job (ruling 276's clarification), and the quote message names no person (the founder's framework, 26 Nov 2026); no call line on a quote under £300 and the call line on one of £300 or more (D4 a), read against the price the quote came to. a second version replaces the first; 2 lines on the quote; carries the quote link and stays bookable; the call line exactly when the quote comes to £300 or more.
 

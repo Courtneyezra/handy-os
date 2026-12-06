@@ -34,10 +34,9 @@ import { readScenario, SCENARIOS_DIR } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 /**
- * The quote's own message to the customer (the founder, 23 Nov 2026): her name, the job, the link
- * and the sign-off, with no price in it.
+ * The quote as the turn's one message on a first contact (the founder, 23 Nov 2026): her name, the
+ * link and the sign-off, with no price in it; composed to the framework, or the short fixed one.
  */
-/** The quote as the turn's one message on a first contact: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
   /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 /** The same in a chat already going (the captain, 4 Dec 2026): no fresh greeting and no sign-off. */

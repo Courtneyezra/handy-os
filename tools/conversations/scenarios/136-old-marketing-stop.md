@@ -23,7 +23,7 @@ Checks: one small clear job gets no call offer (ruling 270), so a video is asked
 > That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; `no_call_offer`. The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 

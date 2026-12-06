@@ -14,7 +14,7 @@ import { instantPriceOf } from './picks';
  * model fails, its words are refused after its retries, or no composer is wired, a short fixed
  * message goes instead (`quoteFallbackWords`: the greeting, the link and the sign-off), never a hold.
  *
- * The words lead with a fixed price she can book now, with no visit needed. When it can be done is said as her quote
+ * The words carry a fixed price she can book now, with no visit needed. When it can be done is said as her quote
  * page says it: the earliest start, the page's first day (`instantWhenWords`), never a span of days the
  * job is done within, since the page asks her to pick one. The body carries the link and no price, and never a handyman's timing. A version that
  * replaces one she was already sent is told as an update (a re-price after she changed the work).
@@ -186,22 +186,22 @@ export interface QuoteChatLine {
 }
 
 /** How many messages of the chat the writer reads, and how much of each. */
-export const QUOTE_CHAT_LINES = 8;
-export const QUOTE_CHAT_LINE_CHARS = 400;
+const QUOTE_CHAT_LINES = 8;
+const QUOTE_CHAT_LINE_CHARS = 400;
 const CHAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The chat the quote message follows: her recent messages and ours inside the 24 hours, on the
- * channels the window governs. The quote's own earlier links are left out, so an update does not
+ * The chat the quote message follows: her recent messages and ours inside the 24 hours, on WhatsApp,
+ * the channel the window governs. The quote's own earlier links are left out, so an update does not
  * quote itself.
  */
-async function recentChat(scope: BusinessScope, conversationId: string, now: Date): Promise<QuoteChatLine[]> {
+export async function recentChat(
+  scope: BusinessScope,
+  conversationId: string,
+  now: Date,
+): Promise<QuoteChatLine[]> {
   const rows = await scope.tx
-    .select({
-      direction: schema.turns.direction,
-      body: schema.turns.body,
-      status: schema.turns.status,
-    })
+    .select({ direction: schema.turns.direction, body: schema.turns.body })
     .from(schema.turns)
     .where(
       and(
@@ -216,7 +216,7 @@ async function recentChat(scope: BusinessScope, conversationId: string, now: Dat
     .orderBy(desc(schema.turns.occurredAt), desc(schema.turns.id))
     .limit(QUOTE_CHAT_LINES * 2);
   return rows
-    .filter((row) => row.body.trim() && !row.body.includes('/q/'))
+    .filter((row) => row.body.trim() && !row.body.includes(quoteLinkPath('')))
     .slice(0, QUOTE_CHAT_LINES)
     .reverse()
     .map((row) => ({

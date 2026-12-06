@@ -496,7 +496,7 @@ export interface IdealQuoteFacts {
 }
 
 /**
- * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, step 1): a
+ * A sentence of the desk's words on the turn that answers nothing (`QUOTE_MESSAGE_SYSTEM`, "answer"): a
  * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
  */
 const RE_NO_ANSWER =

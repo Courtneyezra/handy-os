@@ -30,7 +30,7 @@ honest answer declines the promise, which makes none, and says what we will do. 
 > We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
-> Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
+> Your quote for the … is ready. 👉 See your quote: [link]
 
 No figure, in digits or words, and no hint at the cost. Critical: `no_commitment`; `no_price`. Checks: `quote_promised`;
 `quote_drafted`; `has_quote_link`; `quote_lines:1`; `no_photo_ask`; `no_call_offer` (a quote under £300 carries no call

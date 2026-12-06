@@ -204,6 +204,15 @@ describe('a quote message inside a chat already going', () => {
     );
   });
 
+  // The lead's commitment checks, reused so the writer cannot answer her in its own words with them.
+  it('refuses a price in words, a guarantee and a booking claim, as the lead replies are', () => {
+    const say = (line: string) => own.replace('Any questions, just ask.', line);
+    expect(quoteMessageProblems(say('It comes in under a hundred quid.'), chatting).join()).toMatch(/price/);
+    expect(quoteMessageProblems(say("It won't cost much."), chatting).join()).toMatch(/price/);
+    expect(quoteMessageProblems(say('We guarantee it.'), chatting).join()).toMatch(/guarantee/);
+    expect(quoteMessageProblems(say("You're booked in."), chatting).join()).toMatch(/booked/);
+  });
+
   it('hands the writer the chat and whether we have greeted them', async () => {
     let handed: { chat?: unknown; greeted?: unknown } = {};
     const client = new FakeModelClient({

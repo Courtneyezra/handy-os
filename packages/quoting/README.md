@@ -607,7 +607,7 @@ a business can override them through `quoting.flex_tiers`.
 ## The quote message
 
 The founder, 26 Nov 2026: the WhatsApp words that take a customer her quote are composed by the desk's
-model to a framework, not fixed. `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
+model to a framework, not fixed. The writer is handed the recent WhatsApp chat (`QuoteMessageFacts.chat`, up to 8 messages inside her 24 hours, read by `recentChat`) and whether we have already written to her (`greeted`); in a going chat it carries on with no fresh greeting or sign-off (the captain, 4 Dec 2026). `deliverQuoteNow` and `deliverApprovedQuote` take a `compose`
 (`quoteMessageComposer` in @handy-os/agents), and every delivery passes one: the lead's own turn when
 the quote goes on it (the message is that turn's reply), the queued `quote.send_link`, and the
 handyman's or Ben's approval through the API. Where the composer fails, its words are refused after
