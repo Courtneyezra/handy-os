@@ -26,6 +26,7 @@ import {
   createFakePaymentProvider,
   memoryObjectStore,
   runLandlordPlanClock,
+  setPlanHome,
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
@@ -57,7 +58,7 @@ const appWith = (landlordAgreement?: { version: number; approvedOn: string | nul
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider(
         Object.fromEntries(
-          ['priya', 'handyman', 'asha'].map((login) => [
+          ['priya', 'handyman', 'asha', 'ravi'].map((login) => [
             login,
             { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2027-12-31T00:00:00Z') },
           ]),
@@ -251,6 +252,48 @@ describe('a plan whose payment is failing', () => {
     });
     // March is already among the months behind, so the next payment is April's.
     expect(shown.nextCharge).toEqual({ on: '2027-04-04', pence: 3000 });
+    vi.setSystemTime(NOW);
+  });
+});
+
+describe('a plan with a month passed over for having no homes', () => {
+  it('shows the first month it will really be charged as the next payment, not the one that passed', async () => {
+    const writing = { by: BY, createdFrom: 'staff' as const };
+    const { landlordId, propertyId } = await scoped(async (scope) => {
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Ravi Example',
+        phone: '+447700900977',
+        kind: 'landlord',
+      });
+      await linkLogin(scope, { partyId: landlord.partyId, provider: 'clerk', subject: 'user_ravi', by: BY });
+      const home = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: '24 Test Road, Beeston, NG9 2AB',
+        tenants: [],
+      });
+      return { ...landlord, propertyId: home.propertyId };
+    });
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId,
+      propertyIds: [propertyId],
+      at: NOW,
+      provider: payments,
+    });
+    const change = (onPlan: boolean, day: string) =>
+      scoped((scope) =>
+        setPlanHome(scope, { planId, propertyId, onPlan, by: BY, now: new Date(`${day}T10:00:00Z`) }),
+      );
+    // No home on 4 January, so no charge is raised for it; a home comes back on 10 January.
+    await change(false, '2026-12-20');
+    vi.setSystemTime(new Date('2027-01-04T10:00:00Z'));
+    await runLandlordPlanClock({ db: t.db, context: business, provider: payments }, new Date());
+    await change(true, '2027-01-10');
+    vi.setSystemTime(new Date('2027-01-11T10:00:00Z'));
+
+    const shown = await ok<ApiResponse<'myPlan'>>(request('myPlan', undefined, { as: 'ravi' }));
+    expect(shown.nextCharge).toEqual({ on: '2027-02-04', pence: 3000 });
     vi.setSystemTime(NOW);
   });
 });
