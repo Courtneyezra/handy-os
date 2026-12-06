@@ -1061,3 +1061,96 @@ describe('a paid tenant’s repair whose day was lost', () => {
     );
   });
 });
+
+/**
+ * HAO-568 piece 2: the landlord's price link approves with the card on their plan. One press books
+ * the tenant's day and charges the deposit once; a lapsed price charges nothing; the tenant is told
+ * nothing of money.
+ */
+describe("a plan landlord approving their tenant's repair on the price link", () => {
+  async function planned(n: number, withCard: boolean) {
+    const [landlordPhone, tenantPhone] = [`+4477009009${n}`, `+4477009009${n + 1}`];
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: `${n} Test Road, Beeston, NG9 2AB` },
+      [{ day: '2026-12-09', slot: 'am' }],
+    );
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    if (withCard)
+      await joinedPlan(t.db, business, {
+        landlordId: landlord!.id,
+        propertyIds: [repair.propertyId],
+        at: new Date(),
+        provider: payments,
+      });
+    return { ...repair, tenantPhone, landlordPhone };
+  }
+  const chargesFor = (jobId: string) =>
+    payments.cardCharges().filter((charge) => 'jobId' in charge.about && charge.about.jobId === jobId);
+
+  it('shows the saved card on the landlord view, and charges the deposit once however often Approve is pressed', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(51, true);
+    const opened = QuotePageView.parse(await (await post('open', {}, repair.token)).json());
+    expect(opened.landlord).toMatchObject({
+      savedCard: { last4: expect.stringMatching(/^\d{4}$/) },
+      tenantDays: [{ day: '2026-12-09', slot: 'am' }],
+      bookedUnderLimit: false,
+    });
+    const deposit = opened.quote!.deposit.duePence;
+
+    const first = await post('approveSavedCard', {}, repair.token);
+    expect(first.status).toBe(200);
+    const second = await post('approveSavedCard', {}, repair.token);
+    expect(second.status).toBe(200);
+
+    expect(chargesFor(repair.jobId)).toEqual([expect.objectContaining({ amountPence: deposit })]);
+    const open = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.checkouts.id, status: schema.checkouts.status })
+        .from(schema.checkouts)
+        .where(
+          and(eq(schema.checkouts.businessId, scope.businessId), eq(schema.checkouts.jobId, repair.jobId)),
+        ),
+    );
+    expect(open).toHaveLength(1);
+    const page = await pageOf(repair.token);
+    expect(page.state).toBe('accepted');
+    expect(page.booking?.days).toEqual(['2026-12-09']);
+
+    await runQueue();
+    expect(sentTo(repair.tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+
+  it('refuses a lapsed price and charges nothing', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(53, true);
+    await post('open', {}, repair.token);
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 24 * 60 * 60_000));
+    const refused = await post('approveSavedCard', {}, repair.token);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'price_expired' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    vi.setSystemTime(NOW);
+  });
+
+  it('refuses where no card is held, and shows no saved card on the view', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(55, false);
+    const opened = QuotePageView.parse(await (await post('open', {}, repair.token)).json());
+    expect(opened.landlord?.savedCard).toBeNull();
+    const refused = await post('approveSavedCard', {}, repair.token);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'no_saved_card' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
+  });
+});

@@ -181,6 +181,7 @@ import {
   answerGap,
   quotePicksView,
   closeInstantCheckout,
+  approveWithSavedCard,
   instantCheckoutTakes,
   instantPageFlexible,
   startInstantBooking,
@@ -223,6 +224,7 @@ import {
   sumPence,
   completeCardPage,
   addInvoiceLines,
+  planOfLandlord,
   pricedLinesOfQuote,
 } from '@handy-os/money';
 import {
@@ -1019,11 +1021,49 @@ async function showcaseImageKey(
 
 async function repairHomeOnPage(
   scope: BusinessScope,
-  jobId: string,
-): Promise<Pick<QuotePageView, 'repairHome'>> {
+  standing: Standing,
+): Promise<Pick<QuotePageView, 'repairHome' | 'landlord'>> {
+  const { jobId } = standing;
   if (!(await repairLandlordStands(scope, jobId))) return {};
-  const home = (await landlordQuoteOf(scope, jobId))?.home;
-  return home ? { repairHome: home } : {};
+  const quote = await landlordQuoteOf(scope, jobId);
+  if (!quote) return {};
+  const [landlord] = await scope.tx
+    .select({ id: schema.landlords.id })
+    .from(schema.landlords)
+    .where(
+      and(
+        eq(schema.landlords.businessId, scope.businessId),
+        eq(schema.landlords.partyId, standing.customerPartyId),
+      ),
+    );
+  const plan = landlord ? await planOfLandlord(scope, landlord.id) : null;
+  const held = plan?.status === 'active' ? plan : null;
+  const kept = (standing.version?.lines ?? []).filter((line) => line.status !== 'declined');
+  const total = sumPence(pricedLinesOfQuote(kept).map((line) => line.grossPence));
+  const [booked] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, jobId),
+        eq(schema.events.type, 'job.booked_within_limit'),
+      ),
+    )
+    .limit(1);
+  return {
+    repairHome: quote.home,
+    landlord: {
+      savedCard:
+        held?.cardMethod && held.cardCustomer
+          ? { brand: held.cardBrand ?? null, last4: held.cardLast4 ?? null }
+          : null,
+      limitPence: held?.spendingLimitPence ?? 0,
+      withinLimit: held !== null && total <= held.spendingLimitPence,
+      tenantDays: quote.days,
+      bookedUnderLimit: booked !== undefined,
+    },
+  };
 }
 
 /** Her own photos and videos of this job, as this link's own addresses for them. Absent while none. */
@@ -1306,7 +1346,7 @@ async function pageBody(
         }
       : null,
     jobTitle: standing.jobTitle,
-    ...(await repairHomeOnPage(scope, standing.jobId)),
+    ...(await repairHomeOnPage(scope, standing)),
     priceLockedUntil: null,
     canRefresh: false,
     dates: [],
@@ -2024,6 +2064,7 @@ const ROUTES = {
   addressPick: pattern(QUOTE_PAGE_ROUTES.addressPick),
   picks: pattern(QUOTE_PAGE_ROUTES.picks),
   bookInstant: pattern(QUOTE_PAGE_ROUTES.bookInstant),
+  approveSavedCard: pattern(QUOTE_PAGE_ROUTES.approveSavedCard),
   earlier: pattern(QUOTE_PAGE_ROUTES.earlier),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
@@ -2577,6 +2618,44 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     return pay(token, inWallet, (scope) =>
       startCheckout(scope, token, read.data, sessionMinutes, now, choices, payments.name === 'stripe', true),
     );
+  }
+
+  /**
+   * A landlord approves the tenant's repair at this price, charged to the card on their plan. Nothing
+   * is charged on a lapsed price; pressing it again after it booked answers the booked page.
+   */
+  async function approveSavedCardRoute(token: string): Promise<Response> {
+    const businessId = businessOfQuoteLinkToken(token);
+    if (!payments || !businessId) return json(503, PAYMENTS_NOT_CONFIGURED, cors);
+    const now = clock();
+    const found = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing?.version) return null;
+      const landlord = await repairHomeOnPage(scope, standing);
+      const lock = await loadPriceLock(scope, standing.version.id, now);
+      return {
+        jobId: standing.jobId,
+        versionId: standing.version.id,
+        isLandlord: landlord.landlord !== undefined,
+        hasCard: landlord.landlord?.savedCard != null,
+        lapsed: lock.state === 'lapsed',
+        paid: Boolean(await loadPaidCheckout(scope, standing.jobId)),
+      };
+    });
+    if (!found) return json(404, NOT_FOUND, cors);
+    if (!found.isLandlord) return json(409, { error: 'not_bookable' }, cors);
+    if (!found.paid) {
+      if (found.lapsed) return json(409, { error: 'price_expired' }, cors);
+      if (!found.hasCard) return json(409, { error: 'no_saved_card' }, cors);
+      const outcome = await approveWithSavedCard(
+        { db: deps.db, context: { businessId }, provider: payments },
+        { jobId: found.jobId, versionId: found.versionId },
+        now,
+      );
+      if (outcome === 'declined') return json(402, { error: 'card_declined' }, cors);
+      if (outcome === 'not_due') return json(409, { error: 'not_bookable' }, cors);
+    }
+    return view(token, false);
   }
 
   async function paymentWebhook(businessId: string, request: Request): Promise<Response> {
@@ -4006,6 +4085,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.addressPick)) ||
         (token = tokenOf(ROUTES.picks)) ||
         (token = tokenOf(ROUTES.bookInstant)) ||
+        (token = tokenOf(ROUTES.approveSavedCard)) ||
         (token = tokenOf(ROUTES.earlier))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -4025,6 +4105,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.bookInstant.test(pathname)) {
           name = 'quotes/picks/instant';
           return await onTheWayToPaying(token, 'instant', () => bookInstant(token!, request));
+        }
+        if (ROUTES.approveSavedCard.test(pathname)) {
+          name = 'quotes/approve';
+          return await approveSavedCardRoute(token);
         }
         if (ROUTES.earlier.test(pathname)) {
           name = 'quotes/picks/earlier';

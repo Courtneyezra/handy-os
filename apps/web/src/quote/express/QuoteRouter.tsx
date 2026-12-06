@@ -85,7 +85,9 @@ export function QuoteRouter({
   const payClient = useMemo(() => payingThrough(client, instantOffered), [client, instantOffered]);
   const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
-  const express = walletActive || variation.page === 'express';
+  // A landlord's page for a tenant's repair has one layout whichever variation is running: it
+  // reassures and approves rather than sells, so the express experiments do not apply to it.
+  const express = !view?.landlord && (walletActive || variation.page === 'express');
 
   // The skeleton stays until the picks read has answered too. The quote usually comes first (the boot
   // script asks for it early), and the page drawn without picks shows what picks hides, such as the
