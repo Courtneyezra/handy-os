@@ -1,0 +1,287 @@
+/**
+ * The landlord plan's money. The intent is change 5 of the approved landlord plan (monthly fee):
+ * "a monthly charge for each home, leaving", checked by "each home is charged once a month and never
+ * twice; a failed payment is retried, then reaches Ben; adding or removing a home changes the next
+ * charge; leaving stops charges; the ledger balances". The agreement's words add the days of the
+ * retries and the 14 days to cancel, and no landlord is charged before that wording is approved. An
+ * embedded Postgres and the fake card provider; every person and address is invented, on Ofcom's
+ * drama numbers.
+ */
+import { LANDLORD_AGREEMENT, systemActor } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { listOpenExceptions } from '@handy-os/desk';
+import { addHome, addLandlord } from '@handy-os/identity';
+import { and, asc, eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  completeCardPage,
+  leavePlan,
+  openCardPage,
+  refundCancelledFees,
+  runLandlordPlanClock,
+  setPlanHome,
+  startPlan,
+  type PlanMoney,
+} from './landlord-plan';
+import { accountBalance, trialBalance } from './ledger';
+import { createFakePaymentProvider, type FakePaymentProvider } from './provider';
+import { joinedPlan, TEST } from './test-support';
+
+const { landlordCharges, landlordPlans } = schema;
+const BY = systemActor('landlord-plan-test');
+/** Wednesday 7 October 2026, 11:00 in the UK. */
+const JOINED = new Date('2026-10-07T10:00:00Z');
+const on = (day: string) => new Date(`${day}T10:00:00Z`);
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let now = JOINED;
+let serial = 700;
+
+// The clock works every plan of the business, so each case has a database to itself.
+beforeEach(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+});
+afterEach(() => t?.close());
+
+const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
+
+async function aLandlord(homeCount: number) {
+  const phone = `+447700900${serial++}`;
+  return scoped(async (scope) => {
+    const writing = { by: BY, createdFrom: 'staff' as const };
+    const { landlordId, partyId } = await addLandlord(scope, {
+      ...writing,
+      name: 'Robin Example',
+      phone,
+      kind: 'landlord',
+    });
+    const homes: string[] = [];
+    for (let number = 0; number < homeCount; number += 1)
+      homes.push(
+        (
+          await addHome(scope, {
+            ...writing,
+            landlordId,
+            address: `${serial}${'abcde'[number]} Test Road, Beeston, NG9 2AB`,
+            tenants: [],
+          })
+        ).propertyId,
+      );
+    return { landlordId, partyId, homes };
+  });
+}
+
+/** A landlord who joined on 7 October with `joining` of their homes and paid the first month. */
+async function aPlan(homeCount: number, joining = homeCount) {
+  now = JOINED;
+  const landlord = await aLandlord(homeCount);
+  const provider = createFakePaymentProvider({ now: () => now });
+  const { planId } = await joinedPlan(t.db, business, {
+    landlordId: landlord.landlordId,
+    propertyIds: landlord.homes.slice(0, joining),
+    at: JOINED,
+    provider,
+  });
+  return { ...landlord, planId, provider, money: { db: t.db, context: business, provider } as PlanMoney };
+}
+type Plan = Awaited<ReturnType<typeof aPlan>>;
+
+const clock = async (plan: Plan, day: string) => {
+  now = on(day);
+  await runLandlordPlanClock(plan.money, now);
+};
+
+const charges = (planId: string) =>
+  scoped((scope) =>
+    scope.tx
+      .select()
+      .from(landlordCharges)
+      .where(and(eq(landlordCharges.businessId, scope.businessId), eq(landlordCharges.planId, planId)))
+      .orderBy(asc(landlordCharges.periodNumber)),
+  );
+const months = async (planId: string) =>
+  (await charges(planId)).map((charge) => [charge.periodStart, charge.pence, charge.status]);
+const taken = (provider: FakePaymentProvider) => provider.cardCharges().map((charge) => charge.amountPence);
+
+const planRow = async (planId: string) =>
+  (
+    await scoped((scope) =>
+      scope.tx
+        .select()
+        .from(landlordPlans)
+        .where(and(eq(landlordPlans.businessId, scope.businessId), eq(landlordPlans.id, planId))),
+    )
+  )[0]!;
+
+const cardsForBen = async (chargeId: string) =>
+  (await scoped(listOpenExceptions)).filter(
+    (card) => card.kind === 'payment_failed' && JSON.stringify(card.context).includes(chargeId),
+  );
+
+const held = () => scoped((scope) => accountBalance(scope, 'provider_clearing'));
+const balanced = async () => {
+  const rows = await scoped((scope) => trialBalance(scope));
+  expect(rows.reduce((sum, row) => sum + row.debitPence, 0)).toBe(
+    rows.reduce((sum, row) => sum + row.creditPence, 0),
+  );
+};
+
+describe('joining', () => {
+  it('stays closed, with nothing kept, until the terms’ wording is approved', async () => {
+    const landlord = await aLandlord(1);
+    await expect(
+      scoped((scope) =>
+        startPlan(scope, {
+          landlordId: landlord.landlordId,
+          agreementVersion: LANDLORD_AGREEMENT.version,
+          propertyIds: landlord.homes,
+          by: BY,
+          now: JOINED,
+          agreement: { version: LANDLORD_AGREEMENT.version, approvedOn: null },
+        }),
+      ),
+    ).rejects.toMatchObject({ why: 'joining_closed' });
+    const plans = await t.admin('select 1 from landlord_plans where landlord_id = $1', [landlord.landlordId]);
+    expect(plans).toEqual([]);
+  });
+});
+
+describe('the monthly charge', () => {
+  it('takes each home’s £30 once a month and never twice, and the ledger holds just that', async () => {
+    const before = await held();
+    const plan = await aPlan(2);
+    expect(taken(plan.provider)).toEqual([6000]);
+
+    await clock(plan, '2026-11-06');
+    expect(taken(plan.provider)).toEqual([6000]);
+    // Two passes of the clock at once, then another the next day.
+    now = on('2026-11-07');
+    await Promise.all([runLandlordPlanClock(plan.money, now), runLandlordPlanClock(plan.money, now)]);
+    await clock(plan, '2026-11-08');
+
+    expect(taken(plan.provider)).toEqual([6000, 6000]);
+    expect(await months(plan.planId)).toEqual([
+      ['2026-10-07', 6000, 'paid'],
+      ['2026-11-07', 6000, 'paid'],
+    ]);
+    expect((await held()) - before).toBe(12_000);
+    await balanced();
+  });
+
+  it('follows the homes added and taken off from the next payment date', async () => {
+    const plan = await aPlan(3, 2);
+    const change = (propertyId: string, onPlan: boolean, day: string) =>
+      scoped((scope) =>
+        setPlanHome(scope, { planId: plan.planId, propertyId, onPlan, by: BY, now: on(day) }),
+      );
+
+    await change(plan.homes[2]!, true, '2026-10-20');
+    await clock(plan, '2026-10-20');
+    expect(taken(plan.provider)).toEqual([6000]);
+    await clock(plan, '2026-11-07');
+    expect(taken(plan.provider)).toEqual([6000, 9000]);
+
+    await change(plan.homes[0]!, false, '2026-11-20');
+    await change(plan.homes[1]!, false, '2026-11-20');
+    await clock(plan, '2026-12-07');
+    expect(taken(plan.provider)).toEqual([6000, 9000, 3000]);
+  });
+
+  it('is tried again after 3 and 7 days, then reaches Ben, and a new card pays it', async () => {
+    const plan = await aPlan(1);
+    plan.provider.declineCards('insufficient_funds');
+    const state = async () => {
+      const charge = (await charges(plan.planId))[1]!;
+      return [charge.declines, charge.status, charge.tryOn];
+    };
+
+    await clock(plan, '2026-11-07');
+    expect(await state()).toEqual([1, 'due', '2026-11-10']);
+    await clock(plan, '2026-11-09');
+    expect(await state()).toEqual([1, 'due', '2026-11-10']);
+    await clock(plan, '2026-11-10');
+    expect(await state()).toEqual([2, 'due', '2026-11-14']);
+    const chargeId = (await charges(plan.planId))[1]!.id;
+    expect(await cardsForBen(chargeId)).toEqual([]);
+    await clock(plan, '2026-11-14');
+    expect(await state()).toEqual([3, 'failed', null]);
+    expect(await cardsForBen(chargeId)).toHaveLength(1);
+
+    // No later month piles up behind it.
+    await clock(plan, '2026-12-07');
+    expect(await charges(plan.planId)).toHaveLength(2);
+
+    plan.provider.declineCards(null);
+    now = on('2026-12-08');
+    const { url } = await openCardPage(plan.money, {
+      planId: plan.planId,
+      successUrl: 'https://app.example.invalid/done',
+      cancelUrl: 'https://app.example.invalid/cancelled',
+      by: TEST,
+      now,
+    });
+    const page = url.slice(url.lastIndexOf('/') + 1);
+    plan.provider.completeCardPage(page, now, '1881');
+    await completeCardPage(plan.money, page, now);
+    await completeCardPage(plan.money, page, now);
+
+    expect((await charges(plan.planId))[1]).toMatchObject({ status: 'paid', pence: 3000 });
+    expect(await cardsForBen(chargeId)).toEqual([]);
+    expect(await planRow(plan.planId)).toMatchObject({ cardLast4: '1881' });
+    expect(taken(plan.provider)).toEqual([3000, 3000]);
+    await balanced();
+  });
+});
+
+describe('leaving', () => {
+  const leave = (plan: Plan, day: string) =>
+    scoped((scope) => leavePlan(scope, { planId: plan.planId, leave: true, by: BY, now: on(day) }));
+
+  it('pays every fee back inside 14 days and takes nothing more', async () => {
+    const before = await held();
+    const plan = await aPlan(2);
+    await leave(plan, '2026-10-21');
+    await refundCancelledFees(plan.money, on('2026-10-21'));
+    expect(await refundCancelledFees(plan.money, on('2026-10-22'))).toBe(0);
+    await clock(plan, '2026-11-07');
+
+    expect(await months(plan.planId)).toEqual([['2026-10-07', 6000, 'refunded']]);
+    expect(taken(plan.provider)).toEqual([6000]);
+    expect((await held()) - before).toBe(0);
+    expect(await planRow(plan.planId)).toMatchObject({
+      status: 'ended',
+      endReason: 'cooling_off',
+      cardMethod: null,
+      cardLast4: null,
+    });
+    await balanced();
+  });
+
+  it('after 14 days takes the first 12 months, ends with them and drops the saved card', async () => {
+    const plan = await aPlan(1);
+    await leave(plan, '2026-10-22');
+    expect(await planRow(plan.planId)).toMatchObject({ status: 'active', endsOn: '2027-10-07' });
+    for (const month of ['2026-11', '2026-12']) await clock(plan, `${month}-07`);
+    for (let month = 1; month <= 11; month += 1) {
+      const day = new Date(Date.UTC(2027, month - 1, 7)).toISOString().slice(0, 10);
+      await clock(plan, day);
+    }
+
+    expect(await planRow(plan.planId)).toMatchObject({
+      status: 'ended',
+      endReason: 'left',
+      cardMethod: null,
+    });
+    expect(taken(plan.provider)).toHaveLength(12);
+    expect((await charges(plan.planId)).at(-1)).toMatchObject({ periodStart: '2027-09-07', status: 'paid' });
+    await balanced();
+  });
+});
