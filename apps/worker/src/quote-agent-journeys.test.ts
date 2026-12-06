@@ -42,7 +42,7 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   type FlexOptions,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen, letPriceGo } from '@handy-os/quoting/testing';
 import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
 import { quoteAgentTools } from '@handy-os/orchestration';
@@ -60,7 +60,11 @@ async function heldForBen<T>(
   drafting: () => Promise<T>,
 ) {
   await withBusiness(db, business, (scope) => holdPriceForBen(scope, jobId));
-  return drafting();
+  try {
+    return await drafting();
+  } finally {
+    await withBusiness(db, business, (scope) => letPriceGo(scope, jobId));
+  }
 }
 
 /**

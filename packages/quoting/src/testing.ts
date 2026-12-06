@@ -390,6 +390,26 @@ export async function holdPriceForBen(scope: BusinessScope, jobId: string): Prom
     subjectId: jobId,
     payload: { scopeVersion: job!.scopeVersion },
     jobId,
-    idempotencyKey: `test:hold-for-ben:${jobId}`,
+    idempotencyKey: `test:hold-for-ben:${jobId}:${randomUUID()}`,
+  });
+}
+
+/** Takes the hold `holdPriceForBen` put on a job back off, so a later price of it goes out at once. */
+export async function letPriceGo(scope: BusinessScope, jobId: string): Promise<void> {
+  await scope.tx
+    .update(schema.jobs)
+    .set({ scope: {} })
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  const [job] = await scope.tx
+    .select({ scopeVersion: schema.jobs.scopeVersion })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  await appendEvent(scope, {
+    type: 'job.enquiry_projected',
+    actor: systemActor('test'),
+    subjectId: jobId,
+    payload: { scopeVersion: job!.scopeVersion },
+    jobId,
+    idempotencyKey: `test:let-price-go:${jobId}:${randomUUID()}`,
   });
 }

@@ -17,7 +17,7 @@ import {
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
 import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen, letPriceGo } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
 
@@ -98,7 +98,11 @@ const intake: IntakeLine[] = [
 /** A draft that waits: Handy's price goes as its draft lands unless Ben checks the job first. */
 async function heldForBen<T>(jobId: string, drafting: () => Promise<T>) {
   await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
-  return drafting();
+  try {
+    return await drafting();
+  } finally {
+    await withBusiness(t.db, seeded.first, (scope) => letPriceGo(scope, jobId));
+  }
 }
 
 describe('the worker drafts a scoped job', () => {
