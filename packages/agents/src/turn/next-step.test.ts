@@ -235,7 +235,10 @@ describe('the next step', () => {
     const scoped = (...more: Parameters<typeof thread>) =>
       leadCase({
         thread: thread(
-          ['customer', "Hi, could you swap my dripping kitchen tap for a new one? I've already bought it. NG9 1AB"],
+          [
+            'customer',
+            "Hi, could you swap my dripping kitchen tap for a new one? I've already bought it. NG9 1AB",
+          ],
           ['agent', 'Is there clear access under the sink, so we can get at the pipes easily?'],
           ['customer', 'Yes same type, just a mixer'],
           ...more,
