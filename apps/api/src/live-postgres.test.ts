@@ -24,7 +24,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => t.close());
 
-const newParty = async (scope: BusinessScope) => {
+const newParty = async (scope: BusinessScope): Promise<string> => {
   const id = randomUUID();
   await scope.tx.insert(schema.parties).values({
     id,
@@ -40,7 +40,18 @@ const newParty = async (scope: BusinessScope) => {
     payload: { kind: 'person', createdFrom: 'seed' },
     idempotencyKey: `live:${id}`,
   });
+  return id;
 };
+
+/** A change of a different type from `party.created`, so a notice for the wrong change is told apart. */
+const nameConfirmed = (scope: BusinessScope, id: string) =>
+  appendEvent(scope, {
+    type: 'party.name_confirmed',
+    actor: systemActor('live-test'),
+    subjectId: id,
+    payload: {},
+    idempotencyKey: `live-name:${id}`,
+  });
 
 it('carries a committed change to an open stream, never a rolled-back one, and ends streams after a listener drop', async () => {
   const hub = createNoticeHub();
@@ -79,6 +90,7 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
         (await t.admin("select count(*)::int as n from pg_stat_activity where query like 'LISTEN%'"))[0]?.n,
       ).toBe(1),
     );
+    const known = await withBusiness(t.db, seeded.first, newParty);
     const response = await fetch(`${base}${DESK_LIVE_ROUTE.path}?business=${seeded.first.businessId}`, {
       headers: { cookie: '__session=operator' },
     });
@@ -92,6 +104,8 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
     };
     await read();
 
+    // The wrong changes are party.created; the one that must arrive is party.name_confirmed. The
+    // stream is read until it arrives, so a notice for a wrong change sent first would be seen.
     await expect(
       withBusiness(t.db, seeded.first, async (scope) => {
         await newParty(scope);
@@ -99,11 +113,12 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
       }),
     ).rejects.toThrow('rolled back');
     await withBusiness(t.db, seeded.second, newParty);
-    await withBusiness(t.db, seeded.first, newParty);
+    await withBusiness(t.db, seeded.first, (scope) => nameConfirmed(scope, known));
     await vi.waitFor(async () => {
       await read();
-      expect(text).toContain('event: notice\ndata: {"type":"party.created"}');
+      expect(text).toContain('"type":"party.name_confirmed"');
     });
+    expect(text).not.toContain('party.created');
     expect(text.match(/event: notice/g)).toHaveLength(1);
 
     // Drop the listener's connection: it comes back, and every open stream ends.
@@ -111,9 +126,9 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
       "select pg_terminate_backend(pid) from pg_stat_activity where query like 'LISTEN%' and pid <> pg_backend_pid()",
     );
     await vi.waitFor(() => expect(resumed).toBe(1), { timeout: 10_000 });
-    let ended = false;
-    while (!ended) ended = await read();
-    expect(ended).toBe(true);
+    while (!(await read())) {
+      // reads until the stream is ended by the hub
+    }
   } finally {
     listener.close();
     server.closeAllConnections();

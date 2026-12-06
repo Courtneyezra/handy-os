@@ -31,6 +31,7 @@ export function followDeskLive(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = -Infinity;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let streamUp = false;
   let stopped = false;
 
   const refresh = () => {
@@ -54,6 +55,7 @@ export function followDeskLive(
     source?.close();
     source = open();
     source.addEventListener('open', () => {
+      streamUp = true;
       setStreamOpen(true);
       onNotice();
     });
@@ -63,6 +65,9 @@ export function followDeskLive(
     // and the lists poll meanwhile.
     const opened = source;
     source.addEventListener('error', () => {
+      // Lists already waiting out the 2-minute interval are read now, which starts their 30-second one.
+      if (streamUp) onNotice();
+      streamUp = false;
       setStreamOpen(false);
       if (opened.readyState === CLOSED && !stopped) retry = setTimeout(connect, LIVE_REFRESH_MS);
     });

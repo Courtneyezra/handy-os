@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 /** The browser end of the desk's live stream (HAO-525 part 2). */
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { LIVE_REFRESH_MS } from './hooks';
+import { act, renderHook } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { ApiProvider, LIVE_REFRESH_MS, LIVE_STREAMED_REFRESH_MS, useRoute } from './hooks';
+import type { ApiClient } from './client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { followDeskLive, type LiveSource } from './live';
 
@@ -106,5 +110,46 @@ describe('what a notice reads again', () => {
     expect(reads.desk).toHaveBeenCalledTimes(1);
     expect(queries.getQueryState(['deskHome'])?.isInvalidated).toBe(true);
     vi.restoreAllMocks();
+  });
+});
+
+describe('polling beside the stream', () => {
+  // A desk list reads every 30 seconds; while the stream is open it reads every 2 minutes, and when
+  // the stream drops it goes back to every 30 seconds.
+  const list = () => {
+    const client = { get: vi.fn(async () => 1) } as unknown as ApiClient;
+    const queries = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        QueryClientProvider,
+        { client: queries },
+        createElement(ApiProvider, { value: client }, children),
+      );
+    renderHook(() => useRoute('deskHome', undefined, { refetchInterval: LIVE_REFRESH_MS }), { wrapper });
+    return { queries, reads: client.get as unknown as ReturnType<typeof vi.fn> };
+  };
+  const elapse = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('slows to the 2-minute net while the stream is open and returns to 30 seconds when it drops', async () => {
+    vi.useFakeTimers();
+    const { queries, reads } = list();
+    await elapse(1);
+    const source = fakeSource();
+    followDeskLive(queries, () => source);
+    source.fire('open');
+    await elapse(1_100);
+    const afterOpen = reads.mock.calls.length;
+    await elapse(LIVE_REFRESH_MS * 2);
+    expect(reads.mock.calls.length).toBe(afterOpen);
+    await elapse(LIVE_STREAMED_REFRESH_MS);
+    expect(reads.mock.calls.length).toBe(afterOpen + 1);
+
+    source.fire('error');
+    await elapse(1_100);
+    const afterDrop = reads.mock.calls.length;
+    await elapse(LIVE_REFRESH_MS + 100);
+    expect(reads.mock.calls.length).toBe(afterDrop + 1);
+    await elapse(LIVE_REFRESH_MS);
+    expect(reads.mock.calls.length).toBe(afterDrop + 2);
   });
 });

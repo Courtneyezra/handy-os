@@ -15,6 +15,7 @@
  * may import, and AGENTS.md for the one-path rules.
  */
 export { createApp, type AppOptions } from './app';
+export { createNoticeHub } from './live';
 export {
   authenticateRequest,
   BUSINESS_HEADER,

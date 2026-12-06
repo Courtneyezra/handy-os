@@ -13,7 +13,7 @@ import { seedLandlordFixtures } from './landlord-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
-import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
+import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import {
   offerFlexDays,
   seedDashboardFixtures,
@@ -24,8 +24,8 @@ import {
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
-import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
+import { appendEvent, EVENT_CHANNEL, parseNotice, queueSchema, schema, withBusiness } from '@handy-os/db';
+import { createTestDatabase, listenOn, seedTestBusinesses } from '@handy-os/db/testing';
 import { and, eq, inArray } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
@@ -466,7 +466,14 @@ if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
     }
   });
 }
+// The desk's live stream, fed as production feeds it: from the database's own notices.
+const liveHub = createNoticeHub();
+await listenOn(database, EVENT_CHANNEL, (payload) => {
+  const notice = parseNotice(payload);
+  if (notice) liveHub.publish(notice);
+});
 const app = createApp({
+  live: liveHub,
   auth: { db: database.db, provider, clerkWebhookSigningSecret: null, now },
   providers,
   notices: { providers, now },
@@ -521,6 +528,20 @@ const server = serve({
     const url = new URL(request.url);
     const door = await onboarding(request, url);
     if (door) return door;
+    // Records one change in the business, as any command would, for a spec to watch arrive live.
+    if (url.pathname === '/__e2e/live/poke' && request.method === 'POST') {
+      await withBusiness(database.db, business, async (scope) => {
+        const [party] = await scope.tx.select({ id: schema.parties.id }).from(schema.parties).limit(1);
+        await appendEvent(scope, {
+          type: 'party.name_confirmed',
+          actor: systemActor('live-e2e'),
+          subjectId: party!.id,
+          payload: {},
+          idempotencyKey: `live-e2e:${crypto.randomUUID()}`,
+        });
+      });
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
