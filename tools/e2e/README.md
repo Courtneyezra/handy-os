@@ -41,8 +41,15 @@ updated preview, and a paid customer's refund with a selected reason resolved fr
 The promotion fixture records 100 distinct synthetic reviewed cases through the desk services.
 The form uses the real channel route with fake providers; no worker or model is started.
 
-`desk-computer.spec.ts` alone opens the desk at computer width (1280 by 800, with a mouse): Activity's view
+`desk-computer.spec.ts` opens the desk at computer width (1280 by 800, with a mouse): Activity's view
 tabs sit inside its panel and change the view while a card is open.
+
+`desk-live.spec.ts` opens the desk at the same width and checks that it reads again by itself: within
+seconds of a change, with no reload (the desk's live stream), and after the stream drops, within about 30
+seconds (the poll). The fixture host feeds the desk's live stream from its database's own notices, and the
+session cookie the stream signs in with is set by the entry. Three loopback doors drive it:
+`POST /__e2e/live/poke` records one change, `POST /__e2e/live/drop` ends every open desk stream in the
+run and refuses new ones with a 503 until `POST /__e2e/live/restore`.
 
 `desk-quote.spec.ts` has Ben make a quote from New quote for an invented customer
 (`desk-quote-fixtures.ts`): he has Handy draft it from the customer's message, adds a job of his own
