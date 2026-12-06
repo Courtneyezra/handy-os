@@ -683,26 +683,8 @@ export function questionAfterPostcode(
   leadCase: QuestionsCase,
 ): { message: number; answered: boolean } | null {
   const c = leadCase;
-  if (c.state && c.state !== 'chat_scoping') return null;
-  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return null;
-  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
-  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
-  const postcodeAt = c.brief.fields.postcode
-    ? at(c.brief.fields.postcode)
-    : at(c.brief.notes?.service_address);
-  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
-  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
-  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
-  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
-  const doneAt =
-    c.brief.completedAt ??
-    (answeredOurAsk
-      ? postcodeAt
-      : Math.max(
-          postcodeAt,
-          ...requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).map((rule) => at(c.brief.fields[rule.key])),
-        ));
-  c.brief.completedAt ??= doneAt;
+  const doneAt = scopingDoneAt(c);
+  if (doneAt === undefined) return null;
   const question = c.thread.find(
     (m) => m.from === 'agent' && m.n > doneAt && jobDetailAsks(m.text).length > 0,
   );
@@ -717,6 +699,34 @@ export function questionAfterPostcode(
         (m.media.length > 0 || !RE_ASKS_WHAT_WE_MEANT.test(m.text)),
     ),
   };
+}
+
+/**
+ * The message by which the postcode and every detail the gate needs were on the thread, kept on the
+ * brief once known, or undefined while scoping still needs something.
+ */
+export function scopingDoneAt(c: QuestionsCase): number | undefined {
+  if (c.state && c.state !== 'chat_scoping') return undefined;
+  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return undefined;
+  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
+  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
+  const postcodeAt = c.brief.fields.postcode
+    ? at(c.brief.fields.postcode)
+    : at(c.brief.notes?.service_address);
+  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
+  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
+  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return undefined;
+  const doneAt =
+    c.brief.completedAt ??
+    (answeredOurAsk
+      ? postcodeAt
+      : Math.max(
+          postcodeAt,
+          ...requiredFields(GATE_TAXONOMY, scopingBriefOf(c)).map((rule) => at(c.brief.fields[rule.key])),
+        ));
+  c.brief.completedAt ??= doneAt;
+  return doneAt;
 }
 
 /** A detail the customer did not give after one reminder: the gate takes it, the handyman confirms on arrival. */

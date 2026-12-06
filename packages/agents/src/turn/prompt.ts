@@ -34,7 +34,7 @@ import type { LeadCase, LeadTrigger } from '../tools/lead/types';
 
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
 import { replyStyleLine } from './reply-style';
-import { hiddenDetailWords, hiddenDetailsOpen } from '../tools/lead/hidden-details';
+import { hiddenDetailWords, hiddenDetailsFromMedia, hiddenDetailsOpen } from '../tools/lead/hidden-details';
 import { callDue, emailedTo, nextStep, nextStepLine, photoDue, videoShots } from './next-step';
 import { newBuildOf } from '../tools/lead/new-build';
 import { namesAddressed, unsureOfVideo } from '../tools/lead/own-to-answer';
@@ -196,9 +196,12 @@ export function stateBlock(config: StateConfigEntry): string {
  */
 function hiddenDetailLine(c: LeadCase): string {
   const open = hiddenDetailsOpen(c);
+  const fromMedia = hiddenDetailsFromMedia(c);
   return open.length
     ? `Before the postcode, ask once about the hidden detail the price turns on, unless their latest message already says it: ${open.map(hiddenDetailWords).join('; ')}. One question at a time, at most one per job; it never holds the quote, so record whatever they say (or "${NOT_KNOWN}" if they cannot tell) and carry on.`
-    : 'No hidden detail is left to ask about.';
+    : fromMedia.length
+      ? `The photo or video ask stands for the hidden detail the price turns on, so never ask about it: record what they sent shows of ${fromMedia.map(hiddenDetailWords).join('; ')}, and leave what it does not show for the handyman to check on arrival.`
+      : 'No hidden detail is left to ask about.';
 }
 
 /**

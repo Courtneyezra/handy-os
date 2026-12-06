@@ -11,7 +11,7 @@
 import { contentWords } from '@handy-os/desk';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { hiddenDetails, listedJobs, type GateFieldRule } from '@handy-os/domain';
-import { jobDetailAsks } from './tools';
+import { jobDetailAsks, mediaAnsweredAt, mediaAsksIn, scopingDoneAt } from './tools';
 import { scopingBriefOf } from './new-build';
 import type { LeadCase } from './types';
 
@@ -84,12 +84,19 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQ
 }
 
 /**
- * The hidden details still to ask about, one per job at most: neither recorded, said nor asked. The
- * first is the one to ask next; a job whose detail was asked or said is done.
+ * Whether the one photo or video ask stands for the hidden question: they answered it with one, or
+ * it was made once scoping needed nothing more, where the hidden question would have been (ruling
+ * 282: a video tells us far more). What it shows is read from it; the rest is checked on arrival.
+ * Live runs of scenarios 204, 219 and 220 on main, 6 Dec 2026: the photo of the cupboard under the
+ * sink showed both valves, and the reply asked whether they shut off in place of the quote.
  */
-export function hiddenDetailsOpen(
-  c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>,
-): HiddenDetail[] {
+const mediaStandsFor = (c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>): boolean => {
+  if (mediaAnsweredAt(c.thread) !== null) return true;
+  const done = scopingDoneAt(c);
+  return done !== undefined && mediaAsksIn(c.thread.filter((m) => m.n > done)) > 0;
+};
+
+function openOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>): HiddenDetail[] {
   const details = hiddenDetailsOf(c);
   const done = new Set(details.filter((d) => d.said || d.askedIn !== null).map((d) => d.position ?? 0));
   const open: HiddenDetail[] = [];
@@ -97,6 +104,24 @@ export function hiddenDetailsOpen(
     if (!done.has(detail.position ?? 0) && !open.some((d) => d.position === detail.position))
       open.push(detail);
   return open;
+}
+
+/**
+ * The hidden details still to ask about, one per job at most: neither recorded, said nor asked, and
+ * not left to the photo or video they were asked for (`mediaStandsFor`). The first is the one to ask
+ * next; a job whose detail was asked or said is done.
+ */
+export function hiddenDetailsOpen(
+  c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>,
+): HiddenDetail[] {
+  return mediaStandsFor(c) ? [] : openOf(c);
+}
+
+/** The hidden details the photo or video ask stands for: read from what they sent, never asked. */
+export function hiddenDetailsFromMedia(
+  c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>,
+): HiddenDetail[] {
+  return mediaStandsFor(c) ? openOf(c) : [];
 }
 
 /** A hidden detail as the case names it to the lead: its key and what to find out. */
