@@ -501,6 +501,54 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(sent()).toHaveLength(0);
     expect(await routerCards(bridgeId)).toHaveLength(1);
   });
+  // The approved plan's router hand-off row: kept for complaint and legal calls; a safety call gets
+  // the safety line, never a card for Ben.
+  it('raises no router card for a safety call, answered or left on voicemail', async () => {
+    const customer = await twoCases();
+    const answeredBridge = await rings(
+      customer.phone,
+      '[Customer]: I can smell gas in the kitchen.\n[Ben]: Get everyone outside and ring the gas line, we will come after.',
+    );
+    await work(answeredCall({ danger: 'gas' }));
+    await work(answeredCall({ danger: 'gas' }));
+    expect((await decisionOf(answeredBridge))!.escalations).toContain('safety');
+    expect(await routerCards(answeredBridge)).toHaveLength(0);
+    const voicemailBridge = await rings(
+      customer.phone,
+      '[Customer]: I can smell gas in the kitchen.',
+      undefined,
+      null,
+      true,
+    );
+    const turnId = await turnOf(voicemailBridge);
+    const gas = new FakeModelClient({ router: (call) => ({ ...caseReading(call.user), danger: 'gas' }) });
+    await withBusiness(t.db, business, (scope) =>
+      routeCallTurn(scope, turnId, { client: gas }, async () => 'known_customer', at),
+    );
+    expect((await decisionOf(voicemailBridge))!.escalations).toContain('safety');
+    expect(await routerCards(voicemailBridge)).toHaveLength(0);
+  });
+
+  // A call opens no chat window, so with it shut the note is Ben's only word and nothing generic goes.
+  it('gives an answered gas call one note for Ben and sends the customer nothing generic', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I can smell gas in the kitchen.\n[Ben]: Get everyone outside and ring the gas line, we will come after.',
+    );
+    const sent = () => providers.messaging.sent.filter((m) => m.to.includes(customer.phone));
+    await work(answeredCall({ danger: 'gas' }));
+    await work(answeredCall({ danger: 'gas' }));
+    expect(sent()).toHaveLength(0);
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+    const flags = await t.admin<{ id: string }>(
+      `select e.id from exceptions e join bridge_calls b on b.business_id = e.business_id
+        where b.id = $1 and e.reason = 'lead_flag' and e.public_key like '%' || b.turn_id::text and e.resolved_at is null`,
+      [bridgeId],
+    );
+    expect(flags).toHaveLength(1);
+  });
+
   it('raises the router card for a complaint left on voicemail, once', async () => {
     const customer = await twoCases();
     const bridgeId = await rings(

@@ -40,7 +40,16 @@ import {
 } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
-import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
+import {
+  NOT_A_CUSTOMER_ROLES,
+  openCaseFilesOf,
+  raiseException,
+  raiseLeadFlag,
+  recordFact,
+  saveCaseFile,
+  type Role,
+} from '@handy-os/desk';
+import { LEAD_FLAG_FACT } from '@handy-os/agents';
 import { and, eq, like, sql } from 'drizzle-orm';
 import {
   CASE_ROUTER,
@@ -93,8 +102,49 @@ export async function selectedCallJob(
   return !!selected;
 }
 
-/** What Ben must read first. A reading below the confidence floor alone is the post-call reading's to carry. */
-const forBen = (escalations: readonly string[]) => escalations.filter((e) => e !== 'low_confidence');
+/**
+ * What puts a call's router card in front of Ben: the approved list for calls is a complaint or a
+ * legal matter. A safety reading gets the safety line and a note (post-call), a reading below the
+ * confidence floor is the post-call reading's to carry, and urgency alone is answered as any call.
+ */
+export const forBen = (escalations: readonly string[]) =>
+  escalations.filter((e) => e === 'complaint' || e === 'legal');
+
+/**
+ * A call that reports a danger gets a note for Ben that holds nothing, as
+ * a text does: the safety line is the customer's, and the call opens no chat window to send it in.
+ */
+async function noteCallDanger(
+  scope: BusinessScope,
+  input: { partyId: string | null; conversationId: string; turnId: string; danger: string; at: Date },
+): Promise<void> {
+  const about = input.partyId
+    ? (await openCaseFilesOf(scope, input.partyId, true)).find(
+        (held) => held.conversationId === input.conversationId,
+      )
+    : undefined;
+  if (about) {
+    const kept = recordFact(
+      about.file,
+      {
+        key: LEAD_FLAG_FACT,
+        value: `emergency (${input.danger}): reported on a call`,
+        source: { kind: 'thread', turnId: input.turnId },
+        by: CASE_ROUTER,
+      },
+      { now: () => input.at },
+    );
+    if (!kept.ok) throw new Error(`the emergency's note was not kept: ${kept.reason}`);
+    await saveCaseFile(scope, about, { by: CASE_ROUTER, now: input.at });
+  }
+  await raiseLeadFlag(scope, {
+    turnId: input.turnId,
+    conversationId: input.conversationId,
+    jobId: null,
+    by: CASE_ROUTER,
+    at: input.at,
+  });
+}
 
 /** Whether the office took this inbound call itself: its bridge went from ringing the office to connected. */
 async function officeAnswered(scope: BusinessScope, bridgeId: string): Promise<boolean> {
@@ -165,6 +215,14 @@ export async function routeCallTurn(
     );
     if (!read.prefiltered && forBen(read.escalations).length && !(await officeAnswered(scope, bridge.id)))
       await raiseRouterCard(scope, row, row.jobId, now);
+    if (!read.prefiltered && read.danger)
+      await noteCallDanger(scope, {
+        partyId: null,
+        conversationId: row.conversationId,
+        turnId,
+        danger: read.danger,
+        at: now,
+      });
     return { kind: 'unrouted' };
   }
   const partyId = row.partyId;
@@ -218,6 +276,14 @@ export async function routeCallTurn(
       ? null
       : jobOfRef(routed.caseId, files);
   await reconcileInboundCallCard(scope, turnId, jobId, now);
+  if (!routed.prefiltered && routed.danger)
+    await noteCallDanger(scope, {
+      partyId,
+      conversationId: row.conversationId,
+      turnId,
+      danger: routed.danger,
+      at: now,
+    });
   if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
   const escalated = forBen(routed.escalations).length > 0;

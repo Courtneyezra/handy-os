@@ -84,6 +84,7 @@ import {
   openCaseFilesOf,
   raiseException,
   resolveException,
+  SAFETY_LINES,
   recordFact,
   recordRun,
   saveCaseFile,
@@ -94,7 +95,7 @@ import {
 } from '@handy-os/desk';
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
 import { and, desc, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
-import { selectedCallJob } from './call-case-routing';
+import { forBen, selectedCallJob } from './call-case-routing';
 import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
 import { raiseRouterCard } from './call-case-routing';
@@ -460,15 +461,18 @@ export async function handleCallTurn(
     // Ruling 158: a call that is not clear still gets the generic request, unless it is not a fit or
     // the router read it as something the request does not suit. A call Ben placed, or one nothing
     // could be read from, may be about work already priced, so only a case still being scoped is asked.
-    // A complaint, safety or legal call Ben answered gets no automatic message: it goes to him on a card.
+    // A complaint or legal call Ben answered gets no automatic message: it goes to him on a card. A call
+    // that reports a danger gets the safety line instead of the generic request.
     // An urgent one is answered as any other (ruling 284), and a low reading is never Ben's alone.
-    const toBen = (prepared.routed?.escalations ?? []).some((e) => e !== 'low_confidence' && e !== 'urgent');
+    const toBen = forBen(prepared.routed?.escalations ?? []).length > 0;
+    const danger = prepared.routed?.danger;
     const generic =
       !clear &&
       !prepared.voicemail &&
       facts?.fit !== 'not_fit' &&
       ((bridge.direction === 'inbound' && (prepared.wordless || !!facts)) || unscoped) &&
       !toBen &&
+      !danger &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     // For an unclear answered call, what the call evidences goes
     // on the brief unconfirmed, so a reply before Ben confirms is not asked it again. Only a clear
@@ -544,7 +548,43 @@ export async function handleCallTurn(
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
     // The generic request is the system's own next step: its card is decided once the send is known.
-    if (toBen || (!generic && (!facts || (!clear && !prepared.voicemail)))) {
+    if (toBen || danger || (!generic && (!facts || (!clear && !prepared.voicemail)))) {
+      // The safety line goes as text does, inside the customer's open WhatsApp window and unless a
+      // person has the conversation or they stopped: a call opens no window, so with it shut the
+      // routing's note for Ben is the only word.
+      if (danger) {
+        const freeform = await withBusiness(db, context, (scope) =>
+          customerWhatsappWindowOpen(scope, held.partyId, deps.now()),
+        );
+        const control = await withBusiness(db, context, (scope) =>
+          conversationControl(scope, held.conversationId),
+        );
+        const barred = await withBusiness(
+          db,
+          context,
+          async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
+        );
+        if (freeform && control.control !== 'human' && !barred) {
+          const sent = await sendMessage(
+            db,
+            context,
+            {
+              sender: 'system.call_bridge',
+              preparedThrough: turnId,
+              approver: ACTOR,
+              toPartyId: held.partyId,
+              body: SAFETY_LINES[danger],
+              channel: 'whatsapp' as const,
+              postCallFollowup: true,
+              idempotencyKey: `${runId}:safety`,
+              ...(held.jobId ? { jobId: held.jobId } : {}),
+            },
+            { providers: deps.providers, now: deps.now },
+          );
+          if (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed')
+            throw new Error('post-call safety line not confirmed');
+        }
+      }
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
         if (toBen)
