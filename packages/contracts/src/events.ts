@@ -105,7 +105,8 @@ import {
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
 import { LEAD_STATES } from './lead-agent';
-import { QuotePageInteractionPayload } from './quote-express';
+import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
+import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -201,6 +202,9 @@ export const DOMAIN_TABLES = [
   'home_papers',
   'home_visits',
   'home_visit_checks',
+  'landlord_plans',
+  'landlord_plan_homes',
+  'landlord_charges',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -473,6 +477,84 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ objectiveId: id, stage: z.enum(JOB_STAGES) }),
   },
   'job.customer_timeframe_recorded': { subject: 'jobs', version: 1, payload: none },
+  'landlord_plan.started': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, agreementVersion: z.number().int().positive() }),
+  },
+  /** The first payment arrived: the plan runs from this day. */
+  'landlord_plan.joined': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ landlordId: id, joinedOn: z.iso.date() }),
+  },
+  'landlord_plan.card_page_opened': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.card_page_expired': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.card_saved': { subject: 'landlord_plans', version: 1, payload: none },
+  'landlord_plan.limits_set': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({
+      spendingLimitPence: z.number().int().nonnegative(),
+      emergencyLimitPence: z.number().int().nonnegative(),
+    }),
+  },
+  /** The landlord asked to leave, from this day; null takes the request back. */
+  'landlord_plan.leaving': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ endsOn: z.iso.date().nullable() }),
+  },
+  'landlord_plan.ended': {
+    subject: 'landlord_plans',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(LANDLORD_PLAN_END_REASONS) }),
+  },
+  'landlord_plan_home.added': {
+    subject: 'landlord_plan_homes',
+    version: 1,
+    payload: z.strictObject({ planId: id, propertyId: id }),
+  },
+  'landlord_plan_home.removed': {
+    subject: 'landlord_plan_homes',
+    version: 1,
+    payload: z.strictObject({ planId: id, propertyId: id }),
+  },
+  'landlord_charge.raised': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({
+      planId: id,
+      periodStart: z.iso.date(),
+      pence: z.number().int().positive(),
+      homes: z.number().int().positive(),
+    }),
+  },
+  'landlord_charge.try_started': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.try_unfinished': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.declined': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({
+      declines: z.number().int().positive(),
+      reason: z.enum(CARD_DECLINE_REASONS),
+      /** True once no try is left and it is a person's. */
+      gaveUp: z.boolean(),
+    }),
+  },
+  /** A new card was saved: the saved card is tried again today. */
+  'landlord_charge.retry_asked': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.paid': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({ pence: z.number().int().positive() }),
+  },
+  'landlord_charge.voided': { subject: 'landlord_charges', version: 1, payload: none },
+  'landlord_charge.refunded': {
+    subject: 'landlord_charges',
+    version: 1,
+    payload: z.strictObject({ pence: z.number().int().positive() }),
+  },
   /** A tenant's repair became the landlord's to pay for: the landlord is now the job's customer. */
   'job.handed_to_landlord': {
     subject: 'jobs',

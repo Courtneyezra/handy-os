@@ -719,6 +719,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity

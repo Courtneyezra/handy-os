@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LANDLORD_PLAN_NOTICES } from './landlord-plan';
 import { LANDLORD_REMINDER_STEPS } from './tenant-repair';
 import {
   CALL_ALERT_KINDS,
@@ -377,6 +378,10 @@ export const QUEUE_REGISTRY = {
   'landlord.emergency_notice': { payload: z.strictObject({ turnId: id }) },
   /** Tell a landlord the repair their tenant reported is finished (orchestration `landlord-notice.ts`). */
   'landlord.finished_notice': { payload: z.strictObject({ jobId: id }) },
+  /** Tell a landlord something about their plan (orchestration `landlord-plan-notice.ts`). */
+  'landlord_plan.notice': {
+    payload: z.strictObject({ planId: id, notice: z.enum(LANDLORD_PLAN_NOTICES) }),
+  },
   /**
    * The customer's "you're booked" message, sent until it has gone. Queued with the booking; after a
    * payment on the quote page it falls due a little later than the first try made there, and does

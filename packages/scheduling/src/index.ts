@@ -117,6 +117,7 @@ export {
   homeVisitById,
   homeVisitDays,
   HomeVisitNotFoundError,
+  homeVisitPaidFor,
   HomeVisitRefused,
   homeVisitsOnClosingDays,
   lockHomeVisit,

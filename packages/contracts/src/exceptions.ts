@@ -278,8 +278,8 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
 export const ANOMALY_CHECKS = ['refund_after_payout', 'payout_exceeds_receipts'] as const;
 export type AnomalyCheck = (typeof ANOMALY_CHECKS)[number];
 
-/** Which payment a `payment_failed` card is about. */
-export const FAILED_PAYMENT_STAGES = ['deposit', 'balance'] as const;
+/** Which payment a `payment_failed` card is about. `plan` is a landlord's monthly fee, out of tries. */
+export const FAILED_PAYMENT_STAGES = ['deposit', 'balance', 'plan'] as const;
 export type FailedPaymentStage = (typeof FAILED_PAYMENT_STAGES)[number];
 
 /**
@@ -644,6 +644,8 @@ export const exceptionKey = {
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */
   paymentFailed: (jobId: string, stage: FailedPaymentStage) => `payment_failed:${jobId}:${stage}`,
+  /** A landlord's monthly charge that has run out of tries. */
+  planPaymentFailed: (chargeId: string) => `payment_failed:plan:${chargeId}`,
   anomaly: (check: AnomalyCheck, jobId: string) => `anomaly:${check}:${jobId}`,
   /** A booking on a day the handyman's diary has since shut: one card per booking. */
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,

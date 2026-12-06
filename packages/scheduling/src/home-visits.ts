@@ -1,6 +1,6 @@
 /**
- * The days of a home visit. A home that names a landlord always has one visit waiting for a day or
- * booked; a booked one takes its half day in a handyman's diary through the one resolver. The first
+ * The days of a home visit. Visits are what the landlord plan's monthly fee pays for: a home on a
+ * plan with a month paid for it has one visit waiting for a day or booked; a booked one takes its half day in a handyman's diary through the one resolver. The first
  * visit's day is picked by the landlord or Ben. Later ones are given a day by themselves.
  */
 import { randomUUID } from 'node:crypto';
@@ -18,7 +18,7 @@ import {
   HOME_VISIT_MINUTES,
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
-import { and, asc, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
 import { lockDiary } from './bookings';
 import { distanceMiles } from './distance';
 import { capacityOverDays, heldHomeVisits } from './resolver';
@@ -89,7 +89,25 @@ export async function planHomeVisit(
   return visitId;
 }
 
-/** Give every landlord's home that has no visit waiting one that is due now: a home's first visit. */
+/**
+ * Whether the landlord's plan pays for visits to this home: it is on their active plan and a month of
+ * it has been paid. A visit already booked goes ahead whatever this says.
+ */
+const paidFor = (businessId: SQLWrapper | string, landlordId: SQLWrapper, propertyId: SQLWrapper) =>
+  sql`exists (select 1 from landlord_plan_homes h join landlord_plans lp on lp.business_id = h.business_id and lp.id = h.plan_id join landlord_charges c on c.business_id = lp.business_id and c.plan_id = lp.id where h.business_id = ${businessId} and h.property_id = ${propertyId} and h.removed_at is null and lp.landlord_id = ${landlordId} and lp.status = 'active' and c.status = 'paid' and h.property_id = any(c.homes))`;
+
+export async function homeVisitPaidFor(
+  scope: BusinessScope,
+  visit: Pick<HomeVisitRow, 'id'>,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: homeVisits.id })
+    .from(homeVisits)
+    .where(and(visitIs(scope, visit.id), paidFor(homeVisits.businessId, homeVisits.landlordId, homeVisits.propertyId)));
+  return row !== undefined;
+}
+
+/** Give every home on a paid plan that has no visit waiting one that is due now: a home's first visit. */
 export async function planHomeVisits(
   scope: BusinessScope,
   by: Actor,
@@ -104,6 +122,7 @@ export async function planHomeVisits(
       and(
         eq(landlords.businessId, scope.businessId),
         isNull(parties.erasedAt),
+        paidFor(landlords.businessId, landlords.id, properties.id),
         sql`not exists (select 1 from ${homeVisits} where ${homeVisits.businessId} = ${properties.businessId} and ${homeVisits.propertyId} = ${properties.id} and ${homeVisits.status} <> 'done')`,
       ),
     )
@@ -321,6 +340,7 @@ export async function bookDueHomeVisits(scope: BusinessScope, now: Date = new Da
         eq(homeVisits.businessId, scope.businessId),
         eq(homeVisits.status, 'planned'),
         eq(homeVisits.bookingNo, 0),
+        paidFor(homeVisits.businessId, homeVisits.landlordId, homeVisits.propertyId),
         lte(homeVisits.dueOn, addDays(ukDay(now), HOME_VISIT_PLAN_AHEAD_DAYS)),
         // Nobody is visited for a landlord who has been erased.
         sql`exists (select 1 from landlords l join parties p on p.business_id = l.business_id and p.id = l.party_id where l.business_id = ${homeVisits.businessId} and l.id = ${homeVisits.landlordId} and p.erased_at is null)`,

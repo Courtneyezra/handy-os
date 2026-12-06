@@ -3,7 +3,7 @@ import type { DeskHomeVisits, HandymanVisitCard, OpenVisit } from '@handy-os/con
 import { schema, type BusinessScope } from '@handy-os/db';
 import { HOME_VISIT_PAY_PENCE } from '@handy-os/domain';
 import { addressLine } from '@handy-os/identity';
-import { homeVisitDays, ukDay, type HomeVisitRow } from '@handy-os/scheduling';
+import { homeVisitDays, homeVisitPaidFor, ukDay, type HomeVisitRow } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, ne, or } from 'drizzle-orm';
 import { visitPayView } from '../visit-money';
 
@@ -64,6 +64,8 @@ export async function landlordOpenVisit(
 ): Promise<OpenVisit | null> {
   const row = await openRow(scope, landlordId, propertyId);
   if (!row) return null;
+  // Without a paid plan there is no day for the landlord to pick; a booked visit is still theirs to see.
+  if (row.status === 'planned' && !(await homeVisitPaidFor(scope, row))) return null;
   const done = await finishedOf(scope, landlordId, propertyId);
   return openVisit(scope, row, done.length === 0, now);
 }

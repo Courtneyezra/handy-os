@@ -32,6 +32,7 @@ export * from './errors';
 export * from './invoice-delivery';
 export * from './invoice-pdf';
 export * from './invoices';
+export * from './landlord-plan';
 export * from './ledger';
 export * from './payment-terms';
 export * from './payout-rules';

@@ -41,7 +41,14 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { addPaper, preparePaper, type ObjectStore } from '@handy-os/orchestration';
-import { bookHomeVisit, HomeVisitNotFoundError, homeVisitById, planHomeVisits } from '@handy-os/scheduling';
+import {
+  bookHomeVisit,
+  HomeVisitNotFoundError,
+  homeVisitById,
+  homeVisitPaidFor,
+  HomeVisitRefused,
+  planHomeVisits,
+} from '@handy-os/scheduling';
 
 export interface LandlordDeps {
   /** What the link's text is sent through. Absent, a link is made and reported not sent. */
@@ -93,7 +100,7 @@ export async function newLandlord(
 const asTenants = (tenants: AddHomeRequest['tenants']) =>
   tenants.map((tenant) => ({ name: tenant.name, phone: tenant.mobile }));
 
-/** A home joins with its first visit waiting for a day. */
+/** A home on a paid plan joins with its first visit waiting for a day. */
 const addHomeAndVisit = async (
   scope: BusinessScope,
   writer: LandlordWriter,
@@ -219,6 +226,8 @@ export async function bookOwnVisit(
   await withBusiness(db, writer.context, async (scope) => {
     const visit = await homeVisitById(scope, request.visitId);
     if (visit?.landlordId !== landlordId) throw new HomeVisitNotFoundError();
+    if (visit.status === 'planned' && !(await homeVisitPaidFor(scope, visit)))
+      throw new HomeVisitRefused('not_open');
     await bookHomeVisit(scope, { ...request, by: writer.by }, deps.now?.() ?? new Date());
   });
   return { ok: true as const };
