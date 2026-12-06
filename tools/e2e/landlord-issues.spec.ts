@@ -26,9 +26,13 @@ test('a landlord sees what was sorted without a call-out and the wishes on a hom
   await expect(page.getByText('Re-grout the bathroom')).toBeVisible();
   await expect(page.getByText('Fit a curtain pole in the back bedroom')).toHaveCount(0);
   await expect(page.getByText('Dripping tap under the kitchen sink')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('home-page-wishes.png'), fullPage: true });
+  await page.screenshot({ path: info.outputPath('home-page-wishes.png') });
+  await page.getByRole('heading', { name: 'Sorted without a call-out' }).scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, -80));
+  await page.screenshot({ path: info.outputPath('home-page-sorted.png') });
 
   await page.getByRole('button', { name: 'Next visit' }).first().tap();
   await expect(page.getByText(/no visit/i)).toBeVisible();
-  await page.screenshot({ path: info.outputPath('home-page-no-visit.png'), fullPage: true });
+  await page.getByRole('heading', { name: 'Wish list' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('home-page-no-visit.png') });
 });
