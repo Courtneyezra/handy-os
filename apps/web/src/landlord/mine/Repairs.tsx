@@ -5,7 +5,8 @@ import {
   type MyRepair,
   type MyRepairDetail,
 } from '@handy-os/contracts';
-import { Card, Chip } from '@handy-os/ui';
+import { Card, Chip, OutlineIcon } from '@handy-os/ui';
+import { useState } from 'react';
 import { Link } from 'wouter';
 import { useRoute } from '../../api/hooks';
 import { phoneWords } from '../../screens/DeskHandymen';
@@ -202,19 +203,43 @@ export function Repairs({ view }: { view: MyLandlordView }) {
 
 function Messages({ detail }: { detail: MyRepairDetail }) {
   const { tenant } = detail.repair;
+  const [open, setOpen] = useState(false);
   if (!tenant) return null;
   const who = firstName(tenant.name);
+  const title = `${who}'s messages with Handy`;
+  const quiet = detail.messagesHeld
+    ? `${who}'s messages show here once Handy has welcomed them and told them you can read them.`
+    : !detail.messages.length
+      ? 'No messages about this repair.'
+      : null;
+  if (quiet)
+    return (
+      <section aria-label={`${who}'s messages`} className="hs-stack">
+        <h2>{title}</h2>
+        <p className="hs-mine-sub">{quiet}</p>
+      </section>
+    );
+  const count = detail.messages.length;
+  const last = detail.messages[count - 1]!;
   return (
     <section aria-label={`${who}'s messages`} className="hs-stack">
-      <h2>{who}&apos;s messages with Handy</h2>
-      {detail.messagesHeld ? (
-        <p className="hs-mine-sub">
-          {who}&apos;s messages show here once Handy has welcomed them and told them you can read them.
-        </p>
-      ) : !detail.messages.length ? (
-        <p className="hs-mine-sub">No messages about this repair.</p>
-      ) : (
-        <ol className="hs-stack">
+      <button
+        type="button"
+        className="hs-mine-fold"
+        aria-expanded={open}
+        aria-controls="hs-mine-messages"
+        onClick={() => setOpen((now) => !now)}
+      >
+        <span>
+          <b>{title}</b>
+          <span className="hs-mine-sub">
+            {count} {count === 1 ? 'message' : 'messages'} · last on {instantDate(last.at)}
+          </span>
+        </span>
+        <OutlineIcon>{open ? <path d="M6 15l6-6 6 6" /> : <path d="M6 9l6 6 6-6" />}</OutlineIcon>
+      </button>
+      {open && (
+        <ol id="hs-mine-messages" className="hs-stack">
           {detail.messages.map((message, index) => (
             <li key={index} className={`hs-mine-message hs-mine-${message.from}`}>
               <p className="hs-mine-sub">
@@ -237,59 +262,56 @@ function Messages({ detail }: { detail: MyRepairDetail }) {
 
 export function Repair({ jobId }: { jobId: string }) {
   const read = useRoute('myRepair', { jobId });
-  const back = (
-    <Link className="hs-mine-back" href={REPAIRS_PATH}>
-      All repairs
-    </Link>
-  );
   if (read.isPending) return <Loading label="Opening the repair" />;
-  if (read.isError)
-    return (
-      <>
-        {back}
-        <Failed what="this repair" onRetry={() => void read.refetch()} />
-      </>
-    );
+  if (read.isError) return <Failed what="this repair" onRetry={() => void read.refetch()} />;
   const detail = read.data;
   return (
-    <>
-      {back}
-      <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} open />
-      <Messages detail={detail} />
-      {detail.photos.length > 0 && (
-        <section aria-label="Photos" className="hs-stack">
-          <h2>Photos</h2>
-          <div className="hs-report-photos">
-            {detail.photos.map((photo, index) =>
-              photo.media === 'video' ? (
-                <video key={index} src={photo.url} controls aria-label={`Video ${index + 1} of the repair`} />
-              ) : (
-                <img key={index} src={photo.url} alt={`Photo ${index + 1} of the repair`} />
-              ),
-            )}
-          </div>
-        </section>
-      )}
-      {detail.invoice && (
-        <section aria-label="Invoice" className="hs-stack">
-          <h2>Invoice</h2>
-          <Card className="hs-stack">
-            <p>
-              Invoice {detail.invoice.number}, {money(detail.invoice.totalPence)}
-            </p>
-            {detail.invoice.url && (
-              <a
-                className="hs-btn hs-btn-line hs-mine-action"
-                href={detail.invoice.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Download the invoice
-              </a>
-            )}
-          </Card>
-        </section>
-      )}
-    </>
+    <div className="hs-mine-split">
+      <div>
+        <RepairCard repair={detail.repair} whatsapp={detail.whatsapp} open />
+      </div>
+      <div>
+        <Messages detail={detail} />
+        {detail.photos.length > 0 && (
+          <section aria-label="Photos" className="hs-stack">
+            <h2>Photos</h2>
+            <div className="hs-report-photos">
+              {detail.photos.map((photo, index) =>
+                photo.media === 'video' ? (
+                  <video
+                    key={index}
+                    src={photo.url}
+                    controls
+                    aria-label={`Video ${index + 1} of the repair`}
+                  />
+                ) : (
+                  <img key={index} src={photo.url} alt={`Photo ${index + 1} of the repair`} />
+                ),
+              )}
+            </div>
+          </section>
+        )}
+        {detail.invoice && (
+          <section aria-label="Invoice" className="hs-stack">
+            <h2>Invoice</h2>
+            <Card className="hs-stack">
+              <p>
+                Invoice {detail.invoice.number}, {money(detail.invoice.totalPence)}
+              </p>
+              {detail.invoice.url && (
+                <a
+                  className="hs-btn hs-btn-line hs-mine-action"
+                  href={detail.invoice.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download the invoice
+                </a>
+              )}
+            </Card>
+          </section>
+        )}
+      </div>
+    </div>
   );
 }
