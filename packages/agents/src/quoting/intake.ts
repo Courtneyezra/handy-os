@@ -153,8 +153,12 @@ function uncoveredWork(
           !(after.added.has(normalWork(job)) && after.kept.has(normalWork(line.title))) &&
           intakeCovers(line, job, out.missing),
       ) &&
+      // A note that work was withdrawn covers work she took off, never one she added beside it.
       !out.missing.some(
-        (missing) => RE_WITHDRAWN.test(missing) && lineCovers({ title: missing, detail: null }, job),
+        (missing) =>
+          !after.added.has(normalWork(job)) &&
+          RE_WITHDRAWN.test(missing) &&
+          lineCovers({ title: missing, detail: null }, job),
       ),
   );
 }

@@ -54,6 +54,19 @@ describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
     }) as unknown as CaseFile;
   const answer = (body: string) => turn('t3', 'inbound', body);
 
+  // The recorded pending change is the ask for added work: the desk's wording is never matched (HAO-536).
+  it('takes a yes to any wording that asked for added work, and never a statement', () => {
+    const yes = answer('Yes please');
+    for (const ask of [
+      'Do you want the mirror added to your quote?',
+      'We can add the mirror to the quote once you send a photo.',
+    ]) {
+      const file = pending([...askedTurns(ask), yes]);
+      expect(askedToUpdate(file, yes)).toBe(true);
+      expect(confirmsRequote(file, yes, 'yes')).toBe(true);
+    }
+  });
+
   it('reads "Shall we add the mirror to your quote?" as the desk asking', () => {
     const file = pending(askedTurns('Shall we add the mirror to your quote?'));
     expect(askedToUpdate(file, answer('x'))).toBe(true);
@@ -78,10 +91,11 @@ describe('her answer to a pending change (6 Dec 2026, HAO-527)', () => {
 
   it('never re-prices on the router yes when the desk did not ask', () => {
     const thanks = answer('Great, thanks');
-    const file = pending([
-      ...askedTurns('Your quote stands as it is, you supply the panel either way.'),
-      thanks,
-    ]);
+    // A change that adds no work was told as standing unless the desk's words asked.
+    const file = {
+      ...pending([...askedTurns('Your quote stands as it is, you supply the panel either way.'), thanks]),
+      requoteChange: { added: [] },
+    } as unknown as CaseFile;
     expect(confirmsRequote(file, thanks, 'yes')).toBe(false);
     expect(askedToUpdate(file, thanks)).toBe(false);
   });

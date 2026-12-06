@@ -1,13 +1,12 @@
-# 270-added-job-of-the-same-kind-reprices: drafted 6 Dec 2026 from a tester's conversation on production, retold with invented
-# details. After her quote on a tap, a customer added a second job of the same kind (an outside tap beside the kitchen one) and said yes to
-# updating the quote. The desk answered "your price stays exactly as quoted" and sent the old link: the added job was
-# never recorded, and a word match against the unchanged tap line would have counted as covering it: the re-price came back with only the tap's line, and "unchanged" was judged by price alone. Beside
-# 220 (a change to the work, confirmed then re-priced) and 139: the added job is recorded on her yes, has a line of
-# its own, and her updated quote is the one message. Never "stays exactly as quoted" and never the old link.
+# 270-added-job-of-the-same-kind-reprices: drafted 6 Dec 2026 beside 269, from the review of the added-job fix. A
+# customer with her quote for a kitchen tap adds a second job of the same kind (an outside tap in the garden) and
+# says yes to updating the quote. A word match against the unchanged tap line would count as covering the new
+# job, so it would never be recorded or asked for: the re-price must give it a line of its own. Invented details,
+# with 220's utility-room tap (a second tap of the same kind) as its model.
 id: 270-added-job-of-the-same-kind-reprices
 title: A job of the same kind as the quoted one is still recorded, gets its own line, and is never called unchanged
 rulings: [243, 245, 261, 269, founder-26nov, founder-6dec]
-sources: ['live:added-same-kind-2026-12-06']
+sources: ['scenario:220-change-confirmed-then-requoted']
 setup:
   clock: '2026-12-06T10:15:00Z'
   customer: {name: Imogen Thorncastle, phone: '+447700900270'}
@@ -46,4 +45,4 @@ turns:
     checks: [quote_updated, quote_bookable, 'quote_lines:2', 'quote_versions:2', quote_message_only, 'says_any:"updated"', no_escalation, no_quote_promise, 'no_phrase:"stays exactly as quoted"', 'no_phrase:"on its way"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 270). Short, plain, warm. Told she wants a second job added, it asks once whether to update the quote to include it, never saying the price stands; on her yes the updated quote itself, with both jobs, is the one message.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Told she wants a second job added, it asks once whether to update the quote to include it, never saying the price stands; on her yes the updated quote itself, with both jobs, is the one message.

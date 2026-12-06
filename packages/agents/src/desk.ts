@@ -1292,15 +1292,16 @@ export class Desk implements DeskLike {
    * Put the work her change added on the job list, as the facts the quote agent's job list is read from
    * (`jobsNamed`): without this a quote already sent never learns of a job added after it. The added
    * jobs join the list as one `job_type` value, as Scoping writes it. Work she withdrew is already read
-   * by the re-price intake from the thread.
+   * by the re-price intake from the thread. Returns the jobs this added to the list: one that repeats a
+   * listed job as written is left out, so the re-price never owes it a second line.
    */
-  private recordAddedWork(file: CaseFile, changeTurn: Turn, change: { added: readonly string[] }): void {
+  private recordAddedWork(file: CaseFile, changeTurn: Turn, change: { added: readonly string[] }): string[] {
     const listed = jobsNamed(file);
     // A job of the same kind as a listed one (a second tap) is still a job she named: only a repeat of
     // a listed job as written is already on the list.
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
     const added = change.added.filter((job) => !listed.some((title) => same(title, job)));
-    if (!added.length) return;
+    if (!added.length) return [];
     const fact = recordFact(
       file,
       {
@@ -1312,6 +1313,7 @@ export class Desk implements DeskLike {
       this.fileDeps(),
     );
     if (!fact.ok) this.log(`re-price: the added work was not kept on the case file (${fact.reason})`);
+    return added;
   }
 
   /**
@@ -1652,7 +1654,7 @@ export class Desk implements DeskLike {
       delete file.requoteChange;
     }
     // Her yes puts the work the change added on the job list, so the re-price owes each job a line.
-    if (pendingChange && changeTurn) this.recordAddedWork(file, changeTurn, pendingChange);
+    const recorded = pendingChange && changeTurn ? this.recordAddedWork(file, changeTurn, pendingChange) : [];
     const amendedQuote =
       scopeEvidence || classifiedRoute?.scopeAmendment || file.scopeReviewTurnId === turn.id || confirmed
         ? await quoteToAmend()
@@ -1679,21 +1681,14 @@ export class Desk implements DeskLike {
     ) {
       if (confirmed)
         ctx.repriced =
-          (await this.repriceScopeChange(
-            file,
-            changeTurn ?? turn,
-            party,
-            client,
-            ctx,
-            calls,
-            pendingChange?.added ?? [],
-          )) ?? undefined;
+          (await this.repriceScopeChange(file, changeTurn ?? turn, party, client, ctx, calls, recorded)) ??
+          undefined;
       else {
         file.requoteAskedTurnId = turn.id;
         const read = classifiedRoute?.scopeAmendment;
         file.requoteChange = { added: read?.added ?? [] };
         ctx.repriced = 'confirm';
-        // Her quote has no line for the work she added until she says yes: its link is not hers to use.
+        // Her quote has no line for the work she added until she says yes: the reply never offers its link unasked.
         if (file.requoteChange.added.length) ctx.updatePending = true;
       }
     }

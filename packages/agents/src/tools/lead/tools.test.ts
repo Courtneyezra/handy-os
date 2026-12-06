@@ -45,6 +45,7 @@ import {
   mediaAnswersReopen,
   reopenUnaskable,
   wordsOnlyOf,
+  unaskedLinkRefusal,
   hiddenQuoteRefusal,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -4363,6 +4364,22 @@ describe('the state of the customer’s quote link', () => {
     expect((await read(ctx)).result).toMatchObject({ link: LINK, totalPence: 9000 });
     expect((await send(ctx, `It's all on your link: ${LINK}`)).refused).toBeUndefined();
     expect(hiddenQuoteRefusal({ ref: 'q1', status: 'sent' }, `Here it is: ${LINK}`)).toBeNull();
+  });
+
+  it('keeps the old link out of a reply while added work waits for her yes, unless she asks for it', () => {
+    const quote = { ref: 'q1', status: 'sent' as const, change: 'confirm' as const, updatePending: true };
+    const thread = (text: string) => [{ n: 1, from: 'customer' as const, text, at: null, media: [] }];
+    const reply = 'Here you go: https://handy.example/q/abc';
+    expect(unaskedLinkRefusal({ quote, thread: thread('Also a mirror please') }, reply)).toMatch(
+      /did not ask for it/,
+    );
+    expect(unaskedLinkRefusal({ quote, thread: thread('Can you send the link again?') }, reply)).toBeNull();
+    expect(
+      unaskedLinkRefusal(
+        { quote: { ...quote, updatePending: false }, thread: thread('Also a mirror please') },
+        reply,
+      ),
+    ).toBeNull();
   });
 
   it('tells the lead where the link stands and what became of a change made on the turn', () => {

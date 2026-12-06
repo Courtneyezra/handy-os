@@ -1512,6 +1512,23 @@ export function hiddenQuoteRefusal(
   return null;
 }
 
+const RE_ASKS_FOR_LINK = /\blink\b|\bre-?send\b|\bsend (?:it|that|the quote|me the quote)\b/i;
+
+/** Whether their latest message asks for their quote link again. */
+function asksForLink(c: Pick<LeadCase, 'thread'>): boolean {
+  const last = c.thread.findLast((m) => m.from === 'customer');
+  return !!last && RE_ASKS_FOR_LINK.test(last.text);
+}
+
+/**
+ * Why a reply may not carry their old link, or null: while work they added waits for their yes, the
+ * link shows the quote without it, so it goes only when they ask for it.
+ */
+export function unaskedLinkRefusal(c: Pick<LeadCase, 'quote' | 'thread'>, text: string): string | null {
+  if (!c.quote?.updatePending || asksForLink(c) || !RE_SEND_TO_LINK.test(text)) return null;
+  return 'their link shows the quote without the work they added, and they did not ask for it: do not paste it or send them to it; ask once whether to update their quote with that work';
+}
+
 const RE_REQUOTE_DONE =
   /\b(?:we'?ve|we have|it'?s been|it has been|has been|have been|is now)\s+(?:re-?priced|updated|changed)\b|\b(?:here'?s|here is) (?:your|the) (?:updated|new) (?:quote|price)\b/i;
 
@@ -1588,6 +1605,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse('the window is open: write the reply in your own words, not a template');
     const hidden = hiddenQuoteRefusal(c.quote, args.text, !!c.tenantRepair);
     if (hidden) return refuse(hidden);
+    const unasked = unaskedLinkRefusal(c, args.text);
+    if (unasked) return refuse(unasked);
     // The page's own sentences from read_quote go verbatim and say nothing is coming ("then confirm
     // your price and who's coming" is what happens once she books): the rest of the reply is checked.
     const gone = quoteGoneRefusal(
@@ -2362,11 +2381,16 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const pricedBySentence = asked && pricedBy ? WHO_PRICED_SENTENCE[pricedBy] : null;
     ctx.state.pricedBySentence = pricedBySentence;
     const priced = asked ? { pricedBySentence } : {};
-    const pricedNote = !asked
-      ? ''
-      : pricedBySentence
-        ? ' They ask who or what priced it: send pricedBySentence word for word, add no words of your own about who or what priced it, and hand nothing over for it.'
-        : " They ask who or what priced it and this quote does not say: say honestly we don't have that detail to hand, never say that AI, a computer or a person priced it or looked at it, and flag_human with fact_not_approved.";
+    const pendingNote = quote.updatePending
+      ? ' The work they added is not on this quote until they say yes to updating it: this link shows the quote without it, so send it only if they ask for it, and never say the price stands.'
+      : '';
+    const pricedNote =
+      pendingNote +
+      (!asked
+        ? ''
+        : pricedBySentence
+          ? ' They ask who or what priced it: send pricedBySentence word for word, add no words of your own about who or what priced it, and hand nothing over for it.'
+          : " They ask who or what priced it and this quote does not say: say honestly we don't have that detail to hand, never say that AI, a computer or a person priced it or looked at it, and flag_human with fact_not_approved.");
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
       return ok({

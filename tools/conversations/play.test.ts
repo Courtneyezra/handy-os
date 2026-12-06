@@ -751,18 +751,46 @@ it('records a job added after the quote, gives it a line, and re-prices it on he
 }, 600_000);
 
 // Intent (HAO-536 review): a second job of the same kind as a quoted one (an outside tap beside the kitchen
-// tap) is still a job she named, and the kept tap line never stands in for it.
-it('records an added job of the same kind as a quoted one and gives it a line of its own', async () => {
-  const root = place('added-same-kind');
-  const exit = await conversationsMain(['--fake', '--only', '270'], {
-    guardDir: join(root, 'guard'),
-    outputRoot: root,
-    log: logInto(root),
-  });
-  const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
-  const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
-  expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
-}, 600_000);
+// tap) is still a job she named, and the kept tap line never stands in for it. Each case scripts one stage to
+// leave the outside tap out of its first answer, so only that stage's own rule can get its line back.
+it.each([
+  ['the intake', /none of your lines covers/, 'intake'],
+  ['the quote agent', /left out work the customer described/, 'drafter'],
+] as const)(
+  'asks %s again for an added job of the same kind as a quoted one, and gives it a line of its own',
+  async (_stage, retry, which) => {
+    const root = place(`added-same-kind-${which}`);
+    const scripted = scriptedClient();
+    const client: typeof scripted.client = {
+      ...scripted.client,
+      structured: async (call) => {
+        const answer = await scripted.client.structured(call);
+        if (retry.test(call.user) || !answer.output) return answer;
+        const output = answer.output as unknown as { lines: Array<{ title?: string; description?: string }> };
+        if (which === 'intake' && call.user.startsWith('Customer:'))
+          return {
+            ...answer,
+            output: { ...output, lines: output.lines.filter((l) => !/outside/i.test(l.title ?? '')) },
+          } as typeof answer;
+        if (which === 'drafter' && call.system.startsWith(QUOTE_AGENT_SYSTEM))
+          return { ...answer, output: { ...output, lines: output.lines.slice(0, 1) } } as typeof answer;
+        return answer;
+      },
+    };
+    const exit = await conversationsMain(['--only', '270', '--max-run-gbp', '0.5'], {
+      client,
+      beforeTurn: scripted.beforeTurn,
+      guardDir: join(root, 'guard'),
+      ledgerDir: join(root, 'ledger'),
+      outputRoot: root,
+      log: logInto(root),
+    });
+    const turns = reportIn(root).json.scenarios[0]!.paths[0]!.turns;
+    const failed = turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => c.check));
+    expect({ failed, exit }).toEqual({ failed: [], exit: 0 });
+  },
+  600_000,
+);
 
 it('holds an added job for a person when the quote agent leaves it without a line', async () => {
   const root = place('added-job-dropped');

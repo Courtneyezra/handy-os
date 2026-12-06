@@ -37,12 +37,17 @@ export function lastDeskWords(file: Pick<CaseFile, 'turns'>, turn: Pick<Turn, 'i
   return before.findLast((t) => t.direction === 'outbound')?.body ?? null;
 }
 
-/** The desk's last words before this turn asked whether to update her quote, and a change waits on her answer. */
+/**
+ * A change waits on her answer to the desk's question about it. For a change that adds work the recorded
+ * pending change is the ask: its reply is told to ask, so the desk's wording is not matched. A change that
+ * adds nothing was told as standing unless the desk's last words asked, so "Great, thanks" never re-prices.
+ */
 export function askedToUpdate(
-  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId' | 'requoteChange'>,
   turn: Pick<Turn, 'id'>,
 ): boolean {
   if (!file.requoteAskedTurnId || file.requoteAskedTurnId === turn.id) return false;
+  if (file.requoteChange?.added.length) return true;
   const asked = lastDeskWords(file, turn);
   return !!asked && RE_REQUOTE_ASK.test(asked);
 }
@@ -53,7 +58,7 @@ export function askedToUpdate(
  * of her answer counts only where the desk's last words asked.
  */
 export function confirmsRequote(
-  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId'>,
+  file: Pick<CaseFile, 'turns' | 'requoteAskedTurnId' | 'requoteChange'>,
   turn: Turn,
   answer?: 'yes' | 'no',
 ): boolean {
