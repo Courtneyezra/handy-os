@@ -27,7 +27,7 @@ import {
   setTestSetting,
 } from '@handy-os/comms/testing';
 import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -295,8 +295,8 @@ async function rings(
 
 // Earlier tests route calls directly, leaving their queue work pending. Run every full batch so
 // the call under test is reached even when those earlier turns fill the worker's bounded pass.
-const work = async (model: FakeModelClient) => {
-  const deps = { providers, now, caseRouter: true, desk: { client: model } };
+const work = async (model: FakeModelClient, clock: () => Date = now) => {
+  const deps = { providers, now: clock, caseRouter: true, desk: { client: model } };
   const result = await workDeskQueue(t.db, business, deps);
   let count = result.turns.length;
   while (count === PASS_LIMIT) {
@@ -556,6 +556,75 @@ describe('an inbound call goes through the case router before it is put on a job
     ]);
   });
 
+  // Ben's note must not say a line went when the gate refused it (here the call bridge's sender is off).
+  it('tells Ben no message could reach a customer when the gate refuses the safety line', async () => {
+    const customer = await twoCases(false, false, true);
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. I can smell gas at the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Get outside first.',
+      undefined,
+      customer.tap.jobId!,
+    );
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'comms.senders.system.call_bridge.enabled', value: false, by: actor }),
+    );
+    onTestFinished(async () => {
+      await withBusiness(t.db, business, (scope) =>
+        writeSetting(scope, { key: 'comms.senders.system.call_bridge.enabled', value: true, by: actor }),
+      );
+    });
+    await work(answeredCall({ danger: 'gas' }));
+    const notes = await t.admin<{ value: string }>(
+      `select f->>'value' as value from case_files c, jsonb_array_elements(c.record->'facts') f
+        where c.business_id = $1 and f->>'key' = 'ben_notified:lead_flag' and f->'source'->>'turnId' = $2`,
+      [business.businessId, await turnOf(bridgeId)],
+    );
+    expect(notes.map((n) => n.value)).toContain(
+      'emergency (gas) on a call: no message could reach the customer, ring them',
+    );
+    expect(notes.map((n) => n.value)).not.toContain(
+      'emergency (gas) on a call: the safety line went to the customer',
+    );
+  });
+
+  it('gives a gas voicemail that is also a complaint both the card and the safety line', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I can smell gas in the kitchen and I want to complain.',
+      undefined,
+      null,
+      true,
+    );
+    await work(answeredCall({ danger: 'gas', intent: 'complaint' }));
+    const bodies = providers.messaging.sent.filter((m) => m.to.includes(customer.phone)).map((m) => m.body);
+    expect(bodies.some((body) => body.includes(SAFETY_LINES.gas))).toBe(true);
+    expect(await routerCards(bridgeId)).toHaveLength(1);
+  });
+
+  // The call opens no chat window: with the customer's last WhatsApp over a day old, nothing reaches
+  // them, and Ben's note says so.
+  it('tells Ben no message could reach a gas caller whose chat window is shut', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I can smell gas in the kitchen.',
+      undefined,
+      null,
+      true,
+    );
+    await work(answeredCall({ danger: 'gas' }), () => new Date(at.getTime() + 3 * 24 * 60 * 60 * 1000));
+    const notes = await t.admin<{ value: string }>(
+      `select f->>'value' as value from case_files c, jsonb_array_elements(c.record->'facts') f
+        where c.business_id = $1 and f->>'key' = 'ben_notified:lead_flag' and f->'source'->>'turnId' = $2`,
+      [business.businessId, await turnOf(bridgeId)],
+    );
+    expect(notes.map((n) => n.value)).toContain(
+      'emergency (gas) on a call: no message could reach the customer, ring them',
+    );
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+  });
+
   // The approved plan's router hand-off row: a safety call gets the safety line, here with the
   // question of which job it was about.
   it('sends a gas voicemail that fits no one job the safety line with the which-job question', async () => {
@@ -567,7 +636,7 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(bodies.some((body) => /which/i.test(body))).toBe(true);
   });
 
-  // A call opens no chat window, so with it shut the note is Ben's only word and nothing generic goes.
+  // Ben heard this call and it fits no one job, so the post-call step never runs: the note is the only word.
   it('gives an answered gas call one note for Ben and sends the customer nothing generic', async () => {
     const customer = await twoCases();
     const bridgeId = await rings(

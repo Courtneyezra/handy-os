@@ -584,7 +584,7 @@ export async function handleCallTurn(
           );
           if (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed')
             throw new Error('post-call safety line not confirmed');
-          delivered = true;
+          delivered = sent.outcome === 'sent';
         }
       }
       await withBusiness(db, context, async (scope) => {

@@ -282,7 +282,8 @@ export interface IntakeDeps {
     /** The live jobs a `question` asks between, so the question can name them (ruling 277). */
     jobIds?: readonly string[],
     callbackTurnId?: string,
-  ) => Promise<void>;
+    /** For an emergency: whether its safety line was sent, as the gate answered it. */
+  ) => Promise<void | { emergencySent: boolean }>;
 }
 
 export type TurnRow = typeof turns.$inferSelect;
@@ -464,7 +465,7 @@ async function readInboundTurn(
       if (routedCall.ask && deps.routerReply) {
         // A call that reported a danger gets its safety line with the question, as a text does.
         const danger = routedCall.danger;
-        await deps.routerReply(
+        const replied = await deps.routerReply(
           routedCall.partyId,
           turnId,
           'question',
@@ -484,7 +485,9 @@ async function readInboundTurn(
               partyId: routedCall.partyId,
               conversationId: source.conversationId,
               turnId,
-              words: `emergency (${danger}) on a call: the safety line goes with the question of which job it is`,
+              words: replied?.emergencySent
+                ? `emergency (${danger}) on a call: the safety line went with the question of which job it is`
+                : `emergency (${danger}) on a call: no message could reach the customer, ring them`,
               by: DESK_INTAKE,
               at: now(),
             });

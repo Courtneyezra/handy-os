@@ -10,8 +10,9 @@
  *   several, and nothing says which  the call is held for Ben with the candidate jobs
  *   an escalation                    a complaint or legal call is Ben's first; a danger gets the safety line and a note
  *
- * A withheld number's call is nobody's case, so it is read only for an escalation: that has the same
- * card, beside the line Activity holds for the call.
+ * A withheld number's call is nobody's case, so it is read only for an escalation: a complaint or legal
+ * matter has the same card, beside the line Activity holds for the call, and a danger leaves a note
+ * with no words, since there is no case file to hold them and no one to send the line to.
  *
  * Ben's card for an escalated call (`held:router_escalation:<turn>`; the founder's instruction of
  * 23 Nov 2026: a card only while the system has no next step of its own):
@@ -22,13 +23,13 @@
  *       the generic follow-up request, or raises its own fit card.
  *   a complaint or legal call the office answered   no card: Ben was on the call and
  *       heard it. The call is still not scoped by the desk.
- *   a safety reading, answered or not   no card: a note for Ben that holds nothing (`noteEmergency`),
- *       and the safety line inside the customer's open chat window, or with the which-job question
- *       when no one job fits. An urgent reading alone is answered as any other call.
- *   the same from a voicemail, or a call their handyman took   the card, until the office is next
+ *   a complaint or legal call left on voicemail, or one their handyman took   the card, until the office is next
  *       connected with the customer for `call.min_talk_seconds` of talk (`clearCallCardsOnConnect`,
  *       judged when that call ends) or someone at the desk writes to them
  *       (`clearCallCardsOnPersonReply`), either of which picks the matter up.
+ *   a safety reading, answered or not   no card: a note for Ben that holds nothing (`noteEmergency`),
+ *       and the safety line inside the customer's open chat window, or with the which-job question
+ *       when no one job fits. An urgent reading alone is answered as any other call.
  *
  * A call with no words (missed, nothing left on voicemail) is not read: there is nothing to read,
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are
@@ -368,7 +369,7 @@ export async function routeCallTurn(
       // The router asks nothing of a reading it escalated, but a danger no one job fits still needs
       // its safety line, which goes with the question (as a text's does).
       ask:
-        (routed.ask || (!!routed.danger && routed.attachment === 'ambiguous' && !escalated)) &&
+        (routed.ask || (!!routed.danger && routed.attachment === 'ambiguous')) &&
         bridge.status !== 'completed',
       ...(routed.danger ? { danger: routed.danger } : {}),
       ...(escalated && routed.attachment !== 'ambiguous' && (await officeAnswered(scope, bridge.id))

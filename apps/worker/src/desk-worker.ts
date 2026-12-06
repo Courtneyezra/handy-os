@@ -668,7 +668,7 @@ export async function workDeskQueue(
                   number: ringUs?.address,
                 })
               : null;
-            await sendMessage(
+            const first = await sendMessage(
               db,
               context,
               {
@@ -718,6 +718,7 @@ export async function workDeskQueue(
                 },
               );
             if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
+            return emergency ? { emergencySent: first.outcome === 'sent' } : undefined;
           },
         }
       : {}),
