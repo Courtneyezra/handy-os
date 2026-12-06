@@ -147,8 +147,8 @@ add homes and tenants, one at a time or as a pasted list, through a link that ne
 When they write or ring from their own number the desk knows them, their home and its past repairs. A
 tenant who has moved out is an ordinary customer again. A known phone number is always the same person.
 
-**Built: home visits.** Each landlord's home has a visit twice a year. The first is offered at joining:
-the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
+**Built: home visits.** Each home on a paid landlord plan has a visit twice a year. The first is offered
+at joining: the landlord picks its half day through their link, or Ben picks it on their desk page. A later one is
 given its day by itself three weeks before it falls due. Any tenant is texted the day, and the visit
 cannot start unless that notice left at least 24 hours before it. The handyman sees the visit in
 **Work**, on **Today** and on their calendars, can say they are running late for it, and answers it one room at a time (good, fixed or needs work, with photos), then the smoke and carbon
@@ -175,7 +175,7 @@ steps and the landlord is told at once. One reported only through the web form s
 job, which Ben checks before a price goes.
 
 **Built: the landlord's page.** Ben invites a landlord to sign in, and they get **Your homes**, with
-**Repairs**, **Homes** and **Visits**. Repairs that need their yes come first, and approving one opens
+**Repairs**, **Homes**, **Visits** and **Plan**. Repairs that need their yes come first, and approving one opens
 its quote page, where paying books it. A repair shows the tenant's messages and photos, from their
 welcome until they move out; a call shows without its words, and a message that
 may be about the landlord is kept from them. Homes show each tenant, the open repairs, the year's repair
@@ -184,11 +184,18 @@ does no gas work: it keeps the certificates, and sends no reminder about them ye
 tenant's number is not shown. The landlord can add a home, pick a first visit and download costs,
 certificates and invoices. A repair that is not paid for leaves the page when its tenant moves out.
 
-**Not built.** A landlord's spending limit and saved card, so nothing is booked without the landlord
-paying; certificate reminders; and the monthly fee. A tenant cannot move a booked repair to another
-day themselves. Until the fee is built every landlord's home is offered visits, and the visit has no price
-and no pay rule of its own. A landlord's or letting agent's own enquiries are treated as any
-customer's.
+**Built: the monthly plan.** A signed-in landlord joins under **Plan**: they choose homes, agree the
+terms and pay the first month on the payment provider's page, which saves their card. Each home costs
+£30 a month, VAT included, for at least 12 months, with 14 days to cancel for a full refund. They add
+and take off homes, change the card and leave there. A failed payment is retried twice, then Ben has a
+card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
+emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the
+landlord is told. Joining stays closed until the terms' wording is approved. Visits are given only for
+homes on a paid plan; Ben can still book one himself.
+
+**Not built.** Certificate reminders, and one monthly bill for a manager in place of a saved card. A
+tenant cannot move a booked repair to another day themselves. A landlord's or letting agent's own
+enquiries are treated as any customer's.
 
 **V1 must never**
 

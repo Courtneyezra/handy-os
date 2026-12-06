@@ -78,7 +78,7 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
     '',
   ];
   for (const cp of cities) out.push(...cityLinkSection(cp), '');
-  out.push('## For property managers and businesses', '');
+  out.push('## For landlords and businesses', '');
   for (const p of AUDIENCE_PAGES) out.push(`- [${p.title}](${absUrl(p.path)}): ${p.summary}`);
   out.push('', '## Contact and quotes', '', ...contactLines(), '');
   out.push(

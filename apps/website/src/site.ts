@@ -31,8 +31,17 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
 
   page('', renderHome());
   page('privacy', renderPrivacy());
-  for (const landing of [propertyManagers, businesses, cleaning, seasonalGuide])
-    page(landing.path, renderLanding(landing));
+  for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
+  const joinText = 'Hi, I would like to join the landlord plan';
+  page(
+    propertyManagers.path,
+    renderLanding(propertyManagers, {
+      cta: { href: whatsappUrl(joinText), label: 'Ask to join the plan' },
+      whatsappText: joinText,
+      headerCta: '/#quote',
+      signIn: true,
+    }),
+  );
   const cancelText = 'Hi, I need to move or cancel my booking';
   page(
     cancellationPolicy.path,

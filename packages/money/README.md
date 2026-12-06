@@ -35,6 +35,7 @@ change.
 | `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                                                                                                                                                        |
 | `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                                                                                                                                                             |
 | `visit-payouts.ts`                                | A finished home visit's pay: `approveVisitPayout`, on the same payouts as a job's                                                                                                                                                                                                  |
+| `landlord-plan.ts`                                | The landlord plan's fee: joining, the saved card, each month's charge and its retries, limits and leaving                                                                                                                                                                          |
 | `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                                                                                                                                                          |
 | `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                                                                                                                                                                |
 | `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                                                                                                                                                                  |
@@ -195,6 +196,18 @@ the weekly run, a recorded bank transfer, reversal and his statements then treat
 waits for no customer invoice, repays no materials, and is within the Construction Industry Scheme,
 so it needs the business's CIS employer reference as any scheme payment does. Proved by
 `src/visit-payouts.test.ts` and `apps/api/src/home-visits.test.ts`.
+
+**A landlord on the plan pays £30 a month for each home** (`LANDLORD_PLAN` in
+`@handy-os/contracts`), by a card saved on the provider's own page. Joining is closed until the
+agreement's wording is approved (`LANDLORD_AGREEMENT.approvedOn`). Each month is one charge for the
+homes on the plan as it begins, one row for each plan and month, so no home is charged twice; the
+provider also answers a repeated charge for the same row with the first. A declined card is tried
+again three and seven days after the first refusal, then goes to Ben, and no later month is raised
+until it is paid. A paid month is one `plan_fee` entry, its tax point the day the money arrived.
+Cancelling within 14 days pays every month back; otherwise the plan ends with its first twelve months,
+or after them with the month already paid. A repair within the landlord's limit is booked and its
+deposit taken from the saved card through the same checkout the quote page uses. The saved card is
+dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.test.ts`.
 
 ## How the one ledger is held
 
