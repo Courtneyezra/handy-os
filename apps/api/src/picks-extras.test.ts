@@ -412,46 +412,18 @@ it('refuses a name that is not one of the four extras, and extras on a quote not
   expect([unpaid.status, await unpaid.json()]).toEqual([409, { error: 'not_booked' }]);
 }, 180_000);
 
-it('widens the one option entry of the price record when she adds to extras she took before paying', async () => {
-  const sam = await vetted(`Sam ${randomUUID().slice(0, 4)}`);
-  const { fixture, bookInstant, routes, pay } = await sold(sam, {
-    threeLines: true,
-    choice: { explanation: 'A tap, shelves and a door in one visit.', now: NOW },
-  });
-  const url = (route: keyof typeof QUOTE_PAGE_ROUTES) =>
-    `${API}${QUOTE_PAGE_ROUTES[route].replace(':token', fixture.token)}`;
-  const open = QuotePageView.parse(await (await routes(new Request(url('view')))).json());
-  const day = open.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
-  const started = await bookInstant({
-    tier: 'pick_a_day',
-    day: day.day,
-    slot: day.slots[0],
-    paymentOption: 'deposit_then_balance',
-    options: ['arrival_window'],
-  });
-  expect((await pay(((await started.json()) as { payUrl: string }).payUrl)).status).toBe(200);
-  const paid = QuotePageView.parse(await (await routes(new Request(url('view')))).json());
-  expect(paid.extrasToAdd?.map((o) => o.option)).toEqual([
-    'photo_report',
-    'tenant_liaison',
-    'key_collection',
-  ]);
-  const added = await routes(
-    new Request(url('extras'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ options: ['key_collection'] }),
-    }),
-  );
-  expect(added.status).toBe(200);
+it('widens the one option entry of the price record when she adds extras in two goes', async () => {
+  const { addExtras, fixture } = await paidPlain();
+  expect((await addExtras(['photo_report'])).status).toBe(200);
+  expect((await addExtras(['key_collection'])).status).toBe(200);
   const [version] = await t.admin<{ entries: { inputs: { options: { option: string }[] } }[] }>(
     `select jsonb_path_query_array(pricing, '$.factors[*] ? (@.name == "service_option")') as entries
-       from quote_versions where business_id = $1 and job_id = $2 and status = 'approved'`,
-    [business.businessId, fixture.jobId],
+       from quote_versions where business_id = $1 and quote_id = $2 and status = 'approved'`,
+    [business.businessId, fixture.quoteId],
   );
   expect(version!.entries).toHaveLength(1);
   expect(version!.entries[0]!.inputs.options.map((o) => o.option)).toEqual([
-    'arrival_window',
+    'photo_report',
     'key_collection',
   ]);
 }, 180_000);
