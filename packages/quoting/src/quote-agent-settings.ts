@@ -51,6 +51,7 @@ import {
   SERVICE_OPTIONS,
   WorkGallery,
   type Actor,
+  QuoteCheckoutSettings,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
@@ -220,9 +221,17 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   handymanPayBps: 10_000,
 };
 
+const DEFAULT_CHECKOUT: QuoteCheckoutSettings = {
+  readyToPay: true,
+  extrasOffered: 'one_then_after',
+  dayPreset: 'soonest_cheaper',
+  priorityRow: true,
+};
+
 /**
  * How the customer's quote page is set out (docs/handover/quote-express): which A/B tests are
- * running, and whether the wallet sheet offers the visit day. Nothing in it is a price.
+ * running, the ready-to-pay sheet, and whether the wallet sheet offers the visit day. Nothing in it
+ * is a price.
  *
  * `experiments` names each test of `QUOTE_PAGE_EXPERIMENTS` that is running: a running test splits
  * quote links evenly over its variants by a stable hash of the link; one that is not shows every
@@ -231,6 +240,7 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
  */
 export const QuotePageConfigSchema = z.strictObject({
   walletVisitDays: z.boolean().default(false),
+  checkout: QuoteCheckoutSettings.default(DEFAULT_CHECKOUT),
   experiments: z
     .strictObject({
       page: z.boolean().default(false),
@@ -245,6 +255,7 @@ export type QuotePageConfig = z.infer<typeof QuotePageConfigSchema>;
 /** The baseline for every link, and no visit day in the wallet: what a business has until it sets its own. */
 export const DEFAULT_QUOTE_PAGE: QuotePageConfig = {
   walletVisitDays: false,
+  checkout: DEFAULT_CHECKOUT,
   experiments: { page: false, defaultDay: false, barTheme: false, giftCard: false },
 };
 

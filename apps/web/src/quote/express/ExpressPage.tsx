@@ -3,9 +3,13 @@
  * every free choice already made, one Book button in a sticky bar, and every other choice one tap
  * away in the bar as it grows.
  *
+ * Book opens one ready-to-pay sheet (`CheckoutSheet.tsx`). With that switched off in the settings,
+ * Book opens Review and pay and Change grows the bar.
+ *
  * The page decides nothing. The price, the deposit, the days and what a choice comes to are what
- * the API answered; Book asks the API to hold the date and start the payment, in the device wallet
- * where the phone has one and on the provider's card page where it has not. Nothing that costs
+ * the API answered; paying asks the API to hold the date and start the payment: in the device wallet
+ * where the phone has one, else from the provider's card fields in the sheet, else on the provider's
+ * card page. Nothing that costs
  * extra is ever chosen for the customer: the day on arrival is a nearby one at the cheaper price,
  * the payment is the deposit, the gift is free, and no add-on is ticked.
  *
@@ -73,6 +77,8 @@ import {
   type Quote,
   type VisitChoice,
 } from './choice';
+import { CardFields } from './CardFields';
+import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from './CheckoutSheet';
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
@@ -84,7 +90,15 @@ import { YourPhotos } from './YourPhotos';
 import type { PicksModel } from '../picks/model';
 import { trackFailure, useTrackedFailure, type Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
-import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
+import type {
+  CardLoader,
+  CardSession,
+  WalletApproval,
+  WalletHandlers,
+  WalletKind,
+  WalletLoader,
+  WalletStart,
+} from './wallet';
 import { WalletButton } from './WalletButton';
 import { rowsAtTier, walletLineItems, walletVisitOptions, type VisitOption } from './walletSheet';
 
@@ -117,6 +131,10 @@ export interface ExpressPageProps {
   track: Track;
   /** Load the provider's wallet. Absent, the page is paid for by card. */
   loadWallet?: WalletLoader | undefined;
+  /** Load the provider's card fields. Absent, a card is paid on the provider's own page. */
+  loadCard?: CardLoader | undefined;
+  /** What became of a payment that did not go through. */
+  paymentNotice?: string | null;
   /** The wallet took the payment: show the booked screen and wait for the API to confirm it. */
   onWalletPaid: (paidFor: PaidFor) => void;
   onWalletActive: (active: boolean) => void;
@@ -145,6 +163,8 @@ export function ExpressPage({
   firstVisit,
   track,
   loadWallet,
+  loadCard,
+  paymentNotice = null,
   onWalletPaid,
   onWalletActive,
   onWalletFailed,
@@ -162,7 +182,21 @@ export function ExpressPage({
   /** The checkout said the address is still needed, whatever the page last read. */
   const [addressAsked, setAddressAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
+  /** Which wallet the device has: null for none, undefined until the provider has said. */
+  const [walletKind, setWalletKind] = useState<WalletKind | null | undefined>(undefined);
+  // ---- the ready-to-pay sheet
+  const [cardChosen, setCardChosen] = useState(false);
+  const [cardReady, setCardReady] = useState(false);
+  const [cardUnavailable, setCardUnavailable] = useState(false);
+  /** A payment from the card fields is under way. */
+  const [cardPaying, setCardPaying] = useState(false);
+  const cardInFlight = useRef(false);
+  const cardSession = useRef<CardSession | null>(null);
+  const [blocked, setBlocked] = useState<BlockedPress | null>(null);
+  /** The bar's control that opened the sheet, which gets the focus back when it closes. */
+  const returnTo = useRef<'book' | 'change' | null>(null);
+  const opener = useRef<'book' | 'change'>('book');
+  const sheetSettings = view.express?.sheet;
   const [toast, setToast] = useState(false);
   const [nudge, setNudge] = useState(false);
   const activeWallet = useRef<WalletStart | null>(null);
@@ -203,6 +237,7 @@ export function ExpressPage({
     gift: offer ? gift : null,
     picked,
     presetDay: variation.defaultDay === 'preset',
+    ...(sheetSettings ? { dayPreset: sheetSettings.dayPreset } : {}),
     onGiftRefused: dropGift,
     onOptionRefused: dropOptions,
   });
@@ -386,11 +421,35 @@ export function ExpressPage({
       {...(next ? { next } : {})}
     />
   );
+  const handyPrice = instantOn
+    ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
+    : null;
   /** What stands between a tap and paying, when something does. */
-  const blockedBy = (): QuoteBookBlock => (noDays ? 'no_days' : (state.blocker ?? 'pricing'));
-  // Book is the bar's, for everyone: it opens Review and pay, where the ways to pay are.
+  const blockedBy = (): QuoteBookBlock => {
+    if (noDays) return 'no_days';
+    // With only Priority free, what a customer who has chosen nothing is missing is its tick.
+    if (sheetSettings && choice.kind === 'none' && onlyPriority(state, handyPrice)) return 'early_start';
+    return state.blocker ?? 'pricing';
+  };
+  /** A press in the sheet that could not pay: on the record, and handed back to the sheet to show. */
+  const blockPress = (reason: QuoteBookBlock) => {
+    track({ name: 'book_blocked', reason });
+    setBlocked((was) => ({ reason, count: (was?.count ?? 0) + 1 }));
+    if (reason === 'pricing' && state.priceFailed) state.refresh();
+  };
+  const openSheet = (from: 'book' | 'change') => {
+    opener.current = from;
+    setBlocked(null);
+    setToast(false);
+    setReview(true);
+  };
+  // Book is the bar's, for everyone: it opens the sheet, where the ways to pay are.
   const book = () => {
     track({ name: 'book_tapped' });
+    if (sheetSettings) {
+      if (noDays) return track({ name: 'book_blocked', reason: 'no_days' });
+      return openSheet('book');
+    }
     // Priority on Handy's price takes its early start request on the sheet, which paying waits for.
     const toSheet = state.ready || (priorityChosen && state.blocker === 'early_start');
     if (noDays || !toSheet) track({ name: 'book_blocked', reason: blockedBy() });
@@ -432,6 +491,42 @@ export function ExpressPage({
     paidFor.current = null;
     onWalletActive(false);
   };
+  /** The customer approved a payment on this page: hold the date and start it, for what was shown. */
+  const startPayment = async (selected: WalletSelection): Promise<WalletApproval> => {
+    try {
+      const started = await client.checkoutWallet!(selected.request);
+      // The payment is for what the page showed, or it is not confirmed at all.
+      if (started.amountPence !== selected.due.todayPence) {
+        track({ name: 'page_error', at: 'wallet', reason: 'price_moved' });
+        await client.cancel().catch((error: unknown) => trackFailure(track, 'cancel', error));
+        endWallet();
+        setProblem(PRICE_MOVED);
+        state.refresh();
+        onChanged();
+        return { kind: 'refused-and-explained' };
+      }
+      state.choose(selected.choice);
+      paidFor.current = { when: selected.when };
+      return {
+        kind: 'started',
+        clientSecret: started.clientSecret,
+        returnUrl: `${window.location.href.split('?')[0]}?paid=1`,
+      };
+    } catch (error) {
+      if (
+        error instanceof QuoteFailure &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
+      ) {
+        endWallet();
+        refused(error, COULD_NOT_START);
+        return { kind: 'refused-and-explained' };
+      }
+      trackFailure(track, 'checkout', error);
+      return { kind: 'unhandled' };
+    }
+  };
   const walletHandlers: WalletHandlers = {
     onReady: setWalletKind,
     onClick: () => {
@@ -445,6 +540,11 @@ export function ExpressPage({
       // The wallet never opens before the address is on record.
       if (addressNeeded) return null;
       if (!state.ready || !due || !state.request || !walletStart) {
+        // The wallet stays shut, and the sheet moves to what is missing.
+        if (sheetSettings) {
+          blockPress(blockedBy());
+          return null;
+        }
         track({ name: 'book_blocked', reason: blockedBy() });
         setReview(false);
         openPanel();
@@ -496,43 +596,7 @@ export function ExpressPage({
       endWallet();
       onChanged();
     },
-    onApprove: async () => {
-      const selected = sheetOption.current;
-      if (!selected) return { kind: 'unhandled' };
-      try {
-        const started = await client.checkoutWallet!(selected.request);
-        // The payment is for what the sheet showed, or it is not confirmed at all.
-        if (started.amountPence !== selected.due.todayPence) {
-          track({ name: 'page_error', at: 'wallet', reason: 'price_moved' });
-          await client.cancel().catch((error: unknown) => trackFailure(track, 'cancel', error));
-          endWallet();
-          setProblem(PRICE_MOVED);
-          state.refresh();
-          onChanged();
-          return { kind: 'refused-and-explained' };
-        }
-        state.choose(selected.choice);
-        paidFor.current = { when: selected.when };
-        return {
-          kind: 'started',
-          clientSecret: started.clientSecret,
-          returnUrl: `${window.location.href.split('?')[0]}?paid=1`,
-        };
-      } catch (error) {
-        if (
-          error instanceof QuoteFailure &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
-        ) {
-          endWallet();
-          refused(error, COULD_NOT_START);
-          return { kind: 'refused-and-explained' };
-        }
-        trackFailure(track, 'checkout', error);
-        return { kind: 'unhandled' };
-      }
-    },
+    onApprove: async () => (sheetOption.current ? startPayment(sheetOption.current) : { kind: 'unhandled' }),
     onPaid: (billing) => {
       const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
       endWallet();
@@ -545,16 +609,84 @@ export function ExpressPage({
       onWalletFailed();
     },
   };
-  // wallet_shown: the wallet's own button is on Review and pay, ready to pay, once per opening.
-  const walletOnSheet =
+  // ---- the card fields in the sheet
+  const cardPath: CardPath =
+    wallet?.publishableKey && loadCard && client.checkoutWallet && !cardUnavailable ? 'fields' : 'hosted';
+  const payFromFields = async () => {
+    if (cardInFlight.current) return;
+    if (!state.ready || !due || !state.request) return blockPress(blockedBy());
+    const card = cardSession.current;
+    if (!card) return blockPress('card');
+    const selected: WalletSelection = structuredClone({
+      request: state.request,
+      choice,
+      due,
+      rows: state.rows,
+      when: choiceLong(choice, who),
+    });
+    cardInFlight.current = true;
+    setCardPaying(true);
+    setBlocked(null);
+    try {
+      const unfinished = await card.check().catch(() => 'unchecked');
+      if (unfinished !== null) {
+        blockPress('card');
+        card.focus();
+        return;
+      }
+      track({ name: 'pay_tapped', method: 'card' });
+      setProblem(null);
+      onWalletActive(true);
+      const approval = await startPayment(selected);
+      if (approval.kind === 'refused-and-explained') return;
+      const result =
+        approval.kind === 'started'
+          ? await card
+              .confirm(approval.clientSecret, approval.returnUrl)
+              .catch(() => ({ paid: false as const, message: null }))
+          : { paid: false as const, message: COULD_NOT_START };
+      endWallet();
+      if (!result.paid) {
+        if (approval.kind === 'started') track({ name: 'page_error', at: 'checkout', reason: 'card_failed' });
+        setProblem(result.message);
+        // The hold is let go and the page says what became of the payment.
+        onWalletFailed();
+        return;
+      }
+      setReview(false);
+      onWalletPaid({ when: selected.when });
+    } finally {
+      cardInFlight.current = false;
+      setCardPaying(false);
+    }
+  };
+  const payFromSheet = () => {
+    if (cardPath === 'fields') return void payFromFields();
+    if (!state.ready) return blockPress(blockedBy());
+    payByCard();
+  };
+  const closeSheet = () => {
+    if (activeWallet.current || cardInFlight.current) return;
+    track({ name: 'review_left', via: 'close' });
+    returnTo.current = opener.current;
+    setReview(false);
+  };
+  // wallet_shown: the wallet's own button is there ready to pay; `track` keeps it to one record a
+  // version. The ready-to-pay sheet decides what its footer shows, so it reports its own.
+  const countWallet = useCallback(
+    (kind: WalletKind) => track({ name: 'wallet_shown', wallet: kind }),
+    [track],
+  );
+  const walletOnReview =
+    !sheetSettings &&
     review &&
     !addressNeeded &&
-    !(priorityChosen && !state.earlyStart) &&
     walletOffered &&
-    walletKind !== null;
+    Boolean(walletKind) &&
+    !(priorityChosen && !state.earlyStart);
   useEffect(() => {
-    if (walletOnSheet && walletKind) track({ name: 'wallet_shown', wallet: walletKind });
-  }, [walletOnSheet, walletKind, track]);
+    if (walletOnReview && walletKind) countWallet(walletKind);
+  }, [walletOnReview, walletKind, countWallet]);
 
   // ---- the record of where booking got to
   useEffect(() => {
@@ -587,364 +719,451 @@ export function ExpressPage({
       : COULD_NOT_PRICE
     : null;
   const shownProblem = problem ?? priceProblem;
-  // The sheet also stays while a wallet payment is under way.
+  // The sheet also stays while a payment on this page is under way.
   const sheet = useSheetPhase(review || Boolean(activeWallet.current));
   const page = useRef<HTMLDivElement>(null);
   useStepBack(page, sheet);
+  const root = useRef<HTMLDivElement>(null);
+  const waiting = useRef<HTMLDivElement>(null);
+  const showStatus = useRef(false);
+  useEffect(() => {
+    if (review) return;
+    if (returnTo.current) {
+      const control = returnTo.current === 'change' ? '.ex-bar-change' : '.ex-bar .ex-book';
+      root.current?.querySelector<HTMLElement>(control)?.focus({ preventScroll: true });
+      returnTo.current = null;
+    }
+    if (showStatus.current) {
+      showStatus.current = false;
+      waiting.current?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [review]);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className={sheet ? 'cq-tw ex-ground ex-stage' : 'cq-tw ex-ground'}>
-        <div className="ex ex-arrive font-sans text-slate-900">
-          <div
-            ref={page}
-            className="ex-page min-h-screen bg-slate-50 relative"
-            data-behind={sheet ?? undefined}
-          >
-            <StickyHeader business={view.business} skin={shown.skin ?? null} express />
-            <ValueHero view={shown}>
-              {quote.explanation && <Explanation text={quote.explanation} />}
-            </ValueHero>
-            <div className="relative z-30 -mt-20 mb-4 px-4">
-              <div className="w-full max-w-lg mx-auto">
-                <QuoteTimer
-                  lockedUntil={rangeOnly ? null : view.priceLockedUntil}
-                  totalPence={quote.totalPence}
-                  calm={!firstVisit}
-                  corner="var(--ex-corner)"
-                >
-                  <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
-                    <div className="p-6 text-center" role="region" aria-label="Your price">
-                      <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
-                      {!rangeOnly && (
-                        <div className="text-slate-400 text-sm mb-1">
-                          {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
-                        </div>
-                      )}
-                      {rangeOnly ? (
-                        // No price to book on this job (Ben keeps it to the guide): the range only.
-                        <>
-                          <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
+    <>
+      {paymentNotice && !(sheetSettings && sheet) && <p role="alert">{paymentNotice}</p>}
+      <MotionConfig reducedMotion="user">
+        <div className={sheet ? 'cq-tw ex-ground ex-stage' : 'cq-tw ex-ground'}>
+          <div ref={root} className="ex ex-arrive font-sans text-slate-900">
+            <div
+              ref={page}
+              className="ex-page min-h-screen bg-slate-50 relative"
+              data-behind={sheet ?? undefined}
+              // Behind the ready-to-pay sheet the page is out of reach of the keyboard and screen reader.
+              {...(sheetSettings && sheet === 'open' ? { inert: '' } : {})}
+            >
+              <StickyHeader business={view.business} skin={shown.skin ?? null} express />
+              <ValueHero view={shown}>
+                {quote.explanation && <Explanation text={quote.explanation} />}
+              </ValueHero>
+              <div className="relative z-30 -mt-20 mb-4 px-4">
+                <div className="w-full max-w-lg mx-auto">
+                  <QuoteTimer
+                    lockedUntil={rangeOnly ? null : view.priceLockedUntil}
+                    totalPence={quote.totalPence}
+                    calm={!firstVisit}
+                    corner="var(--ex-corner)"
+                  >
+                    <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
+                      <div className="p-6 text-center" role="region" aria-label="Your price">
+                        <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
+                        {!rangeOnly && (
+                          <div className="text-slate-400 text-sm mb-1">
+                            {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
+                          </div>
+                        )}
+                        {rangeOnly ? (
+                          // No price to book on this job (Ben keeps it to the guide): the range only.
+                          <>
+                            <div className="text-slate-400 text-sm mb-1">Guide price for this job</div>
+                            <div
+                              className="text-4xl font-black tabular-nums text-white"
+                              data-testid="quote-guide"
+                            >
+                              {guide
+                                ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
+                                : 'Price to be confirmed'}
+                            </div>
+                            <p className="text-xs mt-1 text-slate-300">
+                              A guide only: there is no price to book online yet. Message us to take it
+                              further.
+                            </p>
+                          </>
+                        ) : (
                           <div
-                            className="text-4xl font-black tabular-nums text-white"
-                            data-testid="quote-guide"
+                            className="text-5xl font-black tabular-nums text-white"
+                            data-testid="quote-total"
                           >
-                            {guide
-                              ? `${pounds(guide.lowPence)} to ${pounds(guide.highPence)}`
-                              : 'Price to be confirmed'}
+                            {due ? pounds(due.totalPence) : '…'}
                           </div>
-                          <p className="text-xs mt-1 text-slate-300">
-                            A guide only: there is no price to book online yet. Message us to take it further.
-                          </p>
-                        </>
-                      ) : (
-                        <div
-                          className="text-5xl font-black tabular-nums text-white"
-                          data-testid="quote-total"
-                        >
-                          {due ? pounds(due.totalPence) : '…'}
-                        </div>
-                      )}
-                      {/* The insurer's cover, straight under the price. */}
-                      <CoverBadge trust={view.trust} />
-                      <Lines
-                        afterTotal={
-                          // The ways to pay, as acceptance marks only, under the total: never a button.
-                          <div className="ex-marks">
-                            <CardBrandStrip flat />
-                          </div>
-                        }
-                        // A job is crossed while the quote can still change: never once checkout has begun.
-                        quote={view.checkout ? { ...quote, answerable: false } : quote}
-                        declined={declined}
-                        keptPrices={state.linePrices}
-                        onCross={(key) => {
-                          setDeclined(
-                            declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
-                          );
-                          setProblem(null);
-                        }}
-                        onKeep={(line) => {
-                          setDeclined(keepOption(quote.lines, declined, line));
-                          setProblem(null);
-                        }}
-                        gift={
-                          giftOption && offer
-                            ? {
-                                option: giftOption,
-                                paused: state.giftPaused,
-                                minQuotePence: offer.minQuotePence,
-                              }
-                            : null
-                        }
-                        onRemoveGift={undefined}
-                        giftStillYours={null}
-                        options={
-                          // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
-                          // the total so the list adds up to it.
-                          state.rows.some(isFeeRow) ? (
-                            <ul className="ex-fee-rows" aria-label="Also in your price">
-                              {state.rows.filter(isFeeRow).map((row) => (
-                                <li key={row.label}>
-                                  <span>{row.label}</span>
-                                  <span>{pounds(row.pence)}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null
-                        }
-                        totalPence={due ? due.totalPence : null}
-                      />
-                      {!rangeOnly && (
-                        <div className="text-xs mt-3 leading-snug">
-                          <span className="font-bold text-white">
-                            {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
-                          </span>{' '}
-                          {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
-                            // Kept to one line on a phone: the photo check takes the room "Just" had.
-                            <span style={{ color: 'var(--quote-green)' }}>
-                              · {pounds(due.todayPence)} to reserve today
-                            </span>
-                          ) : (
-                            due && (
-                              <span style={{ color: 'var(--quote-green)' }}>
-                                {state.paymentOption === 'pay_in_full'
-                                  ? `Pay ${pounds(due.todayPence)} in full today.`
-                                  : `Just ${pounds(due.todayPence)} to reserve today.`}
-                              </span>
-                            )
-                          )}
-                        </div>
-                      )}
-                      {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
-                      {!rangeOnly && due && cheapest < due.totalPence && (
-                        <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
-                      )}
-
-                      {offer && (
-                        <GiftCard
-                          offer={offer}
-                          picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
-                          paused={state.giftPaused}
-                          handymanName={who}
-                          heldUntil={heldUntil}
-                          onPick={(id) => {
+                        )}
+                        {/* The insurer's cover, straight under the price. */}
+                        <CoverBadge trust={view.trust} />
+                        <Lines
+                          afterTotal={
+                            // The ways to pay, as acceptance marks only, under the total: never a button.
+                            <div className="ex-marks">
+                              <CardBrandStrip flat />
+                            </div>
+                          }
+                          // A job is crossed while the quote can still change: never once checkout has begun.
+                          quote={view.checkout ? { ...quote, answerable: false } : quote}
+                          declined={declined}
+                          keptPrices={state.linePrices}
+                          onCross={(key) => {
+                            setDeclined(
+                              declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
+                            );
                             setProblem(null);
-                            onGiftChange(id);
-                            track({ name: 'gift_changed', id });
                           }}
-                          onDecline={() => {
-                            onGiftChange(null);
-                            track({ name: 'gift_removed' });
+                          onKeep={(line) => {
+                            setDeclined(keepOption(quote.lines, declined, line));
+                            setProblem(null);
                           }}
-                          onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+                          gift={
+                            giftOption && offer
+                              ? {
+                                  option: giftOption,
+                                  paused: state.giftPaused,
+                                  minQuotePence: offer.minQuotePence,
+                                }
+                              : null
+                          }
+                          onRemoveGift={undefined}
+                          giftStillYours={null}
+                          options={
+                            // Charged on top of the jobs (fast-track, the fixed-price guarantee): shown above
+                            // the total so the list adds up to it.
+                            state.rows.some(isFeeRow) ? (
+                              <ul className="ex-fee-rows" aria-label="Also in your price">
+                                {state.rows.filter(isFeeRow).map((row) => (
+                                  <li key={row.label}>
+                                    <span>{row.label}</span>
+                                    <span>{pounds(row.pence)}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null
+                          }
+                          totalPence={due ? due.totalPence : null}
                         />
-                      )}
+                        {!rangeOnly && (
+                          <div className="text-xs mt-3 leading-snug">
+                            <span className="font-bold text-white">
+                              {checkFirst ? 'Fixed once checked' : 'All-in fixed price.'}
+                            </span>{' '}
+                            {checkFirst && due && state.paymentOption !== 'pay_in_full' ? (
+                              // Kept to one line on a phone: the photo check takes the room "Just" had.
+                              <span style={{ color: 'var(--quote-green)' }}>
+                                · {pounds(due.todayPence)} to reserve today
+                              </span>
+                            ) : (
+                              due && (
+                                <span style={{ color: 'var(--quote-green)' }}>
+                                  {state.paymentOption === 'pay_in_full'
+                                    ? `Pay ${pounds(due.todayPence)} in full today.`
+                                    : `Just ${pounds(due.todayPence)} to reserve today.`}
+                                </span>
+                              )
+                            )}
+                          </div>
+                        )}
+                        {!rangeOnly && <PriceAdjustments adjustments={state.adjustments} />}
+                        {!rangeOnly && due && cheapest < due.totalPence && (
+                          <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
+                        )}
 
-                      {noDays && (
-                        <p className="ex-nodays" role="status">
-                          {NO_DAY_WORDS}
-                          {noDaysLink && (
-                            <>
-                              {' '}
-                              <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
-                                Message us on WhatsApp
-                              </a>
-                            </>
-                          )}
-                        </p>
-                      )}
-                      {!view.checkout && !rangeOnly && strip.length > 0 && (
-                        <div className="ex-strip">
-                          <p>
-                            <strong>Earliest: {longDay(strip[0]!.day)}</strong>
-                            {flex?.days.length
-                              ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
-                              : ''}
-                          </p>
-                          <ul aria-label="Pick a day">
-                            {strip.map((cell) => {
-                              const on = selectedDay(cell.day);
-                              return (
-                                <li key={cell.day}>
-                                  <button
-                                    type="button"
-                                    className="ex-strip-day"
-                                    data-nearby={cell.nearby}
-                                    aria-pressed={on}
-                                    aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
-                                      cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
-                                    }${on ? ', your day' : ''}`}
-                                    onClick={() =>
-                                      chooseFrom(
-                                        'strip',
-                                        cell.nearby
-                                          ? { kind: 'nearby', days: [cell.day] }
-                                          : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
-                                      )
-                                    }
-                                  >
-                                    <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
-                                    <span className="ex-strip-num">{dateOf(cell.day)}</span>
-                                    <span className="ex-strip-price">
-                                      {cell.pricePence === null ? '' : pounds(cell.pricePence)}
-                                    </span>
-                                    <span className="ex-strip-tag">
-                                      {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
-                                    </span>
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      )}
+                        {offer && (
+                          <GiftCard
+                            offer={offer}
+                            picked={
+                              giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null
+                            }
+                            paused={state.giftPaused}
+                            handymanName={who}
+                            heldUntil={heldUntil}
+                            onPick={(id) => {
+                              setProblem(null);
+                              onGiftChange(id);
+                              track({ name: 'gift_changed', id });
+                            }}
+                            onDecline={() => {
+                              onGiftChange(null);
+                              track({ name: 'gift_removed' });
+                            }}
+                            onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+                          />
+                        )}
 
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
-                        {CHIPS.map((item) => (
-                          <span
-                            key={item.label}
-                            className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
-                          >
-                            {item.icon}
-                            {item.label}
-                          </span>
-                        ))}
-                      </div>
-                      {state.paymentOption === 'deposit_then_balance' &&
-                        onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
-                          <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
-                            Your deposit covers your materials in full, plus a share of the labour.
+                        {noDays && (
+                          <p className="ex-nodays" role="status">
+                            {NO_DAY_WORDS}
+                            {noDaysLink && (
+                              <>
+                                {' '}
+                                <a href={noDaysLink} target="_blank" rel="noopener noreferrer">
+                                  Message us on WhatsApp
+                                </a>
+                              </>
+                            )}
                           </p>
                         )}
-                      <TeamStrip team={view.team} />
-                      <YourPhotos media={view.customerMedia} />
-                      <p className="ex-fixed">
-                        <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
-                        <span>
-                          <strong className="text-white">Fixed price.</strong> If extra work is needed, you
-                          accept a revised quote before it starts.
-                        </span>
-                      </p>
-                      <PresentationAnswers view={view} quote={quote} facts={facts} />
-                      {view.checkout && (
-                        <div className="mt-4 text-left">
-                          <Waiting
-                            checkout={view.checkout}
-                            client={client}
-                            onChanged={onChanged}
-                            track={track}
-                            left={leftPaying}
-                          />
-                        </div>
-                      )}
-                      <div className="mt-4 text-left">
-                        <Protection businessName={view.business.name} trust={view.trust} />
-                      </div>
-                      {view.business.whatsapp && (
-                        <a
-                          className="ex-ask"
-                          href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
-                          Ask a question on WhatsApp
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                </QuoteTimer>
-              </div>
-            </div>
-            <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
-            <MeetHandyman
-              view={shown}
-              minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
-            />
-            <Reels view={view} />
-            <WorkGallery view={view} />
-            <BuyCheap />
-            <SocialProof view={view} />
-            <Compare />
-            <Footer business={view.business} />
-            {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
-                link to the privacy notice can be scrolled clear of them. */}
-            <div className="h-48 bg-slate-50" aria-hidden="true" />
-          </div>
+                        {!view.checkout && !rangeOnly && strip.length > 0 && (
+                          <div className="ex-strip">
+                            <p>
+                              <strong>Earliest: {longDay(strip[0]!.day)}</strong>
+                              {flex?.days.length
+                                ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
+                                : ''}
+                            </p>
+                            <ul aria-label="Pick a day">
+                              {strip.map((cell) => {
+                                const on = selectedDay(cell.day);
+                                return (
+                                  <li key={cell.day}>
+                                    <button
+                                      type="button"
+                                      className="ex-strip-day"
+                                      data-nearby={cell.nearby}
+                                      aria-pressed={on}
+                                      aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
+                                        cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
+                                      }${on ? ', your day' : ''}`}
+                                      onClick={() =>
+                                        chooseFrom(
+                                          'strip',
+                                          cell.nearby
+                                            ? { kind: 'nearby', days: [cell.day] }
+                                            : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                                        )
+                                      }
+                                    >
+                                      <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
+                                      <span className="ex-strip-num">{dateOf(cell.day)}</span>
+                                      <span className="ex-strip-price">
+                                        {cell.pricePence === null ? '' : pounds(cell.pricePence)}
+                                      </span>
+                                      <span className="ex-strip-tag">
+                                        {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
+                                      </span>
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
 
-          {/* Outside the page, which shrinks behind Review and pay: a shrunken page would carry
+                        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
+                          {CHIPS.map((item) => (
+                            <span
+                              key={item.label}
+                              className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
+                            >
+                              {item.icon}
+                              {item.label}
+                            </span>
+                          ))}
+                        </div>
+                        {state.paymentOption === 'deposit_then_balance' &&
+                          onVisit.some((line) => (line.materialsPence ?? 0) > 0) && (
+                            <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+                              Your deposit covers your materials in full, plus a share of the labour.
+                            </p>
+                          )}
+                        <TeamStrip team={view.team} />
+                        <YourPhotos media={view.customerMedia} />
+                        <p className="ex-fixed">
+                          <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+                          <span>
+                            <strong className="text-white">Fixed price.</strong> If extra work is needed, you
+                            accept a revised quote before it starts.
+                          </span>
+                        </p>
+                        <PresentationAnswers view={view} quote={quote} facts={facts} />
+                        {view.checkout && (
+                          <div ref={waiting} className="mt-4 text-left">
+                            <Waiting
+                              checkout={view.checkout}
+                              client={client}
+                              onChanged={onChanged}
+                              track={track}
+                              left={leftPaying}
+                            />
+                          </div>
+                        )}
+                        <div className="mt-4 text-left">
+                          <Protection businessName={view.business.name} trust={view.trust} />
+                        </div>
+                        {view.business.whatsapp && (
+                          <a
+                            className="ex-ask"
+                            href={whatsappLink(
+                              view.business.whatsapp,
+                              'Hi, I have a question about my quote',
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
+                            Ask a question on WhatsApp
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </QuoteTimer>
+                </div>
+              </div>
+              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+              <MeetHandyman
+                view={shown}
+                minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
+              />
+              <Reels view={view} />
+              <WorkGallery view={view} />
+              <BuyCheap />
+              <SocialProof view={view} />
+              <Compare />
+              <Footer business={view.business} />
+              {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
+                link to the privacy notice can be scrolled clear of them. */}
+              <div className="h-48 bg-slate-50" aria-hidden="true" />
+            </div>
+
+            {/* Outside the page, which shrinks behind Review and pay: a shrunken page would carry
               these with it. Inside the element above, so they fade in with the quote. */}
-          {!rangeOnly && !activeWallet.current && !view.checkout && !review && (
-            <ExpressBar
-              theme={variation.barTheme}
-              open={open}
-              onOpen={openPanel}
-              onClose={() => setOpen(false)}
-              state={state}
-              client={client}
-              datesEmpty={view.dates.length === 0}
-              {...(view.window ? { searched: view.window } : {})}
-              handymanName={who}
-              offered={offeredOptions}
-              onToggleOption={toggleOption}
-              onChoose={(next) => chooseFrom('panel', next)}
-              onPayOption={payOption}
-              onBook={book}
-              handyPrice={
-                instantOn
-                  ? { priorityPence: priorityOffer?.totalPence ?? null, flexible: flexibleOffer }
-                  : null
-              }
-              busy={pay.isPending}
-              toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
-              nudge={
-                nudge && heldUntil
-                  ? giftLabel
-                    ? `Your free job is saved · price held till ${heldUntil}`
-                    : `Price held till ${heldUntil}`
-                  : null
-              }
-              problem={shownProblem}
-              dayText={noDays ? 'No dates yet' : null}
-              noDays={noDays ? { href: noDaysLink } : null}
-            />
-          )}
-          {sheet && (
-            <ReviewSheet
-              leaving={sheet === 'leaving'}
-              view={view}
-              quote={quote}
-              state={state}
-              declined={declined}
-              giftLabel={giftLabel}
-              heldUntil={heldUntil}
-              busy={pay.isPending}
-              problem={shownProblem}
-              onPay={payByCard}
-              onPayOption={payOption}
-              onChange={() => {
-                track({ name: 'review_left', via: 'change' });
-                setReview(false);
-                openPanel();
-              }}
-              onClose={() => {
-                if (activeWallet.current) return;
-                track({ name: 'review_left', via: 'close' });
-                setReview(false);
-              }}
-              address={addressNeeded ? addressForm(view) : null}
-              addressBusy={addressBusy}
-              wallet={
-                walletOffered && walletStart ? (
-                  <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
-                ) : null
-              }
-              walletUsable={walletOffered && walletKind !== null}
-            />
-          )}
+            {!rangeOnly && !activeWallet.current && !view.checkout && !review && (
+              <ExpressBar
+                theme={variation.barTheme}
+                open={open}
+                onOpen={sheetSettings ? () => openSheet('change') : openPanel}
+                onClose={() => setOpen(false)}
+                state={state}
+                client={client}
+                datesEmpty={view.dates.length === 0}
+                {...(view.window ? { searched: view.window } : {})}
+                handymanName={who}
+                offered={offeredOptions}
+                onToggleOption={toggleOption}
+                onChoose={(next) => chooseFrom('panel', next)}
+                onPayOption={payOption}
+                onBook={book}
+                handyPrice={handyPrice}
+                busy={pay.isPending}
+                toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
+                nudge={
+                  nudge && heldUntil
+                    ? giftLabel
+                      ? `Your free job is saved · price held till ${heldUntil}`
+                      : `Price held till ${heldUntil}`
+                    : null
+                }
+                problem={shownProblem}
+                dayText={noDays ? 'No dates yet' : null}
+                noDays={noDays ? { href: noDaysLink } : null}
+              />
+            )}
+            {sheet && sheetSettings && (
+              <CheckoutSheet
+                leaving={sheet === 'leaving'}
+                view={view}
+                quote={quote}
+                state={state}
+                settings={sheetSettings}
+                client={client}
+                declined={declined}
+                giftLabel={giftLabel}
+                heldUntil={heldUntil}
+                who={who}
+                handyPrice={handyPrice}
+                checkFirst={checkFirst}
+                offered={offeredOptions}
+                noDays={noDays ? { href: noDaysLink } : null}
+                onChoose={(next) => chooseFrom('panel', next)}
+                onPayOption={payOption}
+                onToggleOption={toggleOption}
+                onDaysOpened={() => track({ name: 'panel_opened' })}
+                onClose={closeSheet}
+                paying={activeWallet.current && !cardPaying ? 'wallet' : cardPaying ? 'card' : null}
+                busy={pay.isPending}
+                problem={shownProblem}
+                notice={paymentNotice}
+                blocked={blocked}
+                onBlocked={blockPress}
+                onPay={payFromSheet}
+                onSeeStatus={() => {
+                  showStatus.current = true;
+                  setReview(false);
+                }}
+                address={addressNeeded ? addressForm(view) : null}
+                addressBusy={addressBusy}
+                wallet={
+                  walletOffered && walletStart ? (
+                    <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
+                  ) : null
+                }
+                walletKind={walletKind}
+                onWalletShown={countWallet}
+                cardChosen={cardChosen}
+                onCardChosen={(chosen) => {
+                  setBlocked(null);
+                  setCardChosen(chosen);
+                }}
+                cardPath={cardPath}
+                cardFields={
+                  cardPath === 'fields' && walletAmount !== null ? (
+                    <CardFields
+                      load={loadCard!}
+                      start={{
+                        publishableKey: wallet!.publishableKey,
+                        amountPence: walletAmount,
+                        theme: variation.barTheme,
+                      }}
+                      session={cardSession}
+                      onReady={setCardReady}
+                      onUnavailable={() => setCardUnavailable(true)}
+                    />
+                  ) : null
+                }
+                cardReady={cardReady}
+              />
+            )}
+            {sheet && !sheetSettings && (
+              <ReviewSheet
+                leaving={sheet === 'leaving'}
+                view={view}
+                quote={quote}
+                state={state}
+                declined={declined}
+                giftLabel={giftLabel}
+                heldUntil={heldUntil}
+                busy={pay.isPending}
+                problem={shownProblem}
+                onPay={payByCard}
+                onPayOption={payOption}
+                onChange={() => {
+                  track({ name: 'review_left', via: 'change' });
+                  setReview(false);
+                  openPanel();
+                }}
+                onClose={() => {
+                  if (activeWallet.current) return;
+                  track({ name: 'review_left', via: 'close' });
+                  setReview(false);
+                }}
+                address={addressNeeded ? addressForm(view) : null}
+                addressBusy={addressBusy}
+                wallet={
+                  walletOffered && walletStart ? (
+                    <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
+                  ) : null
+                }
+                walletUsable={walletOffered && Boolean(walletKind)}
+              />
+            )}
+          </div>
         </div>
-      </div>
-    </MotionConfig>
+      </MotionConfig>
+    </>
   );
 }

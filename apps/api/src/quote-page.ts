@@ -1174,6 +1174,15 @@ async function pageOf(
       : {}),
     express: {
       variation,
+      ...(config.checkout.readyToPay
+        ? {
+            sheet: {
+              extrasOffered: config.checkout.extrasOffered,
+              dayPreset: config.checkout.dayPreset,
+              priorityRow: config.checkout.priorityRow,
+            },
+          }
+        : {}),
       ...(express.wallet && payable
         ? {
             wallet: {

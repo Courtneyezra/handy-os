@@ -4,7 +4,7 @@
  * page, "pick any free day"), and could not say what the page does show (its 12-month guarantee, the
  * pay-in-full saving). Each sentence here is written in
  * code from the page's own facts and, where the page has words, in the page's words
- * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/ExpressBar.tsx), so page and desk say the same thing. The reply guard lets each through
+ * (apps/web/src/quote/Protection.tsx, express/ExpressPage.tsx, express/Choosing.tsx), so page and desk say the same thing. The reply guard lets each through
  * verbatim, figures and all, as it does the payment sentence; the model never words them itself.
  *
  * What the Fixed-price guarantee line is for is not among them: ruling 140, which the founder held on
@@ -75,7 +75,7 @@ export function quotePageSentences(page: QuotePageFacts): QuotePageSentences {
     ...(page.payInFullPercent && page.kind !== 'guide'
       ? { payInFull: `Paying in full on your link takes ${page.payInFullPercent}% off.` }
       : {}),
-    // ExpressBar.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
+    // Choosing.tsx: "Priority · within 48 hours". Not beside "no dates to show online".
     ...(page.kind === 'instant' && page.firstDay && page.dateOptions.includes('priority')
       ? {
           priority:

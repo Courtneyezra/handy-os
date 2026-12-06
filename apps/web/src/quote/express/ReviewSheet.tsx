@@ -12,15 +12,14 @@
  * wallet never opens before the address is on record. Nothing on it is worked out here: the rows,
  * the total and what is due today are the API's for the choice, and the wallet charges just that.
  */
-import { EARLY_START_REQUEST, type QuotePageView } from '@handy-os/contracts';
-import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
+import type { QuotePageView } from '@handy-os/contracts';
+import { ChevronRight, X } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
-import { visitLines } from '../eitherOr';
 import { pounds } from '../format';
 import { ADDRESS_FORM } from './AddressForm';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
-import { PayRows } from './ExpressBar';
+import { EarlyStartTick, PayRows, PriceReceipt, TrustRow, VisitJobs } from './Choosing';
 import type { ExpressChoice } from './useExpressChoice';
 
 /** Off the sheet but still laid out: the provider's button mounts before the page can use it. */
@@ -32,8 +31,6 @@ const PARKED = {
   opacity: 0,
   pointerEvents: 'none',
 } as const;
-
-const signed = (pence: number) => (pence < 0 ? `−${pounds(-pence)}` : pounds(pence));
 
 /** The date tile's two lines for a choice: a day, or what stands in for one. */
 function tileOf(choice: VisitChoice): [string, string] {
@@ -102,9 +99,6 @@ export function ReviewSheet({
   }, [onClose, leaving]);
 
   const who = view.handymanName;
-  const jobs = visitLines(quote.lines, declined).filter(
-    (line) => line.answer !== 'declined' && line.giftListPricePence === undefined,
-  );
   const [tileTop, tileNum] = tileOf(state.choice);
   const { due } = state;
   const full = state.paymentOption === 'pay_in_full';
@@ -150,64 +144,12 @@ export function ReviewSheet({
                 Change
               </button>
             </div>
-            <ul className="ex-visit-jobs" aria-label="Jobs on this visit">
-              {jobs.map((line) => (
-                <li key={line.key}>
-                  <span className="ex-tickbox" aria-hidden="true">
-                    <Check size={13} strokeWidth={3.4} />
-                  </span>
-                  {line.description}
-                </li>
-              ))}
-              {giftLabel && (
-                <li>
-                  <span className="ex-tickbox" data-gift="true" aria-hidden="true">
-                    <Gift size={13} strokeWidth={2.4} />
-                  </span>
-                  <span>{giftLabel}</span>
-                  <span className="ex-gifttag">Free gift</span>
-                </li>
-              )}
-            </ul>
+            <VisitJobs quote={quote} declined={declined} giftLabel={giftLabel} />
           </section>
 
-          {askEarlyStart && (
-            <label className="ex-consent">
-              <input
-                type="checkbox"
-                checked={state.earlyStart}
-                onChange={(event) => state.setEarlyStart(event.target.checked)}
-              />
-              <span>{EARLY_START_REQUEST.wording}</span>
-            </label>
-          )}
+          {askEarlyStart && <EarlyStartTick state={state} />}
 
-          <section className="ex-receipt" aria-label="Your price">
-            {state.rows.map((row) => (
-              <div key={row.label} className="ex-receipt-row" data-good={row.good ? 'true' : undefined}>
-                <span>{row.label}</span>
-                <span>{row.free ? 'Free' : signed(row.pence)}</span>
-              </div>
-            ))}
-            <hr aria-hidden="true" />
-            <div className="ex-receipt-total">
-              <span>Total</span>
-              <b>{due ? pounds(due.totalPence) : '…'}</b>
-            </div>
-            {state.savingPence > 0 && (
-              <span className="ex-saving">
-                <ArrowDown size={14} strokeWidth={2.6} aria-hidden="true" />
-                You’re saving {pounds(state.savingPence)} on this visit
-              </span>
-            )}
-            <details className="ex-why">
-              <summary>Why this price?</summary>
-              <p>
-                Prices reflect how busy we are and how flexible your dates are.
-                {heldUntil ? ` Your price is fixed until ${heldUntil}.` : ''}
-              </p>
-            </details>
-          </section>
+          <PriceReceipt state={state} heldUntil={heldUntil} />
 
           <div className="ex-group" role="radiogroup" aria-labelledby="ex-review-pay">
             <h2 id="ex-review-pay">How would you like to pay?</h2>
@@ -219,20 +161,7 @@ export function ReviewSheet({
             />
           </div>
 
-          <div className="ex-trust">
-            <div>
-              <Tag size={20} strokeWidth={2} aria-hidden="true" />
-              Fixed price
-            </div>
-            <div>
-              <ShieldCheck size={20} strokeWidth={2} aria-hidden="true" />
-              12-month guarantee
-            </div>
-            <div>
-              <Lock size={20} strokeWidth={2} aria-hidden="true" />
-              Secure payment
-            </div>
-          </div>
+          <TrustRow />
           {address}
           {problem && (
             <p className="ex-bar-alert" role="alert">

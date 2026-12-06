@@ -70,7 +70,7 @@ test('the quote page links to the privacy notice, at its foot and at the pay ste
   await (await openNotice(page, foot)).close();
 
   await book.tap();
-  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  const review = page.getByRole('dialog', { name: 'Book your visit' });
   await expect(review).toBeVisible();
   const atPay = review.getByRole('link', { name: 'Privacy notice' });
   await atPay.scrollIntoViewIfNeeded();

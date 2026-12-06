@@ -20,7 +20,7 @@ import { PicksBooked } from '../picks/PicksBooked';
 import { payingThrough, usePicks } from '../picks/usePicks';
 import { trackFailure, useTrack } from './track';
 import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
-import type { WalletLoader } from './wallet';
+import type { CardLoader, WalletLoader } from './wallet';
 
 export interface QuoteRouterProps {
   client: QuoteClient;
@@ -35,6 +35,7 @@ export interface QuoteRouterProps {
   storedGift: string | null;
   onGiftChange: (gift: string | null) => void;
   loadWallet?: WalletLoader | undefined;
+  loadCard?: CardLoader | undefined;
   /** The live page's own props, for the arm that shows it. */
   live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
   pace?: typeof EXPRESS_PACE;
@@ -60,6 +61,7 @@ export function QuoteRouter({
   storedGift,
   onGiftChange,
   loadWallet,
+  loadCard,
   live,
   pace,
 }: QuoteRouterProps) {
@@ -220,7 +222,6 @@ export function QuoteRouter({
     );
   return (
     <>
-      {failureNotice}
       <ExpressPage
         view={instantDays ? { ...open, dates: instantDays } : open}
         quote={open.quote!}
@@ -233,6 +234,8 @@ export function QuoteRouter({
         firstVisit={firstVisit}
         track={track}
         loadWallet={loadWallet}
+        loadCard={loadCard}
+        paymentNotice={failureMessage}
         onWalletPaid={walletPaid}
         onWalletActive={walletActivity}
         onWalletFailed={walletFailed}

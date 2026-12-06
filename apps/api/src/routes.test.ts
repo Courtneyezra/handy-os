@@ -73,10 +73,12 @@ import {
 } from '@handy-os/identity';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
+  DEFAULT_QUOTE_PAGE,
   DEFAULT_REVIEW_LINE_PENCE,
   draftAgentQuote,
   draftQuoteFromIntake,
   loadPriceCard,
+  loadQuotePageConfig,
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -2765,7 +2767,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(19);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(20);
     // Ruling 159: £500 is where a price is checked before it goes, until the founder moves it.
     expect(setting(before, 'review_line')).toMatchObject({
       source: 'default',
@@ -3112,6 +3114,42 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
 
     // Back to the card as it stood, for the tests after this one.
     await store((await stored()).version + 1, {});
+  });
+
+  // The approved checkout plan: the founder can send Book back to the two panels without a release.
+  it('switches the quote page back to the two panels from the settings page, after a preview', async () => {
+    const business = seeded.second;
+    const post = (path: string, body: unknown, as: 'owner' | 'operator' = 'owner') =>
+      ask(`/v1/founder/settings/quote_page${path}`, { as, in: business, method: 'POST', body });
+    const setting = async () =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((group) => group.settings)
+        .find((s) => s.id === 'quote_page')!;
+    const sent = {
+      readyToPay: true,
+      extrasOffered: 'one_then_after',
+      dayPreset: 'soonest_cheaper',
+      priorityRow: true,
+    };
+    expect(await setting()).toMatchObject({ source: 'default', edit: sent });
+
+    const off = { ...sent, readyToPay: false };
+    expect((await post('/preview', off, 'operator')).status).toBe(403);
+    const previewed = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('/preview', off)).json(),
+    );
+    expect(previewed.changes).toEqual([
+      { label: 'Book opens', before: 'one ready-to-pay sheet', after: 'two panels' },
+    ]);
+    expect((await setting()).edit).toEqual(sent);
+    expect((await post('', { edit: off, previewKey: previewed.previewKey })).status).toBe(200);
+    expect(await setting()).toMatchObject({
+      source: 'set',
+      edit: off,
+      summary: 'Book opens two panels: the day choices, then review and pay',
+    });
+    const config = await withBusiness(t.db, business, (scope) => loadQuotePageConfig(scope));
+    expect(config).toEqual({ ...DEFAULT_QUOTE_PAGE, checkout: off });
   });
 
   it('changes the house rules from the settings page, previewing the rule the desk is told', async () => {

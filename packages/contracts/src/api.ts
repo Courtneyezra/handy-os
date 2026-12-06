@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
-import { QuotePageVariation } from './quote-express';
+import { QuoteCheckoutSettings, QuotePageVariation, QuoteSheetSettings } from './quote-express';
 import {
   BusinessReviews,
   BusinessReviewsRequest,
@@ -1824,6 +1824,7 @@ export const FOUNDER_SETTING_EDITS = {
       )
       .min(1),
   }),
+  quote_page: QuoteCheckoutSettings,
   welcome_gift: z.strictObject({
     enabled: z.boolean(),
     minQuotePence: z.number().int().min(10_000).max(100_000),
@@ -2416,13 +2417,19 @@ export const QuotePageView = z.object({
     .optional(),
   /**
    * How the Express page is set out for this link (docs/handover/quote-express): the variant of
-   * each A/B test it is shown, and the device wallet when the payment provider offers one. None of
+   * each A/B test it is shown, the ready-to-pay sheet's settings, and the device wallet when the
+   * payment provider offers one. None of
    * it is a price. Absent from a page served before it was carried: the page is then the baseline,
    * paid for by card.
    */
   express: z
     .object({
       variation: QuotePageVariation,
+      /**
+       * The ready-to-pay sheet, where the business has it on. Absent: the grown bar and Review and
+       * pay.
+       */
+      sheet: QuoteSheetSettings.optional(),
       /**
        * The device wallet (Apple Pay, Google Pay) through the provider's express element: its
        * public key, and whether the wallet sheet offers the visit day as its delivery options

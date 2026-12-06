@@ -38,6 +38,33 @@ export const QuotePageVariation = z.strictObject({
 });
 export type QuotePageVariation = z.infer<typeof QuotePageVariation>;
 
+/**
+ * The extras offered before paying in the ready-to-pay sheet: one suggested extra, every one, or
+ * none.
+ */
+export const QUOTE_EXTRAS_OFFERED = ['one_then_after', 'all_before', 'after_only'] as const;
+export type QuoteExtrasOffered = (typeof QUOTE_EXTRAS_OFFERED)[number];
+/** The day already chosen on arrival: the soonest cheaper one, or the soonest at the standard price. */
+export const QUOTE_DAY_PRESETS = ['soonest_cheaper', 'soonest_standard'] as const;
+export type QuoteDayPreset = (typeof QUOTE_DAY_PRESETS)[number];
+
+/** How the ready-to-pay sheet is set out. Nothing in it is a price. */
+export const QuoteSheetSettings = z.object({
+  extrasOffered: z.enum(QUOTE_EXTRAS_OFFERED),
+  dayPreset: z.enum(QUOTE_DAY_PRESETS),
+  /** Priority in a row of its own, rather than among the day choices. */
+  priorityRow: z.boolean(),
+});
+export type QuoteSheetSettings = z.infer<typeof QuoteSheetSettings>;
+
+/** The business's checkout on the quote page: the ready-to-pay sheet and how it is set out. */
+export const QuoteCheckoutSettings = z.strictObject({
+  /** Off: the grown bar and Review and pay, in place of the one sheet. */
+  readyToPay: z.boolean(),
+  ...QuoteSheetSettings.shape,
+});
+export type QuoteCheckoutSettings = z.infer<typeof QuoteCheckoutSettings>;
+
 /** Every test at its baseline: what a page shows when none is running, or none was told to it. */
 export const QUOTE_PAGE_BASELINE: QuotePageVariation = {
   page: 'express',
@@ -94,10 +121,10 @@ export const QUOTE_WALLET_KINDS = ['apple', 'google', 'card'] as const;
 export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];
 
 /**
- * Why a tap on Book, or on the wallet button, did not go on to paying: no day to book, no day
- * chosen, a Priority day without the early start request, or a price that is not in.
+ * Why a tap on Book, or on a way to pay, did not go on to paying: no day to book, no day chosen, a
+ * Priority day without the early start request, a price that is not in, or card fields unfinished.
  */
-export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'pricing'] as const;
+export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'pricing', 'card'] as const;
 export type QuoteBookBlock = (typeof QUOTE_BOOK_BLOCKS)[number];
 
 /** How the customer left Review and pay without paying: closed it, or went back to change a choice. */
@@ -125,13 +152,15 @@ export type QuoteBookingStep = (typeof QUOTE_BOOKING_STEPS)[number];
 
 /**
  * A failure only the page can see: its request got no answer, or one it could not read; the wallet
- * sheet showed an amount that was no longer the price; or the wallet payment did not go through.
+ * sheet showed an amount that was no longer the price; or the wallet payment, or the one made from
+ * the card fields on the page, did not go through.
  */
 export const QUOTE_PAGE_ERRORS = [
   'unreachable',
   'unexpected_answer',
   'price_moved',
   'wallet_failed',
+  'card_failed',
 ] as const;
 export type QuotePageErrorReason = (typeof QUOTE_PAGE_ERRORS)[number];
 

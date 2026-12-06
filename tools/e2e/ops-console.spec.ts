@@ -125,7 +125,7 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await page.goto(`/quote/${refundQuote.token}`);
   await page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }).tap();
   await page
-    .getByRole('dialog', { name: 'Review and pay' })
+    .getByRole('dialog', { name: 'Book your visit' })
     .getByRole('button', { name: /^Pay £.*by card$/ })
     .tap();
   await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
