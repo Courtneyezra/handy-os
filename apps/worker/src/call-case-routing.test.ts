@@ -863,3 +863,73 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(exceptions.map((e) => e.reason)).not.toContain('post_call_follow_up_waiting');
   });
 });
+
+// A gate hinge at business premises was asked about garden access past the house, after a call that
+// said where it was (the captain, 6 Dec 2026: "Was the business context avaiable for the llm when
+// this message was created?").
+describe('what was said on an answered call is on the conversation the desk answers next', () => {
+  const premisesCall =
+    '[Customer]: I am Sam. The hinge on the gate at our business premises has snapped, in the yard at the back of the unit. The postcode is NG9 2AB.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.';
+  const later = new Date(at.getTime() + 4 * 60 * 60 * 1000);
+
+  it.each([
+    ['a call about a new job', {}],
+    ['a call about a new job the router reads as a complaint', { intent: 'complaint' }],
+  ] as const)('puts %s before the message that follows it', async (_label, read) => {
+    const phone = `+447700900${serial++}`;
+    const cases: string[] = [];
+    const model = new FakeModelClient({
+      router: (call) =>
+        call.system === CASE_ROUTER_SYSTEM
+          ? { ...caseReading(call.user), intent: 'new_enquiry', case_id: null, ...read }
+          : call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading(),
+      specialist: (call) =>
+        call.system.includes('completed call with Ben')
+          ? {
+              facts: { name: 'Sam', postcode: 'NG9 2AB', job: 'gate hinge repair', fit: 'clear' },
+              evidence: {
+                name: 'I am Sam.',
+                postcode: 'The postcode is NG9 2AB.',
+                job: 'The hinge on the gate',
+              },
+              fitEvidence: 'Yes, we can do that in NG9 2AB.',
+            }
+          : {},
+      composer: () => composerWrites('Thanks.'),
+      lead: ({ messages }) => {
+        const opening = messages?.[0];
+        if (opening?.role === 'user') cases.push(opening.text);
+        return messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'thanked them', outcome: 'replied', declined: false } }
+          : { tools: [{ name: 'send_message', input: { text: 'Thanks Sam, got them.', template: null } }] };
+      },
+    });
+    await rings(phone, premisesCall);
+    await work(model);
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${phone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Here are the photos of the gate',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => later },
+    );
+    await workDeskQueue(t.db, business, {
+      providers,
+      now: () => new Date(later.getTime() + 60_000),
+      caseRouter: true,
+      leadAgent: true,
+      desk: { client: model },
+    });
+    const first = cases[0] ?? '';
+    const thread = first.slice(first.indexOf('The thread'));
+    expect(thread).toMatch(/^1\. call: .*our business premises/m);
+    expect(thread).toMatch(/^\d+\. customer: "Here are the photos of the gate"$/m);
+  });
+});
