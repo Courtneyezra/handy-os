@@ -21,6 +21,7 @@ interface BrowserElement {
   setAttribute(name: string, value: string): void;
   append(node: BrowserElement): void;
   remove(): void;
+  getAnimations(options: { subtree: true }): { finished: Promise<unknown> }[];
 }
 
 interface Fixture {
@@ -36,6 +37,19 @@ interface Fixture {
 }
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
+}
+/**
+ * Resolves once every animation already running on the element, or on anything inside it, has
+ * finished: a box read while the booking sheet still slides up sits below where it comes to rest.
+ */
+async function settled(locator: Locator) {
+  await locator.evaluate((element) =>
+    Promise.all(
+      (element as unknown as BrowserElement)
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished),
+    ).then(() => undefined),
+  );
 }
 /** The Express page's sticky bar: what is paid today, the day, Change and the one Book button. */
 const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
@@ -369,6 +383,7 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   const howToPay = sheet.getByRole('radiogroup', { name: 'How would you like to pay?' });
   await expect(howToPay.getByRole('radio', { name: /today/ })).toHaveAttribute('aria-checked', 'true');
   // How to pay can be scrolled clear of the footer, whose button stays on a 390×844 screen.
+  await settled(sheet);
   await howToPay.evaluate((element) =>
     (element as unknown as BrowserElement).scrollIntoView({ block: 'center' }),
   );
