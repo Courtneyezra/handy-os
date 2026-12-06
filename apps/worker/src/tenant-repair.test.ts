@@ -1198,7 +1198,7 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(await locksOf(repair.jobId)).toBe(0);
   }, 120_000);
 
-  /** Ben's cards for the emergency this repair's tenant wrote of, not those other tests left open. */
+  /** Ben's escalation cards for this repair's tenant's emergency, not those other tests left open. */
   const urgentCards = async (repair: { jobId: string }) =>
     (await withBusiness(t.db, business, listOpenExceptions)).filter(
       (card) =>
@@ -1308,7 +1308,8 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
 
     await leftToTheLandlord(repair);
     expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
-    expect(await urgentCards(repair)).not.toEqual([]);
+    // Ben's list takes an emergency as a note, not a card (the founder's strict hand-off rule).
+    expect(await urgentCards(repair)).toEqual([]);
   }, 120_000);
 
   it('books an emergency within the emergency limit for the next day, waiting for no tenant day', async () => {
@@ -1323,8 +1324,8 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(chargedFor(repair.jobId)).toHaveLength(1);
     const told = sentTo(repair.landlordPhone);
     expect(told.join('\n')).toContain('we have booked it and taken the £54.00 deposit from your saved card');
-    // Booking it by itself still leaves Ben's card for the emergency.
-    expect(await urgentCards(repair)).not.toEqual([]);
+    // The emergency is on Ben's list as a note, not a card.
+    expect(await urgentCards(repair)).toEqual([]);
 
     // With no tenant day to keep to, the landlord can still move the visit to any day with room.
     const picker = await withBusiness(t.db, business, (scope) =>
