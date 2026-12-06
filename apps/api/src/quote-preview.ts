@@ -29,6 +29,8 @@ export interface QuotePreview {
   jobs: string[];
   /** The assigned handyman's first name, when one is assigned. */
   handymanName: string | null;
+  /** The business's hero photo, already cropped to the picture's size, drawn behind the quote. */
+  photo?: Uint8Array | null;
 }
 
 /** An amount as a customer reads it: £204, or £204.50 when it is not a whole pound. */
@@ -71,6 +73,9 @@ const box = (style: Record<string, unknown>, children: Node['props']['children']
 
 /** The picture, as the tree satori lays out. Pure: the same preview is the same tree. */
 export function previewTree(preview: QuotePreview): Node {
+  const photo = preview.photo
+    ? `data:image/jpeg;base64,${Buffer.from(preview.photo).toString('base64')}`
+    : null;
   const { named, more } = previewJobs(preview.jobs);
   const job = (text: string): Node =>
     box({ alignItems: 'center', fontSize: 34, color: '#e2e8f0', marginTop: 14 }, [
@@ -80,11 +85,11 @@ export function previewTree(preview: QuotePreview): Node {
       ),
       box({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 640 }, text),
     ]);
-  return box(
+  const content = box(
     {
       width: PREVIEW_WIDTH,
       height: PREVIEW_HEIGHT,
-      backgroundColor: NAVY,
+      backgroundColor: photo ? 'transparent' : NAVY,
       color: 'white',
       fontFamily: 'Poppins',
       padding: 64,
@@ -137,6 +142,14 @@ export function previewTree(preview: QuotePreview): Node {
       ),
     ],
   );
+  if (!photo) return content;
+  // The photo sits under a navy wash dark enough for the white price and jobs to stay readable.
+  const fill = { position: 'absolute', top: 0, left: 0, width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT };
+  return box({ position: 'relative', width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT }, [
+    { type: 'img', props: { src: photo, width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, style: fill } },
+    box({ ...fill, backgroundColor: 'rgba(15, 23, 42, 0.72)' }, []),
+    content,
+  ]);
 }
 
 const require = createRequire(import.meta.url);

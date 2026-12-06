@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  HERO_IMAGE_VARIANTS,
   imageVariantStorageKey,
   VIDEO_CLIP_VARIANT,
   isUuid,
@@ -35,6 +36,7 @@ import {
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { and, eq, inArray } from 'drizzle-orm';
+import sharp from 'sharp';
 import { ensureImageVariants, recordedVariants } from './image-variants';
 import { documentUploaded, signDocumentRead } from './storage';
 import { teamFiles } from './team';
@@ -230,6 +232,33 @@ export async function heroImageFile(
 /** Whether the business has a hero image to show. */
 export const hasHeroImage = async (scope: BusinessScope): Promise<boolean> =>
   (await heroImageFile(scope)) !== null;
+
+/**
+ * The hero photo cropped to a link preview's size (width by height) as a JPEG, or null while none is
+ * set, its bytes are missing or the encoder cannot read them: the preview is then drawn without it.
+ * It reads the largest web-sized copy, else the original.
+ */
+export async function heroPreviewPhoto(
+  scope: BusinessScope,
+  store: ObjectStore,
+  size: { width: number; height: number },
+): Promise<Uint8Array | null> {
+  const file = await heroImageFile(scope);
+  if (!file) return null;
+  const copy = HERO_IMAGE_VARIANTS.map((name) => file.variants.find((v) => v.name === name)).find(Boolean);
+  const stored = await store.get(copy ? imageVariantStorageKey(file.storageKey, copy.name) : file.storageKey);
+  if (!stored) return null;
+  try {
+    const data = await sharp(stored.bytes, { limitInputPixels: 80_000_000, failOn: 'error' })
+      .rotate()
+      .resize({ width: size.width, height: size.height, fit: 'cover' })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  } catch {
+    return null;
+  }
+}
 
 /** A short-lived read of the hero image, or null while none is set. */
 export async function heroImageRead(scope: BusinessScope, store: ObjectStore): Promise<string | null> {
