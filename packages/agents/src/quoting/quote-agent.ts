@@ -370,6 +370,11 @@ export const quoteAgentOutputSchema = z.object({
       question: z.string(),
       impact: z.enum(OPEN_QUESTION_IMPACTS),
       field: z.string().nullable(),
+      /**
+       * The answer only picks between two ways of doing the work, both of which could be done: the
+       * quote prices both as an either-or pair instead. Optional so an older recorded answer still reads.
+       */
+      choice: z.boolean().optional(),
     }),
   ),
   /**
@@ -409,7 +414,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'You are the quote agent for a handyman business. You draft the quote for one scoped job; the assigned handyman approves or edits it before the customer sees it.',
   'You never set a price. You are shown no money, and you write none: no figures in pounds, no discounts, no dates. Prices and dates are worked out after you, by the business’s own rules. The one figure you give is the estimated trade cost of a part the catalogue does not hold (no_catalogue_match).',
   'lines: one per kind of work the brief supports. Two different jobs are two lines even on one visit (fence panels and a fence post; patching a wall and repainting it). Write each description as a handyman writes a quote line: a verb, how many, and the thing, in at most eight words ("Replace two fence panels", "Replace kitchen mixer tap"). Name the work by what is fitted, as the catalogue names it ("Replace one concrete fence post"), not by what is wrong with the old one; a repaint of a repaired patch is "Repaint patched area to match". When a new part is fitted the verb is Replace, not Repair. When the customer supplies the item, the description says so ("Fit three customer-supplied shelves"). No sizes, brands or method in the description; they belong in assumptions.',
-  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Work that would be done as well as another line is never an option: set null.',
+  'instead_of: when the customer asks for the price of the same work two ways, only one of which will be done (with or without something, one method or the other), write each way as a complete line of its own, and on the second give the first line’s description, word for word. The customer keeps one of the two. Do the same when the brief leaves open which of two ways the work is done, either could be done and they differ in time or materials (an electric or a mixer shower; a bath panel or tiles), or the customer asked which is cheaper: price both ways as an either-or pair rather than assume one, so the customer picks on their quote. Work that would be done as well as another line is never an option: set null.',
   'hours: time on site for that line, in quarter hours, as an experienced handyman would quote it, setting up and clearing away included; touching up a small repaired area is about an hour. When a similar past quote has a line for the same work, use its description and its time unless the brief says the job is bigger or smaller.',
   'A TV mount is one line, though its brief names more than one kind of work: fitting its bracket and hiding or tidying its cables are part of that line’s time, materials and steps and never a line of their own; carry any assumption or exclusion of theirs onto it. The one exception: cable or bracket work the prior attempt holds as a line of its own stays a line of its own, under its line_key. On that line set extra_minutes to the minutes of its hours spent on cable work or on taking down an old mount or bracket, 0 when there is none; hanging the TV and fitting its bracket are not extra. On every other line it is null. A new socket, aerial or network cable is separate work.',
   'Identical items (chairs, flat-pack pieces, shelves, doors): when one line covers two or more, set item_count to how many and minutes_each to the minutes one of them takes, setting up included; hours is then item_count times minutes_each. Otherwise both are null.',
@@ -417,7 +422,7 @@ export const QUOTE_AGENT_SYSTEM = [
   'no_catalogue_match: every material the work needs that no catalogue item matches, and do not invent a ref for it. Give the line it belongs to (that line’s description, word for word), the material named as a trade counter would list it ("15mm isolating valve", "2.4m featheredge board"), a whole-number quantity, and estimated_unit_cost_pence: your best estimate of what one costs at a UK trade counter today, before VAT, in whole pence (a tube of sealant about 600, a mixer tap about 4500). It is an allowance the handyman confirms, so estimate sensibly rather than leave it out; never 0. Set customer_supplies true, with no cost, when the customer supplies it. Sundries the handyman carries on the van (screws, plugs, tape) are not materials.',
   'confidence: 0 to 1 for each line, how sure you are of its time and materials from what the brief and photos show.',
   'We supply: whenever a line, its assumptions or the work the customer described says we supply a material, or says supply and fit, that material is in materials or in no_catalogue_match with its estimated cost. Never say we supply a material you have not listed.',
-  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead.',
+  'open_questions: what the handyman must check before he can stand behind the quote and the brief does not say, each with its impact (high: it could change the lines or the time a lot; medium: a material or some time; low: wording) and the brief field it settles, or null. Ask about the hidden thing the work depends on: for plumbing, whether there is a working isolation valve; for repainting, which colour and finish the existing paint is (always ask this when a line repaints); for anything fixed to a wall, what the wall is made of when the brief does not say. Each question asks one thing in one short sentence, as a handyman would text it ("Is there an isolation valve under the sink?", "What colour and finish is the existing paint?"). Ask nothing the brief already answers, and at most three. A customer is asked nothing only a trade can judge (a board’s profile or thickness, what lies under a floor): write what you allow for as an assumption on its line instead. choice: true on a question whose answer only picks between two ways of doing the work that could both be done, which you then price both ways as an either-or pair (instead_of) for the customer to pick on their quote; false otherwise.',
   'When a prior attempt and the handyman’s clarification are given, redraft from them: keep a line’s line_key when it is the same piece of work, use null for new work, and drop a line the clarification rules out.',
   'unchanged: true on a line kept from the prior attempt when nothing said since changes that work: not its time, its count, its materials or who supplies them. A message about other work, or about nothing in the work, leaves it unchanged. Otherwise false. Judge this by what has been said since, never by your own estimate: a line nothing said since changes is unchanged, with the prior line’s hours, even where you would time it, file it or supply it differently, or list assumptions or materials the prior line does not.',
   'explanation: two or three plain-English sentences for the customer saying what the work is and what is assumed. No prices, no dates, no promises.',
@@ -801,6 +806,7 @@ export function settleDraft(
     impact: q.impact,
     field: q.field ? clamp(q.field, 60) : null,
   }));
+  const choices = new Set(openQuestions.filter((_, index) => output.open_questions[index]!.choice));
   let next = 1;
   const freshKey = () => {
     while (used.has(`line-${next}`) || priorKeys.has(`line-${next}`)) next++;
@@ -908,6 +914,11 @@ export function settleDraft(
         field: null,
       });
   });
+  // A choice the quote prices both ways is the customer's to make on it, so nobody is asked it (the
+  // captain, 6 Dec 2026, on a shower priced without knowing whether it was electric: "gave the
+  // option of the choice on the quote"). With no pair standing, it is asked as any question is.
+  if (lines.some((line) => line.insteadOf))
+    for (const question of choices) openQuestions.splice(openQuestions.indexOf(question), 1);
   const lineOf = (words: string): DraftLine | undefined => {
     const wanted = words.trim().toLowerCase();
     return (
@@ -1132,6 +1143,19 @@ export async function runQuoteAgent(
         // A second answer that failed leaves the first standing: its allowances are still a priced draft.
         if (again.output?.lines.length) res = again;
       }
+    }
+    // A choice asked about but not priced both ways is asked for once more as the pair, so the
+    // customer picks on the quote rather than being asked again or having one way assumed.
+    const unpriced =
+      res.output && !input.foundWork && !res.output.lines.some((line) => line.instead_of?.trim())
+        ? res.output.open_questions.filter((q) => q.choice).map((q) => q.question.trim())
+        : [];
+    if (unpriced.length) {
+      const again = await ask(
+        `Your last answer asks "${unpriced.join('" and "')}", which only picks between two ways of doing the work. Ask nothing about it: write both ways as complete lines of their own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
+      );
+      // An answer that failed or still prices one way leaves the first standing: its question is asked as any other.
+      if (again.output?.lines.some((line) => line.instead_of?.trim())) res = again;
     }
     const left = res.output ? unanswered(res.output) : [];
     const lost = res.output ? dropped(res.output).filter((job) => !left.includes(job.lineKey)) : [];
