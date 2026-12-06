@@ -135,7 +135,8 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   does not arrive, Ben sends it again from the handyman's row.
 - `credit_alarm_v1` (the low-credit alarm to the owner and Ben) was also approved by Meta as
   **marketing**. It sends at the marketing rate; if Meta holds one back, the alarm tries again on its
-  next pass. The setter refuses it until a release that knows the purpose is live.
+  next pass. Production's `comms.approved_templates` has held it since 6 Dec 2026 (the setting's
+  version 13).
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
