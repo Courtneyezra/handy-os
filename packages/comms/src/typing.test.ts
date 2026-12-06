@@ -42,13 +42,14 @@ async function customer(phone: string) {
   return arrived.partyId;
 }
 
+const typingFor = (providers: ReturnType<typeof createFakeProviders>, partyId: string) =>
+  showTyping(t.db, seeded.first, { providers }, { toPartyId: partyId, messageId: 'SMa' });
+
 describe('showTyping', () => {
   it('shows typing on the number the customer wrote from', async () => {
     const providers = createFakeProviders();
     const partyId = await customer('+447700900611');
-    expect(await showTyping(t.db, seeded.first, { providers }, { toPartyId: partyId, messageId: 'SMa' })).toBe(
-      'shown',
-    );
+    expect(await typingFor(providers, partyId)).toBe('shown');
     expect(providers.messaging.typing).toEqual([{ to: '+447700900611', messageId: 'SMa' }]);
   });
 
@@ -61,11 +62,14 @@ describe('showTyping', () => {
       [seeded.first.id, phone],
     );
     await withBusiness(t.db, seeded.first, (scope) =>
-      recordOptOut(scope, { partyId, identifierId: row!.id, scope: 'all', by: partyActor(partyId) }),
+      recordOptOut(scope, {
+        partyId,
+        identifierId: row!.id,
+        scope: 'all',
+        by: partyActor(partyId),
+      }),
     );
-    expect(await showTyping(t.db, seeded.first, { providers }, { toPartyId: partyId, messageId: 'SMa' })).toBe(
-      'skipped',
-    );
+    expect(await typingFor(providers, partyId)).toBe('skipped');
     expect(providers.messaging.typing).toEqual([]);
   });
 
@@ -75,8 +79,6 @@ describe('showTyping', () => {
       throw new Error('Twilio typing indicator answered HTTP 403');
     };
     const partyId = await customer('+447700900613');
-    expect(await showTyping(t.db, seeded.first, { providers }, { toPartyId: partyId, messageId: 'SMa' })).toBe(
-      'failed',
-    );
+    expect(await typingFor(providers, partyId)).toBe('failed');
   });
 });
