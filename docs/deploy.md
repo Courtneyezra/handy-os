@@ -288,9 +288,13 @@ sends nothing to Google, each photo or video goes to Ben's review, and the worke
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
 Every five minutes the worker reads what is left on the OpenRouter account. Below $10, and again below
-$3, it texts `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each morning until
-the account is topped up. No setting switches it off. If neither can be texted, or the balance cannot
-be read, the worker logs an error about `credit alarm`. A spend limit on the key itself is not watched.
+$3, it sends a WhatsApp to `desk.waiting_notice.owner_e164` and `call.ben_e164`, then both again each
+morning until the account is topped up. It never goes as a text message. Outside a person's window it
+needs the `credit_alarm_v1` utility template (`CREDIT_ALARM_TEMPLATE`), configured in
+`comms.approved_templates` as `{ "credit_alarm_v1": { "id": "<approved HX ContentSid>", "approved": true } }`;
+until then only someone who has written on WhatsApp in the last day is told. No setting switches it
+off. If neither can be told, or the balance cannot be read, the worker logs an error about
+`credit alarm`. A spend limit on the key itself is not watched.
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because bootstrap runs before every API deploy, a changed address fails that deploy until that is done.
 

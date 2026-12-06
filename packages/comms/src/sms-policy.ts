@@ -211,10 +211,6 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.landlord_link',
     matches: (body: string) => renderedFrom(LANDLORD_LINK_WORDS, body),
   },
-  credit_alarm: fixedSms(
-    'system.credit_alarm',
-    /^Handy's OpenRouter credit is down to \$[\d.]+\. When it runs out, Handy's AI stops\. Top up: https:\/\/openrouter\.ai\/settings\/credits$/,
-  ),
   home_visit: {
     sender: 'system.home_visit',
     matches: (body: string) =>
