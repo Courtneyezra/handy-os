@@ -3977,6 +3977,17 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     response: ManualQuoteStartView,
   },
+  /**
+   * Start the quote draft of a customer an earlier fault left waiting. Queues one run that sends
+   * nothing: it ends in a price held for the operator's check or a message waiting on its card.
+   */
+  deskRestartQuote: {
+    path: '/v1/desk/jobs/:jobId/restart-quote',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: z.strictObject({ queued: z.literal(true) }),
+  },
   /** One paid model request: Handy drafts the whole quote from the customer's conversation. */
   deskManualQuoteDraft: {
     path: '/v1/desk/jobs/:jobId/manual-quote/draft',

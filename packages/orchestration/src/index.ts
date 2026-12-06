@@ -343,6 +343,7 @@ export {
 } from './quote-agent-inputs';
 export {
   customerHasBeenInTouch,
+  latestFromCustomer,
   DeskQuoteDraftError,
   draftQuoteForOperator,
   fillQuoteJobsForOperator,

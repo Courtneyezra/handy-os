@@ -52,7 +52,7 @@ const NO_ANSWER = 'Handy could not answer. Try again.';
 const NOTHING_TO_QUOTE = 'Handy found no work to quote in the messages.';
 
 /** The latest turn the customer's side sent, which the intake reads the conversation up to. */
-function latestFromCustomer(file: CaseFile) {
+export function latestFromCustomer(file: CaseFile) {
   for (const turn of file.turns.toReversed()) {
     if (turn.direction !== 'inbound') continue;
     const party = file.parties.find((p) => p.personId === turn.partyId);

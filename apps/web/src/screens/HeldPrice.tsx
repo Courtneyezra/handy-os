@@ -19,6 +19,7 @@ export const REVIEW_REASON_WORDS: Readonly<Record<QuoteReviewReason, string>> = 
   many_jobs: 'five separate jobs or more',
   unmeasured_area: 'floor or tiling work with no measurements',
   tenant_home: "a tenant's home, where the landlord pays",
+  restarted: 'Handy restarted it for a customer an earlier fault left waiting',
 };
 
 export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {
