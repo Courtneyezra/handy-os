@@ -2734,12 +2734,13 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
       );
     // A change to the work on her quote is ours (the founder, 26 Nov 2026): asked about once and
     // re-priced on her yes, with nothing on Ben's list unless the re-price cannot be done (a live run
-    // of scenario 139, 6 Dec 2026, flagged "Awaiting their yes to update quote"). Refused once a turn,
-    // so a matter beside it that is Ben's to decide, such as work we do not do (ruling 271), still goes.
+    // of scenario 139, 6 Dec 2026, flagged "Awaiting their yes to update quote", first as other and
+    // in a later run as customer_request). Refused once a turn, so a matter beside it that is Ben's to
+    // decide, such as work we do not do (ruling 271), still goes.
     const change = ctx.leadCase.quote?.change;
     if (
       change &&
-      (args.reason === 'other' || args.reason === 'question_for_ben') &&
+      (args.reason === 'other' || args.reason === 'question_for_ben' || args.reason === 'customer_request') &&
       !ctx.state.changeFlagRefused
     ) {
       ctx.state.changeFlagRefused = true;

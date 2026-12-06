@@ -1442,26 +1442,37 @@ describe('the guards', () => {
   });
 
   // The founder, 26 Nov 2026: a change to quoted work is asked about once and re-priced on her yes, and
-  // nothing reaches Ben unless the re-price cannot be done (a live run of scenario 139, 6 Dec 2026).
-  it('keeps a change to her quote off Ben’s list once a turn, then lets a flag about something else go', async () => {
-    const ctx = toolContext(
-      leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link: 'open', change: 'confirm' } }),
-    );
-    const change =
-      'Customer asked to add a new back-door handle to their open quote for two internal doors. Awaiting their yes to update quote.';
-    expect((await runLeadTool('flag_human', { reason: 'other', note: change }, ALL, ctx)).refused).toMatch(
-      /the change to their quote is ours, never Ben's: nothing is re-priced until they say yes/,
-    );
-    expect(ctx.effects).toEqual([]);
-    const gas =
-      'Customer also asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
-    expect(
-      (await runLeadTool('flag_human', { reason: 'question_for_ben', note: gas }, ALL, ctx)).result,
-    ).toEqual({
-      flagged: 'question_for_ben',
-    });
-    expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note: gas }]);
-  });
+  // nothing reaches Ben unless the re-price cannot be done (live runs of scenario 139, 6 Dec 2026, flagged
+  // these two notes).
+  it.each([
+    [
+      'other',
+      'Customer asked to add a new back-door handle to their open quote for two internal doors. Awaiting their yes to update quote.',
+    ],
+    [
+      'customer_request',
+      'Customer asks to add fitting a new handle on the back door to their quoted job (hang two internal doors); awaiting their yes to update quote.',
+    ],
+  ] as const)(
+    'keeps a change to her quote off Ben’s list once a turn as %s, then lets a flag about something else go',
+    async (reason, change) => {
+      const ctx = toolContext(
+        leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent', link: 'open', change: 'confirm' } }),
+      );
+      expect((await runLeadTool('flag_human', { reason, note: change }, ALL, ctx)).refused).toMatch(
+        /the change to their quote is ours, never Ben's: nothing is re-priced until they say yes/,
+      );
+      expect(ctx.effects).toEqual([]);
+      const gas =
+        'Customer also asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
+      expect(
+        (await runLeadTool('flag_human', { reason: 'question_for_ben', note: gas }, ALL, ctx)).result,
+      ).toEqual({
+        flagged: 'question_for_ben',
+      });
+      expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note: gas }]);
+    },
+  );
 
   it.each(['noop', 'n/a', 'None', '-', 'placeholder'])(
     'refuses a flag whose note is a placeholder: %s',
