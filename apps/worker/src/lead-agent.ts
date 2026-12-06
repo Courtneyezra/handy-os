@@ -30,14 +30,7 @@ import {
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import {
-  attributeTurnToJob,
-  deskEmailFor,
-  liveAssigneeOf,
-  readHandymanThread,
-  refusedMobile,
-  type Providers,
-} from '@handy-os/comms';
+import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
 import {
   schema,
   withBusiness,
