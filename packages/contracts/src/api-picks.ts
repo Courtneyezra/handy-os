@@ -13,8 +13,9 @@
  * ./vocabulary, ./money and zod.
  */
 import { z } from 'zod';
+import { ServiceOptionSet } from './customer-picture';
 import { PAYMENT_OPTIONS } from './money';
-import { DIARY_SLOTS, FLEX_TIERS, SERVICE_OPTIONS } from './vocabulary';
+import { DIARY_SLOTS, FLEX_TIERS } from './vocabulary';
 
 const id = z.uuid();
 const at = z.iso.datetime();
@@ -286,7 +287,7 @@ export const QuoteBookInstantRequest = z
     /** The customer ticked the early-start request: Priority is booked only with it. */
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The extras she added: charged as lines of the booking, none until she asks. */
-    options: z.array(z.enum(SERVICE_OPTIONS)).max(SERVICE_OPTIONS.length).optional(),
+    options: ServiceOptionSet.optional(),
     wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {

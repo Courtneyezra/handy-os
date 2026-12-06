@@ -527,8 +527,7 @@ export const GUARANTEE_FOR: Record<
 };
 
 /**
- * The extras for each kind of property, best suited first: order only, never a price. A landlord is
- * led to tenant liaison, a business and an own home to the arrival window, an agent to the photo report.
+ * The extras for each kind of property, best suited first: order only, never a price.
  */
 export const EXTRAS_FOR: Record<
   (typeof PICTURE_VALUES.property)[number],

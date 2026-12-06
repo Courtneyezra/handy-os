@@ -16,7 +16,12 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
-import { judgeInstantPrice, loadQuoteForJob } from '@handy-os/quoting';
+import {
+  DEFAULT_SERVICE_OPTIONS,
+  judgeInstantPrice,
+  loadQuoteForJob,
+  setQuotingSetting,
+} from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -178,7 +183,52 @@ it('charges the extras she added as lines of the booking, and nothing for the on
   expect(grossOf(extras.lines) - grossOf(plain.lines)).toBe(4_000);
 }, 120_000);
 
-it('refuses a booking that names an extra the business does not sell', async () => {
+it('refuses an extra the business has switched off, and books nothing', async () => {
+  await withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.service_options',
+      { key_collection: { ...DEFAULT_SERVICE_OPTIONS.key_collection, enabled: false } },
+      BY,
+    ),
+  );
+  try {
+    const refused = await bookedWith(['key_collection']);
+    expect(refused.page.serviceOptions?.map((o) => o.option)).not.toContain('key_collection');
+    expect(refused.status).toBe(409);
+    expect(refused.lines).toEqual([]);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.service_options', {}, BY),
+    );
+  }
+}, 120_000);
+
+it('refuses a repeat booking of the same job with different extras while its payment is under way', async () => {
+  const { fixture, bookInstant, routes } = await sold(await vetted(`Sam ${randomUUID().slice(0, 4)}`), {
+    threeLines: true,
+    choice: { explanation: 'A tap, shelves and a door in one visit.', now: NOW },
+  });
+  const page = QuotePageView.parse(
+    await (
+      await routes(new Request(`${API}${QUOTE_PAGE_ROUTES.view.replace(':token', fixture.token)}`))
+    ).json(),
+  );
+  const pickADay = page.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!;
+  const book = (options: string[]) =>
+    bookInstant({
+      tier: 'pick_a_day',
+      day: pickADay.day,
+      slot: pickADay.slots[0],
+      paymentOption: 'deposit_then_balance',
+      options,
+    });
+  expect((await book(['photo_report'])).status).toBe(200);
+  const other = await book(['key_collection']);
+  expect([other.status, await other.json()]).toEqual([409, { error: 'payment_in_progress' }]);
+}, 120_000);
+
+it('refuses a name that is not one of the four extras', async () => {
   const refused = await bookedWith(['gold_plating']);
   expect(refused.status).toBe(422);
   expect(refused.lines).toEqual([]);

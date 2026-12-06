@@ -162,7 +162,6 @@ const KEPT = {
     'refund_if_we_cancel',
   ],
   fears: 'letting',
-  // The extras as set out for a landlord: tenant liaison first.
   extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
 };
 

@@ -73,12 +73,6 @@ const PARKED = {
   pointerEvents: 'none',
 } as const;
 
-/** Where an option stands in the page's order; one it does not name goes last. */
-const rankOf = (order: readonly ServiceOption[], option: ServiceOption): number => {
-  const at = order.indexOf(option);
-  return at === -1 ? order.length : at;
-};
-
 /** Priority is on offer and nothing else is: no day on the calendar and no "let us pick". */
 export function onlyPriority(state: ExpressChoice, handyPrice: HandyPrice | null): boolean {
   const priority = handyPrice
@@ -439,19 +433,14 @@ export function CheckoutSheet(props: CheckoutSheetProps) {
   );
 
   // ---- the extras
-  // The page's order only: an option the order does not name keeps its place after those it does.
-  const ordered = [...offered].sort(
-    (a, b) =>
-      rankOf(quote.presentation.extrasOrder, a.option) - rankOf(quote.presentation.extrasOrder, b.option),
-  );
   const lead = settings.extrasOffered === 'one_then_after' ? 1 : 2;
   const extras =
     settings.extrasOffered === 'after_only'
       ? []
       : moreExtras
-        ? ordered
-        : ordered.filter((offer, i) => i < lead || state.adding.includes(offer.option));
-  const more = settings.extrasOffered === 'all_before' && extras.length < ordered.length;
+        ? offered
+        : offered.filter((offer, i) => i < lead || state.adding.includes(offer.option));
+  const more = settings.extrasOffered === 'all_before' && extras.length < offered.length;
 
   return (
     <div

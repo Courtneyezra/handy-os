@@ -116,10 +116,12 @@ describe("the quote page's presentation", () => {
     expect(PresentationDirectives.parse(older).extrasOrder).toEqual(STANDARD_EXTRAS_ORDER);
   });
 
-  it('refuses an extras order that is not each option once', () => {
+  it('refuses an extras order that names an option twice or one that does not exist', () => {
     const duplicated = ['photo_report', 'photo_report', 'arrival_window', 'key_collection'];
     expect(ExtrasOrder.safeParse(duplicated).success).toBe(false);
-    expect(ExtrasOrder.safeParse(['photo_report']).success).toBe(false);
+    // A partial order is allowed: a fifth option added later must not unseat kept receipts.
+    expect(ExtrasOrder.safeParse(['photo_report']).success).toBe(true);
+    expect(ExtrasOrder.safeParse(['gold_plating']).success).toBe(false);
     expect(ExtrasOrder.safeParse(STANDARD_EXTRAS_ORDER).success).toBe(true);
   });
 
