@@ -83,9 +83,10 @@ function caseReading(user: string) {
   };
 }
 
-function client(facts: { name: string; job: string; evidence: string }) {
+function client(facts: { name: string; job: string; evidence: string }, read: Record<string, unknown> = {}) {
   return new FakeModelClient({
-    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM ? { ...caseReading(call.user), ...read } : routerReading(),
     specialist: (call) =>
       call.system.includes('completed call with Ben')
         ? {
@@ -444,11 +445,28 @@ describe('an inbound call goes through the case router before it is put on a job
         await withBusiness(t.db, business, (scope) =>
           routeCallTurn(scope, turnId, { client: complaintModel() }, async () => 'known_customer', at),
         ),
-      ).toMatchObject({ kind: 'held' });
+      ).toMatchObject({ kind: 'held', followUp: true });
     expect(await decisionOf(bridgeId)).toMatchObject({ escalations: 'complaint' });
     expect(await routerCards(bridgeId)).toHaveLength(0);
   });
 
+  // Nero, 5 Dec: Ben answered a call the router escalated; the hold sent nothing and raised no card.
+  const answeredCall = (read: Record<string, unknown>) =>
+    client({ name: 'Sam', job: 'tap repair', evidence: 'tap repair' }, read);
+  const tapCall =
+    '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.';
+
+  it('gives Ben one card, and sends nothing, for an answered complaint', async () => {
+    const customer = await twoCases();
+    const bridgeId = await rings(customer.phone, tapCall);
+    const sent = () => providers.messaging.sent.filter((m) => m.to.includes(customer.phone));
+    const model = answeredCall({ intent: 'complaint' });
+    await work(model);
+    await work(model);
+    expect((await decisionOf(bridgeId))!.escalations).toBe('complaint');
+    expect(sent()).toHaveLength(0);
+    expect(await routerCards(bridgeId)).toHaveLength(1);
+  });
   it('raises the router card for a complaint left on voicemail, once', async () => {
     const customer = await twoCases();
     const bridgeId = await rings(
