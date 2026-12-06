@@ -14,7 +14,9 @@ export type ReviewReason =
   | 'survey_needed'
   | 'many_jobs'
   | 'unmeasured_area'
-  | 'tenant_home';
+  | 'tenant_home'
+  /** Never read off a job: the restart of a stalled customer's draft marks it (`holdRestartedDraft`). */
+  | 'restarted';
 
 export const REVIEW_LINES_FROM = 5;
 export const REVIEW_JOBS_FROM = 5;

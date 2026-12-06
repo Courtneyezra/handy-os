@@ -200,6 +200,11 @@ export const QUEUE_REGISTRY = {
   /** The handyman answered the draft's open questions: the quote agent redrafts from his answer (WP5). */
   'quote.redraft': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /**
+   * A person asked for the quote draft of a customer an earlier fault left waiting to be started
+   * again (`restartQuoteDraft`). It costs a model request or two, so it is tried twice at most.
+   */
+  'quote.restart': { payload: z.strictObject({ jobId: id }), maxAttempts: 2 },
+  /**
    * A handyman has taken the job, by claiming it, being picked, or Ben placing it with him: tell the customer
    * his first name, once for the assignment (ruling 276).
    */

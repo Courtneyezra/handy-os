@@ -1842,6 +1842,11 @@ export interface AgentDraftInput {
    */
   awaitingAnswers?: boolean;
   /**
+   * A restart of a stalled customer's draft: the draft is held for a person's check instead of going
+   * out (`holdRestartedDraft`), so the customer is sent nothing until they press Send.
+   */
+  holdForRestart?: boolean;
+  /**
    * Customer picks: the agent's verdict on whether the scope is confident enough to sell Handy's
    * price at once, and its reason for Ben. Absent or null leaves the job unjudged: guide range only.
    */
@@ -2453,7 +2458,8 @@ export async function draftAgentQuote(
       }
     } else await write(scope);
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
-    if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
+    if (input.holdForRestart && !input.awaitingAnswers) await holdRestartedDraft(scope, versionId, now);
+    else if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
     return { quoteId, versionId, versionNo, created: true };
   });
 }
@@ -4493,6 +4499,16 @@ export async function approveForPicks(scope: BusinessScope, versionId: string, n
   await flagReceiptsOnVersion(scope, versionId, current.jobId, PICKS_APPROVER);
   // Its lines stay proposed: no handyman stood behind them. Whoever is picked does the job as priced.
   return true;
+}
+
+/**
+ * A restarted draft waits for a person to read it and press Send (`releaseHeldPrice`), whatever its
+ * size: the customer it is for has already been let down once, and nothing reaches them unseen.
+ */
+async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: Date) {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || version.status !== 'draft') return;
+  await holdForReview(scope, version, ['restarted'], now);
 }
 
 async function markReview(scope: BusinessScope, version: QuoteVersionView, review: QuoteReview) {

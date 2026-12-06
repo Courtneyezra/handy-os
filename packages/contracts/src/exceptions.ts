@@ -216,6 +216,8 @@ export const QUOTE_REVIEW_REASONS = [
   'many_jobs',
   'unmeasured_area',
   'tenant_home',
+  /** Handy restarted the draft of a customer an earlier fault left waiting: a person reads it before it goes. */
+  'restarted',
 ] as const;
 export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 

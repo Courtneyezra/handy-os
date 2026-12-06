@@ -60,7 +60,8 @@ import {
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
-import { databaseReady, withBusiness, type BusinessScope } from '@handy-os/db';
+import { databaseReady, enqueueJob, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   LandlordNotFoundError,
   LandlordRefusedError,
@@ -976,6 +977,32 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskManualQuote', async ({ scope, params }) =>
     isUuid(params.jobId) ? manualQuoteStart(scope, params.jobId, !!quoteAgent) : null,
   );
+  {
+    const route = API_ROUTES.deskRestartQuote;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const jobId = c.req.param('jobId');
+      if (!isUuid(jobId)) return refuse(404, 'not_found');
+      if (!route.body.safeParse(await c.req.json().catch(() => null)).success) return refuse(400, 'invalid');
+      const now = auth.now?.() ?? new Date();
+      const found = await withBusiness(auth.db, principal, async (scope) => {
+        const [job] = await scope.tx
+          .select({ id: schema.jobs.id })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+        if (!job) return false;
+        await enqueueJob(
+          scope,
+          { type: 'quote.restart', payload: { jobId }, dedupeKey: `quote.restart:${jobId}` },
+          now,
+        );
+        return true;
+      });
+      if (!found) return refuse(404, 'not_found');
+      return c.json(route.response.parse({ queued: true }));
+    });
+  }
   for (const key of ['deskManualQuoteDraft', 'deskManualQuoteFill'] as const) {
     const route = API_ROUTES[key];
     app.post(route.path, async (c) => {
