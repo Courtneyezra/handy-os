@@ -162,7 +162,7 @@ import {
   type CaseRouterDeps,
 } from './case-routing';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
-import { routeCallTurn } from './call-case-routing';
+import { raiseRouterCard, routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
@@ -468,6 +468,26 @@ async function readInboundTurn(
     if (routedCall.kind === 'held') {
       if (routedCall.ask && deps.routerReply)
         await deps.routerReply(routedCall.partyId, turnId, 'question', undefined, deps.claim);
+      if (routedCall.followUp) {
+        // Ben took this call, so the hold raised no card; the follow-up he promised is still owed, or a
+        // card when nothing can send it (a stall that held_for_job alone left silent: Nero, 5 Dec).
+        const followed = await deps.callTurn?.(turnId, deps.claim);
+        if (followed) return followed;
+        await withBusiness(db, context, async (scope) => {
+          await deps.claim?.assertCurrent(scope);
+          const [turn] = await scope.tx
+            .select({ conversationId: turns.conversationId, jobId: turns.jobId })
+            .from(turns)
+            .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+          if (turn)
+            await raiseRouterCard(
+              scope,
+              { id: turnId, conversationId: turn.conversationId },
+              turn.jobId,
+              now(),
+            );
+        });
+      }
       return { outcome: 'held_for_job', turnIds: [turnId], jobIds: routedCall.jobIds };
     }
   }
