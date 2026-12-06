@@ -1,13 +1,16 @@
 /**
- * THE CREDIT ALARM (ruling 198): the owner and Ben are texted before the OpenRouter account every
+ * THE CREDIT ALARM (ruling 198): the owner and Ben are told before the OpenRouter account every
  * model call is paid from runs dry. The worker reads the balance on a clock and hands it here.
  *
- * A text and not a WhatsApp, because it needs no template from Meta. It goes at whatever hour the
- * balance falls below a level, and again each morning while it stays there.
+ * A WhatsApp and never a text message (the captain, 6 Dec 2026). Outside a person's 24-hour window
+ * it needs the approved template `credit_alarm_v1` configured in `comms.approved_templates`; until
+ * then it reaches only someone who has written on WhatsApp in the last day, and the gate refuses
+ * the rest. It goes at whatever hour the balance falls below a level, and again each morning while
+ * it stays there.
  *
  * Proved by credit-alarm.test.ts.
  */
-import { systemActor } from '@handy-os/contracts';
+import { CREDIT_ALARM_TEMPLATE, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 import { staffParty } from './waiting-notice';
@@ -16,10 +19,10 @@ import { staffParty } from './waiting-notice';
 const LEVELS_USD = [3, 10];
 /** A day runs from 08:00 UTC, so the daily repeat is never sent at midnight. */
 const DAY_STARTS_MS = 8 * 60 * 60_000;
-/** How many times a day one person's text is tried at a level when it does not go. */
+/** How many times a day one person's message is tried at a level when it does not go. */
 const MAX_TRIES = 12;
 
-/** Text the owner and Ben that `remainingUsd` is left, if that is low. Throws when neither was told. */
+/** Tell the owner and Ben that `remainingUsd` is left, if that is low. Throws when neither was told. */
 export async function alarmLowCredit(
   db: Database,
   context: BusinessContext,
@@ -46,8 +49,9 @@ export async function alarmLowCredit(
           sender: 'system.credit_alarm',
           approver: systemActor('credit_alarm'),
           toPartyId,
-          channel: 'sms',
-          body: `Handy's OpenRouter credit is down to ${left}. When it runs out, Handy's AI stops. Top up: https://openrouter.ai/settings/credits`,
+          channel: 'whatsapp',
+          body: PROPOSED_TEMPLATES[CREDIT_ALARM_TEMPLATE]!.body.replace('{{1}}', left),
+          template: { id: CREDIT_ALARM_TEMPLATE, variables: { '1': left } },
           idempotencyKey: `credit_alarm:${day}:${level}:${toPartyId}:${tries}`,
         },
         deps,
