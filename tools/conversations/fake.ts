@@ -36,6 +36,7 @@ import {
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, callReplySource } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
+import { QUOTE_SPOKE_LINE } from '@handy-os/contracts';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
 import { instantPriceLine } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
@@ -487,6 +488,8 @@ export interface IdealQuoteFacts {
   updated: boolean;
   link: string;
   callLine: string | null;
+  /** She has spoken to us on the phone: the message picks up from the call (`QUOTE_SPOKE_LINE`). */
+  spoke?: boolean;
   answer: string | null;
 }
 
@@ -513,6 +516,7 @@ export function idealQuoteMessage(f: IdealQuoteFacts): string {
     // What the desk had answered on the turn rides in, as the framework keeps an answer to her
     // question; a thanks or "that's everything we need" is dropped.
     ...(answer ? [answer] : []),
+    ...(f.spoke ? [QUOTE_SPOKE_LINE] : []),
     f.job ? `Your quote for the *${f.job}* ${state}.` : `Your quote ${state}.`,
     ...(f.instant ? [instantPriceLine(f.when)] : []),
     `👉 See your quote: ${f.link}`,

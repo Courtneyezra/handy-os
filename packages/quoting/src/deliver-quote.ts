@@ -1,5 +1,6 @@
 import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
+import { houseRulesOf, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
 /**
@@ -45,9 +46,8 @@ import { instantPriceOf } from './picks';
  */
 import {
   exceptionKey,
-  HOUSE_RULE_SETTINGS,
-  houseRulesFrom,
   QUOTE_CALL_LINE,
+  QUOTE_SPOKE_LINE,
   quoteLinkPath,
   quoteLinkSendKeys,
   QUOTE_LINK_PRESSED_SLOTS,
@@ -153,6 +153,8 @@ export interface QuoteMessageFacts {
   link: string;
   /** The house rules' call line (D4), to ride after the link, or null. */
   callLine: string | null;
+  /** She has spoken to us on the phone: the message picks up from the call and offers none. */
+  spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it. */
   updated: boolean;
   /**
@@ -227,10 +229,11 @@ export function instantPriceLine(when: string | null): string {
  * link where the house rules say so (D4).
  */
 export function quoteFallbackWords(
-  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine'>,
+  facts: Pick<QuoteMessageFacts, 'firstName' | 'link' | 'callLine' | 'spoke'>,
 ): string {
   return [
     `Hi ${facts.firstName ?? 'there'} 👋`,
+    ...(facts.spoke ? [QUOTE_SPOKE_LINE] : []),
     `👉 See your quote: ${facts.link}`,
     ...(facts.callLine ? [facts.callLine] : []),
     CUSTOMER_SIGN_OFF,
@@ -251,12 +254,14 @@ export function quoteReadyWords(input: {
   start?: InstantPageStart;
   link: string;
   callLine: string | null;
+  spoke?: boolean;
   /** An earlier version of this quote already went to her: this one replaces it, and the words say so. */
   updated?: boolean;
 }): string {
   const state = input.updated ? 'has been updated' : 'is ready';
   return [
     `Hi ${input.firstName ?? 'there'} 👋`,
+    ...(input.spoke ? [QUOTE_SPOKE_LINE] : []),
     input.job ? `Your quote for the *${input.job}* ${state}.` : `Your quote ${state}.`,
     ...(input.instant ? [instantPriceLine(instantWhenWords(input.start))] : []),
     `👉 See your quote: ${input.link}`,
@@ -723,21 +728,8 @@ async function tryQuoteLink(
       )
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
-    const rules = houseRulesFrom(
-      Object.fromEntries(
-        (
-          await scope.tx
-            .select({ key: schema.settings.key, value: schema.settings.value })
-            .from(schema.settings)
-            .where(
-              and(
-                eq(schema.settings.businessId, scope.businessId),
-                inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
-              ),
-            )
-        ).map((row) => [row.key, row.value]),
-      ),
-    );
+    const rules = await houseRulesOf(scope);
+    const spoke = await spokeToUs(scope, job.customerPartyId);
     const instant = (await instantPriceOf(scope, input.jobId)).instant;
     const topic = jobTopic(objective?.title);
     const landlordTemplate = landlord?.home
@@ -770,7 +762,9 @@ async function tryQuoteLink(
         landlordTemplate && (await resolveApprovedTemplate(scope, landlordTemplate, job.customerPartyId))
           ? landlordTemplate
           : null,
-      callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
+      // Someone who has spoken to us has had their call: the message picks up from it instead.
+      spoke,
+      callLine: !spoke && rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
       customerPartyId: job.customerPartyId,
       token: link.token,
       origin,
@@ -809,6 +803,7 @@ async function tryQuoteLink(
     ...(prepared.start !== undefined ? { start: prepared.start } : {}),
     link,
     callLine: prepared.callLine ? QUOTE_CALL_LINE : null,
+    ...(prepared.spoke ? { spoke: true } : {}),
     updated: prepared.updated,
     answer: input.answer ?? null,
     ...(prepared.approvedWords.length ? { approvedWords: prepared.approvedWords } : {}),

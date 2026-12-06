@@ -13,10 +13,11 @@ import {
   exceptionKey,
   partyActor,
   QUOTE_CALL_LINE,
+  QUOTE_SPOKE_LINE,
   QUOTE_READY_TEMPLATE,
   systemActor,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   approveKnowledgeEntry,
   listKnowledgeBase,
@@ -246,6 +247,27 @@ const eventsAbout = (subjectId: string) =>
     `select type, actor from events where subject_id = $1 order by seq`,
     [subjectId],
   );
+
+/** A phone call that connected for `seconds` between the customer and us, as the bridge records one. */
+async function recordCall(scope: BusinessScope, customerPartyId: string, seconds: number) {
+  const bridgeId = randomUUID();
+  await scope.tx.insert(schema.bridgeCalls).values({
+    id: bridgeId,
+    businessId: scope.businessId,
+    direction: 'outbound',
+    status: 'completed',
+    whisper: '',
+    customerPartyId,
+    durationSeconds: seconds,
+  });
+  await appendEvent(scope, {
+    type: 'bridge.noted',
+    actor: TEST,
+    subjectId: bridgeId,
+    payload: {},
+    idempotencyKey: `test-call:${bridgeId}`,
+  });
+}
 
 describe('the engine’s draft', () => {
   it('estimates, prices through the engine and stores the draft with its guardrails, materials and events', async () => {
@@ -1694,13 +1716,57 @@ describe('sending the approved quote', () => {
     };
     const low = await send(10_000, true);
     expect(low.total).toBeGreaterThanOrEqual(10_000);
-    expect(low.body).toMatch(/whoever is doing the job will give you a ring\.\n\nHandy Services$/);
+    expect(low.body).toMatch(/we'll give you a ring\.\n\nHandy Services$/);
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);
     expect(high.body).not.toContain(QUOTE_CALL_LINE);
     expect(high.body.endsWith('\n\nHandy Services')).toBe(true);
     expect((await send(10_000, false)).body).not.toContain(QUOTE_CALL_LINE);
+  });
+
+  it('picks up from an earlier call, and offers none, for a customer who has spoken to us for 20 seconds or more', async () => {
+    const send = async (seconds: number | null, threshold: number) => {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST }),
+      );
+      await withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: 'calls.quote_call_line', value: true, by: TEST }),
+      );
+      const { jobId, quoteId, versionId: draftId } = await draftedJob();
+      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draftId,
+        byPartyId: seeded.first.parties.operator,
+      });
+      if (seconds !== null)
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          const [job] = await scope.tx
+            .select({ customerPartyId: schema.jobs.customerPartyId })
+            .from(schema.jobs)
+            .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+          await recordCall(scope, job!.customerPartyId, seconds);
+        });
+      const providers = createFakeProviders('session-quote-');
+      await deliverApprovedQuote(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: new Date(),
+      });
+      return (providers.messaging.sent[0] as { body: string }).body;
+    };
+    // A call that did not connect for long is not a conversation.
+    const brief = await send(19, 10_000);
+    expect(brief).not.toContain(QUOTE_SPOKE_LINE);
+    expect(brief).toContain(QUOTE_CALL_LINE);
+    // The customer is the same on each, so the call that connected stays on the record.
+    const spoke = await send(20, 10_000);
+    expect(spoke).toContain(`\n\n${QUOTE_SPOKE_LINE}\n\n`);
+    expect(spoke).not.toContain(QUOTE_CALL_LINE);
+    // Under the call threshold she is still picked up from the call.
+    expect(await send(null, 200_000)).toContain(QUOTE_SPOKE_LINE);
   });
 
   it('queues the link again when it does not go, and the retry sends it once under a fresh key', async () => {

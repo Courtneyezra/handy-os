@@ -690,9 +690,11 @@ export type QuoteFollowUpStep = (typeof QUOTE_FOLLOW_UP_STEPS)[number];
 
 /**
  * Which words a follow-up used. The first follow-up's go by how far the customer got on the quote
- * page: never opened it, opened it, or tapped Book and has not paid. Each of the others has one.
+ * page: never opened it, opened it, or tapped Book and has not paid. From £300, a customer who has
+ * not spoken to us and not turned a call down gets `call` instead of `book` or `opened`: the offer of a
+ * call, once. Each of the others has one.
  */
-export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'second', 'day_three'] as const;
+export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'call', 'second', 'day_three'] as const;
 export type QuoteFollowUpLine = (typeof QUOTE_FOLLOW_UP_LINES)[number];
 
 /**

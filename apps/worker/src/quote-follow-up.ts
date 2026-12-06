@@ -34,7 +34,9 @@ import {
   customerWroteAfter,
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
+  loadQuoteVersion,
   firstFollowUpDue,
+  followUpOffersCall,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
@@ -376,7 +378,21 @@ async function followUpDue(
     if (!(await resolveApprovedTemplate(scope, template, partyId))) return null;
     return { partyId, channel, line: 'day_three', message: { body: '', template, preparedThrough } };
   }
-  const line = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
+  let line: QuoteFollowUpLine = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
+  // The customer has opened the quote and not booked: from the call threshold, one who has not
+  // spoken to us is offered a call, once, in place of the plain offer of help.
+  if (step === 'first' && line !== 'unopened') {
+    const version = await loadQuoteVersion(scope, versionId);
+    if (
+      version &&
+      (await followUpOffersCall(scope, {
+        partyId,
+        totalPence: version.totalPence,
+        declinedCall: cases.some((file) => file.callOffer?.state === 'declined'),
+      }))
+    )
+      line = 'call';
+  }
   return {
     partyId,
     channel,

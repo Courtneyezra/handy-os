@@ -627,11 +627,16 @@ export const emojiRuleWords = (emoji: EmojiStyle): string =>
     : 'Emojis: only a wave, a smile or a laugh where it fits, at most one a reply, none in a serious message.';
 
 /**
- * The line a quote message carries at or over the threshold (D4): the customer may reply for a call
- * with the person doing the job, bridged through the business number.
+ * The line a quote message carries at or over the threshold (D4): the customer may reply for a call,
+ * bridged through the business number. In the "we" voice, because before booking it is Ben who rings.
  */
-export const QUOTE_CALL_LINE =
-  'If it helps to talk it through, just reply here and whoever is doing the job will give you a ring.';
+export const QUOTE_CALL_LINE = "If it helps to talk it through, just reply here and we'll give you a ring.";
+
+/**
+ * Where a quote message picks up for a customer who has already spoken to us on the phone. It stands
+ * in for the call line: they have had their call, and the message repeats nothing they covered.
+ */
+export const QUOTE_SPOKE_LINE = 'It was good to speak with you.';
 
 /**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at

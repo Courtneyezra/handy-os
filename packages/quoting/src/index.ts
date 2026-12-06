@@ -148,7 +148,16 @@ export {
   type LandlordQuote,
   type RepairAwaitingLandlord,
 } from './tenant-quote';
-export { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
+export {
+  customerWroteAfter,
+  followUpOffersCall,
+  houseRulesOf,
+  quoteFollowUpsSent,
+  quotePageStepsOf,
+  quoteReachOf,
+  SPOKE_TO_US_SECONDS,
+  spokeToUs,
+} from './follow-up-record';
 export { quoteFirstSentAt, quoteQuietness, unbookedQuotesSent, type UnbookedQuote } from './quiet-quotes';
 export {
   AFTER_PAGE_STEP_MS,
