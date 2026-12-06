@@ -1930,5 +1930,13 @@ describe('what the lead keeps on a tenant’s home (the port behind record_home_
       { title: 'Dripping tap', status: 'sorted' },
     ]);
     expect(await stageOf(chat.jobId)).toBe('enquiry');
+    expect(
+      (
+        await t.admin<{ job: string }>(
+          "select payload->>'jobId' as job from events where type = 'home_issue.repair_opened' and subject_id = $1",
+          [earlier!.issueId],
+        )
+      ).map((row) => row.job),
+    ).toEqual([chat.jobId]);
   });
 });

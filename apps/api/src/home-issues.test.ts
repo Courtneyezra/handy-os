@@ -293,13 +293,21 @@ describe('a fix that stopped working, told to the desk', () => {
     // A fix that worked in this same chat is kept on its job beside the reopened one.
     await keep(robin.tomPartyId, robin.home, 'sorted', 'Window latch loose', chat);
     expect(await reopen(stuck)).toEqual({ issueId: stuck });
-    // The one they named reopens and rides their chat's job; the other is still counted as sorted.
+    // The one they named reopens; the other is still counted as sorted.
     expect(await statusOf(stuck)).toBe('reopened');
     expect(await statusOf(dripping)).toBe('sorted');
     const home = (await page('robin')).sorted;
     expect(home.find((issue) => issue.issueId === stuck)).toMatchObject({ reopened: true });
     expect(home.find((issue) => issue.issueId === dripping)).toMatchObject({ reopened: false });
-    expect(await events('home_issue.repair_opened', stuck)).toHaveLength(1);
+    // The event is the one record of which job carries the reopened issue: the chat's own.
+    expect(
+      (
+        await t.admin<{ job: string }>(
+          "select payload->>'jobId' as job from events where type = 'home_issue.repair_opened' and subject_id = $1",
+          [stuck],
+        )
+      ).map((row) => row.job),
+    ).toEqual([chat]);
     // No second job and no pricing job of its own: the tenant repair flow prices the chat's job.
     expect(await t.admin<{ id: string }>('select id from jobs')).toHaveLength(jobsBefore.length);
     expect(await queued('home_issue.price', stuck)).toEqual([]);
