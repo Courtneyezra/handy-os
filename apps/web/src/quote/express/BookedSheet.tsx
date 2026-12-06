@@ -10,7 +10,8 @@
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { bookingLabel, pounds, whatsappLink } from '../format';
+import { useClock } from '../../lib/clock';
+import { bookingLabel, pounds, ukDayOf, whatsappLink } from '../format';
 import { calendarLink, skinOf } from '../Sections';
 import '../tailwind.css';
 import './express.css';
@@ -37,8 +38,11 @@ export function BookedSheet({
   onClose: () => void;
   addressStep?: ReactNode;
 }) {
+  const clock = useClock();
   const booking = view.state === 'accepted' ? view.booking : null;
   if (view.state === 'accepted' && !(booking?.slot && booking.days.length > 0)) return null;
+  // A visit today is already inside the 24 hours a free move needs.
+  const today = booking?.days[0] === ukDayOf(clock());
   const confirmingPayment = view.state === 'open' && !waitedTooLong && Boolean(paidFor || view.checkout);
   const first = view.customerFirstName;
   const skin = skinOf(view);
@@ -110,7 +114,7 @@ export function BookedSheet({
                 <span className="ex-step-mark" aria-hidden="true" />
                 <span>
                   <b>{when ? `Booked for ${when}` : 'We confirm your day'}</b>
-                  <span>Move it free up to 24 hours before.</span>
+                  {!today && <span>Move it free up to 24 hours before.</span>}
                 </span>
               </li>
               <li>

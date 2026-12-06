@@ -8,9 +8,10 @@
 import { FLEXIBLE_DAY_NOTICE_HOURS, type QuotePageView } from '@handy-os/contracts';
 import { CalendarDays, Check, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useClock } from '../../lib/clock';
 import type { QuoteClient } from '../api';
 import { longDay } from '../express/choice';
-import { bookingLabel, pounds, whatsappLink } from '../format';
+import { bookingLabel, pounds, ukDayOf, whatsappLink } from '../format';
 import '../tailwind.css';
 import '../express/express.css';
 import { EarlierTime } from './EarlierTime';
@@ -30,7 +31,10 @@ export function PicksBooked({
   checkFirst?: boolean;
   addressStep?: ReactNode;
 }) {
+  const clock = useClock();
   const handyman = booked.handyman?.firstName ?? null;
+  // A visit today is already inside the 24 hours a free move needs.
+  const today = booked.day === ukDayOf(clock());
   const paid = view.booking?.paidPence ?? 0;
   const left = view.booking?.balancePence ?? 0;
   const first = view.customerFirstName;
@@ -105,7 +109,7 @@ export function PicksBooked({
                   <b>{handyman ? `${handyman} confirmed for ${day}` : 'We confirm your handyman'}</b>
                   <span>
                     {handyman
-                      ? 'Move it free up to 24 hours before.'
+                      ? !today && 'Move it free up to 24 hours before.'
                       : 'Within 2 hours, by message and on this link.'}
                   </span>
                 </span>

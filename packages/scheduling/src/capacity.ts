@@ -26,6 +26,7 @@ import { isEnglandBankHoliday } from './bank-holidays';
 import {
   HALF_DAYS,
   SLOT_CAPACITY_MIN,
+  dayHalves,
   halfCapacity,
   type DayWindow,
   type HalfDay,
@@ -202,4 +203,32 @@ export function openDays(capacities: readonly DayCapacity[], minutes: number): O
       slots: HALF_DAYS.filter((half): half is HalfDay => c.freeMinutes[half] >= minutes),
     }))
     .filter((d) => d.slots.length > 0);
+}
+
+/**
+ * The halves of today a piece of work can still be done in, booked now. Up to a half day only: a
+ * longer job cannot start today and finish in its day. The resolver's cut-offs still decide
+ * whether a half is open (a shut half has no free minutes). Inside an open half the job must fit
+ * between the moment he can arrive and the half's end, with the work already in that half also
+ * counted as lying after now, since a half's free minutes do not say where its work sits.
+ * `leadMinutes` is how long he needs to get there; callers pass the room kept between jobs, the
+ * same drive a newcomer is allowed for.
+ */
+export function sameDayHalves(
+  capacity: DayCapacity,
+  minutes: number,
+  now: Date,
+  leadMinutes: number,
+): HalfDay[] {
+  if (capacity.day !== ukDay(now) || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.am) return [];
+  const { hour, minute } = ukParts(now);
+  const arrives = hour * 60 + minute + leadMinutes;
+  const halves = dayHalves(capacity.window);
+  const room = halfCapacity(capacity.window);
+  return HALF_DAYS.filter((half) => {
+    const period = halves[half];
+    const free = capacity.freeMinutes[half];
+    if (!period || free < minutes) return false;
+    return period.end - Math.max(period.start, arrives) - (room[half] - free) >= minutes;
+  });
 }

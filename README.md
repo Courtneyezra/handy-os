@@ -1169,7 +1169,8 @@ including its variables, retain their punctuation.
   answered too, with Ben's urgent card on top that holds nothing. For urgent work, the desk offers
   Priority only when Priority capacity is confirmed, never from a knowledge-base entry alone. The one
   confirmation is a Handy's price page that offers Priority: `read_quote` then gives the page's own
-  sentence for it, which the desk sends word for word. The current `propose_slots` output cannot
+  sentence for it, which the desk sends word for word. Where that page also sells part of today at
+  Priority's price, `read_quote` adds the page's sentence naming which part. The current `propose_slots` output cannot
   confirm that tier: without that signal, the desk says “We can check
   for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
   option or follow-up. The job's urgency is recorded through the

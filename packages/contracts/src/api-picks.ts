@@ -230,6 +230,21 @@ export const QuotePicksView = z.object({
         .object({ totalPence: pence, depositPence: pence, premiumPence: pence, through: day })
         .nullable(),
       /**
+       * Today: the parts of today an eligible handyman can still reach and finish the work in,
+       * booked as Priority at its charge (`premiumPence` of it the premium) with today and the part
+       * named. Null or absent while nobody can, or the quote offers no Priority.
+       */
+      today: z
+        .object({
+          day,
+          slots: z.array(slot).min(1),
+          totalPence: pence,
+          depositPence: pence,
+          premiumPence: pence,
+        })
+        .nullable()
+        .optional(),
+      /**
        * Flexible ("Let us pick"): a lower price with no day picked, done by `through`. What booking it
        * so charges on the lines she keeps, and the days she may cross out. Null while no eligible
        * handyman has a place to hold, the saving is refused, or the quote offers none.
@@ -272,7 +287,8 @@ export type QuotePicksView = z.infer<typeof QuotePicksView>;
  * lines she declines (`declined`, by line key) are not charged or done, and a date tier she picks
  * (`tier`, with `days` for one that offers up to some days) is priced and taken as on any checkout.
  * A day and a part of the day, or a tier. Priority and Relax ("Let us pick") name no day: one sent is
- * refused. Priority holds the first open one inside its promise; Relax is the flexible booking, and
+ * refused, except today and its part with Priority, as the view's `today` offers them. Priority
+ * otherwise holds the first open one inside its promise; Relax is the flexible booking, and
  * `notDays` are the days she crossed out.
  */
 export const QuoteBookInstantRequest = z

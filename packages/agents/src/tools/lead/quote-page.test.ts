@@ -54,6 +54,21 @@ describe("what the customer's quote page shows, as the desk may say it", () => {
     expect(quotePageSentences(page({ ...offered, kind: 'full' })).priority).toBeUndefined();
   });
 
+  // The captain: "implement a same day booking feature if we have the capacity". The desk says today
+  // only while the page sells a part of it, naming that part as the page does.
+  it('names today only where the instant page sells a part of it, and which part', () => {
+    expect(quotePageSentences(page({ today: ['pm'] })).today).toBe(
+      'Your link can also book today, in the afternoon, at the Priority price shown there, while that time is free.',
+    );
+    expect(quotePageSentences(page({ today: ['am', 'pm'] })).today).toBe(
+      'Your link can also book today, in the morning or afternoon, at the Priority price shown there, while that time is free.',
+    );
+    expect(quotePageSentences(page({ today: ['am'] })).today).toContain('in the morning,');
+    expect(quotePageSentences(page()).today).toBeUndefined();
+    expect(quotePageSentences(page({ today: [] })).today).toBeUndefined();
+    expect(quotePageSentences(page({ today: ['pm'], kind: 'full' })).today).toBeUndefined();
+  });
+
   it("says the page's 12-month guarantee in its own words", () => {
     expect(quotePageSentences(page()).guarantee).toMatch(
       /12-month guarantee: if the work is not right, tell us and we will put it right at no charge within 12 months of the job\.$/,

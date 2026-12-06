@@ -2485,6 +2485,22 @@ describe('booked', () => {
     expect(booked).not.toHaveTextContent(/receipt on WhatsApp|Check your WhatsApp/);
   });
 
+  // Intent (the captain, Dec 2026): a same-day visit can be booked; a visit today is already inside
+  // the 24 hours a free move needs, so its booked screen promises none.
+  it('promises a free move only for a visit after today', async () => {
+    show(ACCEPTED, { returned: true });
+    const later = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(later).toHaveTextContent('Move it free up to 24 hours before.');
+    cleanup();
+
+    show(expressView({ ...ACCEPTED, booking: { ...ACCEPTED.booking!, days: ['2026-10-06'] } }), {
+      returned: true,
+    });
+    const today = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(today).toHaveTextContent('Booked for Tue 6 Oct, afternoon');
+    expect(today).not.toHaveTextContent('Move it free');
+  });
+
   it('shows no payment claims for an unpaid return and offers the quote', async () => {
     const { user } = show(NO_GIFT, { returned: true });
     const waiting = await screen.findByRole('dialog', { name: 'No payment received yet' });

@@ -441,6 +441,185 @@ describe('Priority on the instant price', () => {
   });
 });
 
+// The captain: "implement a same day booking feature if we have the capacity". Today is the API's
+// own offer on the instant price, at Priority's price, with the part of today picked and Priority's
+// early-start request.
+describe('today on the instant price', () => {
+  const PRIORITY = { totalPence: 23_700, depositPence: 7_100, premiumPence: 3_800, through: '2026-10-08' };
+  const TODAY = {
+    day: '2026-10-06',
+    slots: ['pm' as const],
+    totalPence: 23_700,
+    depositPence: 7_100,
+    premiumPence: 3_800,
+  };
+  const instant = (today: typeof TODAY | { day: string; slots: ('am' | 'pm')[] } | null) => ({
+    totalPence: 18_000,
+    depositPence: 5_400,
+    fastTrack: null,
+    checkFirst: false,
+    days: [],
+    priority: PRIORITY,
+    today: today && { ...TODAY, ...today },
+    flexible: null,
+  });
+  const strip = () => screen.getByRole('list', { name: 'Pick a day' });
+  const total = () => within(section()).getByTestId('quote-total');
+  const grow = async () => {
+    fireEvent.click(await within(bar()).findByRole('button', { name: 'Change' }));
+    expect(within(bar()).getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+  };
+  const done = () => fireEvent.click(within(bar()).getByRole('button', { name: 'Done' }));
+
+  it('leads the day strip at Priority’s price, and books today’s afternoon once the early start is ticked', async () => {
+    const page = show(picksView({ instant: instant(TODAY) }));
+    await bookable(page);
+    expect(screen.getByText('Earliest: today, Tue 6 Oct')).toBeInTheDocument();
+    const chip = within(strip()).getAllByRole('button')[0]!;
+    expect(chip).toHaveAccessibleName('Today, Tue 6 Oct, £237, Priority');
+
+    fireEvent.click(chip);
+    await waitFor(() => expect(total()).toHaveTextContent('£237'));
+    expect(bar()).toHaveTextContent('Today · afternoon');
+    const review = await onSheet();
+    expect(within(review).getByRole('region', { name: 'Your visit' })).toHaveTextContent(
+      'Today, Tue 6 Oct · afternoon, 2pm to 6pm',
+    );
+    const pay = () => within(review).getByRole('button', { name: 'Pay £71 by card' });
+    expect(pay()).toBeDisabled();
+    fireEvent.click(within(review).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    fireEvent.click(pay());
+    await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(page.client.fake.instantBookings).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        day: '2026-10-06',
+        slot: 'pm',
+        startWithinCancellationPeriod: true,
+      },
+    ]);
+  });
+
+  it('is a row in the grown bar that offers each part of today still open', async () => {
+    const page = show(picksView({ instant: instant({ day: '2026-10-06', slots: ['am', 'pm'] }) }));
+    await bookable(page);
+    await grow();
+    const row = within(bar()).getByRole('button', { name: /^Today · morning or afternoon/ });
+    expect(row).toHaveTextContent('£237');
+    fireEvent.click(row);
+    const parts = within(bar()).getByRole('radiogroup', { name: 'Time today' });
+    fireEvent.click(within(parts).getByRole('radio', { name: 'Afternoon · 2pm to 6pm' }));
+    expect(within(bar()).getByRole('button', { name: /^Tick to confirm/ })).toBeInTheDocument();
+    done();
+    expect(bar()).toHaveTextContent('Today · afternoon');
+  });
+
+  it('is a row beside Priority’s on the ready-to-pay sheet, and paying waits for its tick', async () => {
+    const page = show(
+      picksView({ instant: instant({ day: '2026-10-06', slots: ['am', 'pm'] }) }),
+      expressView({}, { sheet: {} }),
+    );
+    await bookable(page);
+    fireEvent.click(bookButton());
+    const sheet = await screen.findByRole('dialog', { name: 'Book your visit' });
+    const row = within(sheet).getByRole('button', { name: /^Today · morning or afternoon/ });
+    expect(row).toHaveTextContent('£237');
+    expect(within(sheet).getByRole('button', { name: /^Priority · within 48 hours/ })).toBeInTheDocument();
+    fireEvent.click(row);
+    const parts = within(sheet).getByRole('radiogroup', { name: 'Time today' });
+    fireEvent.click(within(parts).getByRole('radio', { name: 'Afternoon · 2pm to 6pm' }));
+    const visit = within(sheet).getByRole('region', { name: 'Your visit' });
+    expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
+
+    const pay = await within(sheet).findByRole('button', { name: 'Pay £71 by card' });
+    fireEvent.click(pay);
+    expect(await within(sheet).findByText('Tick the box to book today.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording })).toHaveFocus(),
+    );
+    expect(page.paid).toEqual([]);
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    fireEvent.click(pay);
+    await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(page.client.fake.instantBookings).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        day: '2026-10-06',
+        slot: 'pm',
+        startWithinCancellationPeriod: true,
+      },
+    ]);
+  });
+
+  it('sits beside Priority where Priority is all else that is free, with one tick at a time', async () => {
+    const quoted = expressView();
+    const page = show(
+      picksView({ instant: instant(TODAY) }),
+      expressView(
+        {
+          dates: [],
+          quote: {
+            ...quoted.quote!,
+            dateTiers: quoted.quote!.dateTiers.filter((tier) => tier.tier === 'priority'),
+          },
+        },
+        { sheet: {} },
+      ),
+    );
+    await bookable(page);
+    fireEvent.click(bookButton());
+    const sheet = await screen.findByRole('dialog', { name: 'Book your visit' });
+    const visit = within(sheet).getByRole('region', { name: 'Your visit' });
+    expect(visit).toHaveTextContent('Priority is the only visit free just now');
+    expect(within(sheet).getAllByRole('checkbox')).toHaveLength(1);
+
+    fireEvent.click(within(sheet).getByRole('button', { name: /^Today · afternoon, 2pm to 6pm/ }));
+    expect(visit).toHaveTextContent('Today, Tue 6 Oct · afternoon, 2pm to 6pm');
+    expect(within(sheet).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: EARLY_START_REQUEST.wording }));
+    fireEvent.click(await within(sheet).findByRole('button', { name: 'Pay £71 by card' }));
+    await waitFor(() => expect(page.paid).toEqual(['https://pay.example.invalid/instant']));
+    expect(page.client.fake.instantBookings).toEqual([
+      expect.objectContaining({ tier: 'priority', day: '2026-10-06', slot: 'pm' }),
+    ]);
+  });
+
+  it('names no today where the API offers none, or where the quote cannot price it as Priority', async () => {
+    const none = show(picksView({ instant: instant(null) }));
+    await bookable(none);
+    expect(screen.queryByText(/Earliest: today/)).toBeNull();
+    await grow();
+    expect(within(bar()).queryByRole('button', { name: /^Today/ })).toBeNull();
+    cleanup();
+
+    const quoted = expressView();
+    const unpriced = show(
+      picksView({ instant: instant(TODAY) }),
+      expressView({
+        quote: {
+          ...quoted.quote!,
+          dateTiers: quoted.quote!.dateTiers.filter((tier) => tier.tier !== 'priority'),
+        },
+      }),
+    );
+    await bookable(unpriced);
+    expect(screen.queryByText(/Earliest: today/)).toBeNull();
+  });
+
+  it('goes back to the standard choice when the jobs she keeps leave no part of today', async () => {
+    const page = show(picksView({ instant: instant(TODAY) }));
+    page.client.fake.kept = picksView({ instant: instant(null) });
+    await bookable(page);
+    fireEvent.click(within(strip()).getAllByRole('button')[0]!);
+    await waitFor(() => expect(bar()).toHaveTextContent('Today · afternoon'));
+    fireEvent.click(screen.getAllByRole('button', { name: /save it for another visit/i }).at(-1)!);
+    await waitFor(() => expect(bar()).toHaveTextContent('Wed 14'));
+    expect(bar()).not.toHaveTextContent('Today');
+  });
+});
+
 // The accepted flexible plan: Handy's price offers "Let us pick" with the day crossed out, done by a
 // last day, and only where the API offers it.
 describe('Let us pick on the instant price', () => {
@@ -600,6 +779,40 @@ describe('once the instant price is paid, the booked page words the day booked',
     paidFor('2026-10-07', true);
     const booked = await screen.findByRole('region', { name: /^You’re booked/ });
     expect(booked).toHaveTextContent('Done within 48 hours');
+  });
+
+  // Intent (the captain, Dec 2026): a same-day visit can be booked; a visit today is already inside
+  // the 24 hours a free move needs, so its booked page promises none.
+  it('promises a free move only for a visit after today', async () => {
+    const confirmed = (day: string) =>
+      show(
+        picksView({
+          instant: null,
+          handymenLooking: 0,
+          booked: {
+            kind: 'instant',
+            day,
+            slot: 'pm',
+            doneBy: null,
+            handyman: { firstName: 'Dev' },
+            priority: false,
+          },
+        }),
+        expressView({
+          state: 'accepted',
+          booking: { days: [], slot: null, paidPence: 7_100, balancePence: 16_600, invoiceUrl: null },
+        }),
+      );
+    confirmed('2026-10-14');
+    const later = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(later).toHaveTextContent('Dev confirmed for');
+    expect(later).toHaveTextContent('Move it free up to 24 hours before.');
+    cleanup();
+
+    confirmed('2026-10-06');
+    const today = await screen.findByRole('region', { name: /^You’re booked/ });
+    expect(today).toHaveTextContent(/Dev confirmed for Tue(sday)? 6 Oct(ober)?, afternoon/);
+    expect(today).not.toHaveTextContent('Move it free');
   });
 
   it('names the day she booked and no handyman, with no seven-day promise', async () => {

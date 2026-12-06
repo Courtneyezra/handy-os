@@ -318,6 +318,11 @@ export interface QuotePageFacts {
   payInFullPercent: number | null;
   /** The months the page's guarantee runs for (`Protection.tsx`). */
   guaranteeMonths: number;
+  /**
+   * The parts of today the instant page sells at Priority's price (apps/api's `instant.today`); empty
+   * or absent where it sells none.
+   */
+  today?: readonly ('am' | 'pm' | 'full_day')[];
 }
 
 /** A day the diary has room on, with why it suits. */
