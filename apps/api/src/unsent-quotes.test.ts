@@ -691,12 +691,13 @@ describe('a quote the sweep cannot move', () => {
   it('goes on a later press once what refused it has gone', async () => {
     const phone = '+447700900825';
     const job = await stuckDraft('Ada Example', null);
+    // With a phone before the sweep, it would approve and queue the link itself and raise no card.
+    await watch();
+    const [card] = await cardsFor(job.jobId);
     const identifierId = await givePhone(job.customer, phone);
     const stop = await at((scope) =>
       recordOptOut(scope, { identifierId, partyId: job.customer, scope: 'all', by: BY }),
     );
-    await watch();
-    const [card] = await cardsFor(job.jobId);
     // Refused while the customer's stop stands, and still Ben's to send.
     for (let press = 0; press < 2; press++) {
       await expect(decide(card!.id, 'sent')).rejects.toMatchObject({ status: 502, code: 'send_failed' });
