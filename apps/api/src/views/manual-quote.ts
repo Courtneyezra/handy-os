@@ -29,7 +29,6 @@ export async function manualQuoteStart(
       customerPartyId: jobs.customerPartyId,
       scope: jobs.scope,
       tenantPartyId: jobs.tenantPartyId,
-      scope: jobs.scope,
       address: properties.address,
       postcode: properties.postcode,
     })
