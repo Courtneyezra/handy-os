@@ -134,6 +134,11 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
               'quote change: on this turn they asked about a change to the work on their quote. Nothing is re-priced until they say yes. Answer their question first (a line price only as read with read_quote on this turn, for that line of their quote). Then, if the change alters the work we priced, ask once, in one short line, whether to update their quote, in their words: "Just the floor then? Shall we update your quote?". If it alters nothing we priced (they supply a part the quote already has them supplying, or it is only a note), say their quote stands as it is and ask nothing. Never say it has been re-priced or updated, and never that a new quote is coming.',
             ]
           : [];
+  const added = quote.updatePending
+    ? [
+        'added work: the change adds work their quote has no line for, and their link still shows the quote without it. Never say their price or quote stands or stays as it is, and do not send the link unless they ask for it; ask once whether to update their quote with it, and say the updated quote comes with its link once they say yes.',
+      ]
+    : [];
   const revision = quote.revising
     ? [
         'quote revision: they asked for a change to the work, and we have redone their quote with it for a check. Once it has passed, the new link is sent to them here. Their link still works for the quote as it was, and they can book on it meanwhile. Say plainly that we are getting their quote redone with the change and will send the new link here; give no figure and promise no time, and never say it has been updated.',
@@ -162,7 +167,7 @@ export function quoteLinkLines(c: Pick<LeadCase, 'quote' | 'tenantRepair'>): str
             : quote.link === 'open'
               ? ['quote link: open. They can book and pay on it now.']
               : [];
-  return [...change, ...revision, ...checking, ...link];
+  return [...change, ...added, ...revision, ...checking, ...link];
 }
 
 /** The state's instruction block, with its budgets, as the system prompt's second part. */

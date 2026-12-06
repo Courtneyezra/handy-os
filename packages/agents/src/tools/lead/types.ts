@@ -115,6 +115,12 @@ export interface LeadQuoteRef {
    * is sent to her here once it passes, so it may be said to be coming.
    */
   revising?: boolean;
+  /**
+   * With `change: 'confirm'`: the change adds work her sent quote has no line for, so her link still
+   * shows the quote without it. The reply does not send the link unasked, never says the price stands,
+   * and asks whether to update the quote.
+   */
+  updatePending?: boolean;
 }
 
 export type QuoteLinkState = 'open' | 'expired' | 'repricing' | 'frozen' | 'accepted';

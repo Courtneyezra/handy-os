@@ -99,6 +99,9 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     !!listed &&
     !['first_contact', 'scoping', 'chat_scoping', 'enquiry'].includes(listed[3]!) &&
     !complaint &&
+    // A turn the scenario expects to be asked about updating the quote is a change to that quote's work, even
+    // when the job it adds shares no word with the first.
+    !expect?.checks.some((c) => c.kind === 'requote_asked') &&
     jobsIn(message).length > 0 &&
     (old || ![...jobWords(withoutEarlierWork(message))].some((word) => theirs.has(word)));
   // A sales pitch is no customer.
@@ -323,7 +326,7 @@ export function callReplyReading(said: string, user: string): { answer: string; 
  * The turn router's reading, as an ideal one reads the words: a turn that asks us to phone them is
  * asking_for_call (the router's own intent for it); anything else a quote request carried on.
  */
-export function turnReading(user: string) {
+export function turnReading(user: string, expect: TurnExpect | null = null) {
   const source = /^Full source input to classify: (.*)$/m.exec(user)?.[1] ?? '';
   const words = RE_ASKS_FOR_CALL.exec(source)?.[0];
   // Gas or asbestos words: the regulated ask, and each job we do beside it as its own ask.
@@ -344,7 +347,17 @@ export function turnReading(user: string) {
         exception: 'callback',
         turnKind: 'question',
       })
-    : routerReading();
+    : routerReading({
+        // A turn that expects to be asked about updating the quote is read as a change to its work,
+        // naming the jobs its words add; her answer to that ask is read against the pending change.
+        ...(expect?.checks.some((c) => c.kind === 'requote_asked')
+          ? { scopeAmendment: { words: source, added: jobsIn(source) } }
+          : {}),
+        ...(/^Pending: we asked her whether to update her quote/m.test(user) &&
+        /^\W*(?:yes|yeah|yep|please|that would be great)\b/i.test(source)
+          ? { requoteAnswer: 'yes' }
+          : {}),
+      });
 }
 
 const COUNT_WORDS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -677,7 +690,7 @@ export function scriptedClient(scenario?: Scenario): {
           ? FAKE_JUDGE
           : call.system === COMMUNICATION_SYSTEM
             ? communicationReading(call.user, expect)
-            : turnReading(call.user);
+            : turnReading(call.user, expect);
     },
     lead,
     specialist: (call) => {

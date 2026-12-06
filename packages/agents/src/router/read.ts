@@ -100,6 +100,7 @@ import { changeOfDetailsNet } from './nets/r4-change-of-details';
 import { invoiceNet } from './nets/r5-invoice';
 import { liveQuoteDatesNet } from './nets/r7-live-quote-dates';
 import { openBookingLanes } from './nets/r8-open-booking';
+import { askedToUpdate } from '../requote';
 import { conversationLines, ROUTER_SYSTEM, threadFor } from './prompt';
 import { routerOutputSchema } from './schema';
 import { EXCEPTION_GRAVITY, FIXED_LINE_OF_INTENT, type Route, type RouterOutput } from './types';
@@ -140,6 +141,13 @@ async function readRoute(
           `A returning person. What we already hold for them: ${personContextFacts(file)
             .map((f) => `${f.key} = ${f.value}`)
             .join('; ')}.`,
+        ]
+      : []),
+    ...(askedToUpdate(file, turn)
+      ? [
+          `Pending: we asked her whether to update her quote for a change${
+            file.requoteChange?.added.length ? ` adding ${file.requoteChange.added.join('; ')}` : ''
+          }. Read whether the marked turn answers that (requoteAnswer).`,
         ]
       : []),
     `Full source input to classify: ${turn.body}`,
@@ -289,6 +297,7 @@ async function readRoute(
     ...(reading?.scopeAmendment && turn.body.includes(reading.scopeAmendment.words)
       ? { scopeAmendment: reading.scopeAmendment }
       : {}),
+    ...(reading?.requoteAnswer ? { requoteAnswer: reading.requoteAnswer } : {}),
     continuity,
     intent,
     asks,
