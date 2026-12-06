@@ -80,12 +80,13 @@ Distinct questions therefore remain independently required;
 ## The check on a big or complex price (`src/review-hold.ts`)
 
 `reviewReasons` says why a person checks Handy's price before the customer gets it (ruling 159), and
-returns nothing for a price that sells at once. It reads only the job and its price, and whether the
-customer rents the place.
+returns nothing for a price that sells at once. It reads only the job, and whether the customer rents
+the place. No price is checked for its size: ruling 159's £500 line was removed on the captain's word,
+so every AI quote that is not complex goes straight to the customer. `over_money_line` is kept in the
+vocabulary only so a price held under it before then still reads.
 
 | A price is checked when                                                      | Reason            |
 | ---------------------------------------------------------------------------- | ----------------- |
-| What the customer would pay is at or over the money line                     | `over_money_line` |
 | It has 5 lines or more                                                       | `many_lines`      |
 | The time on site is longer than one working day                              | `two_days`        |
 | Somebody must see the job on site first                                      | `survey_needed`   |

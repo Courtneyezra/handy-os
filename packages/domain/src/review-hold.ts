@@ -1,6 +1,7 @@
 /**
  * Which of Handy's own prices a person checks before the customer gets it (the founder's ruling 159:
- * big is £500 or more; complex is 5+ lines, 2+ days, a survey needed or 5+ separate jobs). Work
+ * complex is 5+ lines, 2+ days, a survey needed or 5+ separate jobs; the £500 price check it also
+ * named was removed on the captain's word, so no price is held for its size alone). Work
  * priced by area with no measurements counts as complex too: the size decides the price.
  *
  * It reads what the job is, never what the customer said they would pay. The one thing about who they
@@ -8,6 +9,7 @@
  */
 
 export type ReviewReason =
+  /** No longer given: kept so a price held for its size before the check was removed still reads. */
   | 'over_money_line'
   | 'many_lines'
   | 'two_days'
@@ -22,10 +24,6 @@ export const REVIEW_LINES_FROM = 5;
 export const REVIEW_JOBS_FROM = 5;
 
 export interface ReviewHoldInput {
-  /** What the customer would pay booking this price now, VAT included. */
-  pricePence: number;
-  /** A price of this much or more is checked. */
-  moneyLinePence: number;
   lines: ReadonlyArray<{ category: string; description: string }>;
   /** Every line's time on site, with the job's setup and cleanup. */
   onSiteMinutes: number;
@@ -77,7 +75,6 @@ function isAreaWork(line: { category: string; description: string }): boolean {
 /** Why this price is checked before it goes, in a fixed order; empty when it sells at once. */
 export function reviewReasons(input: ReviewHoldInput): ReviewReason[] {
   const reasons: ReviewReason[] = [];
-  if (input.pricePence >= input.moneyLinePence) reasons.push('over_money_line');
   if (input.lines.length >= REVIEW_LINES_FROM) reasons.push('many_lines');
   if (input.onSiteMinutes > input.dayMinutes) reasons.push('two_days');
   if (input.surveyNeeded) reasons.push('survey_needed');

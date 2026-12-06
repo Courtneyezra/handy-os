@@ -16,16 +16,14 @@ import { assignRole } from '@handy-os/identity';
 import {
   approveOrEditQuote,
   createQuoteLink,
-  DEFAULT_REVIEW_LINE_PENCE,
   draftAgentQuote,
   draftQuoteFromIntake,
   loadQuoteVersion,
   setQuoteFlexDays,
-  setQuotingSetting,
   setHandymanRateCard,
   type FlexDays,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 
@@ -219,11 +217,7 @@ export async function seedQuoteFixture(
     return id;
   });
 
-  const reviewLine = (pence: number) =>
-    withBusiness(db, seeded, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', pence, FIXTURES),
-    );
-  if (options.heldForBen) await reviewLine(10_000);
+  if (options.heldForBen) await withBusiness(db, seeded, (scope) => holdPriceForBen(scope, jobId));
   const drafted = options.choice
     ? await draftAgentQuote(
         db,
@@ -308,7 +302,6 @@ export async function seedQuoteFixture(
           retryDelayMs: 0,
         },
       );
-  if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   let versionId = drafted.versionId;
   // A price over the review line waits for Ben, so on a job somebody holds he checks and approves it.
   if (!options.heldForBen && options.lead !== false) {

@@ -52,10 +52,9 @@ import {
   findQuoteLinkForJob,
   judgeInstantPrice,
   recordTenantDays,
-  setQuotingSetting,
   unansweredLandlordSince,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
 import { dateChangePicker, holdDateChange } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -392,14 +391,11 @@ describe("a tenant's repair price", () => {
     expect(sentTo(repair.landlordPhone).slice(answered)).toEqual([]);
   }, 120_000);
 
-  it('goes to nobody while it is big enough for Ben to check first', async () => {
+  it('goes to nobody while it is a job Ben checks first', async () => {
     goTo(Date.parse('2027-01-11T10:00:00Z'));
     const repair = await aReportedRepair();
     await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead('2027-01-14 am'));
-    // A £100 line, under the price of this work.
-    await withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', 10_000, by),
-    );
+    await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, repair.jobId));
     await price(repair.jobId, { pence: 40_000, minutes: 960 });
     await runUntil(new Date(Date.now() + 60_000));
 
@@ -924,9 +920,6 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     const handyman = await addTestHandyman(t.db, business, { skills: ['door_fitting'], now: now() });
     await withBusiness(t.db, business, (scope) =>
       vetHandyman(scope, { partyId: handyman, approved: true, insuredUntil: '2028-01-01', by }, now()),
-    );
-    await withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', 100_000, by),
     );
     const repair = await aReportedRepair(words);
     const [landlord] = await withBusiness(t.db, business, (scope) =>

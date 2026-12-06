@@ -1848,7 +1848,6 @@ export const FOUNDER_SETTING_EDITS = {
       .min(1),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
-  review_line: z.strictObject({ pence: z.number().int().min(10_000).max(1_000_000) }),
   deposit: z.strictObject({
     labourPercent: z.number().int().min(0).max(50),
     payInFullPercent: z.number().int().min(0).max(10),

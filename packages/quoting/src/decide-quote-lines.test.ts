@@ -33,7 +33,7 @@ import {
 import { recordQuoteOpened } from './quote-links';
 import { payOf } from './pay';
 import { loadQuoteVersion } from './quotes';
-import { DEFAULT_FLEX_CONFIG, DEFAULT_REVIEW_LINE_PENCE, setQuotingSetting } from './quote-agent-settings';
+import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -114,11 +114,6 @@ async function drafted(
     confidence: 0.8,
     assumptions: [],
   });
-  const reviewLine = (pence: number) =>
-    withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
-    );
-  if (options.heldForBen) await reviewLine(10_000);
   const draft = await draftAgentQuote(t.db, business, {
     jobId,
     pricedForPartyId: business.parties.contractor,
@@ -134,8 +129,9 @@ async function drafted(
     explanation: 'Three small jobs in one visit.',
     flexDays: {},
     attemptKey: `test:${jobId}`,
+    // A survey is a reason Ben checks a price first.
+    ...(options.heldForBen ? { surveyNeeded: true } : {}),
   });
-  if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   return { jobId, versionId: draft.versionId };
 }
 

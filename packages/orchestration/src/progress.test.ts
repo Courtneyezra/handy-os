@@ -21,14 +21,12 @@ import { formatPence } from '@handy-os/domain';
 import { addHome, addLandlord, assignRole, PermissionDeniedError } from '@handy-os/identity';
 import {
   approveOrEditQuote,
-  DEFAULT_REVIEW_LINE_PENCE,
   draftQuoteFromIntake,
   loadQuoteForJob,
   loadQuoteVersion,
-  setQuotingSetting,
   type IntakeLine,
 } from '@handy-os/quoting';
-import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
+import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
 import {
   bookHomeVisit,
   confirmBooking,
@@ -191,11 +189,7 @@ async function newJob(business: SeededBusiness = seeded.first): Promise<string> 
 /** Handy's price, approved as the draft lands unless it is over the line a person checks first. */
 async function quotedJob(business: SeededBusiness = seeded.first, options: { heldForBen?: boolean } = {}) {
   const jobId = await newJob(business);
-  const reviewLine = (pence: number) =>
-    withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(scope, 'quoting.review_line_pence', pence, TEST),
-    );
-  if (options.heldForBen) await reviewLine(10_000);
+  if (options.heldForBen) await withBusiness(t.db, business, (scope) => holdPriceForBen(scope, jobId));
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
@@ -217,7 +211,6 @@ async function quotedJob(business: SeededBusiness = seeded.first, options: { hel
       retryDelayMs: 0,
     },
   );
-  if (options.heldForBen) await reviewLine(DEFAULT_REVIEW_LINE_PENCE);
   return { jobId, versionId: drafted.versionId };
 }
 

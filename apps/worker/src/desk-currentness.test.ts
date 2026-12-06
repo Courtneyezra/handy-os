@@ -12,7 +12,7 @@ import {
 } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor, type JobStage } from '@handy-os/contracts';
+import { partyActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -31,9 +31,8 @@ import {
   decideHeldQuote,
   acceptOfferedQuote,
   approveForPicks,
-  setQuotingSetting,
 } from '@handy-os/quoting';
-import { createFakeModel } from '@handy-os/quoting/testing';
+import { createFakeModel, holdPriceForBen } from '@handy-os/quoting/testing';
 import {
   holdItem,
   releaseItem,
@@ -59,11 +58,6 @@ const now = () => at;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
-  // Handy's price goes as its draft lands. These tests need drafts still undelivered, so every price
-  // is over the line Ben checks first.
-  await withBusiness(t.db, seeded.first, (scope) =>
-    setQuotingSetting(scope, 'quoting.review_line_pence', 10_000, systemActor('test')),
-  );
   reset = await snapshotTestDatabase(t);
 });
 beforeEach(async () => {
@@ -415,7 +409,11 @@ function model(
         ];
         answer = candidates.find((candidate) => call.schema.safeParse(candidate).success);
         if (answer === candidates[3]) {
-          await holdJob(await newestJob());
+          const jobId = await newestJob();
+          await holdJob(jobId);
+          // Handy's price goes as its draft lands. These tests need drafts still undelivered, so
+          // every price is one Ben checks first.
+          await withBusiness(t.db, seeded.first, (scope) => holdPriceForBen(scope, jobId));
           await options.onPrice?.();
         }
       }

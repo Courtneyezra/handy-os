@@ -353,14 +353,14 @@ Proved by `apps/worker/src/tenant-repair.test.ts` and `apps/api/src/tenant-repai
 
 ## A price checked before it goes
 
-The founder's ruling 159 names the jobs a person looks at: Handy's own price for a big or complex
+The founder's ruling 159 names the jobs a person looks at: Handy's own price for a complex
 job waits for Ben, who checks it before the link goes. So does a price still held by a tenant for their
 own home, however small: tenants never pay, and [their repair](#a-tenants-repair) normally becomes the
 landlord's before it is priced. `reviewReasons` in
 [`@handy-os/domain`](../domain/README.md#the-check-on-a-big-or-complex-price-srcreview-holdts) is the
-rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. The money line is the
-`quoting.review_line_pence` setting (£500 when unset), measured on what the customer would pay
-booking the price now, and the founder changes it on **Settings**. A draft with an either-or pair
+rule; `quoteReviewReasons` (`src/review.ts`) reads the draft and its job for it. Size alone holds
+nothing: the £500 price check of ruling 159 (the `quoting.review_line_pence` setting) was removed on
+the captain's word, so every AI quote goes straight to the customer. A draft with an either-or pair
 waits when any pick the customer may keep gives a reason: the draft as counted, each option kept in
 turn, and every dearer option kept together; its time on site is judged on the longer of each pair.
 Where keeping a dearer option costs more, Ben's card gives that figure beside the counted one
@@ -368,24 +368,24 @@ Where keeping a dearer option costs more, Ben's card gives that figure beside th
 
 - `approveForPicks` holds such a draft: it stays a `draft`, keeps why under `pricing.review`, records
   `quote.version_held_for_review` and raises Ben's one `quote_review` card for the job. A held price
-  keeps waiting if the money line moves afterwards. No handyman can change it.
+  keeps waiting until Ben passes it or it is redrafted. No handyman can change it.
 - `releaseHeldPrice` is Ben passing the version he saw: it records
   `quote.version_review_released`, the system approves it as Handy's own price (`agent:picks`) and
   the link is queued, as for any other.
 - `passUnheldPrice` records the same release when Ben sends a
-  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is big or complex and was
+  [quote left unsent](../orchestration/README.md#a-quote-never-sent) that is complex and was
   never held. A held price has its own card and none for being unsent.
 - A price he released or passed counts as checked by a person for a customer who asks who priced it
   (`quotePricedBy`).
 - `reviseHeldPrice` is Ben changing a line's time or removing a line: the price writer writes a new
-  draft and holds that one, even under the money line, so he reads its price before he sends it.
+  draft and holds that one, so he reads its price before he sends it.
 - A redraft replaces a held price and closes its card. Ben cannot close the card by hand: he sends
   the price or changes it. A job that ends, such as one closed as work Handy does not do, takes the
   card away.
 - A re-issue of a lapsed price already approved is not checked again.
 - Ben's own manual price (`startManualQuote`) is not checked: he set it, so it is bookable at once.
   It still carries the badge where it qualifies.
-- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (the money line),
+- `keepAnEyeOf` reads which open jobs carry Ben's keep-an-eye badge: **big** (only on a price held under the removed money line),
   **complex** (any other reason but a tenant's home) or **commercial** (a tenant's home, a landlord,
   a managing agent or business premises as the desk reads the job's place, or a company the customer
   has named). Commercial alone
