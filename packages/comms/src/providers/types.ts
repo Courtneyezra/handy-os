@@ -110,6 +110,12 @@ export interface ReceivedEmail {
   id: string;
   from: string;
   to: readonly string[];
+  cc?: readonly string[];
+  /**
+   * The addresses the mail was delivered for, from its `Received` headers: where a blind copy or a
+   * forward names the business's mailbox though To and Cc do not.
+   */
+  receivedFor?: readonly string[];
   subject: string | null;
   text: string | null;
   html: string | null;

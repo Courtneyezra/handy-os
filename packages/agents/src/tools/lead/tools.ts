@@ -227,6 +227,19 @@ export const LEAD_TEMPLATES = [
 /** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
 export const RE_CONTACT_DETAIL =
   /(?:\+?44\s?\(?0?\)?|\b0)\s?\d(?:[\s-]?\d){8,10}\b|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+
+/**
+ * The words without the case's own desk email address, the one address a reply may carry, written
+ * whole: a longer address it is part of is left for the contact check to refuse.
+ */
+const withoutDeskEmail = (text: string, desk: string | undefined): string =>
+  desk
+    ? text.replace(
+        new RegExp(`(?<![\\w.%+-])${desk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'gi'),
+        '',
+      )
+    : text;
+
 const RE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
@@ -1540,7 +1553,7 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
-    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address but the case's desk email.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -1659,9 +1672,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A fixed safety line alone may carry an official emergency number and say "now" (@handy-os/desk safety-lines.ts).
     const safety = isSafetyLine(text);
-    if (RE_CONTACT_DETAIL.test(safety ? withoutEmergencyNumbers(text) : text))
+    if (RE_CONTACT_DETAIL.test(withoutDeskEmail(safety ? withoutEmergencyNumbers(text) : text, c.deskEmail)))
       return refuse(
-        'a reply never carries a phone number or an email address; contact runs through the business number',
+        c.deskEmail
+          ? `a reply never carries a phone number or an email address but the desk email, ${c.deskEmail}, copied exactly; contact runs through the business number`
+          : 'a reply never carries a phone number or an email address; contact runs through the business number',
       );
     const mechanics = safety ? null : internalMechanicsMatch(text);
     if (mechanics)

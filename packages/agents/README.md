@@ -416,7 +416,8 @@ below names the test or journey that proves it.
   No message is sent while a person holds the thread; outside
   the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`
   read it from the case's own quote on the turn; no date the diary did not give; no phone number or
-  email address (for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
+  email address but the case's own desk email (`deskEmail`, which the worker fills from
+  `deskEmailFor` in comms; for fixed safety-line exceptions, see [`safety-lines.ts`](../desk/src/safety-lines.ts));
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things

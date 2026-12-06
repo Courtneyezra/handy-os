@@ -117,6 +117,20 @@ quote follow-ups and Ben's quiet-quote watch both ask it through @handy-os/quoti
 Proved by `src/inbound.test.ts` ("a message intake could not take in") and
 `apps/api/src/webhooks.test.ts`.
 
+## The desk's own email address (`src/conversations.ts`, `src/inbound.ts`)
+
+Each conversation can be given its own form of the business's mailbox, `local+key@domain`, with an
+eight-character reply key kept in its channel state (`deskEmailFor`). The desk gives it to a customer
+who asks how to email us, and to a texting customer for their video, since a text reaches the business
+number with no photo or video on it. Mail sent to it, in To, Cc or delivered blind, joins that
+customer when nobody holds the sender's address; an address another party holds stays theirs. A tag
+that is no key reaches the plain mailbox. Mail for any other mailbox, such as the other environment's
+on a shared receiving domain, is refused without a turn and the webhook answers it 200, because
+Resend sends every received email to every webhook of the account.
+
+Proved by `src/inbound.test.ts` ("files mail sent to a texting customer's own desk address"),
+`apps/api/src/webhooks.test.ts` and `apps/worker/src/lead-agent.test.ts`.
+
 ## The router's pre-filters (`src/prefilter.ts`)
 
 The pre-filters are deterministic and pure. Worker intake runs
