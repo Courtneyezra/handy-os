@@ -68,9 +68,9 @@ export function DeskJobs({
                 </div>
               )}
               {canTakeThread && <ThreadControl jobId={job.jobId} compact />}
-              {canBuildQuote && ['enquiry', 'scoping'].includes(job.stage) && (
+              {canBuildQuote && ['enquiry', 'scoping', 'quoted'].includes(job.stage) && (
                 <Link className="hs-tap" href={quotePath(job.jobId)}>
-                  Build a quote
+                  {job.stage === 'quoted' ? 'Change quote' : 'Build a quote'}
                 </Link>
               )}
               {canErase && <EraseCustomer partyId={job.customerPartyId} name={job.customerName} />}

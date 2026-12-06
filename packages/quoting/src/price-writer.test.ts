@@ -17,7 +17,7 @@ import {
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
-import { openException } from '@handy-os/desk';
+import { openException, transitionJobStage } from '@handy-os/desk';
 import {
   createTestDatabase,
   failure,
@@ -30,6 +30,7 @@ import { addIdentifier, assignRole, createParty, PermissionDeniedError } from '@
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
 import {
+  backfillQuotedStages,
   deliverApprovedQuote,
   deliverQuoteNow,
   type QuoteMessageFacts,
@@ -1479,6 +1480,21 @@ describe('a receipt', () => {
   });
 });
 
+/** Providers on which every channel fails its next send to the first business's customer. */
+function everyChannelDown() {
+  const down = createFakeProviders('down-');
+  const failing =
+    <T extends { to: string }, R>(channel: 'whatsapp' | 'sms', send: (m: T) => Promise<R>) =>
+    (message: T) => {
+      down.messaging.failNext(channel, message.to, 30008);
+      return send(message);
+    };
+  down.messaging.sendWhatsApp = failing('whatsapp', down.messaging.sendWhatsApp);
+  down.messaging.sendSms = failing('sms', down.messaging.sendSms);
+  down.email.failNext(seeded.first.customerEmail);
+  return down;
+}
+
 describe('sending the approved quote', () => {
   it('preserves free-text quote delivery within an open WhatsApp session', async () => {
     const { jobId, quoteId, versionId: draftId } = await draftedJob();
@@ -1675,19 +1691,12 @@ describe('sending the approved quote', () => {
       byPartyId: seeded.first.parties.operator,
     });
     const input = { jobId, quoteId, versionId, publicSiteOrigin: 'https://quotes.example.invalid' };
-    // Every channel is down for the first try.
-    const down = createFakeProviders('down-');
-    const failing =
-      <T extends { to: string }, R>(channel: 'whatsapp' | 'sms', send: (m: T) => Promise<R>) =>
-      (message: T) => {
-        down.messaging.failNext(channel, message.to, 30008);
-        return send(message);
-      };
-    down.messaging.sendWhatsApp = failing('whatsapp', down.messaging.sendWhatsApp);
-    down.messaging.sendSms = failing('sms', down.messaging.sendSms);
-    down.email.failNext(seeded.first.customerEmail);
     expect(
-      await deliverApprovedQuote(t.db, seeded.first, { ...input, providers: down, now: new Date() }),
+      await deliverApprovedQuote(t.db, seeded.first, {
+        ...input,
+        providers: everyChannelDown(),
+        now: new Date(),
+      }),
     ).toBe(false);
     expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toBeNull();
     const queued = await t.admin<{ payload: unknown }>(
@@ -1817,6 +1826,117 @@ describe('sending the approved quote', () => {
     expect(await deliverApprovedQuote(t.db, seeded.first, input)).toBe(true);
     expect(providers.email.sent).toHaveLength(0);
     expect(providers.messaging.sent).toHaveLength(1);
+  });
+});
+
+// A job whose quote has gone to the customer is quoted until the customer accepts it: the desk's job
+// card, its board and All jobs read the stage.
+describe('the job’s stage once its quote has gone', () => {
+  const ORIGIN = 'https://quotes.example.invalid';
+  const approvedJob = async () => {
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    return { jobId, quoteId, versionId, publicSiteOrigin: ORIGIN };
+  };
+  const stageOf = async (jobId: string) =>
+    (await t.admin<{ stage: string }>(`select stage from jobs where id = $1`, [jobId]))[0]?.stage;
+  const stageMoves = (jobId: string) =>
+    t.admin<{ actor: string; payload: unknown }>(
+      `select actor, payload from events where subject_id = $1 and type = 'job.stage_changed' order by seq`,
+      [jobId],
+    );
+  /** The link recorded as gone with the job left at scoping, as every link sent before this move was. */
+  const linkWentAtScoping = async (jobId: string, versionId: string) => {
+    const customer = seeded.first.parties.customer;
+    const sent = await sendMessage(
+      t.db,
+      seeded.first,
+      {
+        preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+          customerInputSequence(scope, customer),
+        ),
+        sender: 'system.quote',
+        approver: systemActor('quote'),
+        toPartyId: customer,
+        channel: 'whatsapp',
+        body: `Your quote: ${ORIGIN}/q/test-token`,
+        idempotencyKey: `quote.link:${versionId}`,
+        jobId,
+      },
+      { providers: createFakeProviders(`earlier-${versionId}-`) },
+    );
+    expect(sent.outcome).toBe('sent');
+    expect(await stageOf(jobId)).toBe('scoping');
+  };
+
+  it('moves the job from scoping to quoted when the link goes, and not while it has not', async () => {
+    const input = await approvedJob();
+    expect(
+      await deliverApprovedQuote(t.db, seeded.first, {
+        ...input,
+        providers: everyChannelDown(),
+        now: new Date(),
+      }),
+    ).toBe(false);
+    expect(await stageOf(input.jobId)).toBe('scoping');
+
+    expect(
+      await retryApprovedQuoteLink(t.db, seeded.first, {
+        ...input,
+        providers: createFakeProviders('quoted-'),
+        now: new Date(),
+      }),
+    ).toBe('sent');
+    expect(await stageOf(input.jobId)).toBe('quoted');
+    expect(await stageMoves(input.jobId)).toEqual([
+      {
+        actor: 'system:quote',
+        payload: { from: 'scoping', to: 'quoted', evidence: `quote_version:${input.versionId}` },
+      },
+    ]);
+  });
+
+  it('never moves a paid job back, when the queued send of its link runs after she paid', async () => {
+    const input = await approvedJob();
+    await linkWentAtScoping(input.jobId, input.versionId);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      transitionJobStage(scope, {
+        jobId: input.jobId,
+        to: 'accepted',
+        by: systemActor('payments'),
+        evidence: `payment:${randomUUID()}`,
+      }),
+    );
+    expect(
+      await retryApprovedQuoteLink(t.db, seeded.first, {
+        ...input,
+        providers: createFakeProviders('paid-'),
+        now: new Date(),
+      }),
+    ).toBe('sent');
+    expect(await stageOf(input.jobId)).toBe('accepted');
+  });
+
+  it('moves a job sent its quote before this, on the deploy, and leaves one whose quote never went', async () => {
+    const earlier = await approvedJob();
+    await linkWentAtScoping(earlier.jobId, earlier.versionId);
+    const unsent = await approvedJob();
+
+    await withBusiness(t.db, seeded.first, backfillQuotedStages);
+    expect(await stageOf(earlier.jobId)).toBe('quoted');
+    expect(await stageMoves(earlier.jobId)).toEqual([
+      {
+        actor: 'system:quoted-stage-backfill',
+        payload: { from: 'scoping', to: 'quoted', evidence: `quote_version:${earlier.versionId}` },
+      },
+    ]);
+    expect(await stageOf(unsent.jobId)).toBe('scoping');
+
+    await withBusiness(t.db, seeded.first, backfillQuotedStages);
+    expect(await stageMoves(earlier.jobId)).toHaveLength(1);
   });
 });
 
