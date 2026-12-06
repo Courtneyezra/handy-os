@@ -70,6 +70,44 @@ describe('a reply that repeats ours', () => {
     ).toBe(`"${link}" is a message you have sent already in this conversation`);
   });
 
+  // A live run of scenario 220, 6 Dec 2026: the reply after her quote opened "Yes" as the reply before
+  // the one before the quote did, and the conversation check, which reads replies alone, failed it.
+  it('reads our last two replies past the message that took her quote', () => {
+    const quote = [
+      'Hi Imogen 👋',
+      'Your quote for the *kitchen mixer tap replacement* is ready.',
+      "It's a *fixed price*, no visit needed, and you can book it now with an earliest start of Mon 30 Nov.",
+      '👉 See your quote: https://conversations.example.invalid/q/z47M6CsuT9KFN9wrnlznHwEWQbDW',
+      'Handy Services',
+    ].join('\n\n');
+    expect(
+      repeatedPhrasing(
+        thread(
+          [
+            'customer',
+            "Hi, could I get a quote to fit a new kitchen tap please? I've already bought it. NG9 4LR",
+          ],
+          [
+            'agent',
+            "Yes, we can quote that, and using the tap you've already bought is fine. Is the space under the sink clear enough to get at?",
+          ],
+          ['customer', 'Yes same type, just a mixer'],
+          [
+            'agent',
+            'Good, a like-for-like mixer swap with clear access makes it simple.\nCould you send a quick video of the tap and the pipes under the sink, with the cupboard cleared out?',
+          ],
+          ['agent', quote],
+          [
+            'customer',
+            'What if I get you to do the one in the utility room as well, so two taps, how much would that be?',
+          ],
+        ),
+        'Yes, we can do the utility room tap in the same visit.',
+        [],
+      ),
+    ).toBe('this reply opens "yes", as one of your last two replies did');
+  });
+
   it.each([
     ['an opening older than our last two replies', 'Lovely, that helps a lot.'],
     ['a fresh opening', 'That helps, a single mixer is simple enough.'],
