@@ -110,10 +110,15 @@ const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role
  * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
  * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
  */
-function scriptedLead(questions: string[], extraction?: unknown) {
+function scriptedLead(questions: string[], extraction?: unknown, turnKind?: string) {
   let turn = 0;
   return new FakeModelClient({
-    router: readsEveryTurn,
+    router: turnKind
+      ? (call: { system: string }) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading({ turnKind })
+      : readsEveryTurn,
     // The pass runs beside the loop, so on a first turn it chooses the category itself.
     ...(extraction
       ? {
@@ -725,6 +730,14 @@ describe('the lead agent in the worker', () => {
       later(QUIET_MS);
       await workDeskQueue(t.db, business, worker(client));
       expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing on a message the router reads as asking nothing', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'I will send photos tonight');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'], undefined, 'promise_of_more')));
+      expect(typingTo(phone)).toEqual([]);
     });
 
     it('is off when the worker switches it off', async () => {

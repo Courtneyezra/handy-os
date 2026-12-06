@@ -4329,8 +4329,10 @@ export class Desk implements DeskLike {
    * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
    * and again every 20 seconds (Twilio ends it after 25) until the reply's send begins, where the
    * gate takes over between bubbles. It starts on the customer's inbound turn only, after the held,
-   * opted-out, person-held and runaway returns; the lead may still end in silence or a hold, and
-   * then the indicator lapses by itself.
+   * opted-out, person-held and runaway returns, and not when the router read the message as asking
+   * nothing (a pause, a promise of more): the lead often stays silent then, and typing would leave
+   * read ticks with no reply (the captain's choice). The lead may still end in silence or a hold on
+   * other turns, and then the indicator lapses by itself.
    */
   private async leadTurn(
     file: CaseFile,
@@ -4343,7 +4345,7 @@ export class Desk implements DeskLike {
     nudge?: { fromTurnId: string; nudge: number; workingHoursOnly: boolean },
   ): Promise<DeskResult> {
     const messageId =
-      trigger === 'inbound' && turn.direction === 'inbound' && turn.channel === 'whatsapp'
+      trigger === 'inbound' && !ctx.asksNothing && turn.direction === 'inbound' && turn.channel === 'whatsapp'
         ? turn.deliveryId?.replace(/^whatsapp:/, '')
         : undefined;
     const typing = this.deps.typing;
