@@ -784,6 +784,8 @@ export class Desk implements DeskLike {
     if (!asksForCall(turn.body) && !route?.exceptions.includes('callback')) return null;
     const reply = await this.callReply(file, turn, client, calls, ctx, 'none');
     if (!reply || reply.kind === 'declined' || reply.kind === 'not_an_answer') return null;
+    // Asking for a call, now or at another time, withdraws an earlier no, however the ask is answered.
+    if (file.callOffer) delete file.callOffer.refused;
     const at = this.now();
     const canRing = await deps.times.nowCanRing(at);
     if (reply.kind === 'now' && !canRing) return null;

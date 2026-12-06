@@ -1205,6 +1205,19 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(left.file.callOffer?.refused).toBeUndefined();
   });
 
+  it('clears the refusal when a customer who said no later asks for a call', async () => {
+    const door = offerDoor(
+      { now: () => NOW, callOffer: callFirst({}) },
+      { 'No thanks': 'declined', 'Could you ring me tomorrow?': atTime('tomorrow') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const said = await door.message({ from: DRAMA_PHONE, text: 'No thanks' });
+    expect(said.file.callOffer?.refused).toBe(true);
+    const asked = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
+    expect(asked.file.callOffer?.refused).toBeUndefined();
+  });
+
   it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'gas-bridge' }));
     const door = offerDoor({ callOffer: callFirst({ ringNow }) });

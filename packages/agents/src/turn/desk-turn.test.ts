@@ -520,6 +520,40 @@ describe('the lead agent on the desk', () => {
     expect(asked.file.callOffer?.refused).toBeUndefined();
   });
 
+  it('keeps a customer who said no, then asked for a call tomorrow, on the ring list', async () => {
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const { door } = leadDoor(
+      [
+        { tools: [send('Is it a mixer tap?')] },
+        final(),
+        {
+          tools: [
+            { name: 'offer_call', input: { when: 'now' } },
+            send('Lovely, thanks.\n\nFancy a quick call?'),
+          ],
+        },
+        final(),
+        { tools: [send('No worries. If you can send a photo of the tap, that would help us price it.')] },
+        final(),
+        { tools: [send('Thanks.')] },
+        final(),
+      ],
+      {},
+      () => false,
+      {},
+      {
+        "No thanks, I'll send photos": 'declined',
+        'Could you ring me tomorrow?': { answer: 'at_time', time: 'tomorrow' },
+      },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
+    await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
+    const declined = await door.message({ from: DRAMA_PHONE, text: "No thanks, I'll send photos" });
+    expect(declined.file.callOffer).toMatchObject({ state: 'declined', refused: true });
+    const later = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me tomorrow?' });
+    expect(later.file.callOffer?.refused).toBeUndefined();
+  });
+
   // Golden conversation 129 (ruling 270: a customer who asks for a call is always rung).
   describe('a customer who asks us to ring them, with no offer standing', () => {
     const askingDoor = (
