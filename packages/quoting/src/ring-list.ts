@@ -16,7 +16,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { ringState, type RingState } from '@handy-os/domain';
 import { hasRung, readHouseRules, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
-import { optOutsOfParty } from '@handy-os/identity';
+import { optOutBarring } from '@handy-os/identity';
 import { callCalendar } from '@handy-os/scheduling';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, min, sql } from 'drizzle-orm';
 import { quotePageStepsOf } from './follow-up-record';
@@ -179,7 +179,7 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
         (file) =>
           file.callOffer?.refused ||
           file.parties.some((party) => party.personId === quote.customerPartyId && party.prefersText),
-      ) || (await optOutsOfParty(scope, quote.customerPartyId)).some((optOut) => optOut.scope === 'call');
+      ) || !!(await optOutBarring(scope, quote.customerPartyId, 'service_reply', { channel: 'call' }));
     if (noCall) continue;
     out.push({
       jobId: quote.jobId,

@@ -55,6 +55,17 @@ describe('a customer who tapped Book and did not pay', () => {
     });
   });
 
+  it('who tapped at 4:59 PM, is rung at 5:59 PM and stays on the list until the next day ends', () => {
+    const tapped = { bookTappedAt: at('2026-12-07T16:59:00Z') };
+    expect(stateAt('2026-12-07T17:58:00Z', tapped)).toEqual({ state: 'waiting' });
+    expect(stateAt('2026-12-07T17:59:00Z', tapped)).toEqual({
+      state: 'due',
+      dueAt: at('2026-12-07T17:59:00Z'),
+    });
+    expect(stateAt('2026-12-08T17:59:00Z', tapped).state).toBe('due');
+    expect(stateAt('2026-12-08T18:00:00Z', tapped).state).toBe('lapsed');
+  });
+
   it('who tapped near close, is rung when call hours open next', () => {
     const late = { bookTappedAt: at('2026-12-07T17:30:00Z') };
     expect(stateAt('2026-12-07T18:30:00Z', late)).toEqual({ state: 'waiting' });

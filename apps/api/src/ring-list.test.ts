@@ -41,7 +41,7 @@ import {
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { conversationOf, receiveMessage } from '@handy-os/comms';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addressesOfParty, createStubAuthProvider, linkLogin, recordOptOut } from '@handy-os/identity';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 import { deskBrief } from './views/brief';
@@ -330,6 +330,8 @@ describe('who stays on the list, and who comes off it', () => {
   let letItPass: Quoted;
   let paidLater: Quoted;
   let tenants: Quoted;
+  let stoppedCalls: Quoted;
+  let stoppedAll: Quoted;
   let lateOpen: Quoted;
 
   /** The desk's record of the customer, as it leaves their call offer and what they said about calls. */
@@ -400,6 +402,8 @@ describe('who stays on the list, and who comes off it', () => {
     letItPass = await open('Let it pass job');
     paidLater = await open('Paid later job');
     tenants = await open('Tenant repair');
+    stoppedCalls = await open('Call stop job');
+    stoppedAll = await open('All stop job');
     // The quote went out before the job was found to be a tenant's repair.
     await withBusiness(t.db, business, async (scope) => {
       await scope.tx
@@ -418,6 +422,20 @@ describe('who stays on the list, and who comes off it', () => {
     // Sent eight days before the customer first opens it, still inside its price hold.
     lateOpen = await quoted('Late open job', '2026-12-16T09:00:00Z');
     await lateOpen.onThePage('quote_opened', '2026-12-24T09:05:00Z');
+    for (const [customer, scope] of [
+      [stoppedCalls, 'call'],
+      [stoppedAll, 'all'],
+    ] as const) {
+      await withBusiness(t.db, business, async (tx) => {
+        const [address] = await addressesOfParty(tx, customer.partyId);
+        await recordOptOut(tx, {
+          identifierId: address!.identifierId,
+          partyId: customer.partyId,
+          scope,
+          by: partyActor(customer.partyId),
+        });
+      });
+    }
     await fileOf(spoke, { party: { alreadyRung: true } });
     await fileOf(refused, { callOffer: offer('declined', 'they said no to the call', true) });
     await fileOf(prefersText, {
@@ -439,6 +457,13 @@ describe('who stays on the list, and who comes off it', () => {
     expect(titles).toContain('Let it pass job');
     expect(titles).not.toContain('Refused job');
     expect(titles).not.toContain('Texting job');
+  });
+
+  it("leaves off a customer who stopped calls or all contact, as Ben's Ring would refuse them", async () => {
+    const titles = await listed(tuesday('08:30'));
+    expect(titles).not.toContain('Call stop job');
+    expect(titles).not.toContain('All stop job');
+    expect(titles).toContain('Let it pass job');
   });
 
   it('leaves off a tenant repair, whose landlord Ben already keeps in touch with', async () => {
