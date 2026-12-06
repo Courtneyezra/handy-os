@@ -36,13 +36,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import {
-  listOpenExceptions,
-  openCaseFileOf,
-  openException,
-  raiseNoBookableDates,
-  raiseUnassigned,
-} from '@handy-os/desk';
+import { listOpenExceptions, openCaseFileOf, openException, raiseNoBookableDates } from '@handy-os/desk';
 import {
   addHome,
   addLandlord,
