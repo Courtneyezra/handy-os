@@ -471,7 +471,7 @@ export async function handleCallTurn(
       }
       if (!noted) {
         const named = knownName(facts.name);
-        if (named) held.file.parties[0]!.name = named;
+        if (named && !knownName(held.file.parties[0]!.name)) held.file.parties[0]!.name = named;
         if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
         if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
       }
@@ -495,7 +495,15 @@ export async function handleCallTurn(
           name: facts.name,
           by: ACTOR,
           idempotencyKey: `call-name:${bridge.id}:${held.revision}`,
+          keepKnown: true,
         });
+      // The name on the party is the one they typed when they typed one: the file and every greeting follow it.
+      const [party] = await scope.tx
+        .select({ name: schema.parties.displayName })
+        .from(schema.parties)
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, held.partyId)));
+      const recorded = knownName(party?.name);
+      if (recorded) held.file.parties[0]!.name = recorded;
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
     // The generic request is the system's own next step: its card is decided once the send is known.
@@ -562,7 +570,10 @@ export async function handleCallTurn(
     const basePurpose =
       prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
     // What the message may say of them: the call's reading, or with no words only the name on record.
-    const about = facts ?? { name: knownName(held.file.parties[0]!.name) ?? '', job: 'Unknown' };
+    const recordedName = knownName(held.file.parties[0]!.name);
+    const about = facts
+      ? { ...facts, name: recordedName ?? facts.name }
+      : { name: recordedName ?? '', job: 'Unknown' };
     const first = greetingName(about.name);
     // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
     // approved template (the captain, 23 Oct 2026). A call does not open the window.

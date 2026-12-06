@@ -336,6 +336,7 @@ describe('the knowledge base store', () => {
       if (!item.approvedBy) expect(row.factCheck).toBe('needed');
     }
     expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual([
+      'working_hours',
       'payment',
       'materials',
     ]);

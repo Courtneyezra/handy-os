@@ -164,10 +164,10 @@ export const CALL_HOLDING_LINE = 'Lovely, just grabbing someone for you, give us
 export const EMERGENCY_HOLDING_LINE = "We're getting you connected to someone, give us a couple of minutes.";
 /** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
 export const CUSTOMER_MISSED_LINE =
-  'Sorry we missed you. Tell us what needs doing here, or send some photos or a quick video.';
+  "Ben here from Handy Services. I tried to give you a ring just now. Reply here with what needs doing, or send me a few photos or a quick video of the job and I'll get it priced up.";
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
-  "Sorry we missed your call. Reply here with what needs doing or some photos, or leave it and we'll ring you back.";
+  "Ben here from Handy Services. Sorry I missed your call just now. Reply here with what needs doing and I'll ring you back.";
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).

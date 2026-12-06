@@ -42,7 +42,13 @@ import {
   stateConfigFor,
   takeThread,
 } from '@handy-os/desk';
-import { addHome, addLandlord, handRepairToLandlord, recordOptOut } from '@handy-os/identity';
+import {
+  addHome,
+  addLandlord,
+  confirmPartyName,
+  handRepairToLandlord,
+  recordOptOut,
+} from '@handy-os/identity';
 import { assignLead } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { approveForPicks, approveOrEditQuote, quoteLinkStandingOf } from '@handy-os/quoting';
@@ -678,6 +684,29 @@ describe('Ben call handoff', () => {
     const held = (await file(call))!;
     expect(factFor(held.file, 'customer_name')?.value).toBe(corrected.name);
     expect(held.file.job).toMatchObject({ location: corrected.postcode, type: corrected.job });
+  });
+  it("keeps the spelling of a name the customer typed over the call's (the captain, 6 Dec 2026)", async () => {
+    const call = await inbound();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmPartyName(scope, {
+        partyId: call.customer_party_id,
+        name: 'Katharine',
+        by: partyActor(call.customer_party_id),
+        idempotencyKey: `typed-name:${call.id}`,
+      }),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      confirmBenCallFacts(scope, call.id, { ...facts, name: 'Catherine' }, actor, now()),
+    );
+    await finish(call);
+    await work(client());
+    const [person] = await t.admin<{ display_name: string }>(
+      'select display_name from parties where business_id=$1 and id=$2',
+      [seeded.first.businessId, call.customer_party_id],
+    );
+    expect(person?.display_name).toBe('Katharine');
+    expect((await file(call))?.file.parties[0]?.name).not.toBe('Catherine');
+    for (const message of sent(call)) expect(message.body).not.toContain('Catherine');
   });
   it('stores no name when the intake facts hold a placeholder for it, and greets nobody by it', async () => {
     for (const name of ['Unknown', 'n/a']) {

@@ -50,10 +50,11 @@
       "key": "working_hours",
       "topic": "hours",
       "question": "What days and hours do you work? Do you work weekends?",
-      "words": "We work {office_hours}.",
-      "source": "The desk's working hours (OFFICE_HOURS). No ruling records the hours customers are told.",
-      "factCheck": "needed",
-      "factCheckNote": "Whether evenings or weekends can be arranged is still to confirm; the website disagrees with itself (business page: evenings and weekends; search data: open 24/7)."
+      "words": "We're open 24/7. Most work gets done in working hours, {office_hours}, unless you use our out-of-hours service.",
+      "source": "Captain decision, 6 Dec 2026 (direction on hours): Handy Services works 24/7, with work typically completed in working hours unless the customer uses the out-of-hours service.",
+      "factCheck": "checked",
+      "factCheckNote": "Checked 6 Dec 2026 against the captain's own words; the working hours are filled in from OFFICE_HOURS.",
+      "approvedBy": "captain:2026-12-06"
     },
     {
       "key": "payment",
