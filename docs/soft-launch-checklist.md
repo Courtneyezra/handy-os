@@ -147,11 +147,11 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   that day. A map without it sends a landlord outside their window
   `quote_ready_picks_v3`, with the home as its job.
 - `ben_missed_you_v3` (a customer who did not answer Ben's call is asked to reply or send photos,
-  never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026). Production's
-  setting takes it only once the release that knows the purpose is live; until then a customer
-  outside their window who misses Ben's call gets no message, and Ben gets a held item instead.
+  never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026), and production's
+  setting has held it since 6 Dec 2026. With a map without it, a customer outside their window who
+  misses Ben's call gets no message, and Ben gets a held item instead.
   It replaces `ben_missed_you_v2` (`HXabb1376348faea78ec76afbf1d2f27ea`), which asked them to name a
-  time: that one is retired, nothing sends it, and the map may keep it.
+  time: that one is retired, nothing sends it, and production's setting still keeps it.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
