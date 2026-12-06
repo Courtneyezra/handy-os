@@ -22,7 +22,7 @@ import {
   resolveCommunicationRecovery,
   loadCaseFile,
 } from '@handy-os/desk';
-import { assertQuoteScopeCurrent, loadQuoteVersion } from '@handy-os/quoting';
+import { assertQuoteScopeCurrent, loadQuoteVersion, StaleQuoteScopeError } from '@handy-os/quoting';
 import { deskFor, handleInboundTurn, workDeskQueue } from '@handy-os/worker';
 import { realPostgres } from './postgres';
 
@@ -156,7 +156,7 @@ it.each(['desk', 'handyman'] as const)(
     } finally {
       resume.release();
     }
-    expect(await guarded).toMatchObject({ name: 'StaleQuoteScopeError' });
+    expect(await guarded).toBeInstanceOf(StaleQuoteScopeError);
     await intake;
     // Model attribution does not dispose of a potentially material multi-job hold.
     expect(await t.admin('select job_id from turns where id=$1', [original.turnId])).toEqual([
@@ -328,6 +328,6 @@ it('call handoff waits for the quote guard before taking customer locks', async 
   } finally {
     resume.release();
   }
-  expect(await guarded).toMatchObject({ name: 'StaleQuoteScopeError' });
+  expect(await guarded).toBeInstanceOf(StaleQuoteScopeError);
   expect(await intake).toMatchObject({ outcome: 'skipped', reason: 'call' });
 });

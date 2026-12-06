@@ -14,6 +14,7 @@ import {
   CASE_ROUTER_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTE_MESSAGE_SYSTEM,
   emptyRecord,
   resetSpendMeterForTests,
 } from '@handy-os/agents';
@@ -24,7 +25,7 @@ import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { conversationsMain } from './cli';
 import { operationalCard } from './checks';
-import { caseReading, FAKE_JUDGE, scriptedClient } from './fake';
+import { caseReading, FAKE_JUDGE, idealQuoteMessage, scriptedClient, type IdealQuoteFacts } from './fake';
 import { openPlay } from './harness';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
@@ -38,7 +39,7 @@ const base = join(process.cwd(), 'eval-results', 'conversations-tests');
  */
 /** The quote as the turn's one message: composed to the framework, or the short fixed one. */
 const QUOTE_READY =
-  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\nIt's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
+  /^Hi Test 👋\n\n(?:Your quote for the \*[^*\n]+\* is ready\.\n\n(?:It's a \*fixed price\* you can book now, earliest start [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}\. No visit needed\.\n\n)?)?👉 See your quote: \S+\/q\/[A-Za-z0-9_-]+\n\nHandy Services$/;
 mkdirSync(base, { recursive: true });
 const dirs: string[] = [];
 afterEach(() => {
@@ -255,7 +256,12 @@ judge: Friendly.
         leadSend("Lovely, that's everything. We'll get your price over shortly."),
       ];
     }),
-    composer: () => composerWrites('Thanks for the details.'),
+    // The quote message is written to its framework: the lead's "that's everything" answers no
+    // question, so the composer drops it (`QUOTE_MESSAGE_SYSTEM`, step 1) and nothing goes beside it.
+    composer: (call) =>
+      call.system === QUOTE_MESSAGE_SYSTEM
+        ? { message: idealQuoteMessage({ ...(JSON.parse(call.user) as IdealQuoteFacts), answer: null }) }
+        : composerWrites('Thanks for the details.'),
     specialist: (call) => {
       // The lead agent's brief, read from the conversation: the shelf, as the customer said it.
       if (call.system === EXTRACTION_SYSTEM) {
