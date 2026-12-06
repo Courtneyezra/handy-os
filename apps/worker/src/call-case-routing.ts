@@ -53,7 +53,17 @@ export type CallRouting =
   /** Where the call belongs. `jobId` null with `fresh`: a new case. */
   | { kind: 'case'; jobId: string | null; fresh: boolean }
   /** Ben decides: several cases fit, or the router escalated it. */
-  | { kind: 'held'; partyId: string; jobIds: string[]; ask: boolean };
+  | {
+      kind: 'held';
+      partyId: string;
+      jobIds: string[];
+      ask: boolean;
+      /**
+       * Ben answered a call the router escalated and it still names one case: the hold gives no card
+       * (he heard it), so the intake must still send the post-call follow-up or raise a card.
+       */
+      followUp?: true;
+    };
 
 export async function selectedCallJob(
   scope: BusinessScope,
@@ -246,6 +256,9 @@ export async function routeCallTurn(
       partyId,
       jobIds: candidates,
       ask: routed.ask && bridge.status !== 'completed',
+      ...(escalated && routed.attachment !== 'ambiguous' && (await officeAnswered(scope, bridge.id))
+        ? { followUp: true as const }
+        : {}),
     };
   }
   const fresh = routed.attachment === 'new' || !routed.caseId;
@@ -288,7 +301,7 @@ export async function routeCallTurn(
   return { kind: 'case', jobId, fresh };
 }
 
-const raiseRouterCard = (
+export const raiseRouterCard = (
   scope: BusinessScope,
   turn: { id: string; conversationId: string },
   jobId: string | null,

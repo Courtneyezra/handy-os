@@ -79,6 +79,7 @@ import { and, desc, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
+import { raiseRouterCard } from './call-case-routing';
 import type { ClaimGuard } from './claim';
 import { contactInputGuard, StaleDeskInputError } from './desk-currentness';
 import type { IntakeOutcome } from './desk-intake';
@@ -422,12 +423,15 @@ export async function handleCallTurn(
     // Ruling 158: a call that is not clear still gets the generic request, unless it is not a fit or
     // the router read it as something the request does not suit. A call Ben placed, or one nothing
     // could be read from, may be about work already priced, so only a case still being scoped is asked.
+    // A complaint, safety or legal call Ben answered gets no automatic message: it goes to him on a card.
+    // An urgent one is answered as any other (ruling 284), and a low reading is never Ben's alone.
+    const toBen = (prepared.routed?.escalations ?? []).some((e) => e !== 'low_confidence' && e !== 'urgent');
     const generic =
       !clear &&
       !prepared.voicemail &&
       facts?.fit !== 'not_fit' &&
       ((bridge.direction === 'inbound' && (prepared.wordless || !!facts)) || unscoped) &&
-      !prepared.routed?.escalations.length &&
+      !toBen &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     // For an unclear answered call, what the call evidences goes
     // on the brief unconfirmed, so a reply before Ben confirms is not asked it again. Only a clear
@@ -495,9 +499,16 @@ export async function handleCallTurn(
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
     // The generic request is the system's own next step: its card is decided once the send is known.
-    if (!generic && (!facts || (!clear && !prepared.voicemail))) {
+    if (toBen || (!generic && (!facts || (!clear && !prepared.voicemail)))) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
+        if (toBen)
+          await raiseRouterCard(
+            scope,
+            { id: turnId, conversationId: held.conversationId },
+            held.jobId,
+            deps.now(),
+          );
         if (facts?.fit === 'not_fit' && !prepared.voicemail)
           await raiseException(scope, {
             kind: 'held',
