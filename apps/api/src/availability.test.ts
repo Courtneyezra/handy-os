@@ -208,6 +208,7 @@ describe('Ben keeps a handyman’s diary', () => {
       {
         day: WED,
         isAvailable: false,
+        evening: false,
         startTime: null,
         endTime: null,
         setBy: benName,
@@ -216,6 +217,7 @@ describe('Ben keeps a handyman’s diary', () => {
       {
         day: SAT,
         isAvailable: true,
+        evening: false,
         startTime: '09:00',
         endTime: '13:00',
         setBy: benName,
@@ -393,5 +395,83 @@ describe('a handyman keeps his own diary', () => {
     ]);
     expect((await read(imported, 'handyman')).status).toBe(404);
     expect((await write(imported, { clearDays: [SAT] }, 'handyman')).status).toBe(404);
+  });
+});
+
+// Intent (approved plan for evening work): handymen and Ben switch a 6pm to 9pm evening on per weekday
+// or per date on the working-days panels; the daytime that customers are offered stays as it was.
+describe('the evening switch on a diary', () => {
+  const TUE_NEXT = '2026-11-03';
+  const THU_NEXT = '2026-11-05';
+  const tuesday = { dayOfWeek: 2, isActive: true, startTime: '08:00', endTime: '17:00' };
+
+  it('is set on a weekday and on one date, and moves nothing in the daytime', async () => {
+    const his = await importedHandyman('Evening Evan');
+    const before = await view(await write(his, { week: WEEKDAYS }));
+    expect(before.week.map((row) => row.evening)).toEqual([false, false, false, false, false]);
+    expect(before.diary.every((day) => day.eveningMinutes === 0)).toBe(true);
+
+    const weekly = await view(await write(his, { week: [{ ...tuesday, evening: true }] }));
+    expect(weekly.week.find((row) => row.dayOfWeek === 2)).toMatchObject({ evening: true });
+    expect(dayOf(weekly, TUE)).toEqual({ ...dayOf(before, TUE), eveningMinutes: 180 });
+
+    const dated = await view(
+      await write(his, {
+        days: [
+          { day: WED, evening: true },
+          { day: TUE_NEXT, evening: false },
+          { day: SAT, evening: true },
+        ],
+      }),
+    );
+    expect(dayOf(dated, WED)).toMatchObject({
+      offered: true,
+      startTime: '08:00',
+      endTime: '17:00',
+      eveningMinutes: 180,
+    });
+    expect(dayOf(dated, TUE_NEXT)).toMatchObject({ offered: true, eveningMinutes: 0 });
+    expect(dayOf(dated, SAT)).toMatchObject({ offered: false, eveningMinutes: 180 });
+    expect(dated.typedDays.map(({ day, isAvailable, evening }) => ({ day, isAvailable, evening }))).toEqual([
+      { day: WED, isAvailable: true, evening: true },
+      { day: SAT, isAvailable: false, evening: true },
+      { day: TUE_NEXT, isAvailable: true, evening: false },
+    ]);
+  });
+
+  it('is switched beside booked daytime work without asking about that work', async () => {
+    const his = await importedHandyman('Evening Elsie');
+    await write(his, { week: WEEKDAYS });
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: ['carpentry'],
+    });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: his, day: THU_NEXT, slot: 'am', minutes: 60, by },
+        clock,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by }, clock);
+    });
+    for (const evening of [true, false])
+      expect(await changed(await write(his, { days: [{ day: THU_NEXT, evening }] }))).toMatchObject({
+        saved: true,
+        clashes: [],
+      });
+  });
+
+  it('is a handyman’s own to switch', async () => {
+    const own = seeded.first.parties.contractor;
+    const after = await view(await write(own, { days: [{ day: SAT, evening: true }] }, 'handyman'));
+    expect(dayOf(after, SAT)).toMatchObject({ eveningMinutes: 180 });
+    expect((await write(imported, { days: [{ day: SAT, evening: true }] }, 'handyman')).status).toBe(404);
+  });
+
+  it('refuses a date that says neither its daytime nor its evening, or gives an evening hours', async () => {
+    for (const day of [{ day: WED }, { day: WED, evening: true, startTime: '18:00', endTime: '21:00' }]) {
+      const response = await write(imported, { days: [day] });
+      expect([response.status, await response.json()]).toEqual([400, { error: 'invalid' }]);
+    }
   });
 });

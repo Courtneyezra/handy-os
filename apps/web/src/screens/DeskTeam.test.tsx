@@ -6,7 +6,12 @@
  * read when it is opened and a page at a time; a job on Now opens its card; Details opens today's
  * form for each fact; a phone shows the list, then the record, with All handymen to go back.
  */
-import type { DeskTeamJobsView, ExceptionItem, TeamJobRow } from '@handy-os/contracts';
+import type {
+  DeskTeamJobsView,
+  ExceptionItem,
+  HandymanAvailabilityView,
+  TeamJobRow,
+} from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -367,6 +372,49 @@ describe('the Team tab', () => {
       ['Bank and tax', '/desk/handymen'],
     ]);
     expect(about).toHaveTextContent('Plumbing, Tiling · NG1 4BU · travels 12 miles');
+  });
+});
+
+// Intent (approved plan for evening work): Ben switches a handyman's evening on for a date from the
+// diary under Details.
+describe('a date’s evening under Details', () => {
+  const diary: HandymanAvailabilityView = {
+    partyId: RAVI,
+    name: 'Ravi Example',
+    state: 'published',
+    week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
+      dayOfWeek,
+      isActive: true,
+      evening: false,
+      startTime: '08:00',
+      endTime: '17:00',
+      vouchedBy: 'Test Operator',
+      vouchedAt: '2026-10-01T09:00:00.000Z',
+      lapsed: false,
+    })),
+    typedDays: [],
+    diary: [],
+    bookings: [],
+  };
+
+  it('is switched on by itself, naming only the evening', async () => {
+    const { calls } = renderApp({
+      at: `/desk/team/${RAVI}`,
+      answers: {
+        ...answers(),
+        ...answer('handymanAvailability', diary, { partyId: RAVI }),
+        ...answer('setHandymanAvailability', { saved: true, clashes: [], diary }, { partyId: RAVI }),
+      },
+    });
+    const details = await tab('Details');
+    await userEvent.click(await within(details).findByRole('button', { name: 'Fri 9 Oct, full day' }));
+    const evening = within(details).getByRole('button', { name: 'Evening 6–9pm' });
+    expect(evening).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(evening);
+    expect(await within(details).findByRole('status')).toHaveTextContent('Saved: Fri 9 Oct, evening on.');
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { days: [{ day: '2026-10-09', evening: true }] },
+    ]);
   });
 });
 

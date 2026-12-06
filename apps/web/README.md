@@ -109,7 +109,10 @@ tracker and the web form:
   A day held for a paid job no handyman has claimed (`to_claim`) is outlined instead of filled, counted
   as waiting for a claim, and listed as "Paid job waiting for a claim. Not yours yet."; its half still
   never closes by tap, unless the job is flexible: closing that half asks first, and **Shut it and
-  move the job** saves it. My pay sits under the diary.
+  move the job** saves it. **Daytime** and **Evenings 6pm–9pm** under the grid say what a tap
+  changes: in Evenings it switches that date's evening alone. Where a day shown has its evening on,
+  the bars run to 9pm with the evening paler at the end; a daytime tap to off takes the evening too.
+  My pay sits under the diary.
 - **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
   not today in UK time; a day bar from 8am to 6pm (each stop amber at its real start and length, its
   drive striped before it, free time grey, a white line for now, and the longest stretch still free);
@@ -239,6 +242,9 @@ tracker and the web form:
   booked work** or **Ask the customer to pick a day** for that work, and says the held job moves
   either way. Ben's panel keeps every choice and says what happens to such a job instead: its day, or
   a flexible job's held place, moves where it can, or Ben has it as paid with no date.
+  Under the calendar, **Usual evenings · 6pm to 9pm** has a switch for each weekday, and a date with
+  its evening on says 6–9pm on its card. Switching one on where that weekday's daytime is waiting to
+  be confirmed asks first, as saving it confirms both. Customers are offered no evening yet.
   When the usual days are closed to customers because their confirmation has lapsed, the panel shows
   them as off, names the usual days and hours and offers **Confirm these days**, which vouches for
   the days that are on, as they stand, in the name of whoever presses it. A day typed in by date
@@ -581,7 +587,7 @@ job, each with its own [read](../api/README.md#bens-team-tab), made when the tab
   statement.
 - **Details**: whether he can pick up jobs (approval, insurance, sign-in), his trades and area,
   working days and bank and tax, each linking to the page that changes it, on a phone his mobile to
-  call, and his diary, whose days can be changed there.
+  call, and his diary, whose days and evenings can be changed there.
 
 The foot of the screen is left empty for a box where Ben will ask the desk to act; that is not built.
 

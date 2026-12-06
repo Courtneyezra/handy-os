@@ -1,13 +1,17 @@
 /**
  * My diary, on Me: this week and next, Monday first. Each day is a cell with its date and a small bar
  * of 8am to 6pm: Handy work amber at its real times, free time grey, time he does not work dark. A day
- * off has no bar and a dashed edge; today is outlined amber; days gone are faded.
+ * off has no bar and a dashed edge; today is outlined amber; days gone are faded. Where any day shown
+ * has its evening on, the bars reach 9pm and that evening is the paler stretch at the end.
  *
  * A tap on a day still to come moves it on: all day, morning, afternoon, off, split at 12:00. On a day
  * with work on it the first tap shows that work under the grid, and later taps move it on. A half with
  * Handy work in it never closes: he is told to ask Ben. Each tap is a one-off for that date, saved in
  * his name through the one route for his days, a moment after his last tap; his standing week is not
  * changed.
+ *
+ * Switched to Evenings under the grid, a tap switches that date's evening, 6pm to 9pm, on or off and
+ * leaves its daytime alone. A daytime tap to off takes the evening with it.
  *
  * A day held for a paid job no handyman has claimed is outlined, not filled, and says it is not his
  * yet. Its half still never closes by tap, since the hold is what keeps the customer's paid day,
@@ -17,12 +21,13 @@
 import { Link } from 'wouter';
 import { Button, OutlineIcon } from '@handy-os/ui';
 import type { AvailabilityClash, HandymanAvailabilityView } from '@handy-os/contracts';
+import { daytimeHours, EVENING_HOURS } from '@handy-os/domain';
 import { useEffect, useRef, useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { HOME_VISIT_ON_DAY } from '../visits/words';
 import { useNow } from '../lib/clock';
 import { minutesLabel } from '../lib/format';
-import { MIDDAY, clockOf, minuteOf, spanStyle } from '../ui/dayWindow';
+import { DAY_END, MIDDAY, clockOf, minuteOf, spanStyle } from '../ui/dayWindow';
 import { DiarySkeleton } from '../ui/skeleton';
 import { Failed } from '../ui/states';
 
@@ -45,14 +50,25 @@ export const WEEK_LAPSED =
 
 type Hours = { startTime: string; endTime: string };
 type Booking = HandymanAvailabilityView['bookings'][number];
+/** What was tapped on a date: its daytime (null is off), its evening, or both. */
+interface Change {
+  hours?: Hours | null;
+  evening?: boolean;
+}
 /** Days to save that the server wrote none of, as they would shut only holds he may move. */
 interface Asked {
-  days: Record<string, Hours | null>;
+  days: Record<string, Change>;
   clashes: AvailabilityClash[];
 }
 
 const kindOf = (hours: Hours | null): DayKind =>
   !hours ? 'off' : hours.startTime >= NOON ? 'pm' : hours.endTime <= NOON ? 'am' : 'full';
+
+const entryFor = ([day, { hours, evening }]: [string, Change]) => ({
+  day,
+  ...(evening === undefined ? {} : { evening }),
+  ...(hours === undefined ? {} : hours ? { isAvailable: true, ...hours } : { isAvailable: false }),
+});
 
 const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
 const NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -99,18 +115,20 @@ export function MyDiary({ partyId }: { partyId: string }) {
   const [warn, setWarn] = useState<string | null>(null);
   /** What he has tapped and the server has not yet shown back. */
   const [tapped, setTapped] = useState<Readonly<Record<string, DayKind>>>({});
+  const [tappedEvening, setTappedEvening] = useState<Readonly<Record<string, boolean>>>({});
+  /** Whether a tap switches a day's evening, rather than moving its daytime on. */
+  const [evenings, setEvenings] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);
-  const waiting = useRef<Record<string, Hours | null>>({});
+  const waiting = useRef<Record<string, Change>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const forget = () => {
+    setTapped({});
+    setTappedEvening({});
+  };
 
-  const send = (changed: Record<string, Hours | null>, clashes?: 'move') =>
+  const send = (changed: Record<string, Change>, clashes?: 'move') =>
     void save
-      .mutateAsync({
-        days: Object.entries(changed).map(([day, hours]) =>
-          hours ? { day, isAvailable: true, ...hours } : { day, isAvailable: false },
-        ),
-        ...(clashes ? { clashes } : {}),
-      })
+      .mutateAsync({ days: Object.entries(changed).map(entryFor), ...(clashes ? { clashes } : {}) })
       .then((result) => {
         setAsked(null);
         if (!result.saved && result.clashes.every((clash) => clash.movable)) {
@@ -119,11 +137,11 @@ export function MyDiary({ partyId }: { partyId: string }) {
         }
         // A change that would shut work he could not see here is not written.
         if (!result.saved) setWarn(SHUTS_WORK);
-        setTapped({});
+        forget();
       })
       .catch((error: unknown) => {
         setAsked(null);
-        setTapped({});
+        forget();
         setWarn(
           refusalOf(error) === 'past_day'
             ? 'A day already gone cannot be changed.'
@@ -136,7 +154,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
     const changed = waiting.current;
     waiting.current = {};
     if (Object.keys(changed).length) send(changed);
-    else setTapped({});
+    else forget();
   };
   // Leaving the screen before the pause is up still saves what he tapped.
   const latestFlush = useRef(flush);
@@ -163,13 +181,26 @@ export function MyDiary({ partyId }: { partyId: string }) {
       ? { startTime: row.startTime, endTime: row.endTime }
       : null;
   };
-  /** The hours a day is open, as saved: a typed day wins over his standing week. */
+  const typedOn = (day: string) => view.typedDays.find((item) => item.day === day);
+  /** Whether a day's evening is on, as saved. A bank holiday shuts a usual one. */
+  const storedEvening = (day: string): boolean => {
+    const typed = typedOn(day);
+    if (typed) return typed.evening;
+    const row = weekRow(day);
+    const holiday = view.diary.find((item) => item.day === day)?.basis === 'bank_holiday';
+    return Boolean(row?.evening && row.vouchedBy && !row.lapsed) && !holiday;
+  };
+  /** The daytime hours a day is open, as saved: a typed day wins over his standing week. */
   const storedHours = (day: string): Hours | null => {
-    const typed = view.typedDays.find((item) => item.day === day);
-    if (!typed) return weekRow(day)?.lapsed ? null : usual(day);
-    return typed.isAvailable && typed.startTime && typed.endTime
-      ? { startTime: typed.startTime, endTime: typed.endTime }
-      : null;
+    const typed = typedOn(day);
+    const hours = !typed
+      ? weekRow(day)?.lapsed
+        ? null
+        : usual(day)
+      : typed.isAvailable && typed.startTime && typed.endTime
+        ? { startTime: typed.startTime, endTime: typed.endTime }
+        : null;
+    return hours && daytimeHours(hours, storedEvening(day));
   };
   /** The hours a kind opens: his usual hours for that day, cut at 12:00 for a half. */
   const hoursFor = (day: string, kind: DayKind): Hours | null => {
@@ -180,14 +211,44 @@ export function MyDiary({ partyId }: { partyId: string }) {
       ? { startTime: base.startTime < NOON ? base.startTime : TRADE_DAY.startTime, endTime: NOON }
       : { startTime: NOON, endTime: base.endTime > NOON ? base.endTime : TRADE_DAY.endTime };
   };
+  const eveningNow = (day: string): boolean =>
+    tappedEvening[day] ??
+    // Off takes the evening with it, unless the day only came back round to the off it was.
+    (tapped[day] === 'off' && kindOf(storedHours(day)) !== 'off' ? false : storedEvening(day));
   const hoursNow = (day: string): Hours | null => {
     const kind = tapped[day];
-    return kind ? hoursFor(day, kind) : storedHours(day);
+    const hours = kind ? hoursFor(day, kind) : storedHours(day);
+    return hours && daytimeHours(hours, eveningNow(day));
   };
   const workOn = (day: string) => view.bookings.filter((job) => job.day === day);
   const visitsOn = (day: string) => (view.homeVisits ?? []).filter((visit) => visit.day === day);
 
-  const tap = (day: string) => {
+  /** Hold a day's change with the others, and save them all a moment after the last tap. */
+  const hold = (day: string, change: (held: Change) => Change) => {
+    // A tap in place of an answer puts the question's days back with the ones waiting to be saved.
+    if (asked) {
+      waiting.current = { ...asked.days, ...waiting.current };
+      setAsked(null);
+    }
+    const { [day]: held = {}, ...others } = waiting.current;
+    const next = change(held);
+    waiting.current = Object.keys(next).length ? { ...others, [day]: next } : others;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+  };
+
+  const tapEvening = (day: string) => {
+    setWarn(null);
+    setPicked(day);
+    const next = !eveningNow(day);
+    // Back where it was saved, with no daytime change that would move it: nothing to write.
+    hold(day, ({ evening: _, ...daytime }) =>
+      daytime.hours === undefined && next === storedEvening(day) ? daytime : { ...daytime, evening: next },
+    );
+    setTappedEvening((now) => ({ ...now, [day]: next }));
+  };
+
+  const tapDaytime = (day: string) => {
     setWarn(null);
     const work = workOn(day);
     const visits = visitsOn(day);
@@ -209,19 +270,17 @@ export function MyDiary({ partyId }: { partyId: string }) {
       setWarn(SHUTS_WORK);
       return;
     }
-    // A tap in place of an answer puts the question's days back with the ones waiting to be saved.
-    if (asked) {
-      waiting.current = { ...asked.days, ...waiting.current };
-      setAsked(null);
-    }
-    // Back where it was saved: nothing to write for that day.
-    const others = Object.fromEntries(Object.entries(waiting.current).filter(([key]) => key !== day));
-    waiting.current = next === kindOf(storedHours(day)) ? others : { ...others, [day]: hoursFor(day, next) };
+    const back = next === kindOf(storedHours(day));
+    hold(day, ({ evening }) => ({
+      ...(back ? {} : { hours: hoursFor(day, next) }),
+      ...(evening === undefined || next === 'off' ? {} : { evening }),
+    }));
     setTapped((now) => ({ ...now, [day]: next }));
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SAVE_AFTER_MS);
+    if (next === 'off') setTappedEvening(({ [day]: _, ...others }) => others);
   };
 
+  const dayEnd = days.some(eveningNow) ? minuteOf(EVENING_HOURS.endTime) : DAY_END;
+  const bar = (start: number, end: number) => spanStyle(start, end, dayEnd);
   const pickedWork = picked ? workOn(picked) : [];
   const pickedVisits = picked ? visitsOn(picked) : [];
   return (
@@ -251,9 +310,10 @@ export function MyDiary({ partyId }: { partyId: string }) {
         ))}
         {days.map((day, index) => {
           const hours = hoursNow(day);
+          const evening = eveningNow(day);
           const work = workOn(day);
           const visits = visitsOn(day);
-          const off = !hours && !work.length && !visits.length;
+          const off = !hours && !evening && !work.length && !visits.length;
           const past = day < today;
           const className = [off ? 'off' : '', past ? 'past' : '', day === today ? 'today' : '']
             .filter(Boolean)
@@ -264,6 +324,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
             waits ? `${waits} waiting for a claim` : null,
             visits.length ? `${visits.length} home ${visits.length === 1 ? 'visit' : 'visits'} booked` : null,
             hours ? KIND_SAYS[kindOf(hours)] : 'off',
+            evening ? 'evening on' : null,
           ]
             .filter(Boolean)
             .join(', ')}`;
@@ -275,29 +336,32 @@ export function MyDiary({ partyId }: { partyId: string }) {
               disabled={past}
               aria-pressed={picked === day}
               aria-label={words}
-              onClick={() => tap(day)}
+              onClick={() => (evenings ? tapEvening(day) : tapDaytime(day))}
             >
               {noon(day).getUTCDate()}
               {!off && (
                 <span className="hs-diary-bar" aria-hidden="true">
                   {hours && (
+                    <i className="free" style={bar(minuteOf(hours.startTime), minuteOf(hours.endTime))} />
+                  )}
+                  {evening && (
                     <i
-                      className="free"
-                      style={spanStyle(minuteOf(hours.startTime), minuteOf(hours.endTime))}
+                      className="evening"
+                      style={bar(minuteOf(EVENING_HOURS.startTime), minuteOf(EVENING_HOURS.endTime))}
                     />
                   )}
                   {work.map((job) => (
                     <i
                       key={`${job.jobId}-${job.startTime}`}
                       className={job.status === 'to_claim' ? 'to-claim' : 'job'}
-                      style={spanStyle(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
+                      style={bar(minuteOf(job.startTime), minuteOf(job.startTime) + job.minutes)}
                     />
                   ))}
                   {visits.map((visit) => (
                     <i
                       key={visit.visitId}
                       className="job"
-                      style={spanStyle(minuteOf(visit.startTime), minuteOf(visit.startTime) + visit.minutes)}
+                      style={bar(minuteOf(visit.startTime), minuteOf(visit.startTime) + visit.minutes)}
                     />
                   ))}
                 </span>
@@ -306,6 +370,15 @@ export function MyDiary({ partyId }: { partyId: string }) {
           );
         })}
       </div>
+      <div className="hs-diary-mode" role="group" aria-label="What a tap changes">
+        <button type="button" aria-pressed={!evenings} onClick={() => setEvenings(false)}>
+          Daytime
+        </button>
+        <button type="button" aria-pressed={evenings} onClick={() => setEvenings(true)}>
+          <i aria-hidden="true" /> Evenings 6pm–9pm
+        </button>
+      </div>
+      {evenings && <p className="hs-diary-hint">Tap a day to switch its evening, 6pm to 9pm, on or off.</p>}
       {picked && pickedWork.length + pickedVisits.length > 0 && (
         <div className="hs-diary-day">
           <b>{picked === today ? 'Today' : LONG.format(noon(picked))}</b>
@@ -356,7 +429,7 @@ export function MyDiary({ partyId }: { partyId: string }) {
               disabled={save.isPending}
               onClick={() => {
                 setAsked(null);
-                setTapped({});
+                forget();
               }}
             >
               Change nothing

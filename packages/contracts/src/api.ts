@@ -1458,6 +1458,8 @@ export const HandymanAvailabilityView = z.object({
       /** 0 is Sunday, 6 is Saturday. */
       dayOfWeek: z.number().int().min(0).max(6),
       isActive: z.boolean(),
+      /** The weekday's evening, apart from its daytime (`isActive`). */
+      evening: z.boolean(),
       startTime: timeOfDay,
       endTime: timeOfDay,
       vouchedBy: z.string().nullable(),
@@ -1466,18 +1468,22 @@ export const HandymanAvailabilityView = z.object({
       lapsed: z.boolean(),
     }),
   ),
-  /** The days typed in from today on: a day off, or a one-off day with its hours. */
+  /** The days typed in from today on: a day off, a one-off day with its hours, or an evening. */
   typedDays: z.array(
     z.object({
       day: z.iso.date(),
       isAvailable: z.boolean(),
+      evening: z.boolean(),
       startTime: timeOfDay.nullable(),
       endTime: timeOfDay.nullable(),
       setBy: z.string(),
       setAt: at,
     }),
   ),
-  /** From today, the days as the resolver offers them: the minutes still free in each half. */
+  /**
+   * From today, the days as the resolver reads them: the minutes still free in each half and in the
+   * evening. `offered`, `basis` and the hours are the daytime's, which is what customers are offered.
+   */
   diary: z.array(
     z.object({
       day: z.iso.date(),
@@ -1487,6 +1493,7 @@ export const HandymanAvailabilityView = z.object({
       endTime: timeOfDay.nullable(),
       morningMinutes: z.number().int().nonnegative(),
       afternoonMinutes: z.number().int().nonnegative(),
+      eveningMinutes: z.number().int().nonnegative(),
     }),
   ),
   /**
@@ -1531,6 +1538,10 @@ export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
  * the standing week (switching one off keeps its hours); `days` types days in, from today on (a day
  * off has no hours; a one-off working day has its hours); `clearDays` takes typed days back, so the
  * standing week decides them again. A day is named once.
+ *
+ * `evening` is the evening's own switch. A weekday written without it keeps its own. A typed working
+ * day without it keeps the evening the date has now; a day typed off without it takes the evening
+ * too. A typed day that names only its `evening` leaves the daytime as the date now stands.
  */
 export const AvailabilityChangeRequest = z
   .strictObject({
@@ -1539,6 +1550,7 @@ export const AvailabilityChangeRequest = z
         z.strictObject({
           dayOfWeek: z.number().int().min(0).max(6),
           isActive: z.boolean(),
+          evening: z.boolean().optional(),
           startTime: timeOfDay,
           endTime: timeOfDay,
         }),
@@ -1549,7 +1561,8 @@ export const AvailabilityChangeRequest = z
       .array(
         z.strictObject({
           day: z.iso.date(),
-          isAvailable: z.boolean(),
+          isAvailable: z.boolean().optional(),
+          evening: z.boolean().optional(),
           startTime: timeOfDay.optional(),
           endTime: timeOfDay.optional(),
         }),

@@ -47,6 +47,7 @@ describe('one day', () => {
       basis: 'standing_pattern',
       window: FULL,
       freeMinutes: { am: 240, pm: 240 },
+      eveningMinutes: 0,
     });
   });
 
@@ -165,12 +166,98 @@ it('retains the confirmed denominator on a fully booked day and respects short h
   expect(short.bookedMinutes).toBe(90);
 });
 
+// Intent (approved plan for evening work): handymen switch a 6pm to 9pm evening on per weekday or per
+// date; it is counted beside the daytime, so nothing a customer is offered changes.
+describe('the evening', () => {
+  const ON = { standingEvening: true };
+
+  it('is three hours beside an unchanged daytime, and only where it is switched on', () => {
+    expect(resolveDay(facts(ON), NOW)).toMatchObject({
+      offered: true,
+      window: FULL,
+      freeMinutes: { am: 240, pm: 240 },
+      eveningMinutes: 180,
+      availableMinutes: 480,
+    });
+    expect(resolveDay(facts(), NOW).eveningMinutes).toBe(0);
+  });
+
+  it('takes over from 6pm, so hours that ran past it are sold once', () => {
+    const late = { standing: { startTime: '12:00', endTime: '21:00' } };
+    expect(resolveDay(facts(late), NOW)).toMatchObject({ window: late.standing, eveningMinutes: 0 });
+    expect(resolveDay(facts({ ...late, ...ON }), NOW)).toMatchObject({
+      window: { startTime: '12:00', endTime: '18:00' },
+      freeMinutes: { am: 0, pm: 240 },
+      eveningMinutes: 180,
+    });
+  });
+
+  it('can be all a day has, which leaves its daytime shut', () => {
+    for (const standing of [null, { startTime: '18:00', endTime: '21:00' }])
+      expect(resolveDay(facts({ standing, ...ON }), NOW)).toMatchObject({
+        offered: false,
+        basis: 'nothing',
+        freeMinutes: { am: 0, pm: 0 },
+        eveningMinutes: 180,
+      });
+  });
+
+  it('follows the typed day where there is one, whatever the weekday says', () => {
+    const open = { isAvailable: true, startTime: null, endTime: null };
+    const off = { isAvailable: false, startTime: null, endTime: null };
+    expect(resolveDay(facts({ typed: open, ...ON }), NOW).eveningMinutes).toBe(0);
+    expect(resolveDay(facts({ typed: off, ...ON }), NOW).eveningMinutes).toBe(0);
+    expect(resolveDay(facts({ typed: { ...off, evening: true } }), NOW)).toMatchObject({
+      offered: false,
+      basis: 'holiday',
+      eveningMinutes: 180,
+    });
+  });
+
+  it('is shut by whatever shuts the day', () => {
+    expect(resolveDay(facts({ blocked: true, ...ON }), NOW).eveningMinutes).toBe(0);
+    expect(resolveDay(facts({ engaged: false, ...ON }), NOW).eveningMinutes).toBe(0);
+    expect(resolveDay(facts({ day: '2026-10-05', ...ON }), NOW).eveningMinutes).toBe(0);
+    // Christmas Day: the standing week opens neither, and a date he types in still does.
+    const holiday = { day: '2026-12-25', standing: null, ...ON };
+    expect(resolveDay(facts(holiday), NOW)).toMatchObject({ basis: 'bank_holiday', eveningMinutes: 0 });
+    const typed = { isAvailable: false, evening: true, startTime: null, endTime: null };
+    expect(resolveDay(facts({ ...holiday, typed }), NOW).eveningMinutes).toBe(180);
+  });
+
+  it('can still be taken today until 3pm', () => {
+    const today = facts({ day: '2026-10-06', ...ON });
+    expect(resolveDay(today, new Date('2026-10-06T13:59:00Z')).eveningMinutes).toBe(180);
+    expect(resolveDay(today, new Date('2026-10-06T14:00:00Z')).eveningMinutes).toBe(0);
+  });
+
+  it('loses the work booked in it and the room around that work, and the daytime loses nothing', () => {
+    const busy = facts({
+      ...ON,
+      taken: { am: 0, pm: 0, evening: 60 },
+      between: { am: 0, pm: 0, evening: 45 },
+    });
+    expect(resolveDay(busy, NOW)).toMatchObject({
+      freeMinutes: { am: 240, pm: 240 },
+      eveningMinutes: 75,
+      bookedMinutes: 0,
+    });
+  });
+
+  it('starts no job: neither a short one nor a full day takes it', () => {
+    const only = resolveDay(facts({ standing: null, ...ON }), NOW);
+    expect(dayFits(only, 60)).toBe(false);
+    expect(startDays([only], 60)).toEqual([]);
+  });
+});
+
 describe('fitting work into days', () => {
   const capacity = (day: string, am: number, pm: number): DayCapacity => ({
     day,
     offered: am + pm > 0,
     basis: 'standing_pattern',
     freeMinutes: { am, pm },
+    eveningMinutes: 0,
   });
   /** A run of consecutive days from a Monday, each free (f), a morning only (m), or shut (x). */
   const run = (shape: string) =>

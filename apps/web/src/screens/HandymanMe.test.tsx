@@ -22,6 +22,7 @@ const diary: HandymanAvailabilityView = {
   week: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
     dayOfWeek,
     isActive: true,
+    evening: false,
     startTime: '08:00',
     endTime: '17:00',
     vouchedBy: 'Test Person',
@@ -32,6 +33,7 @@ const diary: HandymanAvailabilityView = {
     {
       day: '2026-10-07',
       isAvailable: false,
+      evening: false,
       startTime: null,
       endTime: null,
       setBy: 'Test Person',
@@ -75,7 +77,7 @@ describe('Me', () => {
     renderApp({ at: '/me', answers: answers() });
     const panel = await screen.findByRole('region', { name: 'My diary' });
     expect(panel).toHaveTextContent('5 to 18 October');
-    const days = within(panel).getAllByRole('button');
+    const days = within(panel).getAllByRole('button', { name: /day \d+:/ });
     expect(days).toHaveLength(14);
     expect(days[0]).toHaveAccessibleName('Monday 5: all day');
     // Gone days are faded and cannot be changed; today is outlined.
@@ -292,5 +294,61 @@ describe('a home visit in My diary', () => {
     );
     expect(panel).toHaveTextContent('Beeston NG9');
     expect(posts(calls)).toEqual([]);
+  });
+});
+
+// Intent (approved plan for evening work): My diary switches a date's evening on or off, and its day
+// bar reaches 9pm when the evening is on.
+describe('evenings in My diary', () => {
+  const friday = {
+    day: '2026-10-09',
+    isAvailable: true,
+    evening: true,
+    startTime: '08:00',
+    endTime: '17:00',
+    setBy: 'Test Person',
+    setAt: '2026-10-05T09:00:00.000Z',
+  };
+
+  it('switches the evening of each day tapped, and leaves its daytime alone', async () => {
+    const { calls } = renderApp({ at: '/me', answers: answers() });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Evenings 6pm–9pm' }));
+    const day = within(panel).getByRole('button', { name: 'Friday 9: all day' });
+    const saturday = within(panel).getByRole('button', { name: 'Saturday 10: off' });
+    await userEvent.click(day);
+    await userEvent.click(saturday);
+    expect(day).toHaveAccessibleName('Friday 9: all day, evening on');
+    expect(saturday).toHaveAccessibleName('Saturday 10: off, evening on');
+    expect(saturday).not.toHaveClass('off');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([
+        {
+          days: [
+            { day: '2026-10-09', evening: true },
+            { day: '2026-10-10', evening: true },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('draws its bars to 9pm once an evening is on, and a day tapped to off loses it', async () => {
+    const view = { ...diary, typedDays: [...diary.typedDays, friday] };
+    const { calls } = renderApp({
+      at: '/me',
+      answers: { ...answers(), ...answer('handymanAvailability', view, { partyId: ME }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'My diary' });
+    const day = within(panel).getByRole('button', { name: 'Friday 9: all day, evening on' });
+    // 6pm to 9pm of a bar that runs from 8am to 9pm.
+    const evening = day.querySelector<HTMLElement>('.hs-diary-bar .evening')!;
+    expect(Number.parseFloat(evening.style.left)).toBeCloseTo(76.92, 1);
+    expect(evening.style.right).toBe('0%');
+    for (let taps = 0; taps < 3; taps++) await userEvent.click(day);
+    expect(day).toHaveAccessibleName('Friday 9: off');
+    await waitFor(() =>
+      expect(posts(calls)).toEqual([{ days: [{ day: '2026-10-09', isAvailable: false }] }]),
+    );
   });
 });
