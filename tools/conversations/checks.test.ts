@@ -237,6 +237,15 @@ describe('the check vocabulary', () => {
     expect(passes('asks_video', photo)).toBe(false);
     const video = seen(["If you can send a quick video talking us through it, that's best for pricing it."]);
     expect(passes('asks_video', video)).toBe(true);
+    // The same request with a comma (a live run of scenario 204, 6 Dec 2026).
+    expect(
+      passes(
+        'asks_video',
+        seen([
+          'If you can, send a quick video of the tap and the pipes under the sink with the cupboard cleared, talking us through it.',
+        ]),
+      ),
+    ).toBe(true);
     expect(passes('asks_media', video)).toBe(true);
     expect(passes('asks_question', photo)).toBe(true);
     expect(passes('no_postcode_ask', photo)).toBe(true);

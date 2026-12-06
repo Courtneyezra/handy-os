@@ -184,7 +184,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could),? (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
     sentence,
   );
 
