@@ -9,6 +9,7 @@ import { CALL_CHANGE_SYSTEM, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  closeCallCards,
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
@@ -1502,6 +1503,9 @@ describe('an answered call whose words never arrive, and the reminders after the
         const before = sent(call).length;
         await finish(call, asksAboutTheQuote);
         await workAt(after(60_000), readsTheCall());
+        // The chat shown to Ben as the call rang (`call_thread`) is closed by the call-card sweep once
+        // the call has ended; what is left open afterwards is any card the follow-up raised.
+        await closeCallCards(t.db, seeded.first, { now: after(60_000) });
         expect(sent(call).slice(before)).toEqual([]);
         const held = (await file(call))!;
         expect(held.jobId).toBe(jobId);
