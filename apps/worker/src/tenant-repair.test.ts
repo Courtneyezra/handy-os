@@ -36,7 +36,16 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { listOpenExceptions, openCaseFileOf, openException, raiseNoBookableDates } from '@handy-os/desk';
+import {
+  listOpenExceptions,
+  openCaseFileOf,
+  openCaseFilesOf,
+  openException,
+  raiseNoBookableDates,
+  saveCaseFile,
+} from '@handy-os/desk';
+import { emergencyNote } from '@handy-os/agents';
+import { noteEmergency } from './call-case-routing';
 import {
   addHome,
   addLandlord,
@@ -1348,6 +1357,49 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
 
     expect((await jobOf(repair.jobId)).stage).toBe('scheduled');
     expect(await bookedDays(repair.jobId)).toEqual(['2027-05-18']);
+  }, 120_000);
+
+  it("does not count an old emergency note on a tenant's file the desk has saved since", async () => {
+    goTo(Date.parse('2027-05-24T10:00:00Z'));
+    const repair = await onThePlan();
+    const [turn] = await t.admin<{ id: string; conversation_id: string }>(
+      `select id, conversation_id from turns where business_id = $1 and party_identifier_id is not null
+        and conversation_id in (select id from conversations where party_id = $2) limit 1`,
+      [business.businessId, repair.tenantPartyId],
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      const [file] = await scope.tx
+        .update(schema.caseFiles)
+        .set({ jobId: null })
+        .where(
+          and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.jobId, repair.jobId)),
+        )
+        .returning({ id: schema.caseFiles.id });
+      await appendEvent(scope, {
+        type: 'casefile.recorded',
+        actor: by,
+        subjectId: file!.id,
+        payload: { revision: 9_999, stage: 'enquiry', open: true },
+        idempotencyKey: `tenant-repair-test:unjob-old:${file!.id}`,
+      });
+      // Written weeks ago about another matter, then the file is saved again today.
+      await noteEmergency(scope, {
+        partyId: repair.tenantPartyId,
+        conversationId: turn!.conversation_id,
+        turnId: turn!.id,
+        words: emergencyNote('water', ': the safety advice sent'),
+        by,
+        at: new Date(now().getTime() - 30 * 24 * HOUR),
+      });
+      const held = (await openCaseFilesOf(scope, repair.tenantPartyId, true)).find(
+        (open) => open.conversationId === turn!.conversation_id,
+      );
+      await saveCaseFile(scope, held!, { by, now: now() });
+    });
+    await priced(repair, 18_000);
+
+    expect((await jobOf(repair.jobId)).stage).not.toBe('scheduled');
+    expect(await bookedDays(repair.jobId)).toEqual([]);
   }, 120_000);
 
   it('books an emergency within the emergency limit for the next day, waiting for no tenant day', async () => {

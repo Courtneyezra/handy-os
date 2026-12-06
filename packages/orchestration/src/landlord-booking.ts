@@ -70,20 +70,21 @@ async function isEmergency(
     .from(conversations)
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.partyId, job.tenantPartyId)));
   const since = new Date(job.createdAt.getTime() - EMERGENCY_BEFORE_JOB_MS);
-  // A which-job emergency is noted on the tenant's case file before any job is set on it, so the
-  // tenant's own files count within the same day-before bound as a card did.
+  // A which-job emergency is noted on the tenant's file before any job is set on it, so the tenant's
+  // own files count too, bounded by when the note was written (each fact keeps its time), not by
+  // when the file was last saved: every save moves that. The job's own file needs no bound.
   const [noted] = await scope.tx
     .select({ id: schema.caseFiles.id })
     .from(schema.caseFiles)
     .where(
       and(
         eq(schema.caseFiles.businessId, scope.businessId),
-        or(
-          eq(schema.caseFiles.jobId, job.id),
-          and(eq(schema.caseFiles.partyId, job.tenantPartyId), gte(schema.caseFiles.updatedAt, since)),
-        ),
+        or(eq(schema.caseFiles.jobId, job.id), eq(schema.caseFiles.partyId, job.tenantPartyId)),
         sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record} -> 'facts') f
-          where f ->> 'key' = ${LEAD_FLAG_FACT} and starts_with(f ->> 'value', ${EMERGENCY_NOTE_PREFIX}))`,
+          where f ->> 'key' = ${LEAD_FLAG_FACT}
+            and starts_with(f ->> 'value', ${EMERGENCY_NOTE_PREFIX})
+            and (${schema.caseFiles.jobId} = ${job.id}
+              or (f ->> 'at')::timestamptz >= ${since.toISOString()}::timestamptz))`,
       ),
     )
     .limit(1);
