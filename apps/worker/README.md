@@ -9,10 +9,10 @@ the telemetry preload (`node --import ./dist/telemetry.js dist/worker.js`).
 
 TECHNICAL-DECISIONS.md decisions 2, 3 and 4, in `src/dbos/`:
 
-| Here                | What it is                                                                                                                                                                                |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true` |
-| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer                                                |
+| Here                | What it is                                                                                                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.ts`        | `configureDbos`, `launchDbos`, `shutdownDbos`: the `dbos` schema in the existing Postgres through a pool of the worker's own, `applicationVersion` set explicitly, `enablePatching: true`, an executor id per process; `handOverDbos` and DBOS's logger for a stopping worker |
+| `case-lifecycle.ts` | `case.lifecycle`: one workflow per case (`workflowID` per job, `reject` reuse policy), each stage move a step through the one stage writer                                                                                                                                    |
 
 Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real PostgreSQL):
 
@@ -20,6 +20,14 @@ Rules and their proofs (`src/dbos/case-lifecycle.test.ts`, on a private real Pos
   step resumes at that step, and the move the first worker already made is not made again (WP0
   done-when).
 - A second start for the same case is refused.
+
+Each worker process runs DBOS under an executor id of its own. Its launch takes over every pending
+workflow another executor holds: a worker that crashed, or the one stopping during a deploy. A
+worker that stops leaves no workflow behind (`src/dbos/hand-over.test.ts`, with the new worker as a
+second process): once the runtime's pool has ended, `handOverDbos` queues each workflow it still
+holds, so each finishes in the worker running then. DBOS's shutdown notice naming them is therefore
+written as a warning on stdout; every other DBOS warning and error stays on stderr
+([stopping and redeploying](../../docs/deploy.md#stopping-and-redeploying)).
 
 The workflow version is the stable `DBOS_APPLICATION_VERSION` in `runtime.ts`, independent of the
 deploy SHA. Ordinary deploys keep that version and use `enablePatching` for compatible changes;
