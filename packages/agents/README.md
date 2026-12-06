@@ -110,6 +110,13 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   came. Proved by `src/quoting/quote-agent.test.ts`.
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. Proved by `src/quoting/quote-agent.test.ts`.
+- **Every job the customer described is on the draft.** A job the intake listed that no line keeps
+  by its key or names by its work is asked for once more, in the one extra call that also names a
+  re-price's standing jobs; a TV's cable work or bracket counts as held by the line that mounts the
+  TV. A second answer that still leaves one out drafts nothing, so the desk's quote is the engine's
+  draft, which prices every job. A redraft after the handyman's clarification is not held to it: his
+  words may rule work out. Proved by `src/quoting/quote-agent.test.ts` and
+  `apps/worker/src/quote-draft.test.ts`.
 - **A TV mount is one line.** Cable work and the bracket the model draws apart are added to the
   line that mounts the TV: their time, materials, notes and scope steps. A socket, aerial or network
   cable run keeps its own line, as does cable work on a quote that mounts no TV, and cable or
