@@ -197,6 +197,23 @@ async function placeServiceProperty(
   return propertyId!;
 }
 
+/** The job's title, summary and scope lines as a reading of its work writes them. */
+export function projectedWork(work: readonly EnquiryWork[]) {
+  return {
+    title: work.map((line) => line.title).join('; '),
+    summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
+    lines: work.map((line) => ({
+      lineId: line.lineId,
+      category: line.category ?? null,
+      title: line.title,
+      detail: line.detail ?? null,
+      assumptions: line.assumptions ?? [],
+      notIncluded: line.notIncluded ?? [],
+      ...(line.quantity ? { quantity: line.quantity } : {}),
+    })),
+  };
+}
+
 /** No guessed coordinates, no address inferred from a postcode, and no personal words in events. */
 export async function projectEnquiry(
   scope: BusinessScope,
@@ -257,8 +274,9 @@ export async function projectEnquiry(
     Array.isArray(reviewedSources) &&
     reviewedSources.includes(input.file.scopeReviewTurnId);
   const work = input.file.job.quoteRef && !reviewed && !input.amend ? undefined : input.lines;
-  const title = work?.length
-    ? work.map((line) => line.title).join('; ')
+  const projected = work?.length ? projectedWork(work) : null;
+  const title = projected
+    ? projected.title
     : objective!.title === 'New enquiry'
       ? input.file.job.type!
       : objective!.title;
@@ -278,20 +296,8 @@ export async function projectEnquiry(
       jobId: job.id,
     });
   }
-  const projectedScope = work?.length
-    ? {
-        ...(job.scope as Record<string, unknown>),
-        summary: work.map((line) => [line.title, line.detail].filter(Boolean).join(': ')).join('\n'),
-        lines: work.map((line) => ({
-          lineId: line.lineId,
-          category: line.category ?? null,
-          title: line.title,
-          detail: line.detail ?? null,
-          assumptions: line.assumptions ?? [],
-          notIncluded: line.notIncluded ?? [],
-          ...(line.quantity ? { quantity: line.quantity } : {}),
-        })),
-      }
+  const projectedScope = projected
+    ? { ...(job.scope as Record<string, unknown>), summary: projected.summary, lines: projected.lines }
     : job.scope;
   if (job.propertyId !== propertyId || canonicalHash(job.scope) !== canonicalHash(projectedScope)) {
     await scope.tx.update(schema.jobs).set({ propertyId, scope: projectedScope }).where(mine);

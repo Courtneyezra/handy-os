@@ -352,6 +352,194 @@ function quotingConnection(
   });
 }
 
+/** The one intake question about a thread: the words put to the model, and room for its answer. */
+interface IntakeAsk {
+  user: string;
+  maxTokens: number;
+}
+
+/** `standing` is the jobs on the quote the customer already has, on a re-price; null on a first reading. */
+function intakeAsk(file: CaseFile, turn: Turn, party: Party, standing: readonly string[] | null): IntakeAsk {
+  return {
+    user: [
+      `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
+      `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
+      `Recorded brief notes: ${JSON.stringify(file.facts.filter((fact) => fact.key.startsWith('brief_note:')).map(({ key, value }) => ({ key, value })))}`,
+      ...(standing
+        ? [
+            'The customer already has a quote for this work and the newest turn may change it. Write the lines for the work as it now stands: what she changed is as she now says it, what she left alone is as it was, and work she withdrew is named in missing as withdrawn.',
+            `Jobs on the quote she has: ${JSON.stringify(standing)}. Each is still wanted unless she withdrew it, even where the thread never mentions it: give each a line, with its title copied exactly where she left it alone. One she withdrew gets no line and is named in missing as "withdrawn: <its title, copied exactly>".`,
+          ]
+        : []),
+      'Thread, oldest first (the newest turn is marked >>):',
+      threadFor(file, turn),
+    ].join('\n'),
+    // A re-price writes every job on the standing quote again, and an answer cut off at the cap is
+    // unreadable. The cap holds the model's thinking too: over the gateway, medium effort gives
+    // Claude half of it to think in.
+    maxTokens: standing ? 4000 : 1500,
+  };
+}
+
+const askIntake = (client: ModelClient, asked: IntakeAsk) =>
+  client.structured({
+    role: 'specialist',
+    model: SPECIALIST_MODEL,
+    effort: 'medium',
+    system: INTAKE_SYSTEM,
+    user: asked.user,
+    schema: intakeOutputSchema,
+    maxTokens: asked.maxTokens,
+  });
+
+/** The second look, at work owed a line that the first answer gave none; what is still uncovered is `added`. */
+async function coverNamedWork(
+  client: ModelClient,
+  asked: IntakeAsk,
+  first: { out: IntakeOutput; named: readonly string[]; standing: readonly string[]; reprice: boolean },
+): Promise<{ out: IntakeOutput; added: string[]; records: SpecialistReturn['calls'] }> {
+  const { named, standing, reprice } = first;
+  const records: SpecialistReturn['calls'] = [];
+  let { out } = first;
+  const owed = [...standing, ...named];
+  let uncovered = uncoveredWork(owed, out);
+  if (uncovered.length) {
+    const again = [
+      asked.user,
+      `${reprice ? 'Work on her quote or named on this thread' : 'Work the customer named on this thread'} that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
+    ].join('\n');
+    const retry = await askIntake(client, { ...asked, user: again });
+    records.push(retry.record);
+    if (retry.output) {
+      const second = clampIntake(withoutRegulatedWork(retry.output));
+      const merged = withoutRegulatedWork({
+        ...second,
+        missing: [...new Set([...out.missing, ...second.missing])],
+        lines: [
+          ...second.lines,
+          ...lostLines(out.lines, second.lines, (line, job) =>
+            intakeCovers(line, job, [...out.missing, ...second.missing]),
+          ),
+        ],
+      });
+      const still = uncoveredWork(owed, merged);
+      out = withoutRegulatedWork({
+        ...(still.length <= uncovered.length ? merged : out),
+        missing: merged.missing,
+      });
+      uncovered = uncoveredWork(owed, out);
+    }
+  }
+  // The thread's name for a job already owed from the quote is that job, not a second line.
+  const added = uncovered
+    .filter(
+      (job) =>
+        standing.includes(job) ||
+        !uncovered.some(
+          (other) => standing.includes(other) && lineCovers({ title: other, detail: null }, job),
+        ),
+    )
+    .map(lineTitleFor);
+  return { out, added, records };
+}
+
+/** The reading as quote lines, each with what the case already holds against it. */
+function composeIntakeLines(
+  file: CaseFile,
+  out: IntakeOutput,
+  added: readonly string[],
+  gatePassed: boolean,
+): { lines: IntakeLine[] } | { unassociated: string } {
+  const assessedLines = recordedScope(file)?.assessment.lines ?? [];
+  const uncertain = out.missing.filter((missing) => {
+    if (!RE_EXCLUDED_WORK.test(missing)) return false;
+    return !regulatedMatch(missing.replace(/^[^:]+:\s*/, ''));
+  });
+  const review = uncertain.length
+    ? `The desk read possibly excluded work; the assigned handyman must decide: ${uncertain.join('; ')}`
+    : null;
+  const intakeLines = toIntakeLines(out.lines, added, review);
+  const matches = intakeLines.map((line) => {
+    const words = jobWords(line.title);
+    return assessedLines.filter((supported) => {
+      const taskWords = jobWords(supported.task);
+      return (
+        (intakeLines.length === 1 && assessedLines.length === 1 && line.category === supported.category) ||
+        (words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word)))
+      );
+    });
+  });
+  for (const supported of assessedLines.filter((line) => line.assumptions.length > 0)) {
+    const candidates = matches.filter((tasks) => tasks.includes(supported));
+    if (candidates.length !== 1 || candidates[0]!.length !== 1)
+      return { unassociated: `Scoping assumptions cannot be associated unambiguously: ${supported.task}` };
+  }
+  // What the gate settled without the customer: a photo field taken from their description, and a
+  // detail the taxonomy assumes rather than asks (a solid wall above a window).
+  const assumed = gatePassed ? assumedFieldAssumptions(file) : [];
+  const described = gatePassed ? [...fromDescriptionAssumptions(file), ...assumed] : [];
+  const describedLines = described.map((supported) => {
+    const taskWords = jobWords(supported.task ?? '');
+    const candidates = intakeLines.flatMap((line, index) => {
+      const words = jobWords(line.title);
+      return supported.task &&
+        (assumed.includes(supported)
+          ? taskTitleCovers(line.title, supported.task)
+          : (intakeLines.length === 1 && line.category === supported.category) ||
+            (words.size > 0 &&
+              words.size === taskWords.size &&
+              [...words].every((word) => taskWords.has(word))))
+        ? [index]
+        : [];
+    });
+    return {
+      ...supported,
+      scoped: assumed.includes(supported) && !!supported.task,
+      line: candidates.length === 1 ? candidates[0] : null,
+    };
+  });
+  const gas = gasAskedFor(file);
+  const lines = intakeLines.map((line, index) => ({
+    ...line,
+    ...(gas ? { notIncluded: [...new Set([...(line.notIncluded ?? []), gas])] } : {}),
+    assumptions: [
+      ...new Set([
+        ...(line.assumptions ?? []),
+        ...matches[index]!.flatMap((supported) => supported.assumptions),
+        ...describedLines
+          .filter((item) => item.line === index || (item.line === null && !item.scoped))
+          .map((item) => item.assumption),
+      ]),
+    ],
+  }));
+  return { lines };
+}
+
+/**
+ * The conversation read into quote lines for a person who asked for a draft: the desk's own reading,
+ * second look included, as it reads a case that passed the gate. It asks the customer nothing and
+ * changes nothing on the case.
+ */
+export async function readIntakeLines(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  client: ModelClient,
+): Promise<{ lines: IntakeLine[] } | { error: string }> {
+  const asked = intakeAsk(file, turn, party, null);
+  const res = await askIntake(client, asked);
+  if (!res.output) return { error: res.error ?? 'the intake model returned nothing' };
+  const named = jobsNamed(file);
+  const covered = await coverNamedWork(client, asked, {
+    out: clampIntake(withoutRegulatedWork(res.output, named)),
+    named,
+    standing: [],
+    reprice: false,
+  });
+  const composed = composeIntakeLines(file, covered.out, covered.added, true);
+  return 'unassociated' in composed ? { error: composed.unassociated } : composed;
+}
+
 /**
  * Draft a quote for the assigned handyman, or say why this turn does not. Never prose.
  * A job without a current supported task/category/time assessment and confirmed full postcode is not drafted.
@@ -493,32 +681,8 @@ async function quoteThrough(
       `kept ${stored.quoteId}, which an earlier attempt drafted for the assigned handyman`,
     );
 
-  const user = [
-    `Customer: ${party.name ?? 'unknown name'}. Job type: ${file.job.type ?? 'unknown'}. Location: ${file.job.location ?? 'unknown'}.`,
-    `Scoping assessment (use these supported tasks and explicit assumptions): ${JSON.stringify(recordedScope(file)?.assessment ?? null)}`,
-    `Recorded brief notes: ${JSON.stringify(file.facts.filter((fact) => fact.key.startsWith('brief_note:')).map(({ key, value }) => ({ key, value })))}`,
-    ...(reprice
-      ? [
-          'The customer already has a quote for this work and the newest turn may change it. Write the lines for the work as it now stands: what she changed is as she now says it, what she left alone is as it was, and work she withdrew is named in missing as withdrawn.',
-          `Jobs on the quote she has: ${JSON.stringify(standing)}. Each is still wanted unless she withdrew it, even where the thread never mentions it: give each a line, with its title copied exactly where she left it alone. One she withdrew gets no line and is named in missing as "withdrawn: <its title, copied exactly>".`,
-        ]
-      : []),
-    'Thread, oldest first (the newest turn is marked >>):',
-    threadFor(file, turn),
-  ].join('\n');
-  // A re-price writes every job on the standing quote again, and an answer cut off at the cap is
-  // unreadable. The cap holds the model's thinking too: over the gateway, medium effort gives
-  // Claude half of it to think in.
-  const maxTokens = reprice ? 4000 : 1500;
-  const res = await client.structured({
-    role: 'specialist',
-    model: SPECIALIST_MODEL,
-    effort: 'medium',
-    system: INTAKE_SYSTEM,
-    user,
-    schema: intakeOutputSchema,
-    maxTokens,
-  });
+  const asked = intakeAsk(file, turn, party, reprice ? standing : null);
+  const res = await askIntake(client, asked);
   calls.push(res.record);
   if (!res.output) {
     const unwritten = failed(res.error ?? 'the intake model returned nothing');
@@ -551,115 +715,13 @@ async function quoteThrough(
     });
   }
 
-  const owed = [...standing, ...named];
-  let uncovered = uncoveredWork(owed, out);
-  if (uncovered.length) {
-    const again = [
-      user,
-      `${reprice ? 'Work on her quote or named on this thread' : 'Work the customer named on this thread'} that none of your lines covers: ${uncovered.map((j) => `"${j}"`).join('; ')}. Every piece of eligible work they asked for is a line: add one for each, or name it in the title of the line that already covers it; incidental detail never covers a separate job. If they withdrew it, name it in missing as "withdrawn: <the work>"; if it is gas or asbestos work, as "gas or asbestos: <the work>"; if it is electrical installation, other regulated or structural work, or work the desk has excluded, as "excluded: <the work>". Only gas or asbestos work is excluded automatically; other possibly excluded work goes to the assigned handyman to decide.`,
-    ].join('\n');
-    const retry = await client.structured({
-      role: 'specialist',
-      model: SPECIALIST_MODEL,
-      effort: 'medium',
-      system: INTAKE_SYSTEM,
-      user: again,
-      schema: intakeOutputSchema,
-      maxTokens,
-    });
-    calls.push(retry.record);
-    if (retry.output) {
-      const second = clampIntake(withoutRegulatedWork(retry.output));
-      const merged = withoutRegulatedWork({
-        ...second,
-        missing: [...new Set([...out.missing, ...second.missing])],
-        lines: [
-          ...second.lines,
-          ...lostLines(out.lines, second.lines, (line, job) =>
-            intakeCovers(line, job, [...out.missing, ...second.missing]),
-          ),
-        ],
-      });
-      const still = uncoveredWork(owed, merged);
-      out = withoutRegulatedWork({
-        ...(still.length <= uncovered.length ? merged : out),
-        missing: merged.missing,
-      });
-      uncovered = uncoveredWork(owed, out);
-    }
-  }
-  // The thread's name for a job already owed from the quote is that job, not a second line.
-  const added = uncovered
-    .filter(
-      (job) =>
-        standing.includes(job) ||
-        !uncovered.some(
-          (other) => standing.includes(other) && lineCovers({ title: other, detail: null }, job),
-        ),
-    )
-    .map(lineTitleFor);
-  const assessedLines = recordedScope(file)?.assessment.lines ?? [];
-  const uncertain = out.missing.filter((missing) => {
-    if (!RE_EXCLUDED_WORK.test(missing)) return false;
-    return !regulatedMatch(missing.replace(/^[^:]+:\s*/, ''));
-  });
-  const review = uncertain.length
-    ? `The desk read possibly excluded work; the assigned handyman must decide: ${uncertain.join('; ')}`
-    : null;
-  const intakeLines = toIntakeLines(out.lines, added, review);
-  const matches = intakeLines.map((line) => {
-    const words = jobWords(line.title);
-    return assessedLines.filter((supported) => {
-      const taskWords = jobWords(supported.task);
-      return (
-        (intakeLines.length === 1 && assessedLines.length === 1 && line.category === supported.category) ||
-        (words.size > 0 && words.size === taskWords.size && [...words].every((word) => taskWords.has(word)))
-      );
-    });
-  });
-  for (const supported of assessedLines.filter((line) => line.assumptions.length > 0)) {
-    const candidates = matches.filter((tasks) => tasks.includes(supported));
-    if (candidates.length !== 1 || candidates[0]!.length !== 1)
-      return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
-  }
-  // What the gate settled without the customer: a photo field taken from their description, and a
-  // detail the taxonomy assumes rather than asks (a solid wall above a window).
-  const assumed = deps.gatePassed ? assumedFieldAssumptions(file) : [];
-  const described = deps.gatePassed ? [...fromDescriptionAssumptions(file), ...assumed] : [];
-  const describedLines = described.map((supported) => {
-    const taskWords = jobWords(supported.task ?? '');
-    const candidates = intakeLines.flatMap((line, index) => {
-      const words = jobWords(line.title);
-      return supported.task &&
-        (assumed.includes(supported)
-          ? taskTitleCovers(line.title, supported.task)
-          : (intakeLines.length === 1 && line.category === supported.category) ||
-            (words.size > 0 &&
-              words.size === taskWords.size &&
-              [...words].every((word) => taskWords.has(word))))
-        ? [index]
-        : [];
-    });
-    return {
-      ...supported,
-      scoped: assumed.includes(supported) && !!supported.task,
-      line: candidates.length === 1 ? candidates[0] : null,
-    };
-  });
-  const gas = gasAskedFor(file);
-  const lines = intakeLines.map((line, index) => ({
-    ...line,
-    ...(gas ? { notIncluded: [...new Set([...(line.notIncluded ?? []), gas])] } : {}),
-    assumptions: [
-      ...new Set([
-        ...(line.assumptions ?? []),
-        ...matches[index]!.flatMap((supported) => supported.assumptions),
-        ...describedLines
-          .filter((item) => item.line === index || (item.line === null && !item.scoped))
-          .map((item) => item.assumption),
-      ]),
-    ],
-  }));
+  const covered = await coverNamedWork(client, asked, { out, named, standing, reprice: !!reprice });
+  calls.push(...covered.records);
+  out = covered.out;
+  const composed = composeIntakeLines(file, out, covered.added, !!deps.gatePassed);
+  if ('unassociated' in composed) return failed(composed.unassociated);
+  const { lines } = composed;
+  const { added } = covered;
   if (!lines.length)
     return base({ proposal: emptyProposal(), note: 'quoting: no eligible work remains to draft' });
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');

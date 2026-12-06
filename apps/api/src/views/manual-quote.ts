@@ -1,6 +1,8 @@
 /** What Ben's quote card opens on: the customer, and the quote the job already holds. */
 import { schema, type BusinessScope } from '@handy-os/db';
 import type { ManualQuoteStartView } from '@handy-os/contracts';
+import { caseFileOfJob } from '@handy-os/desk';
+import { customerHasBeenInTouch } from '@handy-os/orchestration';
 import {
   lastSentQuote,
   loadEmergencyRate,
@@ -16,6 +18,8 @@ const { jobs, parties, properties } = schema;
 export async function manualQuoteStart(
   scope: BusinessScope,
   jobId: string,
+  /** Whether a model is connected for Handy to draft with. */
+  handy: boolean,
 ): Promise<ManualQuoteStartView | null> {
   const [row] = await scope.tx
     .select({
@@ -23,6 +27,7 @@ export async function manualQuoteStart(
       closedAt: jobs.closedAt,
       name: parties.displayName,
       tenantPartyId: jobs.tenantPartyId,
+      scope: jobs.scope,
       address: properties.address,
       postcode: properties.postcode,
     })
@@ -40,9 +45,12 @@ export async function manualQuoteStart(
   const standing = await loadManualStanding(scope, jobId);
   const version = standing?.version ?? null;
   const town = (row.address as { town?: unknown } | null)?.town;
+  const open = manualQuoteOpen(row);
+  const scoped = (row.scope as { lines?: unknown[] } | null)?.lines?.length;
+  const file = handy && open && !version && !scoped ? (await caseFileOfJob(scope, jobId))?.file : null;
   return {
     jobId,
-    available: manualQuoteOpen(row),
+    available: open,
     customer: {
       name: row.name,
       area: areaOf({
@@ -58,5 +66,7 @@ export async function manualQuoteStart(
     jobs: version ? manualQuoteJobsOf(version) : [],
     emergency: (version?.pricing as { emergencyRate?: unknown } | null | undefined)?.emergencyRate != null,
     emergencyRate: await loadEmergencyRate(scope),
+    handyFills: handy && open,
+    handyDrafts: handy && open && !version && (!!scoped || (!!file && customerHasBeenInTouch(file))),
   };
 }

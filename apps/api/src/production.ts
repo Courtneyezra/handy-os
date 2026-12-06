@@ -16,6 +16,7 @@ import type { Database } from '@handy-os/db';
 import { openDatabase } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
+import { configuredVroom } from '@handy-os/orchestration';
 import { createApp } from './app';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
@@ -103,6 +104,7 @@ export function createProductionApp(
   return createApp({
     auth,
     photos,
+    quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     ...(allow ? { stagingAllowlist: allow } : {}),
     ...(payments ? { payments } : {}),
     providers,

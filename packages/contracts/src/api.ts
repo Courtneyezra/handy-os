@@ -3326,13 +3326,32 @@ export const ManualQuoteJob = z.strictObject({
   assumptions: editWords(240, 12),
   notIncluded: editWords(120, 8),
   typedPricePence: typedPence.optional(),
+  /** On a job Handy drafted: how many identical items its time covers. */
+  unitCount: z.number().int().min(2).max(MAX_MATERIAL_QUANTITY).optional(),
+  /** Of `minutes`, a TV mount's time on its extras, charged on top of its category's minimum. */
+  extraMinutes: editMinutes.optional(),
+  /**
+   * The line key of the job this one is the other option of: the customer keeps one of the two. It is
+   * priced as it would be in that job's place and counted in no total until kept.
+   */
+  insteadOf: z.string().trim().min(1).max(80).optional(),
 });
 export type ManualQuoteJob = z.infer<typeof ManualQuoteJob>;
+
+/** The heading Handy wrote for the jobs it drafted, and its summary of the work. */
+export const ManualQuoteWords = z.strictObject({
+  headline: z.string().trim().min(1).max(120),
+  jobTopLine: z.string().trim().max(200),
+  summary: z.string().trim().max(1500),
+});
+export type ManualQuoteWords = z.infer<typeof ManualQuoteWords>;
 
 /** `emergency` prices every job's labour at the business's published emergency attendance rate. */
 export const ManualQuoteRequest = z.strictObject({
   jobs: z.array(ManualQuoteJob).min(1).max(100),
   emergency: z.boolean().optional(),
+  /** Absent, the quote keeps the standing heading or is headed by its jobs' own titles. */
+  words: ManualQuoteWords.optional(),
 });
 export type ManualQuoteRequest = z.infer<typeof ManualQuoteRequest>;
 export const ManualQuoteSendRequest = ManualQuoteRequest.extend({
@@ -3390,6 +3409,18 @@ export const ManualQuotePreview = z.object({
       ),
     }),
   ),
+  /** The either-or options, each with what it comes to in its pair's place; absent where there are none. */
+  options: z
+    .array(
+      z.object({
+        lineKey: z.string(),
+        insteadOf: z.string(),
+        title: z.string(),
+        minutes: z.number().int().nonnegative(),
+        amountPence: pence,
+      }),
+    )
+    .optional(),
   /** What the longer visit takes off; null where it takes nothing. */
   longerVisitDiscountPence: pence.nullable(),
   dates: z.array(z.object({ tier: z.string(), label: z.string(), totalPence: pence })),
@@ -3438,8 +3469,36 @@ export const ManualQuoteStartView = z.object({
   emergency: z.boolean(),
   /** The rate an emergency is priced at, shown to Ben where he prices one. */
   emergencyRate: EmergencyRate.nullable(),
+  /** Handy's quoting agent fills in a job Ben types. False where no model is connected. */
+  handyFills: z.boolean(),
+  /** Handy can draft the whole quote: the job holds none, and there is something of the customer's to read. */
+  handyDrafts: z.boolean(),
 });
 export type ManualQuoteStartView = z.infer<typeof ManualQuoteStartView>;
+
+/** The most Ben may type or paste for Handy to make jobs of. */
+export const MAX_HANDY_WORDS = 4000;
+
+/** Words Ben typed or pasted, beside the jobs already on his quote, which Handy leaves alone. */
+export const ManualQuoteFillRequest = z.strictObject({
+  words: z.string().trim().min(1).max(MAX_HANDY_WORDS),
+  listed: z
+    .array(z.strictObject({ title: z.string().trim().min(1).max(MAX_TITLE_LENGTH), minutes: editMinutes }))
+    .max(100),
+});
+export type ManualQuoteFillRequest = z.infer<typeof ManualQuoteFillRequest>;
+
+/** Jobs Handy drafted for Ben to change and send. Nothing is saved and nothing is sent. */
+export const ManualQuoteDraft = z.object({
+  jobs: z.array(ManualQuoteJob),
+  /** The names of the jobs' price-list parts, by code. */
+  partNames: z.record(z.string(), z.string()),
+  /** Handy's heading and summary for exactly these jobs; null where it wrote none. */
+  words: ManualQuoteWords.nullable(),
+  /** What Handy would have Ben look at before sending. `lineKey` is null on a note about no one job. */
+  notes: z.array(z.object({ lineKey: z.string().nullable(), text: z.string() })),
+});
+export type ManualQuoteDraft = z.infer<typeof ManualQuoteDraft>;
 
 export interface ApiRoute {
   /** The path under the API's origin; `:name` is a parameter. */
@@ -3852,6 +3911,22 @@ export const API_ROUTES = {
     path: '/v1/desk/jobs/:jobId/manual-quote',
     anyOf: ['approvals.decide'],
     response: ManualQuoteStartView,
+  },
+  /** One paid model request: Handy drafts the whole quote from the customer's conversation. */
+  deskManualQuoteDraft: {
+    path: '/v1/desk/jobs/:jobId/manual-quote/draft',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: z.strictObject({}),
+    response: ManualQuoteDraft,
+  },
+  /** One paid model request: Handy makes jobs of words Ben typed or pasted. */
+  deskManualQuoteFill: {
+    path: '/v1/desk/jobs/:jobId/manual-quote/fill',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: ManualQuoteFillRequest,
+    response: ManualQuoteDraft,
   },
   deskManualQuotePreview: {
     path: '/v1/desk/jobs/:jobId/manual-quote/preview',

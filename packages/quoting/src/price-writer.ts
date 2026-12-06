@@ -53,7 +53,12 @@ import {
   refuseProductionHost,
   type ManualQuotePreview,
   ManualQuoteRequest,
+  MAX_LINE_MINUTES,
+  MAX_MATERIAL_QUANTITY,
+  MAX_MATERIALS_PER_LINE,
   MAX_TITLE_LENGTH,
+  type ManualQuoteDraft,
+  type ManualQuoteWords,
   type ManualQuoteJob,
   type ManualQuoteMaterial,
   agentActor,
@@ -2509,6 +2514,16 @@ function readManualRequest(body: unknown): ManualQuoteRequest {
   const { jobs: entries, emergency } = parsed.data;
   if (new Set(entries.map((entry) => entry.lineKey)).size !== entries.length)
     throw new QuoteEditRejectedError(['Each job is on the quote once.']);
+  const options = entries.filter((entry) => entry.insteadOf);
+  const pairs = new Set(options.map((option) => option.insteadOf));
+  if (
+    options.length === entries.length ||
+    pairs.size !== options.length ||
+    options.some((option) => !entries.some((entry) => !entry.insteadOf && entry.lineKey === option.insteadOf))
+  )
+    throw new QuoteEditRejectedError(['Each either-or option goes with one other job on the quote.']);
+  if (options.some((option) => option.typedPricePence != null))
+    throw new QuoteEditRejectedError(['An either-or option is priced by Handy.']);
   const words = entries.map(({ title, steps, assumptions, notIncluded, materials }) => ({
     title,
     steps,
@@ -2516,7 +2531,7 @@ function readManualRequest(body: unknown): ManualQuoteRequest {
     notIncluded,
     parts: materials.map((part) => ('name' in part ? part.name : '')),
   }));
-  if (findMoneyInText(words).length)
+  if (findMoneyInText([words, parsed.data.words ?? []]).length)
     throw new QuoteEditRejectedError([
       'Leave amounts of money out of the words: a price goes in its own field.',
     ]);
@@ -2656,6 +2671,58 @@ async function manualParts(
   return [...priced, ...bought];
 }
 
+/**
+ * The quote agent's lines as the jobs on Ben's card, their parts read from the price list by the
+ * writer's own reading, so what Ben sends unchanged is priced as Handy's draft of them would be.
+ * Nothing is written.
+ */
+export async function manualDraftOf(
+  scope: BusinessScope,
+  lines: readonly AgentDraftLine[],
+): Promise<Pick<ManualQuoteDraft, 'jobs' | 'partNames'>> {
+  const skuLookup = await loadSkuLookup(scope);
+  const partNames: Record<string, string> = {};
+  const jobsDrafted: ManualQuoteJob[] = [];
+  for (const line of lines) {
+    const materials = await draftMaterials(line, skuLookup);
+    for (const part of materials) if (part.skuCode) partNames[part.skuCode] = part.name;
+    const minutes = Math.min(MAX_LINE_MINUTES, Math.max(1, Math.round(line.minutes)));
+    jobsDrafted.push({
+      lineKey: line.lineKey,
+      title: line.description.slice(0, MAX_TITLE_LENGTH),
+      category: line.category,
+      minutes,
+      materials: materials.slice(0, MAX_MATERIALS_PER_LINE).map(manualPartOf),
+      steps: wordList(line.scopeSteps, 120, 6),
+      assumptions: wordList(line.assumptions, 240, 12),
+      notIncluded: wordList(line.notIncluded, 120, 8),
+      ...(line.unitCount != null && line.unitCount >= 2
+        ? { unitCount: Math.min(MAX_MATERIAL_QUANTITY, line.unitCount) }
+        : {}),
+      ...(line.extraMinutes ? { extraMinutes: Math.min(line.extraMinutes, minutes) } : {}),
+      ...(line.insteadOf ? { insteadOf: line.insteadOf } : {}),
+    });
+  }
+  return { jobs: jobsDrafted, partNames };
+}
+
+/** Whether this person may ask Handy for a draft on this job now. Asked before a model is paid for. */
+export async function assertManualDraftAllowed(
+  scope: BusinessScope,
+  input: { jobId: string; byPartyId: string; whole: boolean },
+): Promise<void> {
+  await requireManualOperator(scope, input.byPartyId);
+  if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage, closedAt: jobs.closedAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+  if (!job) throw new JobNotFoundError(input.jobId);
+  // A whole draft starts an empty quote; one that holds a price already is there to change.
+  if (!manualQuoteOpen(job) || (input.whole && (await loadManualStanding(scope, input.jobId))?.version))
+    throw new ManualQuoteConflictError();
+}
+
 /** A job of the request as a drafted line, keeping what the standing line records and Ben is not shown. */
 function manualLine(
   entry: ManualQuoteJob,
@@ -2665,13 +2732,15 @@ function manualLine(
   const was = [...(standing?.lines ?? []), ...(standing?.alternatives ?? [])].find(
     (line) => line.lineKey === entry.lineKey && line.category === entry.category,
   );
-  const extra = basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
+  const extra =
+    entry.extraMinutes ?? basisLineOf(factorBasisOf(standing), entry.lineKey, entry.category)?.extraMinutes;
+  const pair = insteadOf ?? entry.insteadOf;
   return {
     lineKey: entry.lineKey,
     description: entry.title,
     category: entry.category,
     minutes: entry.minutes,
-    unitCount: was?.unitCount ?? null,
+    unitCount: entry.unitCount ?? was?.unitCount ?? null,
     ...(extra ? { extraMinutes: Math.min(extra, entry.minutes) } : {}),
     materials: [],
     confidence: 1,
@@ -2679,7 +2748,7 @@ function manualLine(
     notIncluded: entry.notIncluded,
     scopeSteps: entry.steps,
     ...(entry.typedPricePence != null ? { typedPricePence: entry.typedPricePence } : {}),
-    ...(insteadOf ? { insteadOf } : {}),
+    ...(pair ? { insteadOf: pair } : {}),
   };
 }
 
@@ -2711,7 +2780,7 @@ function keptOptions(standing: QuoteVersionView | null, entries: readonly Manual
     const stands =
       option.status !== 'declined' &&
       entries.some((entry) => entry.lineKey === pair?.lineKey) &&
-      !entries.some((entry) => entry.lineKey === option.lineKey);
+      !entries.some((entry) => entry.lineKey === option.lineKey || entry.insteadOf === pair?.lineKey);
     return stands ? [{ entry: manualJobOf(option, basis), insteadOf: pair!.lineKey }] : [];
   });
 }
@@ -2729,8 +2798,15 @@ const manualLineToWrite = (line: AgentDraftLine, priced: PricedLine): LineToWrit
   },
 });
 
-/** The standing heading while the jobs read as they did; otherwise the plain one built from them. */
-function manualWords(standing: QuoteVersionView | null, lines: readonly AgentDraftLine[]) {
+/**
+ * The heading the request carries; else the standing one while the jobs read as they did; otherwise
+ * the plain one built from them.
+ */
+function manualWords(
+  standing: QuoteVersionView | null,
+  lines: readonly AgentDraftLine[],
+  given?: ManualQuoteWords,
+) {
   const titles = lines.map((line) => line.description);
   const unchanged =
     !!standing &&
@@ -2747,6 +2823,16 @@ function manualWords(standing: QuoteVersionView | null, lines: readonly AgentDra
         })
         .safeParse(standing.messaging)
     : null;
+  if (given)
+    return {
+      headline: given.headline,
+      messaging: cardMessaging(
+        { contextualHeadline: given.headline, jobTopLine: given.jobTopLine },
+        given.summary,
+        titles.length,
+      ),
+      explanation: given.summary || null,
+    };
   const words = kept?.success
     ? kept.data
     : {
@@ -2896,10 +2982,10 @@ async function manualVersion(
   const flexDays = input.visit?.flexDays ?? {};
   const skuLookup = await loadSkuLookup(scope);
   const receipts = await receiptIds(scope, job.id);
-  const entries: { entry: ManualQuoteJob; insteadOf?: string }[] = [
-    ...request.jobs.map((entry) => ({ entry })),
-    ...(request.emergency ? [] : keptOptions(standing, request.jobs)),
-  ];
+  // An emergency is one price for the work as asked: it offers no other option.
+  const entries: { entry: ManualQuoteJob; insteadOf?: string }[] = request.emergency
+    ? request.jobs.filter((entry) => !entry.insteadOf).map((entry) => ({ entry }))
+    : [...request.jobs.map((entry) => ({ entry })), ...keptOptions(standing, request.jobs)];
   const asTyped: CardLine[] = [];
   for (const { entry, insteadOf } of entries)
     asTyped.push({
@@ -3030,7 +3116,7 @@ async function manualVersion(
     if (version) await supersede(scope, version, { versionId, actor: by, jobId: job.id, at: now });
   }
   const versionNo = await nextVersionNo(scope, quoteId);
-  const words = manualWords(standing, counted);
+  const words = manualWords(standing, counted, request.words);
   await writeVersion(scope, {
     id: versionId,
     quoteId,
@@ -3143,6 +3229,17 @@ async function manualVersion(
         })),
       };
     }),
+    ...(written.alternatives.length
+      ? {
+          options: written.alternatives.map((line) => ({
+            lineKey: line.lineKey,
+            insteadOf: written.lines.find((pair) => pair.eitherOr === line.eitherOr)!.lineKey,
+            title: line.description,
+            minutes: line.minutes,
+            amountPence: line.linePence,
+          })),
+        }
+      : {}),
     longerVisitDiscountPence: written.discountPence || null,
     dates: CUSTOMER_DATE_CHOICES.flatMap(([id, label]) => {
       const priced = flex?.tiers.find((tier) => tier.tier === id);

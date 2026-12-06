@@ -90,7 +90,8 @@ vocabulary:
 - `suggest_slots` is read after it, for each date tier but Priority (whose days are the diary's
   when the customer looks), for the draft's time on site.
 
-The worker answers the tools from the services (`apps/worker/src/quote-agent-lane.ts`), and the eval
+Orchestration answers the tools from the services (`packages/orchestration/src/quote-agent-inputs.ts`,
+for the worker's lanes and for a draft Ben asks for on the desk), and the eval
 binding answers them from `recorded-tools/`. The rules are held in code:
 
 - **The model is shown no money and writes none.** The catalogue is shown by name and unit, and past
@@ -147,6 +148,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   else does (`onlyHandymanSupplies` in @handy-os/domain), no part of the draft is left as the
   customer's. Where the words name both, the model's marking stands. Proved by
   `src/quoting/quote-agent.test.ts`.
+- **Words typed on the desk are drafted as found work.** Ben's typed or pasted words go in the same
+  mode with its own prompt (`foundWork.typed`): they are his, not a handyman's from the site, so no
+  part is charged on the strength of "I". [Orchestration](../orchestration/README.md#a-draft-ben-asks-for)
+  asks for it.
 - **Gas work on found work is flagged, never drafted.** The model sets `gas_work`, which
   [orchestration](../orchestration/README.md#extra-work-and-a-handyman-running-late) holds unpriced. It
   holds asbestos too, which is read from every word of the model's answer, before questions are

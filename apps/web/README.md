@@ -182,7 +182,12 @@ tracker and the web form:
   tenant's repair is sent to their landlord, whose message is shown on the card, because the
   conversation beside it is the tenant's. While it is open the Team and Activity panels fold away; on a phone
   **Conversation** swaps to the messages and photos. A quote half made is kept in that browser until it
-  is sent or closed with its jobs removed. See
+  is sent or closed with its jobs removed. Where the customer has been in touch, an empty quote offers
+  **Handy drafts it** beside **Type it yourself**; a job Ben types or pastes is filled in by Handy, one
+  job for each piece of work (`DeskQuoteHandy.tsx`). He can keep typing meanwhile, what he has edited
+  is never overwritten, and when Handy cannot answer the card says so and keeps what he typed. Each
+  ask is one paid request, made once and again only on **Try again**; where no model is connected,
+  neither is offered. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility,
   typed prices and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
   plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is

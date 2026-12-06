@@ -776,7 +776,7 @@ this note closes. Waiting: the quote has not gone to the customer. Ben's side of
 
 Phone-first, so it works when he is out. The same list becomes columns on a laptop. Tabs on the
 prototype: Needs me, Quality, Handymen, All jobs. For the built desk and its actions, including
-Ben's manual quote (**New quote**, or **Make a quote** on a job's card), see [the web app guide](apps/web/README.md). A job that needs no decision
+Ben's manual quote (**New quote**, or **Make a quote** on a job's card), which Handy can draft or fill in for him, see [the web app guide](apps/web/README.md). A job that needs no decision
 does not sit in Needs me.
 
 #### S15 — 8am brief
