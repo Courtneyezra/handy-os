@@ -26,13 +26,14 @@ import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } fro
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
+  autonomySettingKey,
   DEFAULT_SERVICE_AREAS,
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   approveOrEditQuote,
@@ -738,6 +739,43 @@ describe('the lead agent in the worker', () => {
       later(QUIET_MS);
       await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'], undefined, 'promise_of_more')));
       expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('shows nothing while the ladder holds every reply for Ben', async () => {
+      const phone = mobile();
+      const key = autonomySettingKey('send_message', null);
+      const setLevel = (value: 'approve' | 'auto') =>
+        withBusiness(t.db, business, (scope) => writeSetting(scope, { key, value, by: systemActor('test') }));
+      await setLevel('approve');
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'])));
+      } finally {
+        await setLevel('auto');
+      }
+      expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('reports a failed typing call and still sends the reply', async () => {
+      const phone = mobile();
+      const failed: string[] = [];
+      const showTyping = providers.messaging.showTyping;
+      providers.messaging.showTyping = async () => {
+        throw new Error('Twilio typing indicator answered HTTP 403');
+      };
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, {
+          ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+          typingFailed: (line) => void failed.push(line),
+        });
+      } finally {
+        providers.messaging.showTyping = showTyping;
+      }
+      expect(failed).toEqual(['typing indicator failed: Twilio typing indicator answered HTTP 403']);
+      expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
     });
 
     it('is off when the worker switches it off', async () => {

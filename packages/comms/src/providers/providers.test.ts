@@ -73,8 +73,7 @@ describe('the Twilio adapter', () => {
       `Basic ${Buffer.from('ACtest:token').toString('base64')}`,
     );
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ channel: 'whatsapp', messageId: sid });
-    // Its own short limit, not the send's 15 seconds, so a slow beta never outlives a bubble gap.
-    expect(calls[0]!.init.signal!.aborted).toBe(false);
+    // Its own limit, apart from the send's: a fetch that never answers is cut off at it.
     await expect(
       createTwilioProvider({
         ...config,

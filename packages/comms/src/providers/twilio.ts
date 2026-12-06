@@ -31,7 +31,7 @@ export interface TwilioConfig {
   lookupUrl?: string;
   /** The messaging host that serves the v3 typing indicator. */
   messagingUrl?: string;
-  /** The typing call's own limit, under the 2.5 s minimum gap between bubbles, so a slow call never holds one up. */
+  /** The typing call's own limit: it shows nothing useful once Twilio's 25 s display would have run on, and it is never worth the 15 s a send waits. */
   typingTimeoutMs?: number;
 }
 

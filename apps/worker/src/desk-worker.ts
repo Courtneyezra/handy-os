@@ -107,6 +107,8 @@ export interface DeskWorkerDeps {
    * On unless false; the production worker turns it off with `HANDY_TYPING_INDICATOR=off`.
    */
   typingIndicator?: boolean;
+  /** Told, in one line, each time a typing indicator call fails; the reply has already gone on regardless. */
+  typingFailed?: (line: string) => void;
   /** Origin where the existing customer quote link is served. */
   publicBaseUrl?: string;
   quietMs?: number;
@@ -352,11 +354,18 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       providers: deps.providers,
       now: deps.now,
       assertCurrent: deps.assertCurrent,
-      ...(deps.desk?.log ? { log: deps.desk.log } : {}),
+      ...(deps.typingFailed ? { log: deps.typingFailed } : {}),
     }),
     ...(deps.typingIndicator === false
       ? {}
-      : { typing: (request) => showTyping(db, context, { providers: deps.providers }, request) }),
+      : {
+          typing: async (request) => {
+            const shown = await showTyping(db, context, { providers: deps.providers }, request);
+            if (shown.outcome === 'failed')
+              deps.typingFailed?.(`typing indicator failed: ${shown.error ?? 'unknown'}`);
+            return shown;
+          },
+        }),
     ...(deps.leadAgent
       ? {
           lead:

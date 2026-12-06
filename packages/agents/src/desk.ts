@@ -2,7 +2,7 @@ import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { GATE_TAXONOMY, UNSURE_STOP_QUESTION, launchAutonomy } from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold, withPreferenceEvidence } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
@@ -330,7 +330,8 @@ export interface DeskDeps extends CaseFileDeps {
   /**
    * Shows the customer "typing" on WhatsApp against their message while the desk writes its reply
    * (comms' `showTyping`, which applies the gate's opt-out, switch and person-in-control checks).
-   * A failure is logged and never delays the reply. Unset, no indicator is shown.
+   * Whoever supplies it reports its own failures; the desk never waits on it. Unset, no indicator
+   * is shown.
    */
   typing?: (request: {
     toPartyId: string;
@@ -569,7 +570,7 @@ export type RepriceOutcome = 'unchanged' | 'updated' | 'repricing';
 interface RunContext {
   /**
    * The customer's WhatsApp message this run answers while the typing indicator is on: the gate asks
-   * for it again between the reply's bubbles, and `stopTyping` ends the repeat as the send begins.
+   * for it again between the reply's bubbles, and `typing.stop` ends the repeat as the send begins.
    */
   typing?: { messageId: string; stop: () => void };
   /**
@@ -4329,10 +4330,11 @@ export class Desk implements DeskLike {
    * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
    * and again every 20 seconds (Twilio ends it after 25) until the reply's send begins, where the
    * gate takes over between bubbles. It starts on the customer's inbound turn only, after the held,
-   * opted-out, person-held and runaway returns, and not when the router read the message as asking
-   * nothing (a pause, a promise of more): the lead often stays silent then, and typing would leave
-   * read ticks with no reply (the captain's choice). The lead may still end in silence or a hold on
-   * other turns, and then the indicator lapses by itself.
+   * opted-out, person-held and runaway returns. It is skipped when the router read the message as
+   * asking nothing (a pause, a promise of more), where the lead often stays silent and typing would
+   * leave read ticks with no reply (the captain's choice), and when `send_message` is not at auto on
+   * the ladder, since every reply is then held. A hold decided mid-run (a business fact or a call
+   * offer at approve) still lets the indicator lapse by itself.
    */
   private async leadTurn(
     file: CaseFile,
@@ -4351,12 +4353,17 @@ export class Desk implements DeskLike {
     const typing = this.deps.typing;
     if (!messageId || !typing)
       return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
+    // A reply the ladder holds for Ben or hands to a person is not one the desk will send.
+    const lead = this.deps.lead!;
+    const leadCase = leadCaseOf(file, turn, party, {
+      now: this.now(),
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+    });
+    const level =
+      (await lead.ports(file, leadCase).autonomy?.('send_message')) ?? launchAutonomy('send_message');
+    if (level !== 'auto') return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
     const show = () =>
-      void Promise.resolve(typing({ toPartyId: party.personId, messageId }))
-        .then((shown) => {
-          if (shown?.outcome === 'failed') this.log(`typing indicator failed: ${shown.error ?? 'unknown'}`);
-        })
-        .catch((error) => this.log(`typing indicator failed: ${messageOf(error)}`));
+      void Promise.resolve(typing({ toPartyId: party.personId, messageId })).catch(() => undefined);
     show();
     const again = setInterval(show, TYPING_REPEAT_MS);
     ctx.typing = { messageId, stop: () => clearInterval(again) };

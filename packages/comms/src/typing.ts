@@ -9,7 +9,7 @@
  */
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { addressesOfParty, optOutBarring } from '@handy-os/identity';
-import { conversationControl, conversationOf } from './conversations';
+import { conversationOf } from './conversations';
 import { switchedOn, type GateDeps } from './gate';
 import { isSwitchable, senderEntry } from './sender-registry';
 
@@ -29,10 +29,7 @@ export async function showTyping(
       if (isSwitchable(entry) && !(await switchedOn(scope, 'agent.desk'))) return null;
       if (await optOutBarring(scope, request.toPartyId, entry.purpose, entry)) return null;
       const conversation = await conversationOf(scope, request.toPartyId);
-      if (conversation) {
-        const contact = await conversationControl(scope, conversation.conversationId);
-        if (contact.control === 'human' || contact.humanHoldsThread) return null;
-      }
+      if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
       const addresses = await addressesOfParty(scope, request.toPartyId);
       return addresses.find((a) => a.kind === 'phone_e164')?.value ?? null;
     });
