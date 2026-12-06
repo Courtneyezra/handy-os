@@ -17,8 +17,10 @@
  *
  * The follow-up asks for media only on strict criteria (`videoAskFits`): Ben asked for it on the
  * call, or the job is still being scoped with nothing from the customer that shows it and no ask
- * made yet. Otherwise nothing is sent and nobody gets a card: the customer already has a written
- * thread with us, a quote or an ask on it.
+ * made yet. Otherwise the AI writes the follow-up from the whole transcript and the case, fitting the
+ * kind of call (a quote, anything else): its own words inside the customer's WhatsApp window, the
+ * approved template for that kind outside it. With nothing to say, or no approved template, nothing
+ * is sent and nobody gets a card.
  *
  * A follow-up that goes starts the lead agent's nudge schedule, as a written ask does.
  *
@@ -31,7 +33,13 @@
  * its card is the missed call's (@handy-os/comms `checkMissedCall`).
  */
 import { randomUUID } from 'node:crypto';
-import { mediaDeclined, mediaReceived, readCompletedCall, type ModelClient } from '@handy-os/agents';
+import {
+  mediaDeclined,
+  mediaReceived,
+  readCompletedCall,
+  writePostCallFollowup,
+  type ModelClient,
+} from '@handy-os/agents';
 import {
   callFile,
   confirmedBenFacts,
@@ -47,6 +55,8 @@ import {
   APPROVED_TEMPLATES,
   PROPOSED_TEMPLATES,
   VIDEO_REQUEST_JOB_TEMPLATE,
+  POST_CALL_QUOTE_TEMPLATE,
+  POST_CALL_GENERAL_TEMPLATE,
   greetingFirstName,
   knownName,
   systemActor,
@@ -78,6 +88,7 @@ import {
   recordRun,
   saveCaseFile,
   setStage,
+  withoutDashPunctuation,
   type CaseFile,
   type ModelCallRecord,
 } from '@handy-os/desk';
@@ -596,7 +607,7 @@ export async function handleCallTurn(
     const benAsked = prepared.voicemail || generic ? null : benAskedPurpose(prepared.transcript);
     // Nothing goes when Ben asked for nothing and a video ask does not fit: the call stays on the
     // case for the desk, with no card, since Ben was on it.
-    const quiet = !benAsked && !videoAskFits(held.file);
+    const unasked = !benAsked && !videoAskFits(held.file);
     // The approved `video_request` asks for evidence without claiming a discussion that is absent.
     const basePurpose = benAsked ?? 'video_request';
     // What the message may say of them: the call's reading, or with no words only the name on record.
@@ -613,8 +624,40 @@ export async function handleCallTurn(
     // The generic video ask after a call that named the job carries it (the founder, 26 Nov 2026):
     // in our own words inside the window, and outside it only once Meta has approved the template
     // and the business configured it; until then the approved `video_request` goes as before.
+    const writing =
+      unasked && !prepared.voicemail && !stopped && !humanFollowedUp && !!prepared.transcript.trim()
+        ? await writePostCallFollowup(deps.client, {
+            transcript: prepared.transcript,
+            name: first,
+            stage: held.file.stage,
+            job: about.job,
+            thread: held.file.turns
+              .filter((turn) => turn.channel !== 'call')
+              .slice(-8)
+              .map((turn) => `${turn.direction}: ${turn.body}`),
+          })
+        : null;
+    const writtenId = writing?.text
+      ? writing.kind === 'quote'
+        ? POST_CALL_QUOTE_TEMPLATE
+        : POST_CALL_GENERAL_TEMPLATE
+      : null;
+    // Outside the window only an approved template goes, and a proposed one only once configured.
+    const writtenSends =
+      !!writtenId &&
+      (freeform ||
+        !!(
+          await withBusiness(db, context, (scope) =>
+            resolveApprovedTemplate(
+              scope,
+              { id: writtenId, variables: { '1': first, '2': jobPhrase(about.job) } },
+              held.partyId,
+            ),
+          )
+        )?.template);
+    const quiet = unasked && !writtenSends;
     const title =
-      !quiet && basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
+      !unasked && basePurpose === 'video_request' && !regulatedMatch(about.job) ? jobTitle(about.job) : null;
     const variant =
       title &&
       (freeform ||
@@ -626,18 +669,25 @@ export async function handleCallTurn(
           );
           return resolved?.template?.variables?.['2'] === title;
         })));
-    const templatePurpose = variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
-    const body = freeform
-      ? followupWords(templatePurpose, about.name, about.job)
-      : variant
-        ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
-            '{{2}}',
-            title!,
-          )
-        : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+    const templatePurpose = writtenSends ? writtenId! : variant ? VIDEO_REQUEST_JOB_TEMPLATE : basePurpose;
+    const body = writtenSends
+      ? freeform
+        ? withoutDashPunctuation(writing!.text)
+        : PROPOSED_TEMPLATES[writtenId!]!.body.replace('{{1}}', first || 'there').replace(
             '{{2}}',
             jobPhrase(about.job),
-          );
+          )
+      : freeform
+        ? followupWords(templatePurpose, about.name, about.job)
+        : variant
+          ? PROPOSED_TEMPLATES[VIDEO_REQUEST_JOB_TEMPLATE]!.body.replace('{{1}}', first || 'there').replace(
+              '{{2}}',
+              title!,
+            )
+          : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+              '{{2}}',
+              jobPhrase(about.job),
+            );
     const sent =
       control.control === 'human' || humanFollowedUp || missedFollowUp || stopped || quiet
         ? null
@@ -655,7 +705,10 @@ export async function handleCallTurn(
                 : {
                     template: {
                       id: templatePurpose,
-                      variables: { '1': first, '2': variant ? title! : jobPhrase(about.job) },
+                      variables: {
+                        '1': first,
+                        '2': variant && !writtenSends ? title! : jobPhrase(about.job),
+                      },
                     },
                   }),
               idempotencyKey: runId,
@@ -720,10 +773,21 @@ export async function handleCallTurn(
           { now: deps.now },
         );
         if (!landed.ok) throw new Error(landed.reason);
-        if (!askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
+        if (!writtenSends && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]?.id ?? templatePurpose;
       }
+      if (writing?.calls.length)
+        recordRun(held.file, {
+          runId: `${runId}:followup`,
+          turnId,
+          kind: 'turn',
+          decision: writtenSends ? 'send' : 'hold',
+          calls: writing.calls,
+          tools: [],
+          summary: 'Post-call follow-up written',
+          failures: [],
+        });
       if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
       // Not clear: the generic request went and the desk carries on in the chat, with no card for
       // Ben; he has one only when the request could not reach them and nothing else has been said.
