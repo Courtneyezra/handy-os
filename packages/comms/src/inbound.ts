@@ -58,7 +58,7 @@ import { approvedScopeJobIds, clearCallCardsOnReply, raiseException, turnWords }
 import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
-import { ensureConversation, noteEmailThread } from './conversations';
+import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
 import { MAX_CUSTOMER_PHOTO_BYTES, MAX_CUSTOMER_VIDEO_BYTES } from './inbound-media';
 import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
@@ -432,9 +432,38 @@ function emailMedia(email: ReceivedEmail): { media: InboundMedia[]; skipped: num
 }
 
 /**
+ * The reply keys of each recipient that is the business's mailbox (`deskMailboxKey`): `''` for the
+ * plain mailbox. Empty when the mail was for another mailbox, as mail for the other environment is
+ * when two share one provider account and receiving domain.
+ */
+function deskKeysIn(own: string, email: ReceivedEmail): string[] {
+  const recipients = [...email.to, ...(email.cc ?? []), ...(email.receivedFor ?? [])];
+  return recipients.flatMap((raw) => {
+    const key = deskMailboxKey(own, parseMailbox(raw).address);
+    return key === null ? [] : [key];
+  });
+}
+
+/** Whether a received email was sent to the business's mailbox, plainly or at a desk address. */
+export async function sentToOurMailbox(
+  db: Database,
+  context: BusinessContext,
+  email: ReceivedEmail,
+): Promise<boolean> {
+  return withBusiness(db, context, async (scope) => {
+    const own = await senderIdentityFor(scope, 'email');
+    return !!own && deskKeysIn(own.address, email).length > 0;
+  });
+}
+
+/**
  * Take in a received email, by the provider's id for it: the provider's webhook carries no body, so
  * the email is read back from the provider first. A read that fails throws, so the route can answer
  * non-2xx and the provider delivers it again.
+ *
+ * Sent to a customer's own desk address (`deskEmailFor`), mail from an address nobody holds joins
+ * that customer, and its photos land on their conversation: the reply key is a secret only their
+ * conversation was told. An address another party holds stays theirs, and its mail goes to them.
  */
 export async function receiveEmail(
   db: Database,
@@ -454,11 +483,13 @@ export async function receiveEmail(
 
   return withBusiness(db, context, async (scope) => {
     const own = await senderIdentityFor(scope, 'email');
-    if (!own || !email.to.some((to) => parseMailbox(to).address === own.address))
-      return { outcome: 'refused', reason: 'not_our_address' };
-    if (address === own.address) return { outcome: 'refused', reason: 'own_address' };
+    const keys = own ? deskKeysIn(own.address, email) : [];
+    if (!own || !keys.length) return { outcome: 'refused', reason: 'not_our_address' };
+    if (deskMailboxKey(own.address, address) !== null) return { outcome: 'refused', reason: 'own_address' };
     if (await alreadyReceived(scope, 'email', email.id)) return { outcome: 'duplicate' };
 
+    let keyed: { partyId: string } | null = null;
+    for (const key of keys) keyed ??= key ? await conversationOfReplyKey(scope, key) : null;
     const from = await partyArrivedFrom(scope, {
       address: { kind: 'email', value: address },
       channel: 'email',
@@ -466,6 +497,7 @@ export async function receiveEmail(
       displayName: sender.name,
       at,
       by: INTAKE,
+      ...(keyed ? { joins: keyed.partyId } : {}),
     });
     const body = emailText(email);
     const { media, skipped } = emailMedia(email);

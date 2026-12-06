@@ -293,6 +293,12 @@ export interface ArrivedFrom {
   displayName?: string | null;
   at?: Date;
   by: Actor;
+  /**
+   * The party an address nobody holds joins, instead of a new party: the customer whose own desk
+   * address the email was sent to (`deskEmailFor` in @handy-os/comms). An address someone holds stays
+   * theirs.
+   */
+  joins?: string;
 }
 
 /**
@@ -328,11 +334,13 @@ export async function partyArrivedFrom(
     await proveIdentifier(scope, { identifier: held, channel: from.channel, at: from.at, by: from.by });
     return { ...held, provenOn: held.provenOn ?? from.channel, created: false };
   }
-  const partyId = await createParty(scope, {
-    displayName: from.displayName,
-    createdFrom: from.createdFrom,
-    by: from.by,
-  });
+  const partyId =
+    from.joins ??
+    (await createParty(scope, {
+      displayName: from.displayName,
+      createdFrom: from.createdFrom,
+      by: from.by,
+    }));
   const identifierId = await addIdentifier(scope, {
     partyId,
     address: from.address,
@@ -341,7 +349,7 @@ export async function partyArrivedFrom(
     at: from.at,
     by: from.by,
   });
-  return { ...from.address, identifierId, partyId, provenOn: from.channel, created: true };
+  return { ...from.address, identifierId, partyId, provenOn: from.channel, created: !from.joins };
 }
 
 /**

@@ -59,6 +59,7 @@ import {
   onInboundDialEnded,
   parseMailbox,
   receiveEmail,
+  sentToOurMailbox,
   receiveForm,
   receiveMessage,
   keepInboundForRetry,
@@ -574,6 +575,10 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       let email = deps.providersFor(businessId).email;
       if (deps.stagingAllowlist) {
         const received = await email.fetchReceived(emailId);
+        // Mail for the other environment's mailbox reaches this webhook too; its sender is nobody's
+        // tester, and a refusal would only have the provider send it again.
+        if (!(await sentToOurMailbox(deps.db, { businessId }, received)))
+          return json(200, { ok: true, outcome: 'refused', reason: 'not_our_address' });
         const fromHeader = Object.entries(received.headers).find(
           ([key]) => key.toLowerCase() === 'from',
         )?.[1];
@@ -603,8 +608,11 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       deps.onError?.(error, 'resend/inbound-email');
       return json(502, { error: 'the received email could not be read or kept; retry later' });
     }
+    // Resend sends every email the account receives to every webhook, so mail for another mailbox
+    // (the other environment's, on a shared receiving domain) is answered 200 and kept nowhere:
+    // a refusal would have it sent again and again.
     if (result.outcome === 'refused' && result.reason === 'not_our_address')
-      return json(422, { error: result.reason });
+      return json(200, { ok: true, outcome: result.outcome, reason: result.reason });
     return json(200, { ok: true, outcome: result.outcome });
   }
 

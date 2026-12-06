@@ -223,6 +223,8 @@ describe('the Resend adapter', () => {
         id: 'e-1',
         from: 'Karen <karen@example.invalid>',
         to: ['hello@example.invalid'],
+        cc: ['hello+k3f8q2rm@example.invalid'],
+        received_for: ['hello+k3f8q2rm@example.invalid'],
         subject: 'Gutters',
         text: 'Hi',
         html: null,
@@ -243,6 +245,8 @@ describe('the Resend adapter', () => {
     expect(calls[0]!.url).toBe('https://api.resend.com/emails/receiving/e-1');
     expect(email).toMatchObject({
       id: 'e-1',
+      cc: ['hello+k3f8q2rm@example.invalid'],
+      receivedFor: ['hello+k3f8q2rm@example.invalid'],
       messageId: '<m1@example.invalid>',
       attachments: [{ id: 'a-1', contentType: 'image/jpeg', inline: false }],
     });

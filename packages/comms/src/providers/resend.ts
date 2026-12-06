@@ -16,6 +16,8 @@ interface ResendReceived {
   id: string;
   from: string;
   to: string[];
+  cc?: string[] | null;
+  received_for?: string[] | null;
   subject: string | null;
   html: string | null;
   text: string | null;
@@ -89,6 +91,8 @@ export function createResendProvider(config: ResendConfig): EmailProvider {
         id: email.id,
         from: email.from,
         to: email.to ?? [],
+        cc: email.cc ?? [],
+        receivedFor: email.received_for ?? [],
         subject: email.subject,
         text: email.text,
         html: email.html,

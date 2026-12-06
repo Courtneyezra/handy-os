@@ -33,6 +33,7 @@ import {
 } from '@handy-os/contracts';
 import {
   attributeTurnToJob,
+  deskEmailFor,
   liveAssigneeOf,
   readHandymanThread,
   refusedMobile,
@@ -528,6 +529,11 @@ export function leadAgentFor(
           .from(schema.caseFiles)
           .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
         if (!owner) throw new Error('the lead case has no customer');
+        const deskEmail = await deskEmailFor(scope, {
+          conversationId: owner.conversationId,
+          by: systemActor('lead'),
+        });
+        if (deskEmail) leadCase = { ...leadCase, deskEmail };
         // A call is offered once in a conversation, not once a case: another case on the same
         // conversation that offered one counts (the captain's bench, 22 Oct 2026).
         if (!leadCase.callOffered) {

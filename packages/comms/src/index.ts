@@ -139,6 +139,8 @@ export { handymanWhoDidTheWork, passComplaintToHandyman, type ComplaintHandover 
 export {
   conversationControl,
   conversationOf,
+  deskEmailFor,
+  deskMailboxKey,
   ensureConversation,
   linkConversationJob,
   setConversationControl,
@@ -181,6 +183,7 @@ export { notOnWhatsApp, refusedMobile, SMS_SLOT_MAX } from './sms-policy';
 export {
   formMessageOf,
   receiveEmail,
+  sentToOurMailbox,
   receiveForm,
   receiveMessage,
   readCallRecording,

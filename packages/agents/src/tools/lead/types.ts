@@ -178,6 +178,12 @@ export interface LeadCase {
    */
   formReach?: 'whatsapp' | 'email' | 'ben';
   /**
+   * The desk's own email address for this customer (`deskEmailFor` in @handy-os/comms): what they
+   * email there lands on this conversation, from any mailbox. The one email address a reply may
+   * carry. Absent where the business has no mailbox.
+   */
+  deskEmail?: string;
+  /**
    * Whether the sender is proven to be the case's contact: a message on the case's own number is,
    * any other channel is not until it is matched (PRD.md section 7, rule 5).
    */
