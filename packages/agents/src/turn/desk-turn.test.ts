@@ -1535,6 +1535,28 @@ describe('the lead agent on the desk', () => {
     expect(door.models.calls).toHaveLength(calls);
   });
 
+  // Ruling 34: past WhatsApp's 24 hours only an approved template may go, and none of the lead's
+  // says truthfully that we are waiting on the customer's answer.
+  it('sends no scoping nudge once WhatsApp’s 24 hours are over, and asks no model for one', async () => {
+    let at = new Date('2026-10-20T10:00:00Z');
+    const { door, decisions } = leadDoor(
+      [{ tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] }, final()],
+      {},
+      () => false,
+      { now: () => at },
+    );
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'My tap drips' });
+    const source = file.turns.findLast((t) => t.direction === 'outbound')!;
+    at = new Date('2026-10-21T10:30:00Z');
+    const calls = door.models.calls.length;
+    const sent = door.gate.sent.length;
+    const result = await door.desk.nudge(file, { fromTurnId: source.id, nudge: 2, workingHoursOnly: true });
+    expect(result.delivered).toBe(false);
+    expect(door.models.calls).toHaveLength(calls);
+    expect(door.gate.sent).toHaveLength(sent);
+    expect(decisions.at(-1)?.map((d) => d.action)).toEqual(['turn.nudge_ineligible']);
+  });
+
   it('dispatches a quote clarification to the handyman without a Ben hold', async () => {
     const dispatch = vi.fn(async () => ({ ok: true as const }));
     const { door } = leadDoor(

@@ -236,6 +236,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   someone who asked for text only. Those words are a marketing template, so a marketing opt-out
   blocks them and Ben gets the card (ruling 54). Proved by
   [the worker's post-call tests](../../apps/worker/src/post-call.test.ts).
+  Any other nudge that falls due past WhatsApp's 24 hours sends nothing and asks no model: none of
+  the lead's approved templates says truthfully that we are waiting on the customer's answer
+  (ruling 34). Proved by [the desk-turn tests](src/turn/desk-turn.test.ts).
   Ben's media requests, including the automatic post-call follow-up, count toward the same ask
   and reminder limits as the agent's (`mediaAsksIn`); they also count when deciding whether the
   customer has declined or promised media.

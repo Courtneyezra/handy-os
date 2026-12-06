@@ -3,7 +3,8 @@
  *
  *   OFFICE_HOURS    Monday to Friday 08:00 to 18:00 Europe/London.
  *   SOCIABLE_HOURS  every day 08:00 to 20:00 Europe/London: the hours a message the desk starts on
- *                   its own (the call offer's one nudge) may go in.
+ *                   its own (a nudge, the call offer's one reminder, a quote follow-up) may go in,
+ *                   and the hours a nudge's wait is counted in.
  *
  * Everything is pure and takes the instant, so tests run at fixed times. Every wall-clock read goes
  * through Intl with the Europe/London zone, so the server's own zone is irrelevant.

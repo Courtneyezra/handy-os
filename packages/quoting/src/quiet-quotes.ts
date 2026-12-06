@@ -13,7 +13,7 @@ import {
 import { queueSchema, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { customerWroteAfter, quoteFollowUpsSent, quotePageStepsOf, quoteReachOf } from './follow-up-record';
-import { secondFollowUpDue } from './follow-up-times';
+import { nextMorningFollowUpDue } from './follow-up-times';
 import { BEFORE_BOOKING } from './quote-links';
 
 const { events, jobs, quotes, quoteVersions, turns } = schema;
@@ -110,8 +110,8 @@ async function turnOnRecord(scope: BusinessScope, turnId: string) {
 
 /**
  * When follow-up 2 is due while it has not gone, and the message it is timed from: the latest the
- * queue holds one for, at the latest time the queue has moved it to. A link with none queued (a
- * text) is timed from the link itself, as the queue would have.
+ * queue holds one for, at the latest time the queue has moved it to. A link with none queued is
+ * timed from the link itself: 9 AM the next day.
  */
 async function secondFollowUpPlan(scope: BusinessScope, quote: UnbookedQuote) {
   const queued = await scope.tx
@@ -134,7 +134,7 @@ async function secondFollowUpPlan(scope: BusinessScope, quote: UnbookedQuote) {
   }
   if (plan) return plan;
   const link = await turnOnRecord(scope, quote.linkTurnId);
-  return link && { ...link, due: secondFollowUpDue(link.at, null, null)!.getTime() };
+  return link && { ...link, due: nextMorningFollowUpDue(link.at, null).getTime() };
 }
 
 /**

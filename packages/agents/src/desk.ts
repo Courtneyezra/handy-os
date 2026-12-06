@@ -76,7 +76,7 @@ import {
   turnWords,
   registerRequests,
   appendTurn,
-  OFFICE_HOURS,
+  SOCIABLE_HOURS,
   isWithinClock,
   approverFor,
   ask as ledgerAsk,
@@ -4409,7 +4409,7 @@ export class Desk implements DeskLike {
         client,
         fileDeps: this.fileDeps(),
         send: (input) =>
-          nudge?.workingHoursOnly && !isWithinClock(this.now(), OFFICE_HOURS)
+          nudge?.workingHoursOnly && !isWithinClock(this.now(), SOCIABLE_HOURS)
             ? Promise.resolve({ ok: false as const, reason: 'outside working hours' })
             : this.send(
                 file,

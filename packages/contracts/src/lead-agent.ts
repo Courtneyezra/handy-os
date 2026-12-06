@@ -83,7 +83,7 @@ export const LeadNudge = z.strictObject({
     .int()
     .min(5)
     .max(14 * 24 * 60),
-  /** Count only working hours, and send only inside them. */
+  /** Count only sociable hours (every day 8 AM to 8 PM UK time), and send only inside them. */
   workingHoursOnly: z.boolean(),
 });
 export type LeadNudge = z.infer<typeof LeadNudge>;

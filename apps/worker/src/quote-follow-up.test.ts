@@ -2,7 +2,9 @@
  * The follow-ups to a quote link a customer has not booked, as the founder asked for them
  * (30 Nov 2026): two in free text inside WhatsApp's 24 hours, then a day-3 reminder on the
  * approved marketing template, none once the customer writes, books or says stop, or while a person
- * or the handyman holds the thread. The link is delivered by the real quoting delivery and each
+ * or the handyman holds the thread. The captain asked for follow-ups on every channel that are not
+ * repetitive or annoying (6 Dec 2026): a link that went by text is followed up by text, and no
+ * customer has two follow-ups on one day. The link is delivered by the real quoting delivery and each
  * follow-up goes through the real queue consumer and gate, on a driven clock. Every expected time
  * and line is typed here, worked out from the day and time given; UK time is UTC on these dates.
  *
@@ -300,7 +302,8 @@ async function deliver(
     now: now(),
   });
   if (delivered.outcome !== 'sent') throw new Error(`the quote link was ${delivered.outcome}`);
-  const link = /https:\/\/quotes\.example\.invalid\/q\/[^\s]+/.exec(delivered.sent!.body)?.[0];
+  // A link token is base64url: the text's words end the link with a full stop.
+  const link = /https:\/\/quotes\.example\.invalid\/q\/[\w-]+/.exec(delivered.sent!.body)?.[0];
   if (!link) throw new Error('the message carried no link');
   return { anchorTurnId: delivered.sent!.turnId, link };
 }
@@ -509,15 +512,15 @@ describe('a quote that goes quiet', () => {
     await configureReminder(false);
   });
 
-  it('keeps to 8 AM to 8 PM: an evening quote is followed up the next morning', async () => {
+  it('keeps to 8 AM to 8 PM: an evening quote is followed up the next morning, and only then', async () => {
     const customer = await quotedCustomer({ time: '19:00' });
     await runUntil(at(customer.day, '07:59', 1));
     expect(customer.heard()).toEqual([]);
     await runUntil(at(customer.day, '20:00', 3));
+    // The second would share the first's day, and by 9 AM the day after WhatsApp's 24 hours from
+    // their 6:55 PM message are over, so it is dropped, not brought forward.
     expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
       ['first', at(customer.day, '08:00', 1)],
-      // Four hours after the first, which is later than 9 AM.
-      ['second', at(customer.day, '12:00', 1)],
     ]);
     // Only the second opens with "Morning": the first says "Hi" at any hour.
     expect(customer.heard()[0]!.body).toBe(words.unopened('Hi Alex', customer.link));
@@ -581,6 +584,47 @@ describe('a quote sent by email', () => {
     expect(mail.map((m) => m.text)).toEqual([
       expect.stringContaining(words.unopened('Hi Sam', link)),
       expect.stringContaining(words.second('Morning Sam', link)),
+    ]);
+  });
+});
+
+describe('a quote sent by text', () => {
+  // A review of the follow-ups found a customer who texted us reached booking, then heard nothing for days.
+  it('is followed up by text twice, in the approved words without the pointing hand, with no day-3 reminder', async () => {
+    const day = freshDay();
+    clock = at(day, '09:55').getTime();
+    const phone = mobile();
+    const arrived = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'sms',
+        from: phone,
+        to: business.businessPhone,
+        body: 'Can you fix a dripping tap?',
+        profileName: null,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the text was ${arrived.outcome}`);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(arrived.partyId);
+    const { link } = await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+
+    expect((await followedUp(quote)).map((row) => [row.step, row.channel, row.at])).toEqual([
+      ['first', 'sms', at(day, '12:00')],
+      ['second', 'sms', at(day, '09:00', 1)],
+    ]);
+    const texts = providers.messaging.sent.filter((m) => m.to === phone);
+    expect(texts.map((m) => m.channel)).toEqual(['sms', 'sms', 'sms']);
+    expect(texts.slice(1).map((m) => m.body)).toEqual([
+      `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
+      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
     ]);
   });
 });
@@ -921,7 +965,7 @@ describe('a number WhatsApp has refused', () => {
     return report;
   };
 
-  it('gets no WhatsApp reminder, and Ben no unsent message, once the link has gone by text', async () => {
+  it('is followed up by text, with no WhatsApp reminder and no unsent message for Ben, once the link has gone by text', async () => {
     // Composed words may not go by text as they are, so a refused link is queued to be sent again.
     const customer = await quotedCustomer({ compose: async ({ link }) => `Your quote is here: ${link}` });
     const channels = () =>
@@ -936,11 +980,16 @@ describe('a number WhatsApp has refused', () => {
         at: now(),
       }),
     );
+    // A running worker sends it again at once.
+    await queuePass();
     await configureReminder(true);
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
-    expect(channels()).toEqual(['whatsapp', 'sms']);
-    expect(await followedUp(customer)).toEqual([]);
+    expect(channels()).toEqual(['whatsapp', 'sms', 'sms', 'sms']);
+    expect((await followedUp(customer)).map((row) => [row.step, row.channel, row.at])).toEqual([
+      ['first', 'sms', at(customer.day, '12:00')],
+      ['second', 'sms', at(customer.day, '09:00', 1)],
+    ]);
     expect(
       await t.admin(
         "select 1 from exceptions where business_id=$1 and job_id=$2 and reason='message_unsent' and resolved_at is null",
@@ -1090,6 +1139,23 @@ describe('after the desk has answered a question', () => {
   });
 });
 
+// The captain, 6 Dec 2026, found some follow-ups repetitive and annoying: two on one day are ruled out.
+describe('a customer with two quotes out', () => {
+  it('is followed up at most once a day', async () => {
+    const customer = await quotedCustomer();
+    clock = at(customer.day, '10:30').getTime();
+    const other = await approvedQuote(customer.partyId);
+    await deliver(other);
+    await queuePass();
+    await runUntil(at(customer.day, '12:00', 6));
+    // The other's first falls at 12:30, and both seconds at 9 AM: one of each day's goes.
+    const went = [...(await followedUp(customer)), ...(await followedUp(other))]
+      .map((row) => row.at)
+      .sort((a, b) => a.getTime() - b.getTime());
+    expect(went).toEqual([at(customer.day, '12:00'), at(customer.day, '09:00', 1)]);
+  });
+});
+
 /** What Ben's desk reads about this customer's quote at the clock's time; null once it reads none. */
 const onTheDesk = (
   customer: Pick<Customer, 'jobId' | 'day'>,
@@ -1187,7 +1253,7 @@ describe("the quiet-quote watch on Ben's desk", () => {
     expect(await onTheDesk(customer)).toMatchObject({ quiet: true, followUps: ['first'] });
   });
 
-  it('times a link that went by text, which has no follow-ups, from the link', async () => {
+  it('starts when the second follow-up goes by text, for a link that went by text', async () => {
     const day = freshDay();
     clock = at(day, '09:55').getTime();
     const phone = mobile();
@@ -1211,9 +1277,9 @@ describe("the quiet-quote watch on Ben's desk", () => {
     expect(providers.messaging.sent.filter((m) => m.to === phone).map((m) => m.channel)).toContain('sms');
 
     await runUntil(at(day, '08:59', 1));
-    expect(await onTheDesk(quote)).toMatchObject({ quiet: false, followUps: [] });
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: false, followUps: ['first'] });
     await runUntil(at(day, '09:00', 1));
-    expect(await onTheDesk(quote)).toMatchObject({ quiet: true, followUps: [] });
+    expect(await onTheDesk(quote)).toMatchObject({ quiet: true, followUps: ['first', 'second'] });
   });
 
   it('says how far they got, and why they stopped until a later step passes it', async () => {
