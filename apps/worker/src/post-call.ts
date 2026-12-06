@@ -95,7 +95,7 @@ import {
 } from '@handy-os/desk';
 import { confirmPartyName, optOutBarring } from '@handy-os/identity';
 import { and, desc, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
-import { forBen, selectedCallJob } from './call-case-routing';
+import { forBen, noteEmergency, selectedCallJob } from './call-case-routing';
 import { settleCallChange } from './call-change';
 import { recordedRouting } from './case-routing';
 import { raiseRouterCard } from './call-case-routing';
@@ -551,7 +551,8 @@ export async function handleCallTurn(
     if (toBen || danger || (!generic && (!facts || (!clear && !prepared.voicemail)))) {
       // The safety line goes as text does, inside the customer's open WhatsApp window and unless a
       // person has the conversation or they stopped: a call opens no window, so with it shut the
-      // routing's note for Ben is the only word.
+      // note for Ben, which says so, is the only word.
+      let delivered = false;
       if (danger) {
         const freeform = await withBusiness(db, context, (scope) =>
           customerWhatsappWindowOpen(scope, held.partyId, deps.now()),
@@ -583,6 +584,7 @@ export async function handleCallTurn(
           );
           if (sent.outcome === 'pending' || sent.outcome === 'unknown' || sent.outcome === 'failed')
             throw new Error('post-call safety line not confirmed');
+          delivered = true;
         }
       }
       await withBusiness(db, context, async (scope) => {
@@ -607,6 +609,17 @@ export async function handleCallTurn(
           });
         held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
         held = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+        if (danger)
+          await noteEmergency(scope, {
+            partyId: held.partyId,
+            conversationId: held.conversationId,
+            turnId,
+            words: delivered
+              ? `emergency (${danger}) on a call: the safety line went to the customer`
+              : `emergency (${danger}) on a call: no message could reach the customer, ring them`,
+            by: ACTOR,
+            at: deps.now(),
+          });
       });
       return { outcome: 'skipped', reason: 'call' };
     }

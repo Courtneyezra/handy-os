@@ -8,7 +8,7 @@
  *   one case, or content picks one   the call and its bridge go on that case's job
  *   a new job                        the call opens a new case, whatever else they have open
  *   several, and nothing says which  the call is held for Ben with the candidate jobs
- *   an escalation                    a complaint, safety, legal or urgent call is Ben's first
+ *   an escalation                    a complaint or legal call is Ben's first; a danger gets the safety line and a note
  *
  * A withheld number's call is nobody's case, so it is read only for an escalation: that has the same
  * card, beside the line Activity holds for the call.
@@ -20,8 +20,11 @@
  *       places still has the which-job hold, its one card; a call that is placed goes on to the
  *       post-call reading (`handleCallTurn`), which reads the transcript itself and scopes it, sends
  *       the generic follow-up request, or raises its own fit card.
- *   a complaint, safety, legal or urgent call the office answered   no card: Ben was on the call and
+ *   a complaint or legal call the office answered   no card: Ben was on the call and
  *       heard it. The call is still not scoped by the desk.
+ *   a safety reading, answered or not   no card: a note for Ben that holds nothing (`noteEmergency`),
+ *       and the safety line inside the customer's open chat window, or with the which-job question
+ *       when no one job fits. An urgent reading alone is answered as any other call.
  *   the same from a voicemail, or a call their handyman took   the card, until the office is next
  *       connected with the customer for `call.min_talk_seconds` of talk (`clearCallCardsOnConnect`,
  *       judged when that call ends) or someone at the desk writes to them
@@ -50,6 +53,7 @@ import {
   type Role,
 } from '@handy-os/desk';
 import { LEAD_FLAG_FACT } from '@handy-os/agents';
+import type { Actor } from '@handy-os/contracts';
 import { and, eq, like, sql } from 'drizzle-orm';
 import {
   CASE_ROUTER,
@@ -57,6 +61,7 @@ import {
   openCasesOf,
   recordedRouting,
   type CaseRouterDeps,
+  type RoutedBurst,
 } from './case-routing';
 
 const { bridgeCalls, partyIdentifiers, turns } = schema;
@@ -78,6 +83,8 @@ export type CallRouting =
        * (he heard it), so the intake must still send the post-call follow-up or raise a card.
        */
       followUp?: true;
+      /** The danger the call reported: the question of which job it was about carries its safety line. */
+      danger?: NonNullable<RoutedBurst['danger']>;
     };
 
 export async function selectedCallJob(
@@ -103,48 +110,79 @@ export async function selectedCallJob(
 }
 
 /**
- * What puts a call's router card in front of Ben: the approved list for calls is a complaint or a
- * legal matter. A safety reading gets the safety line and a note (post-call), a reading below the
- * confidence floor is the post-call reading's to carry, and urgency alone is answered as any call.
+ * What puts a router card in front of Ben, for a call or an ambiguous text: a complaint or a legal
+ * matter. A reported danger gets the safety line and a note, a reading below the confidence floor
+ * is no card, and urgency alone is answered as any other message.
  */
-export const forBen = (escalations: readonly string[]) =>
+export const forBen = <T extends string>(escalations: readonly T[]) =>
   escalations.filter((e) => e === 'complaint' || e === 'legal');
 
 /**
- * A call that reports a danger gets a note for Ben that holds nothing, as
- * a text does: the safety line is the customer's, and the call opens no chat window to send it in.
+ * Ben's note for an emergency: its words go on a case file of the conversation, once per turn and
+ * wording because a turn is routed and retried more than once, and the card itself holds nothing a
+ * person wrote. The one writer of the note, for texts and calls alike.
  */
-async function noteCallDanger(
+export async function noteEmergency(
   scope: BusinessScope,
-  input: { partyId: string | null; conversationId: string; turnId: string; danger: string; at: Date },
+  input: {
+    partyId: string | null;
+    conversationId: string;
+    turnId: string;
+    words: string;
+    by: Actor;
+    at: Date;
+  },
 ): Promise<void> {
   const about = input.partyId
     ? (await openCaseFilesOf(scope, input.partyId, true)).find(
         (held) => held.conversationId === input.conversationId,
       )
     : undefined;
-  if (about) {
+  if (
+    about &&
+    !about.file.facts.some(
+      (fact) =>
+        fact.key === LEAD_FLAG_FACT &&
+        fact.value === input.words &&
+        fact.source.kind === 'thread' &&
+        fact.source.turnId === input.turnId,
+    )
+  ) {
     const kept = recordFact(
       about.file,
       {
         key: LEAD_FLAG_FACT,
-        value: `emergency (${input.danger}): reported on a call`,
+        value: input.words,
         source: { kind: 'thread', turnId: input.turnId },
-        by: CASE_ROUTER,
+        by: input.by,
       },
       { now: () => input.at },
     );
     if (!kept.ok) throw new Error(`the emergency's note was not kept: ${kept.reason}`);
-    await saveCaseFile(scope, about, { by: CASE_ROUTER, now: input.at });
+    await saveCaseFile(scope, about, { by: input.by, now: input.at });
   }
   await raiseLeadFlag(scope, {
     turnId: input.turnId,
     conversationId: input.conversationId,
     jobId: null,
-    by: CASE_ROUTER,
+    by: input.by,
     at: input.at,
   });
 }
+
+/** The note a call's routing leaves for a reported danger; the step that knows what reached the customer adds its own. */
+const noteCallDanger = (
+  scope: BusinessScope,
+  input: { partyId: string | null; conversationId: string; turnId: string; danger: string; at: Date },
+) =>
+  noteEmergency(scope, {
+    partyId: input.partyId,
+    conversationId: input.conversationId,
+    turnId: input.turnId,
+    words: `emergency (${input.danger}): reported on a call`,
+    by: CASE_ROUTER,
+    at: input.at,
+  });
 
 /** Whether the office took this inbound call itself: its bridge went from ringing the office to connected. */
 async function officeAnswered(scope: BusinessScope, bridgeId: string): Promise<boolean> {
@@ -327,7 +365,12 @@ export async function routeCallTurn(
       kind: 'held',
       partyId,
       jobIds: candidates,
-      ask: routed.ask && bridge.status !== 'completed',
+      // The router asks nothing of a reading it escalated, but a danger no one job fits still needs
+      // its safety line, which goes with the question (as a text's does).
+      ask:
+        (routed.ask || (!!routed.danger && routed.attachment === 'ambiguous' && !escalated)) &&
+        bridge.status !== 'completed',
+      ...(routed.danger ? { danger: routed.danger } : {}),
       ...(escalated && routed.attachment !== 'ambiguous' && (await officeAnswered(scope, bridge.id))
         ? { followUp: true as const }
         : {}),

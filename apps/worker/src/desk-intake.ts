@@ -115,11 +115,9 @@ import {
   asksForCall,
   raiseBookingCancelled,
   raiseEscalation,
-  raiseLeadFlag,
   open,
   openConversationEscalation,
   openCaseFilesOf,
-  recordFact,
   openEnquiryJob,
   partyOf,
   regulatedLineFor,
@@ -152,13 +150,7 @@ import {
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import {
-  plainAcknowledgement,
-  emergencyIn,
-  LEAD_FLAG_FACT,
-  type Emergency,
-  type OpenCase,
-} from '@handy-os/agents';
+import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
@@ -172,7 +164,7 @@ import {
 } from './case-routing';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
-import { raiseRouterCard, routeCallTurn } from './call-case-routing';
+import { forBen, noteEmergency, raiseRouterCard, routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
@@ -305,10 +297,7 @@ function ambiguousEmergency(text: string, classification: RoutedBurst): Emergenc
   );
 }
 
-/** What an ambiguous message's router reading puts in front of Ben: a complaint or a legal threat. */
-function cardedEscalations(classification: RoutedBurst): RoutedBurst['escalations'] {
-  return classification.escalations.filter((reason) => reason === 'complaint' || reason === 'legal');
-}
+const cardedEscalations = (classification: RoutedBurst) => forBen(classification.escalations);
 
 function ambiguousReplyKind(classification: RoutedBurst): RouterReplyKind {
   const carded = cardedEscalations(classification);
@@ -472,8 +461,35 @@ async function readInboundTurn(
     });
     if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
     if (routedCall.kind === 'held') {
-      if (routedCall.ask && deps.routerReply)
-        await deps.routerReply(routedCall.partyId, turnId, 'question', undefined, deps.claim);
+      if (routedCall.ask && deps.routerReply) {
+        // A call that reported a danger gets its safety line with the question, as a text does.
+        const danger = routedCall.danger;
+        await deps.routerReply(
+          routedCall.partyId,
+          turnId,
+          'question',
+          danger ? { kind: danger, advice: SAFETY_LINES[danger], safety: danger } : undefined,
+          deps.claim,
+          danger ? routedCall.jobIds : undefined,
+        );
+        if (danger)
+          await withBusiness(db, context, async (scope) => {
+            await deps.claim?.assertCurrent(scope);
+            const [source] = await scope.tx
+              .select({ conversationId: turns.conversationId })
+              .from(turns)
+              .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+            if (!source) return;
+            await noteEmergency(scope, {
+              partyId: routedCall.partyId,
+              conversationId: source.conversationId,
+              turnId,
+              words: `emergency (${danger}) on a call: the safety line goes with the question of which job it is`,
+              by: DESK_INTAKE,
+              at: now(),
+            });
+          });
+      }
       if (routedCall.followUp) {
         // Ben took this call, so the hold raised no card; the follow-up he promised is still owed, or a
         // card when nothing can send it (a stall that held_for_job alone left silent: Nero, 5 Dec).
@@ -811,35 +827,6 @@ async function resetEndedContact(scope: BusinessScope, turnId: string, now: Date
     });
 }
 
-/**
- * Ben's note for an emergency in a message that names no one job. Its words are read with the card
- * from a case file of the conversation, so the card itself holds nothing a person wrote.
- */
-async function noteAmbiguousEmergency(
-  scope: BusinessScope,
-  input: { partyId: string; conversationId: string; turnId: string; emergency: Emergency; at: Date },
-): Promise<void> {
-  const { turnId, conversationId, at } = input;
-  const about = (await openCaseFilesOf(scope, input.partyId, true)).find(
-    (held) => held.conversationId === conversationId,
-  );
-  if (about) {
-    const kept = recordFact(
-      about.file,
-      {
-        key: LEAD_FLAG_FACT,
-        value: `emergency (${input.emergency.kind}): the safety advice goes with the question of which job it is`,
-        source: { kind: 'thread', turnId },
-        by: DESK_INTAKE,
-      },
-      { now: () => at },
-    );
-    if (!kept.ok) throw new Error(`the emergency's note was not kept: ${kept.reason}`);
-    await saveCaseFile(scope, about, { by: DESK_INTAKE, now: at });
-  }
-  await raiseLeadFlag(scope, { turnId, conversationId, jobId: null, by: DESK_INTAKE, at });
-}
-
 async function prepare(
   scope: BusinessScope,
   turnId: string,
@@ -1120,11 +1107,12 @@ async function prepare(
       // Any other reading is no card: the customer is asked which job, an emergency with its safety
       // line and a note for Ben, and the message is answered on the one they name.
       if (emergency) {
-        await noteAmbiguousEmergency(scope, {
+        await noteEmergency(scope, {
           partyId: from.partyId,
           conversationId: row.conversationId,
           turnId: burst[0]!.id,
-          emergency,
+          words: `emergency (${emergency.kind}): the safety advice goes with the question of which job it is`,
+          by: DESK_INTAKE,
           at: now,
         });
         await queueLandlordEmergencyNotice(scope, burst[0]!.id, now);

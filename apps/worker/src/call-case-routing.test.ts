@@ -38,6 +38,7 @@ import {
   createCaseFile,
   loadCaseFile,
   openEnquiryJob,
+  SAFETY_LINES,
   resolveException,
   startDeskQuote,
   titleUntitledJob,
@@ -527,6 +528,43 @@ describe('an inbound call goes through the case router before it is put on a job
     );
     expect((await decisionOf(voicemailBridge))!.escalations).toContain('safety');
     expect(await routerCards(voicemailBridge)).toHaveLength(0);
+  });
+
+  // Ben's note keeps one line per wording, however often a call's turn is routed and retried.
+  it('sends a placed gas call the safety line once and tells Ben so once', async () => {
+    const customer = await twoCases(false, false, true);
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. I can smell gas at the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Get outside first.',
+      undefined,
+      customer.tap.jobId!,
+    );
+    const sent = () => providers.messaging.sent.filter((m) => m.to.includes(customer.phone));
+    await work(answeredCall({ danger: 'gas' }));
+    await work(answeredCall({ danger: 'gas' }));
+    expect(sent().map((m) => m.body)).toEqual([SAFETY_LINES.gas]);
+    expect(await routerCards(bridgeId)).toHaveLength(0);
+    const notes = await t.admin<{ value: string }>(
+      `select f->>'value' as value from case_files c, jsonb_array_elements(c.record->'facts') f
+        where c.business_id = $1 and f->>'key' = 'ben_notified:lead_flag'
+          and f->'source'->>'turnId' = $2`,
+      [business.businessId, await turnOf(bridgeId)],
+    );
+    expect(notes.map((n) => n.value).sort()).toEqual([
+      'emergency (gas) on a call: the safety line went to the customer',
+      'emergency (gas): reported on a call',
+    ]);
+  });
+
+  // The approved plan's router hand-off row: a safety call gets the safety line, here with the
+  // question of which job it was about.
+  it('sends a gas voicemail that fits no one job the safety line with the which-job question', async () => {
+    const customer = await twoCases();
+    await rings(customer.phone, '[Customer]: I can smell gas in the kitchen.', undefined, null, true);
+    await work(answeredCall({ danger: 'gas' }));
+    const bodies = providers.messaging.sent.filter((m) => m.to.includes(customer.phone)).map((m) => m.body);
+    expect(bodies.some((body) => body.includes(SAFETY_LINES.gas))).toBe(true);
+    expect(bodies.some((body) => /which/i.test(body))).toBe(true);
   });
 
   // A call opens no chat window, so with it shut the note is Ben's only word and nothing generic goes.
