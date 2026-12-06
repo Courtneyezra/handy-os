@@ -33,12 +33,7 @@ import {
   createFakeTranscriber,
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import {
-  BEN_MISSED_YOU_TEMPLATE,
-  CommunicationRecovery,
-  PROPOSED_TEMPLATES,
-  systemActor,
-} from '@handy-os/contracts';
+import { BEN_MISSED_YOU_TEMPLATE, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
