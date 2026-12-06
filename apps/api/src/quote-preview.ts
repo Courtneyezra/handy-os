@@ -64,7 +64,13 @@ const SLATE = '#94a3b8';
 
 type Node = {
   type: string;
-  props: { style?: Record<string, unknown>; children?: Node | string | Array<Node | string> };
+  props: {
+    style?: Record<string, unknown>;
+    children?: Node | string | Array<Node | string>;
+    src?: string;
+    width?: number;
+    height?: number;
+  };
 };
 const box = (style: Record<string, unknown>, children: Node['props']['children']): Node => ({
   type: 'div',
