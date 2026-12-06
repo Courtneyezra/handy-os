@@ -43,10 +43,11 @@ import {
   type FeedPostView,
   type FeedReaction,
   type FeedView,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import { jobContactPartyId, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { postcodeDistrict } from '@handy-os/domain';
-import { partsAsTimed } from '@handy-os/quoting';
+import { partsAsTimed, serviceOptionOfLine } from '@handy-os/quoting';
 import type { ObjectStore } from '@handy-os/money';
 import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { jobPostWords, type JobPostWords } from './feed-job';
@@ -175,6 +176,7 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
         .select({
           title: quoteLines.description,
           lineKey: quoteLines.lineKey,
+          priceBasis: quoteLines.priceBasis,
           status: quoteLines.status,
           minutes: quoteLines.minutes,
           aiMinutes: quoteLines.aiMinutes,
@@ -185,13 +187,20 @@ async function partsOf(scope: BusinessScope, jobId: string, versionId?: string):
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
         .orderBy(asc(quoteLines.position), asc(quoteLines.id))
     : [];
-  const titled = lines.filter((line) => line.title.trim());
+  // A service option the customer added is its own line on the post (`extrasOf`), never a part to time.
+  const titled = lines.filter((line) => line.title.trim() && !serviceOptionOfLine(line));
   const sold = titled.filter((line) => !line.spare && line.status !== 'declined');
   const booked = await scope.tx
     .select({ title: tasks.title, minutes: tasks.estimatedMinutes })
     .from(tasks)
     .where(and(eq(tasks.businessId, scope.businessId), eq(tasks.jobId, jobId), ne(tasks.status, 'cancelled')))
     .orderBy(asc(tasks.createdAt), asc(tasks.id));
+  // Booking made a task of every quote line, the service options too: those are the post's extras line.
+  const optionTitles = lines.filter((line) => serviceOptionOfLine(line)).map((line) => line.title);
+  for (const title of optionTitles) {
+    const at = booked.findIndex((task) => task.title === title);
+    if (at >= 0) booked.splice(at, 1);
+  }
   if (booked.length)
     return booked.map((task, index) =>
       // A task carries no estimate of its own until it is verified: its quote line's stands in.
@@ -859,6 +868,41 @@ export async function feedPostView(
   return viewOf(scope, await postRow(scope, postId), reader, files);
 }
 
+/**
+ * The service options the customer added to the job's newest quote version, read as it stands now:
+ * they raise the pay a handyman sees, so he is told what they are. Not parts: none is timed.
+ */
+async function extrasOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ option: ServiceOption; label: string }[]> {
+  const [version] = await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, jobId)))
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  if (!version) return [];
+  const lines = await scope.tx
+    .select({
+      label: quoteLines.description,
+      lineKey: quoteLines.lineKey,
+      priceBasis: quoteLines.priceBasis,
+      status: quoteLines.status,
+    })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)))
+    .orderBy(asc(quoteLines.position), asc(quoteLines.id));
+  return lines.flatMap((line) => {
+    const option = line.status === 'declined' ? null : serviceOptionOfLine(line);
+    return option ? [{ option, label: line.label }] : [];
+  });
+}
+
 async function viewOf(
   scope: BusinessScope,
   post: PostRow,
@@ -946,6 +990,7 @@ async function viewOf(
             .map((g) => ({ ...people.person(g.partyId), minutes: g.minutes }))
         : [],
     })),
+    ...(post.kind === 'job' && post.jobId ? { extras: await extrasOf(scope, post.jobId) } : {}),
     timedBy: complete.length,
     yours,
     guessed,

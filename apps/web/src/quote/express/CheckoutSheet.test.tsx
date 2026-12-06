@@ -152,6 +152,24 @@ describe('the sheet opens ready to pay', () => {
     expect(api.walletCheckouts).toEqual([]);
   });
 
+  it('offers the extras in the order the page is told and adds none of them', async () => {
+    const order = ['arrival_window', 'photo_report', 'tenant_liaison', 'key_collection'] as const;
+    const { api } = show(
+      sheetView({}, { extrasOffered: 'all_before' }, { presentation: { extrasOrder: [...order] } }),
+    );
+    await ready();
+    await book();
+    const adds = within(sheet()).getAllByRole('button', { name: /^(Add|Remove) / });
+    // The fixture's two offered options, the page's order first.
+    expect(adds.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Add Guaranteed 2-hour arrival window',
+      'Add Photo report',
+    ]);
+    expect(adds.every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(footerSum()).toContain(PRESET_TODAY);
+    expect(api.checkouts).toEqual([]);
+  });
+
   it('opens the same sheet from Change, and grows no panel from the bar', async () => {
     const { user } = show();
     await ready();

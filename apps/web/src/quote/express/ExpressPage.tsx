@@ -286,11 +286,14 @@ export function ExpressPage({
   // No handyman holds a job sold at the instant price or kept to a guide, so none is named on it.
   const shown = picks ? { ...view, handymanName: null, skin: null } : view;
   const who = shown.handymanName;
-  const offeredOptions = useMemo(
-    () =>
-      client.price && !quote.lines.some((line) => line.serviceOption) ? (view.serviceOptions ?? []) : [],
-    [client.price, quote.lines, view.serviceOptions],
-  );
+  // In the page's order, for the sheet and the bar's panel alike: an option the order does not name goes last.
+  const offeredOptions = useMemo(() => {
+    const order = quote.presentation.extrasOrder;
+    const rank = (option: ServiceOption) => (order.includes(option) ? order.indexOf(option) : order.length);
+    const offered =
+      client.price && !quote.lines.some((line) => line.serviceOption) ? (view.serviceOptions ?? []) : [];
+    return [...offered].sort((a, b) => rank(a.option) - rank(b.option));
+  }, [client.price, quote.lines, quote.presentation.extrasOrder, view.serviceOptions]);
 
   // ---- what the page reports (the handoff's section 6)
   const giftShown = Boolean(offer);

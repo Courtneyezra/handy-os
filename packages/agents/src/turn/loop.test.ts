@@ -744,13 +744,16 @@ describe('the lead turn loop', () => {
           detail: 'concise',
           fears: 'business',
           guaranteeOrder: ['vetted', 'refund_if_we_cancel', 'out_of_hours_business'],
+          extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
         },
       }),
       'inbound',
       configFor('chat_scoping'),
     );
     expect(text).toContain('"detail":"concise"');
-    expect(text).not.toMatch(/guaranteeOrder|fears|refund_if_we_cancel|out_of_hours_business/);
+    expect(text).not.toMatch(
+      /guaranteeOrder|fears|extrasOrder|tenant_liaison|refund_if_we_cancel|out_of_hours_business/,
+    );
   });
 
   it('tells the agent which questions are let go, and to ask the hidden price detail before the postcode', () => {
