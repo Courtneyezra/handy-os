@@ -116,6 +116,7 @@ export {
 export {
   ENDED_JOB_STAGES,
   LIVE_JOB_STAGES,
+  ACCEPTED_JOB_STAGES,
   attributeTurnToJob,
   closeHeldTurn,
   heldForJob,

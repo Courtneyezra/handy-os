@@ -234,6 +234,7 @@ export {
 } from './work-gallery';
 export { runDayMove, type DayMoveOutcome } from './day-move';
 export { closeRetiredCards } from './retired-cards';
+export { returnRetiredOfferThreads } from './retired-offer-threads';
 export {
   addressAskWords,
   runAddressAsk,

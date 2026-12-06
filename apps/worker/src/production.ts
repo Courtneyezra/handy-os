@@ -44,6 +44,7 @@ import {
 import { sweepRetention } from '@handy-os/compliance';
 import {
   closeRetiredCards,
+  returnRetiredOfferThreads,
   configuredVroom,
   videoForReading,
   watchUnsentQuotes,
@@ -388,6 +389,15 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
+  // A customer whose thread only a retired offer's handyman holds is the desk's again.
+  const retiredOfferThreads = startDeskLoop(
+    () =>
+      returnRetiredOfferThreads(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'retired offer threads' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
   // Retries an older worker discarded, or that ended with nobody told, go on Ben's queue. Repeated,
   // because during a deploy the older worker is still claiming after this one has started.
   const lostRetries = startDeskLoop(
@@ -420,6 +430,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
     const retiredCardsStopped = retiredCards.stop();
+    const retiredOfferThreadsStopped = retiredOfferThreads.stop();
     const creditWatchStopped = creditWatch.stop();
     server.close(() => {
       void Promise.all([
@@ -433,6 +444,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         callCardsStopped,
         unsentQuotesStopped,
         retiredCardsStopped,
+        retiredOfferThreadsStopped,
         creditWatchStopped,
         lostRetriesStopped,
       ])
