@@ -195,6 +195,12 @@ without a summary get one only when someone on the desk opens the transcript. Pr
   `draftAgentQuote` writes the result.
 - **What a redraft is.** The queue's `quote.redraft` job redrafts a draft a handyman once sent back,
   as a new version that carries a diff against the old one.
+- **A restart.** The queue's `quote.restart` job (the desk's `POST /v1/desk/jobs/:jobId/restart-quote`)
+  starts again the quote draft of a customer an earlier fault left without a quote (`src/restart-quote.ts`).
+  It sends nothing. A draft that is ready is held for Ben's check (`quote_review`, reason `restarted`),
+  and his Send is the only way it goes. Where there is no draft to send, Ben's card holds the approved
+  `missed_enquiry_revival` message, which goes through the one gate only when he approves the card.
+  A job with a quote, an ended job, a customer who opted out and one with a restart card open are skipped.
 - **Questions back to the gate.** The lane returns the stored version's open questions and whether
   it awaits answers to the [lead turn](../../packages/agents/README.md#the-quote-agent-wp5).
   Both this lane and `draftScopedQuote` read these from the returned version, including on replay

@@ -90,6 +90,8 @@ export interface QuoteAgentLaneInput {
    * customer's answers and is not offered to a handyman (the desk's turn asks them).
    */
   holdForAnswers?: boolean;
+  /** The restart of a stalled customer's draft: held for a person's check, never sent by itself. */
+  holdForRestart?: boolean;
   /**
    * The case has had the quoter's reopen it gets: the draft's questions that would reopen the gate
    * again are written on its lines as assumptions instead (`assumeReopeningQuestions`).
@@ -262,6 +264,7 @@ export async function draftWithQuoteAgent(
       sourceVersionId: input.sourceVersionId,
       ...(input.keepIfUnchanged ? { keepIfUnchanged: true } : {}),
       awaitingAnswers,
+      ...(input.holdForRestart ? { holdForRestart: true } : {}),
       scopeConfident: draft.scopeConfident,
       scopeNote: draft.scopeNote || null,
       surveyNeeded: draft.surveyNeeded,

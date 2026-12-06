@@ -130,6 +130,7 @@ job desk.inbound_recovery_due
 job desk.delivery_unknown_due
 job quote.send_link
 job quote.redraft
+job quote.restart
 job quote.refresh_flex
 job quote.flex_refresh
 job quote.flex_renew

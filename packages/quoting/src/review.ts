@@ -299,7 +299,7 @@ export async function keepAnEyeOf(
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');
-    if (priced.some((reason) => reason !== 'over_money_line' && reason !== 'tenant_home'))
+    if (priced.some((reason) => !['over_money_line', 'tenant_home', 'restarted'].includes(reason)))
       reasons.push('complex');
     if (commercialPlaces.has(jobId) || companies.has(customerPartyId) || priced.includes('tenant_home'))
       reasons.push('commercial');

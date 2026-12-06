@@ -102,6 +102,7 @@ import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { materialsImportRun } from './materials-import';
+import { restartQuoteDraft } from './restart-quote';
 import { refreshQuoteFlex, draftWithQuoteAgent, type QuoteAgentLaneDeps } from './quote-agent-lane';
 import type { DeadHandlers, QueueHandlers, QueueWork } from './queue';
 
@@ -448,6 +449,13 @@ export function queueHandlers({
       );
       if (!result.drafted) throw new Error(`the redraft failed: ${result.run.error ?? 'no draft'}`);
       return { versionId: result.drafted.versionId, created: result.drafted.created };
+    },
+    'quote.restart': async (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return restartQuoteDraft(db, { businessId: work.businessId }, work.payload, {
+        ...quoteAgent,
+        now: () => now,
+      });
     },
     // Ben's notice, then the owner's, for a card that blocks a customer and is still open.
     'extra.price': (work, now) => {
