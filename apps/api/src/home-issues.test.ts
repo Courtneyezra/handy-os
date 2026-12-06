@@ -271,30 +271,60 @@ describe('an issue the tenant sorted', () => {
 });
 
 describe('a fix that stopped working, told to the desk', () => {
-  it('reopens the home’s sorted issue as one repair, and Home stops counting it', async () => {
-    const { issueId } = (await keep(robin.tomPartyId, robin.home, 'sorted', 'Flush that stuck'))!;
-    expect((await page('robin')).sorted.map((issue) => issue.issueId)).toContain(issueId);
-    const reopened = await scoped((scope) =>
+  it('reopens the sorted issue the tenant named on the chat’s own job, and opens no second repair', async () => {
+    const stuck = (await keep(robin.tomPartyId, robin.home, 'sorted', 'Flush that stuck'))!.issueId;
+    const dripping = (await keep(robin.tomPartyId, robin.home, 'sorted', 'Shower head drips'))!.issueId;
+    const chat = await addTestJob(t.db, business, {
+      customerPartyId: robin.tomPartyId,
+      postcode: 'NG9 2AB',
+      skills: ['door_fitting'],
+    });
+    const jobsBefore = await t.admin<{ id: string }>('select id from jobs');
+    const reopen = (issueId: string) =>
+      scoped((scope) =>
+        reopenSortedIssue(scope, {
+          issueId,
+          tenantPartyId: robin.tomPartyId,
+          propertyId: robin.home,
+          jobId: chat,
+          by: BY,
+          now: clock,
+        }),
+      );
+    expect(await reopen(stuck)).toEqual({ issueId: stuck });
+    // The one they named reopens and rides their chat's job; the other is still counted as sorted.
+    expect(await statusOf(stuck)).toBe('reopened');
+    expect(await statusOf(dripping)).toBe('sorted');
+    const home = (await page('robin')).sorted;
+    expect(home.find((issue) => issue.issueId === stuck)).toMatchObject({ reopened: true });
+    expect(home.find((issue) => issue.issueId === dripping)).toMatchObject({ reopened: false });
+    expect(await events('home_issue.repair_opened', stuck)).toHaveLength(1);
+    // No second job and no pricing job of its own: the tenant repair flow prices the chat's job.
+    expect(await t.admin<{ id: string }>('select id from jobs')).toHaveLength(jobsBefore.length);
+    expect(await queued('home_issue.price', stuck)).toEqual([]);
+    // Said again, or for an issue that is not sorted, it reopens nothing more.
+    expect(await reopen(stuck)).toBeNull();
+    expect(await events('home_issue.repair_opened', stuck)).toHaveLength(1);
+  });
+
+  it('reopens nothing for an issue at another home or another tenant', async () => {
+    const { issueId } = (await keep(robin.tomPartyId, robin.home, 'sorted', 'Cupboard door sags'))!;
+    const chat = await addTestJob(t.db, business, {
+      customerPartyId: priya.mayaPartyId,
+      postcode: 'NG9 2AB',
+      skills: ['door_fitting'],
+    });
+    const wrong = await scoped((scope) =>
       reopenSortedIssue(scope, {
-        tenantPartyId: robin.tomPartyId,
-        propertyId: robin.home,
+        issueId,
+        tenantPartyId: priya.mayaPartyId,
+        propertyId: priya.elm,
+        jobId: chat,
         by: BY,
-        now: clock,
       }),
     );
-    expect(reopened).toMatchObject({ issueId });
-    expect(await statusOf(issueId)).toBe('reopened');
-    expect(await queued('home_issue.price', issueId)).toHaveLength(1);
-    expect((await page('robin')).sorted.find((issue) => issue.issueId === issueId)).toMatchObject({
-      reopened: true,
-    });
-    // Said again, or by a tenant with nothing sorted, it opens nothing more.
-    expect(
-      await scoped((scope) =>
-        reopenSortedIssue(scope, { tenantPartyId: robin.tomPartyId, propertyId: robin.home, by: BY }),
-      ),
-    ).toBeNull();
-    expect(await queued('home_issue.price', issueId)).toHaveLength(1);
+    expect(wrong).toBeNull();
+    expect(await statusOf(issueId)).toBe('sorted');
   });
 });
 

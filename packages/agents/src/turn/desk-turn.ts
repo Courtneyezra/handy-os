@@ -1368,6 +1368,8 @@ async function leadTurn(
         issue: effect.issue,
         title: effect.title,
         propertyId: effect.propertyId,
+        ...(effect.issueId ? { issueId: effect.issueId } : {}),
+        ...(effect.alone ? { alone: true } : {}),
       });
     }
     let held = false;

@@ -2650,7 +2650,7 @@ const escalate: LeadToolDef<{
 };
 
 /** What a tenant is told once a request that can wait is on their landlord's list. */
-export const WISH_KEPT_LINE = "I've put that on your landlord's list for the next home visit.";
+export const WISH_KEPT_LINE = "I've put that on your landlord's list.";
 
 const HOME_ISSUE_KINDS_ASKED = ['sorted', 'wish', 'returned'] as const;
 
@@ -2659,15 +2659,19 @@ const recordHomeIssue: LeadToolDef<{
   title: string;
   evidence: number;
   property_id?: string;
+  sorted_number?: number;
+  alone?: boolean;
 }> = {
   name: 'record_home_issue',
   description:
-    "Keep on the tenant's home what they said, only once they have said it: issue sorted when they tell you the safe fix you suggested worked, so no handyman is needed; issue wish when they ask for something that is not urgent and can wait; issue returned when they tell you a fix they said had worked has stopped working, which sends it to their landlord as a repair. evidence is the number of their message that says it. Never record a sorted issue they have not confirmed, an emergency, or something they have only been asked to try.",
+    "Keep on the tenant's home what they said, only once they have said it: issue sorted when they tell you the safe fix you suggested worked, so no handyman is needed; issue wish when they ask for something that is not urgent and can wait; issue returned when they tell you a fix they said had worked has stopped working, which sends it to their landlord as a repair: sorted_number is the number of the issue in their home's sorted list that came back. For sorted, alone is true only when it was the one thing they raised in this chat, so the chat's repair can close. evidence is the number of their message that says it. Never record a sorted issue they have not confirmed, an emergency, or something they have only been asked to try.",
   input: z.strictObject({
     issue: z.enum(HOME_ISSUE_KINDS_ASKED),
     title: z.string(),
     evidence: z.number().int().positive(),
     property_id: z.string().optional(),
+    sorted_number: z.number().int().positive().optional(),
+    alone: z.boolean().optional(),
   }),
   precondition: 'contact_identity',
   run(args, ctx) {
@@ -2689,13 +2693,30 @@ const recordHomeIssue: LeadToolDef<{
         return refuse('nothing has been suggested to them yet: a fix is sorted only once they say it worked');
     }
     if (args.issue === 'returned') {
-      ctx.effects.push({ kind: 'home_issue', issue: 'returned', title, propertyId: home.propertyId });
+      const back = args.sorted_number ? home.sorted?.[args.sorted_number - 1] : undefined;
+      if (!back)
+        return refuse('say which of the sorted issues listed for their home came back, with sorted_number');
+      if (!ctx.leadCase.jobId)
+        return refuse('no repair is open on this chat yet: find out what has gone wrong first');
+      ctx.effects.push({
+        kind: 'home_issue',
+        issue: 'returned',
+        title,
+        propertyId: home.propertyId,
+        issueId: back.issueId,
+      });
       return ok({
         kept: 'returned',
-        note: 'say you are sorry it came back and that it is now with their landlord as a repair; no price is coming to them',
+        note: 'say you are sorry it came back and that this chat is now their repair; no price is coming to them',
       });
     }
-    ctx.effects.push({ kind: 'home_issue', issue: args.issue, title, propertyId: home.propertyId });
+    ctx.effects.push({
+      kind: 'home_issue',
+      issue: args.issue,
+      title,
+      propertyId: home.propertyId,
+      ...(args.issue === 'sorted' && args.alone ? { alone: true } : {}),
+    });
     return ok(
       args.issue === 'wish'
         ? { kept: 'wish', say: WISH_KEPT_LINE, note: 'no price is coming to them; do not promise a day' }

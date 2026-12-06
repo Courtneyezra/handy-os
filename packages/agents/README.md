@@ -411,7 +411,7 @@ below names the test or journey that proves it.
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
 - **The tools and their guards, in code.** `update_brief`, `offer_call`,
   `business_facts`, `check_area`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
-  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool and no media tool:
+  `record_response`, `propose_slots`, `flag_human`, `escalate`, `record_home_issue` (a tenant's sorted, wish or returned issue, kept on their home; needs a proven contact); no price tool and no media tool:
   the desk describes each photo or video before the turn and the thread carries the description
   beside its message. Each refuses with a
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third
@@ -1007,7 +1007,7 @@ judges the match.
 | customer and property memory read | parked, phase 3 | `contact_verified`                                                                              |
 | `read_quote`                      | exists          | stays `contact_identity`: it repeats what was sent to that number, and states no payment status |
 
-`verify_contact` itself needs `contact_identity`. Every other lead tool (`update_brief`,
+`verify_contact` itself needs `contact_identity`, as does `record_home_issue`, which keeps words on a tenant's home. Every other lead tool (`update_brief`,
 `business_facts`, `check_area`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
 `flag_human`, `escalate`) reads nothing back from the record and needs neither. If `read_quote` is
 ever given payment status (paid or unpaid), that part moves behind `contact_verified` with it.

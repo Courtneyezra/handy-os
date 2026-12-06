@@ -415,6 +415,8 @@ export interface LeadPorts {
     issue: 'sorted' | 'wish' | 'returned';
     title: string;
     propertyId: string;
+    issueId?: string;
+    alone?: boolean;
   }): Promise<void>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
@@ -511,7 +513,16 @@ export type LeadEffect =
     }
   | { kind: 'flag_human'; reason: FlagReason; note: string }
   | { kind: 'escalate'; target: EscalationTarget; reason: EscalationReason; note: string }
-  | { kind: 'home_issue'; issue: 'sorted' | 'wish' | 'returned'; title: string; propertyId: string };
+  | {
+      kind: 'home_issue';
+      issue: 'sorted' | 'wish' | 'returned';
+      title: string;
+      propertyId: string;
+      /** A returned fix: the sorted issue that came back. */
+      issueId?: string;
+      /** A sorted issue that was the only thing raised in the chat, so its repair can close. */
+      alone?: boolean;
+    };
 
 /** What the tools of one turn have seen and staged so far. */
 export interface LeadToolState {

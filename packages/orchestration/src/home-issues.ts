@@ -4,7 +4,6 @@
  * wish: the landlord has it done in the next home visit's hour (`next_visit`) or has it priced as a
  * repair (`priced`). A sorted issue whose fix did not hold is opened as a repair the same way.
  */
-import { randomUUID } from 'node:crypto';
 import {
   HOME_ISSUE_TITLE_MAX,
   partyActor,
@@ -13,11 +12,12 @@ import {
   type HomeIssueStatus,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { openLandlordRepair } from './landlord-repair';
 import { landlordById, liveTenanciesOf } from '@handy-os/identity';
 import { wishesFitHour } from '@handy-os/domain';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 
-const { homeIssues, homeVisits, jobs, objectives } = schema;
+const { homeIssues, homeVisits } = schema;
 
 export type HomeIssueRow = typeof homeIssues.$inferSelect;
 
@@ -230,40 +230,13 @@ export async function openIssueRepair(
   const issue = await lockIssue(scope, input.landlordId, input.issueId, ['wished', 'sorted']);
   const landlord = await landlordById(scope, input.landlordId);
   if (!landlord) throw new HomeIssueRefused('not_found');
-  const objectiveId = randomUUID();
-  await scope.tx.insert(objectives).values({
-    id: objectiveId,
-    businessId: scope.businessId,
-    title: issue.title,
-    propertyId: issue.propertyId,
-    requestedByPartyId: landlord.partyId,
-  });
-  await appendEvent(scope, {
-    type: 'objective.created',
-    actor: input.by,
-    subjectId: objectiveId,
-    payload: {},
-    idempotencyKey: `objective.created:${objectiveId}`,
-    partyId: landlord.partyId,
-  });
-  const jobId = randomUUID();
   const said = issue.kind === 'sorted' ? 'A fix did not hold' : 'Asked for from the home list';
-  await scope.tx.insert(jobs).values({
-    id: jobId,
-    businessId: scope.businessId,
-    objectiveId,
-    customerPartyId: landlord.partyId,
+  const jobId = await openLandlordRepair(scope, {
+    landlordPartyId: landlord.partyId,
     propertyId: issue.propertyId,
-    scope: { summary: `${said}: ${issue.title}` },
-  });
-  await appendEvent(scope, {
-    type: 'job.created',
-    actor: input.by,
-    subjectId: jobId,
-    payload: { objectiveId, stage: 'enquiry' },
-    idempotencyKey: `job.created:${jobId}`,
-    jobId,
-    partyId: landlord.partyId,
+    title: issue.title,
+    summary: `${said}: ${issue.title}`,
+    by: input.by,
   });
   await scope.tx
     .update(homeIssues)
@@ -384,20 +357,20 @@ export async function returnUndoneWishes(
 }
 
 /**
- * A tenant tells the desk the fix they said had worked did not hold: the home's newest sorted issue
- * reopens as a repair for its landlord, so Home stops counting it. Null when the tenant has no sorted
- * issue left at the home to reopen.
+ * A tenant tells the desk a fix they said had worked has stopped working: that sorted issue reopens
+ * and rides the chat's own job, which the tenant repair flow hands to the landlord and prices, so no
+ * second repair opens. Null when the issue is not theirs at that home, or is no longer sorted.
  */
 export async function reopenSortedIssue(
   scope: BusinessScope,
-  input: { tenantPartyId: string; propertyId: string; by: Actor; now?: Date },
-): Promise<{ issueId: string; jobId: string } | null> {
+  input: { issueId: string; tenantPartyId: string; propertyId: string; jobId: string; by: Actor; now?: Date },
+): Promise<{ issueId: string } | null> {
   const [issue] = await scope.tx
-    .select({ id: homeIssues.id, landlordId: homeIssues.landlordId })
+    .select({ id: homeIssues.id })
     .from(homeIssues)
     .where(
       and(
-        eq(homeIssues.businessId, scope.businessId),
+        issueIs(scope, input.issueId),
         eq(homeIssues.propertyId, input.propertyId),
         eq(homeIssues.tenantPartyId, input.tenantPartyId),
         eq(homeIssues.kind, 'sorted'),
@@ -405,14 +378,19 @@ export async function reopenSortedIssue(
         isNull(homeIssues.redactedAt),
       ),
     )
-    .orderBy(desc(homeIssues.createdAt), asc(homeIssues.id))
-    .limit(1);
+    .for('update');
   if (!issue) return null;
-  const { jobId } = await openIssueRepair(scope, {
-    landlordId: issue.landlordId,
-    issueId: issue.id,
-    by: input.by,
-    ...(input.now ? { now: input.now } : {}),
+  await scope.tx
+    .update(homeIssues)
+    .set({ status: 'reopened', jobId: input.jobId })
+    .where(issueIs(scope, issue.id));
+  await appendEvent(scope, {
+    type: 'home_issue.repair_opened',
+    actor: input.by,
+    subjectId: issue.id,
+    payload: { jobId: input.jobId },
+    idempotencyKey: `home_issue.repair_opened:${issue.id}`,
+    jobId: input.jobId,
   });
-  return { issueId: issue.id, jobId };
+  return { issueId: issue.id };
 }

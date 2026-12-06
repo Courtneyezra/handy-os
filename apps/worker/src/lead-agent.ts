@@ -795,7 +795,7 @@ export function leadAgentFor(
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
           ),
-        recordHomeIssue: ({ issue, title, propertyId }) =>
+        recordHomeIssue: ({ issue, title, propertyId, issueId, alone }) =>
           withBusiness(db, context, async (scope) => {
             const by = systemActor('lead');
             const jobId = c.jobId;
@@ -807,7 +807,16 @@ export function leadAgentFor(
               );
             if (!owner) return;
             if (issue === 'returned') {
-              await reopenSortedIssue(scope, { tenantPartyId: owner.partyId, propertyId, by, now: now() });
+              // The chat's own job carries the repair, handed to the landlord as any tenant's is.
+              if (issueId && c.jobId)
+                await reopenSortedIssue(scope, {
+                  issueId,
+                  tenantPartyId: owner.partyId,
+                  propertyId,
+                  jobId: c.jobId,
+                  by,
+                  now: now(),
+                });
               return;
             }
             const kept = await recordHomeIssue(scope, {
@@ -821,7 +830,7 @@ export function leadAgentFor(
             });
             // A sorted issue needs no repair: the job opened for the report closes while it has no price.
             const [open] =
-              kept && issue === 'sorted' && jobId
+              kept && issue === 'sorted' && alone && jobId
                 ? await scope.tx
                     .select({ stage: schema.jobs.stage })
                     .from(schema.jobs)

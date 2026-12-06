@@ -302,7 +302,6 @@ export function queueHandlers({
       if (!quoteAgent) throw new Error('the quote agent is not configured');
       return priceHomeIssue(db, { businessId: work.businessId }, work.payload, now, {
         quoteAgent,
-        describe: describeMedia,
       });
     },
     'home_issue.tenant_notice': async (work, now) => {

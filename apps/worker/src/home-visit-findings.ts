@@ -61,6 +61,26 @@ export async function priceVisitFinding(
   return 'drafted';
 }
 
+/** Ben has a card to price a landlord's repair Handy gave up on, unless it already has a quote. */
+async function raiseUnlessQuoted(
+  scope: BusinessScope,
+  input: { jobId: string; cardKey: string; by: ReturnType<typeof systemActor>; at: Date },
+): Promise<void> {
+  const { quotes } = schema;
+  const [quoted] = await scope.tx
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)))
+    .limit(1);
+  if (quoted) return;
+  await raiseFindingUnpriced(scope, {
+    jobId: input.jobId,
+    checkId: input.cardKey,
+    by: input.by,
+    at: input.at,
+  });
+}
+
 /**
  * Handy has given up pricing a finding: its repair is opened, if no try got that far, and Ben has a
  * card to price it. A repair that already has a quote needs nobody.
@@ -72,16 +92,9 @@ export async function escalateUnpricedFinding(
 ): Promise<void> {
   const repair = await openFindingRepair(scope, input.checkId);
   if (!repair) return;
-  const { quotes } = schema;
-  const [quoted] = await scope.tx
-    .select({ id: quotes.id })
-    .from(quotes)
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, repair.jobId)))
-    .limit(1);
-  if (quoted) return;
-  await raiseFindingUnpriced(scope, {
+  await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
-    checkId: input.checkId,
+    cardKey: input.checkId,
     by: systemActor('home_visit'),
     at,
   });
@@ -96,7 +109,7 @@ export async function priceHomeIssue(
   context: BusinessContext,
   input: { issueId: string },
   now: Date,
-  deps: FindingDeps,
+  deps: { quoteAgent: QuoteAgentLaneDeps },
 ): Promise<'skipped' | 'drafted'> {
   const repair = await withBusiness(db, context, (scope) => issueRepairToPrice(scope, input.issueId));
   if (!repair) return 'skipped';
@@ -131,16 +144,9 @@ export async function escalateUnpricedIssue(
 ): Promise<void> {
   const repair = await issueRepairToPrice(scope, input.issueId);
   if (!repair) return;
-  const { quotes } = schema;
-  const [quoted] = await scope.tx
-    .select({ id: quotes.id })
-    .from(quotes)
-    .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, repair.jobId)))
-    .limit(1);
-  if (quoted) return;
-  await raiseFindingUnpriced(scope, {
+  await raiseUnlessQuoted(scope, {
     jobId: repair.jobId,
-    checkId: input.issueId,
+    cardKey: input.issueId,
     by: systemActor('home_issue'),
     at,
   });

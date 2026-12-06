@@ -4669,20 +4669,46 @@ describe('record_home_issue: what a tenant put right or asked for', () => {
     expect(outcome.refused).toBeUndefined();
     expect(outcome.result).toMatchObject({
       kept: 'wish',
-      say: "I've put that on your landlord's list for the next home visit.",
+      say: "I've put that on your landlord's list.",
     });
     expect(effects).toHaveLength(1);
   });
 
-  it('keeps a returned fix so it can go to the landlord as a repair, and needs no earlier suggestion', async () => {
-    const { outcome, effects } = await run(
-      { issue: 'returned', title: 'Dripping tap', evidence: 1 },
-      thread(['customer', 'The tap you helped with is dripping again.']),
-    );
-    expect(outcome.refused).toBeUndefined();
-    expect(effects).toEqual([
-      { kind: 'home_issue', issue: 'returned', title: 'Dripping tap', propertyId: 'p1' },
+  it('keeps a returned fix only for a sorted issue they name, on a chat that already has its repair', async () => {
+    const sorted = [
+      { issueId: 'i-tap', title: 'Dripping tap' },
+      { issueId: 'i-door', title: 'Door sticks' },
+    ];
+    const said = thread(['customer', 'The door you helped me with sticks again.']);
+    const args = { issue: 'returned', title: 'Door sticks', evidence: 1 };
+    const returned = (extra: Record<string, unknown>, jobId: string | null = 'job-1') => {
+      const context = toolContext(leadCase({ thread: said, jobId, homes: [{ ...home('p1'), sorted }] }));
+      return runLeadTool('record_home_issue', { ...args, ...extra }, tools, context).then((outcome) => ({
+        outcome,
+        effects: context.effects,
+      }));
+    };
+    const named = await returned({ sorted_number: 2 });
+    expect(named.outcome.refused).toBeUndefined();
+    expect(named.effects).toEqual([
+      { kind: 'home_issue', issue: 'returned', title: 'Door sticks', propertyId: 'p1', issueId: 'i-door' },
     ]);
+    // Not named, or not in their list: nothing is reopened and the tenant is told nothing of it.
+    for (const bad of [{}, { sorted_number: 3 }]) {
+      const refused = await returned(bad);
+      expect(refused.outcome.refused).toMatch(/which of the sorted issues/);
+      expect(refused.effects).toEqual([]);
+    }
+    expect((await returned({ sorted_number: 2 }, null)).outcome.refused).toMatch(/no repair is open/);
+  });
+
+  it('closes a chat’s repair for a sorted issue only when the tenant raised nothing else', async () => {
+    const alone = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3, alone: true }, tried);
+    expect(alone.effects).toEqual([
+      { kind: 'home_issue', issue: 'sorted', title: 'Dripping tap', propertyId: 'p1', alone: true },
+    ]);
+    const shared = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3 }, tried);
+    expect(shared.effects[0]).not.toHaveProperty('alone');
   });
 
   it('asks which home when a tenant rents more than one, and refuses a person with no let home', async () => {
