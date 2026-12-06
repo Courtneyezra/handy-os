@@ -934,7 +934,9 @@ back to the frozen link.
   A call that changes the work is asked about either way, and an unsent price approved before the call
   waits while that question is open
   ([the quoting guide](../quoting/README.md#a-change-to-the-work-re-prices-itself)). `send_message`
-  refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`). The change
+  refuses a reply that says the change was re-priced before her yes (`quoteGoneRefusal`), and a
+  question about the change that does not name her quote ("Shall we update it to include the
+  handle?" in a live run of scenario 139), since her yes is read against `RE_REQUOTE_ASK`. The change
   is ours, never Ben's: `flag_human` for it, as `other`, `question_for_ben` or `customer_request`, is
   refused once a turn, so something beside it that Ben must decide, such as work we do not do
   (ruling 271), still goes (live scenario 139 flagged "awaiting their yes", in one run as a customer
