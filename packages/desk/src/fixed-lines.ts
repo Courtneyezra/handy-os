@@ -406,11 +406,12 @@ export function asksIfRealPerson(body: string): boolean {
  * the first three goes follows how far the customer got on the quote page; none says we saw it. No
  * figure, day, time, handyman's name or word on who priced the quote, in the "we" voice (ruling
  * 269). The greeting reads "Hi there" without a first name; `morning` opens the second with
- * "Morning" when it goes before noon.
+ * "Morning" when it goes before noon. `byText` leaves the pointing hand off: one emoji makes a text
+ * carry 70 characters instead of 160, so these words would go as three texts instead of one or two.
  */
 export function quoteFollowUpWords(
   line: Exclude<QuoteFollowUpLine, 'day_three'>,
-  input: { firstName: string | null; link: string; morning: boolean },
+  input: { firstName: string | null; link: string; morning: boolean; byText?: boolean },
 ): string {
   const opening = line === 'second' && input.morning && input.firstName ? 'Morning' : 'Hi';
   const said = {
@@ -419,5 +420,6 @@ export function quoteFollowUpWords(
     book: "if anything got in the way of booking, just reply here and we'll help.",
     second: "your quote's still there whenever you're ready. Just reply if you need us.",
   }[line];
-  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n👉 See your quote: ${input.link}`;
+  const pointer = input.byText ? '' : '👉 ';
+  return `${opening} ${input.firstName ?? 'there'}, ${said}\n\n${pointer}See your quote: ${input.link}`;
 }

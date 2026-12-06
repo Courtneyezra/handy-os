@@ -212,26 +212,27 @@ describe('workingHoursDelayMs', () => {
   // British Summer Time ends at 02:00 on Sunday 25 October 2026.
   const at = (iso: string) => new Date(iso);
 
-  it('counts plain minutes inside office hours', () => {
+  it('counts plain minutes inside 8 AM to 8 PM', () => {
     expect(workingHoursDelayMs(at('2026-10-19T09:00:00Z'), 30)).toBe(30 * MINUTE); // Mon 10:00 BST
     expect(workingHoursDelayMs(at('2026-10-19T09:00:30Z'), 30)).toBe(30 * MINUTE);
   });
 
   it('carries the rest over to the next morning', () => {
-    // Mon 17:30 BST + 60: 30 on Monday, 30 from Tuesday 08:00, so Tuesday 08:30 BST.
-    expect(workingHoursDelayMs(at('2026-10-19T16:30:00Z'), 60)).toBe(15 * HOUR);
+    // Mon 19:30 BST + 60: 30 on Monday, 30 from Tuesday 08:00, so Tuesday 08:30 BST.
+    expect(workingHoursDelayMs(at('2026-10-19T18:30:00Z'), 60)).toBe(13 * HOUR);
   });
 
   it('sends a nudge due at closing at the next opening', () => {
-    // Mon 17:00 BST + 60 falls at 18:00; it goes at Tuesday 08:00 BST.
-    expect(workingHoursDelayMs(at('2026-10-19T16:00:00Z'), 60)).toBe(15 * HOUR);
+    // Mon 19:00 BST + 60 falls at 20:00; it goes at Tuesday 08:00 BST.
+    expect(workingHoursDelayMs(at('2026-10-19T18:00:00Z'), 60)).toBe(13 * HOUR);
   });
 
-  it('skips the weekend and the clock change', () => {
-    // Fri 17:00 BST + 120: 60 on Friday, 60 from Monday 08:00 GMT, so Monday 09:00 GMT.
-    expect(workingHoursDelayMs(at('2026-10-23T16:00:00Z'), 120)).toBe(65 * HOUR);
-    // Sat 12:00 BST + 5: counted from Monday 08:00 GMT.
-    expect(workingHoursDelayMs(at('2026-10-24T11:00:00Z'), 5)).toBe(45 * HOUR + 5 * MINUTE);
+  // A review of the follow-ups: the desk answers every day, so a reminder's wait counts the weekend too.
+  it('counts the weekend, and the clock change', () => {
+    // A question on Friday at 16:52 BST + 240: 188 on Friday, 52 from Saturday 08:00, so 08:52 BST.
+    expect(workingHoursDelayMs(at('2026-10-23T15:52:00Z'), 240)).toBe(16 * HOUR);
+    // Sat 19:00 BST + 120: 60 on Saturday, 60 from Sunday 08:00 GMT, so Sunday 09:00 GMT.
+    expect(workingHoursDelayMs(at('2026-10-24T18:00:00Z'), 120)).toBe(15 * HOUR);
   });
 
   it('counts from the opening when started before it', () => {

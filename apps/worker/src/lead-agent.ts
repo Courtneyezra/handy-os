@@ -62,7 +62,7 @@ import {
   caseSegment,
   loadCaseFile,
   messagesOf,
-  OFFICE_HOURS,
+  SOCIABLE_HOURS,
   isWithinClock,
   open,
   openEnquiryJob,
@@ -1061,7 +1061,7 @@ export function leadNudgeDue(
 ): (due: LeadNudgeDue) => Promise<LeadNudgeResult> {
   return async ({ caseFileId, fromTurnId, nudge, workingHoursOnly }) => {
     const defer = () => ({ deferUntil: now().getTime() + workingHoursDelayMs(now(), 0) });
-    if (workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    if (workingHoursOnly && !isWithinClock(now(), SOCIABLE_HOURS)) return defer();
     const held = await withBusiness(db, context, async (scope) => {
       const stored = await loadCaseFile(scope, caseFileId);
       if (!stored) return null;
@@ -1099,7 +1099,7 @@ export function leadNudgeDue(
     await withBusiness(db, context, (scope) =>
       saveCaseFile(scope, held, { by: systemActor('lead-nudge'), runId: result.runId, now: now() }),
     );
-    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), OFFICE_HOURS)) return defer();
+    if (!result.delivered && workingHoursOnly && !isWithinClock(now(), SOCIABLE_HOURS)) return defer();
     return result.delivered ? 'sent' : 'skipped';
   };
 }

@@ -26,6 +26,7 @@ import {
   VISIT_RUNNING_LATE_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
+  QUOTE_FOLLOW_UP_LINES,
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -40,6 +41,7 @@ import {
   CALL_HOLDING_LINE,
   EMERGENCY_HOLDING_LINE,
   EMERGENCY_UNBRIDGED_LINE,
+  quoteFollowUpWords,
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -149,6 +151,11 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_price_reminder: {
     sender: 'system.quote_followup',
     matches: (body: string) => renderedFrom(LANDLORD_REMINDER_WORDS, body),
+  },
+  /** A quote link's follow-ups, in their text layout, to a customer whose link went by text. */
+  quote_follow_up: {
+    sender: 'system.quote_followup',
+    matches: (body: string) => quoteFollowUpText(body),
   },
   /**
    * The customer's quote link as a text: the quote-ready templates' own words, each with the link in
@@ -366,6 +373,29 @@ function callReminderSms(body: string, sender?: SenderKey): boolean {
     (sender === 'agent.desk' || sender === 'desk.human_reply') &&
     renderedFrom(APPROVED_TEMPLATES.call_request!.body, body)
   );
+}
+
+/**
+ * Whether the body is a quote link's follow-up as a text: any line, opening "Morning" or "Hi", with the
+ * name and the link filled. Built when called, never at load: @handy-os/desk, which owns the words,
+ * imports this package, so either can load first.
+ */
+function quoteFollowUpText(body: string): boolean {
+  return QUOTE_FOLLOW_UP_LINES.some(
+    (line) =>
+      line !== 'day_three' &&
+      [true, false].some((morning) =>
+        renderedFrom(
+          quoteFollowUpWords(line, { firstName: '{{1}}', link: '{{2}}', morning, byText: true }),
+          body,
+        ),
+      ),
+  );
+}
+
+/** A customer's quote follow-up as a text: like the link it follows, it needs a reason to text. */
+export function quoteFollowUpSms(body: string, sender?: string): boolean {
+  return sender === 'system.quote_followup' && quoteFollowUpText(body);
 }
 
 /**

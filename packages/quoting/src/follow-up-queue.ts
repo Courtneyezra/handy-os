@@ -16,8 +16,8 @@ export const quoteFollowUpJobKey = (versionId: string, step: QuoteFollowUpStep, 
 
 /**
  * Queue the follow-ups timed from `anchorTurnId`. A follow-up goes on the channel its anchor went
- * on: WhatsApp or email, never SMS, and the day-3 reminder is a WhatsApp template, so it follows a
- * WhatsApp anchor only. Queuing the same anchor again adds nothing.
+ * on: WhatsApp, a text or email. The day-3 reminder is a WhatsApp template, so it follows a WhatsApp
+ * anchor only. Queuing the same anchor again adds nothing.
  */
 export async function queueQuoteFollowUps(
   scope: BusinessScope,
@@ -52,7 +52,7 @@ export async function queueQuoteFollowUps(
       );
     return;
   }
-  if (anchor.channel !== 'whatsapp' && anchor.channel !== 'email') return;
+  if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;
   const first = firstFollowUpDue(anchor.at, null);

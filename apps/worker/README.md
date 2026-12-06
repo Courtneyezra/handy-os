@@ -49,9 +49,11 @@ customer, the schedule of the case's state runs as one workflow per case and age
 (`lead.nudges:<businessId>:<caseFileId>:<fromTurnId>`, `reject` reuse policy; a second start for
 the same message returns the schedule already started). Each nudge waits in `DBOS.recv` with a
 deadline counted from the message, then from the nudge before, in plain minutes or, when the nudge
-is working hours only, in office hours (`workingHoursDelayMs`, the desk's `OFFICE_HOURS`; bank
-holidays are not known to it). A stop (`cancel`, with `reply`, `closed` or `held`) ends the
-schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
+is working hours only, in sociable hours, 8 AM to 8 PM UK time every day (`workingHoursDelayMs`, the
+desk's `SOCIABLE_HOURS`), so a question asked on a Friday afternoon is reminded on Saturday. Such a
+nudge is sent only inside those hours. Past WhatsApp's 24 hours a nudge sends nothing and calls no
+model: none of the approved templates reminds a customer of a question truthfully. A stop
+(`cancel`, with `reply`, `closed` or `held`) ends the schedule. The nudge, a lead turn with trigger `nudge`, runs in the `due` dependency inside a step.
 Production registers it before launching DBOS, with `leadNudgeDue` in `src/lead-agent.ts`
 running the desk turn and checking that the customer is still waiting.
 
@@ -71,15 +73,18 @@ turns also participate in reply cancellation. Proved by
 Proved by `src/dbos/lead-nudges.test.ts`, on a private real PostgreSQL: the nudges run in order,
 each once; a reply stops the rest; a duplicate start runs once; a worker restart during a wait
 resumes it and sends the next nudge exactly once; a stop for an unknown schedule does nothing; and
-the working-hours count across a weekend and the October clock change.
+the sociable-hours count across a weekend and the October clock change.
 
 ## Follow-ups to a quote nobody has booked
 
-The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder. They are
-`quote.follow_up` jobs on `queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as
-sent, by any delivery. When the desk answers a question from a customer on the job, at once, once a
-person has answered it or once their approval sends the reply, they are queued again from that answer
-(`LeadDeskDeps.quoteAnswered`). Any other reply, such as to a thanks, queues nothing, so their message
+The founder, 30 Nov 2026: two follow-ups inside WhatsApp's 24 hours, then a day-3 reminder; the
+captain, 6 Dec 2026, asked for them on every channel and found some repetitive and annoying, so
+they go on every channel and never two on one day. They are `quote.follow_up` jobs on
+`queue.jobs`, queued by @handy-os/quoting when a quote link is recorded as sent, by any delivery. When
+the desk answers a question from a customer on the job, at once, once a person has answered it or once
+their approval sends the reply, they are queued again from that answer
+(`LeadDeskDeps.quoteAnswered`); so are they when Ben writes to the customer himself from the desk
+(`apps/api`'s desk writing). Any other reply, such as to a thanks, queues nothing, so their message
 stops them. A turn the desk runs again by itself after the model failed it is judged as the turn
 itself: its reply queues them again only when it answers a question the customer asked. The quoted
 stage has no nudge.
@@ -87,13 +92,17 @@ stage has no nudge.
 | Follow-up | When, in UK time                                                                                                     | Sender and form                                  |
 | --------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later            | `system.quote_followup`, fixed words             |
-| Second    | 9 AM the next day, at least 4 hours after the first; earlier when WhatsApp's window would shut first                 | `system.quote_followup`, fixed words             |
+| Second    | 9 AM the next day, never on the first's day; none when WhatsApp's window would shut before it                        | `system.quote_followup`, fixed words             |
 | Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day | `system.lead_followup`, `quote_reminder_day3_v1` |
 
 - The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
-  least 30 minutes left, never as a template. A link or answer that went by email, at once or after
-  WhatsApp refused it, is followed up by email, with no day-3 reminder. Nothing goes by SMS, or on
-  WhatsApp to a number WhatsApp has refused.
+  least 30 minutes left, never as a template. A link or answer that went by text or email, at once or
+  after WhatsApp refused it, is followed up the same way, with no day-3 reminder. By text the words
+  leave off the pointing hand, an emoji that would split them over more texts, and the gate lets them
+  go only where the link could (`quoteFollowUpSms` in @handy-os/comms). Nothing goes on WhatsApp to a
+  number WhatsApp has refused.
+- A customer has at most one follow-up a UK day, across all their quotes: one that would be the
+  second that day is dropped, not moved.
 - The first one's words follow the quote page: never opened, opened, or stopped at Book or payment.
   The words are in `quoteFollowUpWords` (@handy-os/desk); they carry no figure, day or name.
 - Day 3 is a marketing template. It sends only once its approved ContentSid is configured in

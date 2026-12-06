@@ -182,8 +182,9 @@ afterAll(() => t?.close());
 
 describe("the quiet quotes on Ben's home", () => {
   it("watches a quote from follow-up 2's time, while it is not booked and not answered", async () => {
-    // Follow-up 2 is due at 09:00 UK the day after a quote, and earlier where WhatsApp closes first.
-    expect(await quietAt('2026-10-07T07:59:00Z')).toEqual(['Dripping tap', 'Shelf fitting']);
+    // Follow-up 2 is due at 09:00 UK the day after a quote, never earlier, though the tap's WhatsApp
+    // window shut at 07:55: a second that cannot go by then is dropped, not brought forward.
+    expect(await quietAt('2026-10-07T07:59:00Z')).toEqual(['Shelf fitting']);
     expect(await quietAt('2026-10-07T08:00:00Z')).toEqual([
       'Bathroom sealant',
       'Dripping tap',

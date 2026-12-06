@@ -13,7 +13,7 @@
  */
 import { DBOS, Error as DBOSErrors, type WorkflowHandle } from '@dbos-inc/dbos-sdk';
 import type { LeadNudge } from '@handy-os/contracts';
-import { OFFICE_HOURS, isWithinClock, ukParts, type WorkingClock } from '@handy-os/desk';
+import { SOCIABLE_HOURS, isWithinClock, ukParts, type WorkingClock } from '@handy-os/desk';
 
 export const LEAD_NUDGES = 'lead.nudges';
 
@@ -66,7 +66,7 @@ export interface LeadNudgesDeps {
   minuteMs?: number;
   /**
    * Milliseconds from `from` until a nudge `minutes` long is due. By default plain minutes, or
-   * minutes counted in office hours when the nudge is working hours only (`workingHoursDelayMs`),
+   * minutes counted in sociable hours when the nudge is working hours only (`workingHoursDelayMs`),
    * either scaled by `minuteMs`. Must be pure: the workflow body calls it again on every replay.
    */
   workingDelay?: (from: Date, minutes: number, workingHoursOnly: boolean) => number;
@@ -101,16 +101,21 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * Milliseconds from `from` until `minutes` of working time have passed on `clock` (office hours
- * by default: Monday to Friday 08:00 to 18:00 Europe/London), landing inside the clock. Time
+ * Milliseconds from `from` until `minutes` of working time have passed on `clock` (sociable hours
+ * by default: every day 08:00 to 20:00 Europe/London, since the desk answers every day and a
+ * question asked on a Friday afternoon should not wait for Monday), landing inside the clock. Time
  * outside the clock does not count, a start outside it counts from the next opening, and a nudge
  * that would fall due exactly at closing goes at the next opening, since it may be sent only inside
- * working hours. Bank holidays are not known to the clock and count as working days.
+ * the clock.
  *
  * Europe/London is a whole number of hours off UTC and changes only at night, outside every
  * working clock, so the walk goes by UTC hours outside the clock and by wall-clock minutes inside.
  */
-export function workingHoursDelayMs(from: Date, minutes: number, clock: WorkingClock = OFFICE_HOURS): number {
+export function workingHoursDelayMs(
+  from: Date,
+  minutes: number,
+  clock: WorkingClock = SOCIABLE_HOURS,
+): number {
   const start = from.getTime();
   let at = start;
   let left = Math.max(0, minutes) * MINUTE_MS;
@@ -144,7 +149,7 @@ export function registerLeadNudges(deps: LeadNudgesDeps): LeadNudges {
     await deps.onStep?.(`nudge:${nudge}`);
     const workingHoursOnly = input.nudges[nudge - 1]!.workingHoursOnly;
     const at = (deps.now ?? (() => new Date()))();
-    if (workingHoursOnly && !isWithinClock(at, OFFICE_HOURS))
+    if (workingHoursOnly && !isWithinClock(at, SOCIABLE_HOURS))
       return { deferUntil: Date.now() + (workingHoursDelayMs(at, 0) * minuteMs) / MINUTE_MS };
     return deps.due({
       businessId: input.businessId,
