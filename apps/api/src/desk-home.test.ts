@@ -309,18 +309,7 @@ describe('Ben’s home', () => {
     const view = await home();
     const raw = JSON.stringify(view);
     for (const jobId of Object.values(fixtures.second.jobs)) expect(raw).not.toContain(jobId);
-    const [customer] = await withBusiness(t.db, seeded.first, (scope) =>
-      scope.tx
-        .select({ name: schema.parties.displayName })
-        .from(schema.parties)
-        .where(
-          and(
-            eq(schema.parties.businessId, scope.businessId),
-            eq(schema.parties.id, seeded.first.parties.customer),
-          ),
-        ),
-    );
-    expect(raw).not.toContain(customer!.name);
+    // The customer's name is on Latest by the approved plan (HAO-525); contact details never are.
     expect(raw).not.toMatch(/\+44|@|\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b/);
   });
 
@@ -660,6 +649,15 @@ describe('what Activity reads', () => {
     ]);
     expect(mine[0]!.handymanName).toBe(
       view.team.find((man) => man.partyId === seeded.first.parties.contractor)!.name,
+    );
+    // Every item names the job's customer, so the desk can show one row per customer.
+    for (const item of mine) expect(item.customerPartyId).toBe(seeded.first.parties.customer);
+    expect(mine[0]!.customerName).toBe(
+      (
+        await withBusiness(t.db, seeded.first, (scope) =>
+          scope.tx.select().from(schema.parties).where(eq(schema.parties.id, seeded.first.parties.customer)),
+        )
+      )[0]!.displayName,
     );
     expect(view.doneSince).toBeNull();
     // His own thread on the job is no customer's message, and she has waited only since her call.

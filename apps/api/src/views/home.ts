@@ -80,6 +80,7 @@ const {
   jobs,
   objectives,
   offers,
+  parties,
   payments,
   properties,
   quoteVersions,
@@ -250,11 +251,16 @@ export async function liveJobs(scope: BusinessScope, today: string): Promise<Liv
 export async function jobFacts(
   scope: BusinessScope,
   jobIds: readonly string[],
-): Promise<Map<string, { title: string; district: string | null }>> {
+): Promise<Map<string, { title: string; district: string | null; customerPartyId: string }>> {
   const ids = [...new Set(jobIds)].filter(isUuid);
   if (!ids.length) return new Map();
   const rows = await scope.tx
-    .select({ jobId: jobs.id, title: objectives.title, postcode: properties.postcode })
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      postcode: properties.postcode,
+      customerPartyId: jobs.customerPartyId,
+    })
     .from(jobs)
     .innerJoin(
       objectives,
@@ -262,7 +268,12 @@ export async function jobFacts(
     )
     .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
     .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids)));
-  return new Map(rows.map((row) => [row.jobId, { title: row.title, district: districtOf(row.postcode) }]));
+  return new Map(
+    rows.map((row) => [
+      row.jobId,
+      { title: row.title, district: districtOf(row.postcode), customerPartyId: row.customerPartyId },
+    ]),
+  );
 }
 
 interface Week {
@@ -790,15 +801,30 @@ async function latestOf(
     .filter((one) => !one.jobId || facts.has(one.jobId))
     .sort((a, b) => b.at.getTime() - a.at.getTime() || b.seq - a.seq);
   const shown = placed.slice(0, HOME_DONE_LIMIT);
+  const customerOf = (one: Happening) =>
+    one.customerPartyId ?? (one.jobId ? facts.get(one.jobId)!.customerPartyId : null);
+  const customerIds = [...new Set(shown.flatMap((one) => customerOf(one) ?? []))];
+  const customerNames = customerIds.length
+    ? new Map(
+        (
+          await scope.tx
+            .select({ id: parties.id, name: parties.displayName })
+            .from(parties)
+            .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, customerIds)))
+        ).map((row) => [row.id, row.name]),
+      )
+    : new Map<string, string>();
   return {
     done: shown.map((one): HomeDone => {
       const job = one.jobId ? facts.get(one.jobId)! : null;
+      const customer = customerOf(one);
       return {
         id: one.id,
         at: one.at.toISOString(),
         kind: one.kind,
         jobId: one.jobId,
-        ...(!one.jobId && one.customerPartyId ? { customerPartyId: one.customerPartyId } : {}),
+        ...(customer ? { customerPartyId: customer } : {}),
+        ...(customer && customerNames.get(customer) ? { customerName: customerNames.get(customer)! } : {}),
         title: job?.title ?? 'No job yet',
         district: job?.district ?? null,
         handymanName: one.handymanPartyId ? (names.get(one.handymanPartyId) ?? null) : null,
