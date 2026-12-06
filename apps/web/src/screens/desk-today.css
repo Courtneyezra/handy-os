@@ -239,6 +239,46 @@
 .hs-bens-desk .hb-dot-ok {
   background: var(--desk-accent);
 }
+.hs-bens-desk .hb-dot-live {
+  background: var(--desk-live);
+  animation: hb-pulse 1.6s ease-out infinite;
+}
+@keyframes hb-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--desk-live);
+  }
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hs-bens-desk .hb-dot-live {
+    animation: none;
+  }
+}
+.hs-bens-desk .hb-customer-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.hs-bens-desk .hb-customer-head > .hb-row {
+  flex: 1;
+  min-width: 0;
+}
+.hs-bens-desk .hb-count {
+  flex: none;
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--desk-bg-3);
+  color: var(--desk-fg-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.hs-bens-desk .hb-actions {
+  margin-inline-start: 14px;
+}
 .hs-bens-desk .hb-dot-ring {
   border: 1px solid var(--desk-fg-2);
   background: transparent;

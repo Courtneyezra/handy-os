@@ -56,8 +56,11 @@ function Panel({
   );
 }
 
-export const Dot = ({ tone }: { tone?: 'warn' | 'danger' | 'ok' | 'ring' }) => (
-  <span className={`hb-dot${tone ? ` hb-dot-${tone}` : ''}`} aria-hidden="true" />
+export const Dot = ({ tone, live }: { tone?: 'warn' | 'danger' | 'ok' | 'ring'; live?: boolean }) => (
+  <span
+    className={live ? 'hb-dot hb-dot-live' : `hb-dot${tone ? ` hb-dot-${tone}` : ''}`}
+    aria-hidden="true"
+  />
 );
 
 export function NudgeButton({ item }: { item: Pick<Nudge, 'jobId' | 'handyman'> }) {
@@ -128,9 +131,10 @@ function Item({
   onOpen: (opens: Opens) => void;
 }) {
   const { opens } = row;
+  const [expanded, setExpanded] = useState(false);
   const inside = (
     <>
-      <Dot tone={row.tone} />
+      <Dot tone={row.tone} live={row.live} />
       <span className="hb-row-main">
         <span className="hb-row-title" title={row.title}>
           {row.title}
@@ -140,6 +144,39 @@ function Item({
       <span className="hb-mono">{row.time}</span>
     </>
   );
+  if (row.actions) {
+    return (
+      <li className="hb-customer">
+        <div className="hb-customer-head">
+          <button
+            type="button"
+            className="hb-row"
+            aria-current={isOpen(opens!, open) ? 'true' : undefined}
+            onClick={() => onOpen(opens!)}
+          >
+            {inside}
+          </button>
+          <button
+            type="button"
+            className="hb-count"
+            aria-expanded={expanded}
+            aria-label={`${row.actions.length} actions this week`}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {row.actions.length}
+            <span aria-hidden="true"> {expanded ? '▴' : '▾'}</span>
+          </button>
+        </div>
+        {expanded && (
+          <ul className="hb-list hb-actions" aria-label={`${row.title}’s actions`}>
+            {row.actions.map((action) => (
+              <Item key={action.key} row={action} open={open} onOpen={onOpen} />
+            ))}
+          </ul>
+        )}
+      </li>
+    );
+  }
   return (
     <li className={row.nudge ? 'hb-nudge' : undefined}>
       {opens ? (
