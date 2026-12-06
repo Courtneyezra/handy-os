@@ -5,6 +5,7 @@
  *
  *   call_back_now       the customer has written, or had a connected call, since it was raised
  *   callback_booked     the same, once its time has passed; a time still to come rings as booked
+ *   call_thread         the call it was raised for has ended
  *   call_fit_uncertain  something has reached them since the call, either way
  *   call_to_reconcile   a recording with no words; a failed dial, and a recording the queue gave up
  *                       on, stay
@@ -21,7 +22,7 @@ import { RECORDING_COPY_ACTOR } from './recording-copy';
 
 const { bridgeCalls, calls, conversations, exceptions, turns } = schema;
 
-const REASONS = ['call_back_now', 'callback_booked', 'call_fit_uncertain', 'call_task'];
+const REASONS = ['call_back_now', 'callback_booked', 'call_fit_uncertain', 'call_task', 'call_thread'];
 
 type Card = typeof exceptions.$inferSelect & { partyId: string | null };
 
@@ -85,6 +86,18 @@ async function needless(scope: BusinessScope, card: Card, now: Date): Promise<bo
   const heard = (occurredAt: Date) =>
     heardFromSince(scope, { conversationId, customerPartyId: partyId, occurredAt });
   if (card.reason === 'call_back_now') return heard(card.raisedAt);
+  if (card.reason === 'call_thread') {
+    const [bridge] = await scope.tx
+      .select({ endedAt: bridgeCalls.endedAt })
+      .from(bridgeCalls)
+      .where(
+        and(
+          eq(bridgeCalls.businessId, scope.businessId),
+          eq(bridgeCalls.id, card.publicKey.replace(/^call_thread:/, '')),
+        ),
+      );
+    return !bridge || !!bridge.endedAt;
+  }
   const context = EXCEPTION_CONTEXT.held.parse(card.context);
   if (card.reason === 'callback_booked')
     return !!context.callback && new Date(context.callback.endsAt) < now && heard(card.raisedAt);
