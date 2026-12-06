@@ -16,11 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { FakeModelClient } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
-import {
-  loadQuoteVersion,
-  priorAttempt,
-  setQuotingSetting,
-} from '@handy-os/quoting';
+import { loadQuoteVersion, priorAttempt, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, holdPriceForBen } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
 import { draftScopedQuote, storedScopedQuote } from './quote-draft';
