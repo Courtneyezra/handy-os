@@ -216,6 +216,12 @@ each span of a turn carries the business and the inbound event; a model call's s
 token and cache counts (`@handy-os/agents` `models/traced.ts`). Export destinations and configuration
 are owned by [the telemetry guide](../../packages/telemetry/README.md#destinations).
 
+## Starting after the release's migration
+
+`startWorker` starts nothing that reads the database until the database has every migration the
+build carries (`src/migrated.ts`), and answers not ready meanwhile. Why, and what Railway does then,
+is in [A release](../../docs/deploy.md#a-release). Proved by `src/migrated.test.ts`.
+
 ## The prompt cache
 
 `startWorker` warms the stable prompts once (`@handy-os/agents` `models/prewarm.ts`, decision 8),
