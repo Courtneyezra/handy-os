@@ -125,6 +125,7 @@ describe('the house rules', () => {
       await setHouseRule(scope, 'calls.offer_policy', 'on_request', { by: TEST });
       await setHouseRule(scope, 'calls.offer_threshold_pence', 50_000, { by: TEST });
       await setHouseRule(scope, 'calls.quote_call_line', true, { by: TEST });
+      await setHouseRule(scope, 'calls.ring_line_pence', 50_000, { by: TEST });
       // Setting it to what it already is records nothing.
       expect(await setHouseRule(scope, 'calls.quote_call_line', true, { by: TEST })).toEqual({
         changed: false,
@@ -135,6 +136,7 @@ describe('the house rules', () => {
       callOffer: 'on_request',
       callThresholdPence: 50_000,
       quoteCallLine: true,
+      ringLinePence: 50_000,
     });
     expect(await withBusiness(t.db, seeded.first, readHouseRules)).toEqual(DEFAULT_HOUSE_RULES);
   });

@@ -147,6 +147,7 @@ let loft: Quoted;
 let patio: Quoted;
 let fence: Quoted;
 let shed: Quoted;
+let tiling: Quoted;
 let line = 0;
 
 const home = (now: string) =>
@@ -186,6 +187,9 @@ beforeAll(async () => {
   await fence.onThePage('paid', '2026-12-07T09:30:00Z', { amountPence: 3_000, mode: 'deposit' });
   // Never opened.
   shed = await quoted('Shed roof', '2026-12-07T09:00:00Z');
+  // The following Monday, opened at 08:05.
+  tiling = await quoted('Bathroom tiling', '2026-12-14T08:00:00Z');
+  await tiling.onThePage('quote_opened', '2026-12-14T08:05:00Z');
   const totals = await withBusiness(t.db, business, (scope) =>
     scope.tx
       .select({ total: schema.quoteVersions.totalPence })
@@ -193,7 +197,7 @@ beforeAll(async () => {
       .where(eq(schema.quoteVersions.businessId, scope.businessId)),
   );
   const sorted = totals.map((row) => row.total).sort((a, b) => a - b);
-  // Four quotes of the same size, and one of 10 minutes under them.
+  // Five quotes of the same size, and one of 10 minutes under them.
   line = Math.floor(sorted[1]! / 5_000) * 5_000;
   expect(sorted[0]!).toBeLessThan(line);
   await withBusiness(t.db, business, (scope) =>
@@ -283,8 +287,8 @@ describe("Ben's answer on a ring", () => {
         )
       )!;
     const day = new Date('2026-12-14T09:00:00Z');
-    const quote = await quoted('Bathroom tiling', '2026-12-14T08:00:00Z');
-    await quote.onThePage('quote_opened', '2026-12-14T08:05:00Z');
+    const quote = tiling;
+    const versionId = await versionOf(quote.jobId);
     const list = (now: string) =>
       withBusiness(t.db, business, async (scope) =>
         (await ringList(scope, new Date(now))).map((item) => item.title),
@@ -294,7 +298,7 @@ describe("Ben's answer on a ring", () => {
       withBusiness(t.db, business, async (scope) =>
         closeRingItem(
           scope,
-          { versionId: await versionOf(quote.jobId), outcome: 'rung', by: partyActor(business.parties.operator) },
+          { versionId, outcome: 'rung', by: partyActor(business.parties.operator) },
           day,
         ),
       );
