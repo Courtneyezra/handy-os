@@ -309,6 +309,44 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       addedBy: SEED,
     });
     await record('home_paper.added', paperId, { propertyId, kind: 'gas_safety' });
+    const planId = randomUUID();
+    await tx.insert(s.landlordPlans).values({
+      id: planId,
+      businessId,
+      landlordId,
+      agreementVersion: 1,
+      agreedAt: new Date('2026-10-07T09:00:00Z'),
+      agreedBy: SEED,
+      spendingLimitPence: 15_000,
+      emergencyLimitPence: 25_000,
+    });
+    await record('landlord_plan.started', planId, { landlordId, agreementVersion: 1 });
+    const planHomeId = randomUUID();
+    await tx.insert(s.landlordPlanHomes).values({
+      id: planHomeId,
+      businessId,
+      planId,
+      propertyId,
+      addedAt: new Date('2026-10-07T09:00:00Z'),
+    });
+    await record('landlord_plan_home.added', planHomeId, { planId, propertyId });
+    const chargeId = randomUUID();
+    await tx.insert(s.landlordCharges).values({
+      id: chargeId,
+      businessId,
+      planId,
+      periodNumber: 0,
+      periodStart: '2026-10-07',
+      pence: 3000,
+      homes: [propertyId],
+      tryOn: '2026-10-07',
+    });
+    await record('landlord_charge.raised', chargeId, {
+      planId,
+      periodStart: '2026-10-07',
+      pence: 3000,
+      homes: 1,
+    });
 
     const objectiveId = randomUUID();
     await tx.insert(s.objectives).values({

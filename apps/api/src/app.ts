@@ -161,6 +161,7 @@ import {
 import { mountHomeVisits, mountVisitReport } from './home-visits';
 import { mountLandlordPage } from './landlord-page';
 import { mountLandlordForm } from './landlord-form';
+import { mountLandlordPlan } from './landlord-plan';
 import {
   deskWriter,
   moveOut,
@@ -314,6 +315,8 @@ export interface AppOptions {
    * the desk offers neither and the routes answer 503.
    */
   quoteAgent?: DeskQuoteDraftDeps;
+  /** For tests: the landlord agreement in force, in place of the one in `@handy-os/contracts`. */
+  landlordAgreement?: { version: number; approvedOn: string | null };
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -614,6 +617,12 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
   mountHomeVisits(app, auth.db, photos, landlordDeps, notices);
   mountLandlordPage(app, auth.db, photos, landlordDeps);
+  mountLandlordPlan(app, auth.db, {
+    ...landlordDeps,
+    ...(options.landlordAgreement ? { agreement: options.landlordAgreement } : {}),
+    payments: payments ?? quotePage?.payments ?? null,
+    ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
+  });
   serve('deskLandlords', ({ scope, now }) => deskLandlords(scope, now));
   serve('deskLandlord', ({ scope, params, now }) =>
     isUuid(params.landlordId) ? deskLandlord(scope, params.landlordId, now) : Promise.resolve(null),

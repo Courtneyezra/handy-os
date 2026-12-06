@@ -594,6 +594,9 @@ importers:
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity
+      '@handy-os/money':
+        specifier: workspace:*
+        version: link:../money
       '@handy-os/quoting':
         specifier: workspace:*
         version: link:../quoting
@@ -719,6 +722,9 @@ importers:
       '@handy-os/desk':
         specifier: workspace:*
         version: link:../desk
+      '@handy-os/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@handy-os/identity':
         specifier: workspace:*
         version: link:../identity

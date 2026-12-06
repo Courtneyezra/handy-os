@@ -425,6 +425,8 @@ export async function picksDiary(
   jobId: string,
   minutes: number,
   now: Date,
+  /** An emergency on a landlord's plan: every day a diary has, whatever days the tenant gave. */
+  anyDay = false,
 ): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }>; nextWorkingDay: string | null }> {
   const byDay = new Map<string, Set<DiarySlot>>();
   let nextWorkingDay: string | null = null;
@@ -443,12 +445,13 @@ export async function picksDiary(
       byDay.set(day, held);
     }
   }
-  return keptToTenantDays(scope, jobId, {
+  const diary = {
     dates: [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) })),
     nextWorkingDay,
-  });
+  };
+  return anyDay ? diary : keptToTenantDays(scope, jobId, diary);
 }
 
 /** The days an eligible handyman's diary could start the job, soonest first: Handy's price's days. */
@@ -456,9 +459,10 @@ export async function instantDays(
   scope: BusinessScope,
   jobId: string,
   now: Date,
+  anyDay = false,
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const minutes = Math.max((await jobNeeds(scope, jobId)).minutes, 1);
-  return (await picksDiary(scope, jobId, minutes, now)).dates;
+  return (await picksDiary(scope, jobId, minutes, now, anyDay)).dates;
 }
 
 /**
@@ -841,6 +845,8 @@ export async function startInstantBooking(
     holdMinutes?: number;
     earlyStartRequest?: { version: number; wording: string };
     priorityThrough?: string | null;
+    /** As on `picksDiary`. */
+    anyDay?: boolean;
   },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
@@ -862,7 +868,7 @@ export async function startInstantBooking(
     : null;
   let place: { day: string; slot: DiarySlot } | null = null;
   if (!flex) {
-    const days = (await picksDiary(scope, input.jobId, minutes, now)).dates;
+    const days = (await picksDiary(scope, input.jobId, minutes, now, input.anyDay)).dates;
     const slot = slotFor(input.slot!, minutes);
     if (days.some((d) => d.day === input.day && d.slots.includes(slot))) place = { day: input.day!, slot };
     if (!place) throw new PicksBookRefusal('slot_unavailable');

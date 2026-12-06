@@ -165,7 +165,8 @@ export async function dateChangePicker(scope: BusinessScope, jobId: string, now:
     ),
     booking.minutes,
   );
-  // A tenant's repair moves only to another of the days the tenant gave.
+  // A tenant's repair moves only to another of the days the tenant gave, except an emergency the
+  // landlord's plan booked with none (`keptToTenantDays`).
   const { dates } = await keptToTenantDays(scope, jobId, { dates: open, nextWorkingDay: null });
   return {
     bookingId: booking.id,

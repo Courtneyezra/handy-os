@@ -167,6 +167,10 @@ repairs with those needing a yes first, their homes and visits, approve a price,
 the tenant has been welcomed, and download costs and certificates. Ben adds certificates, which Handy keeps and dates;
 Handy does no gas work. A message that may be about the landlord is kept from them, and a former tenant's number is
 not shown.
+Revised 6 Dec 2026 (captain): the monthly fee is built. A landlord pays £30 a month for each home by saved card, for at
+least 12 months with 14 days to cancel, and Handy prices their repairs first in that time. Visits go with the paid fee.
+A repair priced within the landlord's limit, £150 to start and £250 in an emergency, is booked and its deposit taken
+without asking; an emergency takes the first free handyman, whatever days the tenant gave. Nobody is charged until the captain has approved the agreement's wording.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 
@@ -519,6 +523,8 @@ Revised 4 Dec 2026 (captain): the homes a property manager is kept with are visi
 and the property manager gets the report and the prices for anything found.
 Revised 4 Dec 2026 (captain): the two-party repair is built (see 26). A landlord's or property manager's own enquiry is
 still treated as a customer's.
+Revised 6 Dec 2026 (captain): a property manager kept as a landlord joins the plan as any landlord does and pays by
+saved card; one monthly bill for a manager is not built (see 26).
 
 **151. MCP for the desk's tools.** "we will use mcps", 22 Sep 2026, after discussing the rebuilt artifact's
 recommendation of in-process allow-listed shelves. The specialists' tools are served through MCP servers

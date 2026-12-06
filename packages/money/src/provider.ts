@@ -116,12 +116,93 @@ export interface ProviderRefund {
   succeededAt: Date | null;
 }
 
+/** A card the provider keeps for one customer. Only its references and what names it to a person. */
+export interface SavedCard {
+  customerRef: string;
+  methodRef: string;
+  brand: string;
+  last4: string;
+}
+
+/** What a charge of a saved card is for: a plan's month, or a booking's deposit on the landlord's limit. */
+export type SavedCardAbout = { planId: string; chargeId: string } | { jobId: string; checkoutId: string };
+
+export interface CardPageRequest {
+  idempotencyKey: string;
+  businessId: string;
+  planId: string;
+  /** The month the page also takes, or null when it only saves a card. */
+  chargeId: string | null;
+  /** Nothing to pay when only a card is saved. */
+  amountPence: number;
+  currency: 'GBP';
+  /** The provider's customer a card was saved for before, so a new one joins them. */
+  customerRef: string | null;
+  successUrl: string;
+  cancelUrl: string;
+}
+
+export interface CardPageOutcome {
+  status: 'open' | 'complete' | 'expired';
+  planId: string;
+  chargeId: string | null;
+  /** The card saved, once complete. */
+  card: SavedCard | null;
+  /** The money the page took, once complete. Null on a page that only saved a card. */
+  payment: { reference: string; amountPence: number; at: Date } | null;
+}
+
+export interface CardChargeRequest {
+  /** The same for a retake of one try: the provider answers with the first one. */
+  idempotencyKey: string;
+  businessId: string;
+  about: SavedCardAbout;
+  amountPence: number;
+  currency: 'GBP';
+  card: Pick<SavedCard, 'customerRef' | 'methodRef'>;
+  description: string;
+}
+
+/**
+ * `declined` moved no money: a card that wants its holder present is one, since nobody is there to
+ * confirm it. `pending` is an answer the provider does not have yet.
+ */
+export type CardChargeResult =
+  | { status: 'succeeded'; reference: string; at: Date }
+  | { status: 'declined'; reference: string | null; reason: CardDeclineReason }
+  | { status: 'pending'; reference: string };
+
+/** Cards saved on the provider's own pages and charged later without their holder. */
+export interface SavedCards {
+  openPage(request: CardPageRequest): Promise<{ reference: string; url: string; expiresAt: Date }>;
+  readPage(reference: string): Promise<CardPageOutcome | null>;
+  /**
+   * Charge a saved card. A charge already taken for the same `about` is answered with itself, never
+   * taken again, however long ago it was.
+   */
+  charge(request: CardChargeRequest): Promise<CardChargeResult>;
+  /** Give back a charge of a saved card, or the money a card page took. */
+  refund(request: {
+    idempotencyKey: string;
+    businessId: string;
+    reference: string;
+    amountPence: number;
+  }): Promise<ProviderRefund>;
+}
+
 /** What a provider's webhook says became of a payment, or of one card attempt on it. */
 export interface PaymentEvent {
   /** The provider's id for this telling: the same event delivered twice has the same one. */
   id: string;
   /** `payment.declined` is one attempt refused: the payment still stands, and no money moved. */
-  type: 'payment.succeeded' | 'payment.failed' | 'payment.expired' | 'payment.refunded' | 'payment.declined';
+  type:
+    | 'payment.succeeded'
+    | 'payment.failed'
+    | 'payment.expired'
+    | 'payment.refunded'
+    | 'payment.declined'
+    /** A card page was completed: `reference` is the page's, for `SavedCards.readPage`. */
+    | 'card.page_completed';
   businessId?: string;
   /** On `payment.declined`: the checkout the attempt was on, and why it was refused. */
   checkoutId?: string;
@@ -149,6 +230,8 @@ export interface PaymentProvider {
   readonly minSessionMinutes: number;
   /** The device wallet, when the provider offers one and is configured for it. */
   readonly wallet?: WalletPayments;
+  /** Saved cards, which the landlord plan needs. */
+  readonly cards?: SavedCards;
   /** Ask a customer for a payment. Nothing has been paid until its status is `succeeded`. */
   requestPayment(request: PaymentRequest): Promise<ProviderPayment>;
   getPayment(reference: string): Promise<ProviderPayment | null>;
@@ -175,6 +258,15 @@ export interface PaymentProvider {
 
 /** The fake provider, with the controls a test uses to play the customer and the bank. */
 export interface FakePaymentProvider extends PaymentProvider {
+  readonly cards: SavedCards;
+  /** The holder fills in a card page, paying what it asks. `declining` is a card that fails later. */
+  completeCardPage(reference: string, at: Date, last4?: string): void;
+  /** The webhook a real provider posts when a card page is completed. */
+  cardPageWebhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
+  /** Decline every later charge of saved cards with this reason, or take them again with null. */
+  declineCards(reason: CardDeclineReason | null): void;
+  /** Every charge of a saved card that took money, in order. */
+  cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The customer's payment fails. */
@@ -233,12 +325,14 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
     (type !== 'payment.succeeded' &&
       type !== 'payment.failed' &&
       type !== 'payment.expired' &&
-      type !== 'payment.declined') ||
+      type !== 'payment.declined' &&
+      type !== 'card.page_completed') ||
     typeof reference !== 'string' ||
     !reference ||
     typeof amountPence !== 'number' ||
     !Number.isSafeInteger(amountPence) ||
-    amountPence <= 0 ||
+    // A page that only saves a card takes nothing.
+    amountPence < (type === 'card.page_completed' ? 0 : 1) ||
     !at ||
     !Number.isFinite(at.getTime())
   )
@@ -296,6 +390,12 @@ export function createFakePaymentProvider(
   const refunds = new Map<string, ProviderRefund>();
   const byKey = new Map<string, string>();
   const checkoutOf = new Map<string, string>();
+  const pages = new Map<
+    string,
+    CardPageOutcome & { amountPence: number; customerRef: string | null; expiresAt: Date }
+  >();
+  const charges: { reference: string; about: SavedCardAbout; amountPence: number; at: Date }[] = [];
+  let cardsDecline: CardDeclineReason | null = null;
   let payoutsFail = false;
   let refundsFail: string | null = null;
 
@@ -316,11 +416,123 @@ export function createFakePaymentProvider(
     return { ...next };
   };
 
+  const knownPage = (reference: string) => {
+    const page = pages.get(reference);
+    if (!page) throw new Error(`the fake provider has no card page ${reference}`);
+    return page;
+  };
+  const cards: SavedCards = {
+    async openPage(request) {
+      const seen = byKey.get(`page:${request.idempotencyKey}`);
+      const reference = seen ?? `fake_card_page_${++sequence}`;
+      if (!seen) {
+        pages.set(reference, {
+          status: 'open',
+          planId: request.planId,
+          chargeId: request.chargeId,
+          card: null,
+          payment: null,
+          amountPence: request.amountPence,
+          customerRef: request.customerRef,
+          expiresAt: new Date(now().getTime() + 24 * 60 * 60_000),
+        });
+        byKey.set(`page:${request.idempotencyKey}`, reference);
+      }
+      return {
+        reference,
+        url: `https://pay.example.invalid/${reference}`,
+        expiresAt: knownPage(reference).expiresAt,
+      };
+    },
+    async readPage(reference) {
+      const page = pages.get(reference);
+      if (!page) return null;
+      if (page.status === 'open' && now() >= page.expiresAt) page.status = 'expired';
+      const { status, planId, chargeId, card, payment } = page;
+      return { status, planId, chargeId, card, payment };
+    },
+    async charge(request) {
+      const sameThing = JSON.stringify(request.about);
+      const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
+      if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
+      if (cardsDecline) return { status: 'declined', reference: null, reason: cardsDecline };
+      const reference = `fake_card_pay_${++sequence}`;
+      const at = now();
+      charges.push({ reference, about: request.about, amountPence: amount(request.amountPence), at });
+      payments.set(reference, {
+        reference,
+        status: 'succeeded',
+        amountPence: request.amountPence,
+        payUrl: '',
+        succeededAt: at,
+        expiresAt: null,
+      });
+      return { status: 'succeeded', reference, at };
+    },
+    async refund(request) {
+      const seen = byKey.get(`refund:${request.idempotencyKey}`);
+      if (seen) return { ...refunds.get(seen)! };
+      const reference = `fake_re_${++sequence}`;
+      const refund: ProviderRefund = {
+        reference,
+        status: refundsFail ? 'failed' : 'succeeded',
+        amountPence: amount(request.amountPence),
+        failure: refundsFail,
+        succeededAt: refundsFail ? null : now(),
+      };
+      if (!refundsFail) {
+        refunds.set(reference, refund);
+        byKey.set(`refund:${request.idempotencyKey}`, reference);
+      }
+      return { ...refund };
+    },
+  };
+
   const walletSecret = (reference: string) => `${reference}_secret_fake`;
   const isWallet = (reference: string) => reference.startsWith('fake_wallet_');
   return {
     name: 'fake',
     minSessionMinutes: options.minSessionMinutes ?? 0,
+    cards,
+    completeCardPage(reference, at, last4 = '4242') {
+      const page = knownPage(reference);
+      if (page.status !== 'open') throw new Error(`card page ${reference} is ${page.status}`);
+      page.status = 'complete';
+      const serial = ++sequence;
+      page.card = {
+        customerRef: page.customerRef ?? `fake_cus_${serial}`,
+        methodRef: `fake_pm_${serial}`,
+        brand: 'visa',
+        last4,
+      };
+      if (page.amountPence) {
+        const paid = `fake_card_pay_${serial}`;
+        page.payment = { reference: paid, amountPence: page.amountPence, at };
+        charges.push({
+          reference: paid,
+          about: { planId: page.planId, chargeId: page.chargeId! },
+          amountPence: page.amountPence,
+          at,
+        });
+      }
+    },
+    cardPageWebhookFor(reference, secret, at = now()) {
+      const page = knownPage(reference);
+      if (page.status !== 'complete') throw new Error(`card page ${reference} is ${page.status}`);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_complete`,
+        type: 'card.page_completed',
+        reference,
+        amountPence: page.amountPence,
+        occurredAt: at.toISOString(),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+    },
+    declineCards(reason) {
+      cardsDecline = reason;
+    },
+    cardCharges: () =>
+      charges.map(({ reference, about, amountPence }) => ({ reference, about, amountPence })),
     ...(options.walletPublishableKey
       ? {
           wallet: {

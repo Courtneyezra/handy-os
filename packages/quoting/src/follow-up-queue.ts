@@ -44,12 +44,23 @@ export async function queueQuoteFollowUps(
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
   if (job?.tenantPartyId) {
-    if (anchor.partyId === job.customerPartyId)
-      await queueLandlordReminders(
-        scope,
-        { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at },
-        now,
-      );
+    if (anchor.partyId !== job.customerPartyId) return;
+    await queueLandlordReminders(
+      scope,
+      { jobId: input.jobId, versionId: input.versionId, sentAt: anchor.at },
+      now,
+    );
+    // The price has reached them: where it is within the limit on their plan, it is booked.
+    await enqueueJob(
+      scope,
+      {
+        type: 'landlord_plan.auto_book',
+        payload: { jobId: input.jobId, versionId: input.versionId },
+        dedupeKey: `landlord_plan.auto_book:${input.versionId}:${input.anchorTurnId}`,
+        runAt: now,
+      },
+      now,
+    );
     return;
   }
   if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;

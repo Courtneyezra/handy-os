@@ -2,15 +2,16 @@
 /**
  * The signed-in landlord's page. The intent is change 3 of the approved landlord plan: Repairs, Homes
  * and Visits, those needing a yes first and approved on the quote page, the tenant's messages, costs
- * to download, and a page that works from the keyboard. Who may read what is the API's, proved there.
+ * to download, and a page that works from the keyboard; and of change 5: joining, the spending limit
+ * and leaving. Who may read what is the API's, proved there.
  * Everyone here is invented, on Ofcom's drama numbers.
  */
-import type { MyLandlordView, MyRepair } from '@handy-os/contracts';
+import type { MyLandlordView, MyPlan, MyRepair } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { meAs } from '../../test/fixtures';
-import { answer, renderApp } from '../../test/harness';
+import { answer, refusal, renderApp } from '../../test/harness';
 
 const id = (n: number) => `00000000-0000-4000-8000-000000000${n}`;
 const HINGE = id(961);
@@ -231,5 +232,141 @@ describe('a signed-in landlord’s homes', () => {
       'Date,Home,Repair,Invoice,Amount in pounds\r\n' +
         `2026-12-04,"${ADDRESS}","'=Kitchen ""tap""",12,43.00\r\n`,
     );
+  });
+});
+
+const homes = [
+  { propertyId: HOME, address: ADDRESS, onPlan: false },
+  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false },
+];
+const notJoined: MyPlan = {
+  open: true,
+  monthlyFeePence: 3000,
+  agreementVersion: 1,
+  status: 'none',
+  joinedOn: null,
+  nextCharge: null,
+  endsOn: null,
+  card: null,
+  owed: null,
+  spendingLimitPence: 15_000,
+  emergencyLimitPence: 25_000,
+  homes,
+  leaving: null,
+  payments: [],
+};
+const onPlan: MyPlan = {
+  ...notJoined,
+  status: 'active',
+  joinedOn: '2026-12-04',
+  nextCharge: { on: '2027-01-04', pence: 6000 },
+  card: { brand: 'visa', last4: '4242' },
+  homes: homes.map((home) => ({ ...home, onPlan: true })),
+  leaving: { endsOn: '2026-12-04', refundPence: 6000 },
+};
+const planPage = (plan: MyPlan) =>
+  renderApp({ at: '/my-homes/plan', answers: { ...base, ...answer('myPlan', plan) } });
+const posted = (calls: ReturnType<typeof renderApp>['calls'], path: string) =>
+  calls.filter((call) => call.method === 'POST' && call.path === path).map((call) => call.body);
+
+describe('a landlord’s plan', () => {
+  it('is joined only once the terms are agreed, for the homes left ticked, then goes to the card page', async () => {
+    const { calls } = renderApp({
+      at: '/my-homes/plan',
+      answers: {
+        ...base,
+        ...answer('myPlan', notJoined),
+        ...answer('myPlanJoin', { url: '#card-page' }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+    expect(form).toHaveTextContent('£60 today');
+    await userEvent.click(within(form).getByRole('checkbox', { name: /8 Test Close/ }));
+    expect(form).toHaveTextContent('£30 today');
+
+    const pay = within(form).getByRole('button', { name: 'Save my card and pay' });
+    await userEvent.click(pay);
+    expect(within(form).getByRole('status')).toHaveTextContent('Tick the box to agree to the terms.');
+    expect(posted(calls, '/v1/landlord/plan')).toEqual([]);
+
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'I agree to these terms' }));
+    await userEvent.click(pay);
+    await waitFor(() =>
+      expect(posted(calls, '/v1/landlord/plan')).toEqual([{ agreementVersion: 1, propertyIds: [HOME] }]),
+    );
+  });
+
+  it('says joining is not open while the terms are not approved', async () => {
+    planPage({ ...notJoined, open: false });
+    expect(
+      await screen.findByText('Joining is not open yet. We will tell you when you can join.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save my card and pay' })).toBeNull();
+  });
+
+  it('shows the next charge and saves a new spending limit in pence', async () => {
+    const { calls } = planPage(onPlan);
+    expect(await screen.findByRole('heading', { name: '£60 on 4 January 2027' })).toBeVisible();
+    const limit = screen.getByRole('textbox', { name: 'Spending limit for a repair, in pounds' });
+    expect(limit).toHaveValue('150');
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '200');
+    await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() =>
+      expect(posted(calls, '/v1/landlord/plan/limits')).toEqual([
+        { spendingLimitPence: 20_000, emergencyLimitPence: 25_000 },
+      ]),
+    );
+  });
+
+  it('tells a landlord whose card failed what is taken after the month that did not go through', async () => {
+    planPage({
+      ...onPlan,
+      owed: { pence: 6000, state: 'failed', nextTryOn: null, later: { months: 2, pence: 12_000 } },
+    });
+    expect(await screen.findByText('£60 has not gone through')).toBeVisible();
+    expect(
+      screen.getByText('The 2 months after it (£120) will be taken from your card once it is paid.'),
+    ).toBeVisible();
+  });
+
+  it('is left only after the landlord is told what is paid back and says yes', async () => {
+    const { calls } = planPage(onPlan);
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave the plan' }));
+    expect(screen.getByText('Your plan ends today and we pay back £60.')).toBeVisible();
+    expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, leave' }));
+    await waitFor(() => expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([{ leave: true }]));
+  });
+
+  it('says plainly that the limits were not saved when saving fails', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: {
+        ...base,
+        ...answer('myPlan', onPlan),
+        'POST /v1/landlord/plan/limits': refusal(500, 'unavailable'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Save limits' }));
+    expect(await screen.findByText('That was not saved. Check your connection and try again.')).toBeVisible();
+  });
+
+  it('puts the card, the limits and leaving within reach of the keyboard on a joined plan', async () => {
+    const { calls } = planPage(onPlan);
+    const reach = async (name: string) => {
+      const target = await screen.findByRole('button', { name });
+      for (let presses = 0; presses < 60 && document.activeElement !== target; presses++)
+        await userEvent.tab();
+      expect(target).toHaveFocus();
+    };
+    await reach('Change card');
+    await reach('Save limits');
+    await reach('Leave the plan');
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByText('Your plan ends today and we pay back £60.')).toBeVisible();
+    await reach('Yes, leave');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(posted(calls, '/v1/landlord/plan/leave')).toEqual([{ leave: true }]));
   });
 });

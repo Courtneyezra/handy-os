@@ -1038,6 +1038,23 @@ export const raisePaymentFailed = (
     at: input.at,
   });
 
+/** A landlord's monthly fee has run out of tries: it is on their conversation, for Ben to ring. */
+export async function raisePlanPaymentFailed(
+  scope: BusinessScope,
+  input: { landlordPartyId: string; chargeId: string; amountPence: number; by: Actor; at?: Date },
+) {
+  const { conversationId } = await ensureConversation(scope, input.landlordPartyId, input.by);
+  return raiseException(scope, {
+    conversationId,
+    kind: 'payment_failed',
+    reason: 'plan_failed',
+    context: { stage: 'plan', amountPence: input.amountPence, paymentKey: input.chargeId },
+    key: exceptionKey.planPaymentFailed(input.chargeId),
+    by: input.by,
+    at: input.at,
+  });
+}
+
 /** The stage's payment went through after all: its failure card, if one is open, is cleared. */
 export const clearPaymentFailed = (
   scope: BusinessScope,

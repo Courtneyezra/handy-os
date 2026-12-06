@@ -61,7 +61,11 @@ export function Visits({ view }: { view: MyLandlordView }) {
   // One at a time: a day booked for one home changes the days left for the others.
   const book = usePost('myBookVisit', {}, ['myLandlord']);
   if (!view.visits.length)
-    return <Empty title="No home visits yet">Add a home to book its first visit.</Empty>;
+    return (
+      <Empty title="No home visits yet">
+        Visits are part of the landlord plan. Join under Plan to book a home’s first visit.
+      </Empty>
+    );
   return (
     <ul aria-label="Home visits" className="hs-stack">
       {view.visits.map((visit) => (

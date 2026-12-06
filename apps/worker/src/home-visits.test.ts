@@ -35,6 +35,7 @@ import {
 } from '@handy-os/orchestration';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { createFakePaymentProvider } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { bookHomeVisit, planHomeVisits, setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { deadQueueHandlers, queueHandlers } from './handlers';
 import { priceVisitFinding } from './home-visit-findings';
@@ -134,7 +135,7 @@ async function photo(visitId: string, name: string): Promise<string> {
   return prepared.documentId;
 }
 
-/** A home with one tenant, and its first visit planned. */
+/** A home with one tenant on a paid plan, and its first visit planned. */
 async function plannedVisit(line: string, landlordPhone: string, tenantPhone: string) {
   const landlord = await withBusiness(t.db, business, async (scope) => {
     const writing = { by: TEST, createdFrom: 'staff' as const };
@@ -144,13 +145,18 @@ async function plannedVisit(line: string, landlordPhone: string, tenantPhone: st
       phone: landlordPhone,
       kind: 'landlord',
     });
-    await addHome(scope, {
+    const home = await addHome(scope, {
       ...writing,
       landlordId: added.landlordId,
       address: `${line} Test Road, Beeston, NG9 2AB`,
       tenants: [{ name: 'Sam Example', phone: tenantPhone }],
     });
-    return added;
+    return { ...added, propertyId: home.propertyId };
+  });
+  await joinedPlan(t.db, business, {
+    landlordId: landlord.landlordId,
+    propertyIds: [landlord.propertyId],
+    at: NOW,
   });
   await withBusiness(t.db, business, (scope) => planHomeVisits(scope, TEST, NOW));
   const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [
@@ -212,7 +218,7 @@ const openCards = (reason: string) =>
 
 describe('a landlord’s home on the visits’ clock', () => {
   it('plans a new home’s visit, texts the booked day and prices what the visit finds', async () => {
-    const { landlordId, partyId } = await withBusiness(t.db, business, async (scope) => {
+    const { landlordId, partyId, propertyId } = await withBusiness(t.db, business, async (scope) => {
       const writing = { by: TEST, createdFrom: 'staff' as const };
       const landlord = await addLandlord(scope, {
         ...writing,
@@ -220,14 +226,15 @@ describe('a landlord’s home on the visits’ clock', () => {
         phone: LANDLORD,
         kind: 'landlord',
       });
-      await addHome(scope, {
+      const home = await addHome(scope, {
         ...writing,
         landlordId: landlord.landlordId,
         address: '5 Test Road, Beeston, NG9 2AB',
         tenants: [{ name: 'Sam Example', phone: TENANT }],
       });
-      return landlord;
+      return { ...landlord, propertyId: home.propertyId };
     });
+    await joinedPlan(t.db, business, { landlordId, propertyIds: [propertyId], at: NOW });
 
     expect(await clockAt(NOW)).toEqual({ planned: 1, booked: 0, sent: 0 });
     const [visit] = await t.admin<{ id: string }>('select id from home_visits where landlord_id = $1', [

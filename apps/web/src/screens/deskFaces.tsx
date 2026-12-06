@@ -592,6 +592,19 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         rename: done('Close, I paid by hand'),
       };
     case 'payment_failed':
+      if (item.stage === 'plan')
+        return {
+          ...base,
+          decision: `${payer}’s landlord plan payment failed`,
+          facts: [{ label: 'Monthly fee', value: poundsLabel(item.amountPence) }, waiting],
+          panels: (
+            <Said
+              title="What happens next"
+              words="Their card was tried three times. Nothing is booked without asking them until it is paid."
+            />
+          ),
+          rename: done('Close, I have been in touch'),
+        };
       return {
         ...base,
         decision: `${payer}’s payment failed`,

@@ -1,7 +1,9 @@
 /**
  * Erasing a landlord or a tenant. The intent is changes 1 and 2 of the approved landlord plan (homes,
  * tenant repairs) under the standing erasure rule: a verified request removes what identifies the person, ends what hangs
- * on them and keeps the record. An embedded Postgres; everyone here is invented, on Ofcom's drama
+ * on them and keeps the record. For a landlord on the plan (change 5, monthly fee: "leaving stops
+ * charges") that ends the plan and drops the saved card. An embedded Postgres and the fake card
+ * provider; everyone here is invented, on Ofcom's drama
  * numbers.
  */
 import { partyActor, systemActor } from '@handy-os/contracts';
@@ -21,6 +23,8 @@ import {
   noteLandlord,
   partyForTypedPhone,
 } from '@handy-os/identity';
+import { createFakePaymentProvider, runLandlordPlanClock } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import { recordTenantDays } from '@handy-os/quoting';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -48,7 +52,7 @@ async function aLetHome(n: number) {
       phone: `+44770090094${n}`,
       kind: 'landlord',
     });
-    await addHome(scope, {
+    const { propertyId } = await addHome(scope, {
       ...writing,
       landlordId: landlord.landlordId,
       address: `${n} Test Road, Beeston, NG9 2AB`,
@@ -66,7 +70,7 @@ async function aLetHome(n: number) {
       now,
     });
     const { partyId } = await partyForTypedPhone(scope, { ...writing, ...tenant });
-    return { ...landlord, tenantPartyId: partyId, token };
+    return { ...landlord, propertyId, tenantPartyId: partyId, token };
   });
 }
 
@@ -152,6 +156,47 @@ describe('erasing from a let home', () => {
     );
     expect(job!.tenant_days).toBeNull();
     expect(job!.title).not.toContain('back door');
+  });
+
+  it('ends an erased landlord’s plan, drops the saved card and takes nothing more', async () => {
+    const home = await aLetHome(4);
+    let time = now;
+    const provider = createFakePaymentProvider({ now: () => time });
+    const { planId } = await joinedPlan(t.db, business, {
+      landlordId: home.landlordId,
+      propertyIds: [home.propertyId],
+      at: now,
+      provider,
+    });
+    // The second month fails, so a charge is still waiting on the card.
+    provider.declineCards('insufficient_funds');
+    time = new Date('2026-11-20T10:00:00Z');
+    const money = { db: t.db, context: business, provider };
+    await runLandlordPlanClock(money, time);
+
+    expect(await erase(home.partyId)).toMatchObject({ outcome: 'erased' });
+    provider.declineCards(null);
+    time = new Date('2026-12-21T10:00:00Z');
+    await runLandlordPlanClock(money, time);
+
+    expect(provider.cardCharges().map((charge) => charge.amountPence)).toEqual([3000]);
+    const [plan] = await rows(
+      'select status, end_reason, card_customer, card_method, card_brand, card_last4 from landlord_plans where id = $1',
+      planId,
+    );
+    expect(plan).toEqual({
+      status: 'ended',
+      end_reason: 'erased',
+      card_customer: null,
+      card_method: null,
+      card_brand: null,
+      card_last4: null,
+    });
+    const charges = await rows<{ status: string }>(
+      'select status from landlord_charges where plan_id = $1 order by period_number',
+      planId,
+    );
+    expect(charges.map((charge) => charge.status)).toEqual(['paid', 'void']);
   });
 
   it('stops an erased landlord’s link, removes Ben’s words about them and ends their tenancies', async () => {

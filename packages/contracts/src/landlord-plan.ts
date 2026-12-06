@@ -1,0 +1,283 @@
+/**
+ * The landlord plan: a monthly fee for each home, paid by a saved card, with a spending limit under
+ * which Handy books a repair without asking. Its rules, the agreement a landlord agrees to, and the
+ * landlord's routes (`myPlan…` in `API_ROUTES`).
+ *
+ * Spread into `API_ROUTES` (./api). Imports only from zod.
+ */
+import { z } from 'zod';
+
+export const LANDLORD_PLAN = {
+  /** For each home on the plan, VAT included. */
+  monthlyFeePence: 3000,
+  minimumMonths: 12,
+  /** Counted in whole days after the day of joining. */
+  coolingOffDays: 14,
+  /** What a new plan starts with; each landlord changes their own. */
+  spendingLimitPence: 15_000,
+  emergencyLimitPence: 25_000,
+  /** Days after a charge first fails on which the saved card is tried again. */
+  retryAfterDays: [3, 7],
+  reminderEveryMonths: 6,
+} as const;
+
+/** The most either limit can be set to. */
+export const LANDLORD_LIMIT_MAX_PENCE = 100_000;
+
+/**
+ * The agreement in the words the captain was shown. A plan records the version agreed to, so any
+ * change to these words is a new version. `approvedOn` null keeps joining closed: no landlord may be
+ * charged under wording the captain has not approved.
+ */
+export const LANDLORD_AGREEMENT: {
+  readonly version: number;
+  readonly approvedOn: string | null;
+  readonly sections: readonly {
+    readonly title: string;
+    readonly paragraphs: readonly string[];
+    readonly points?: readonly string[];
+  }[];
+} = {
+  version: 1,
+  approvedOn: '2026-12-06',
+  sections: [
+    {
+      title: 'The price',
+      paragraphs: [
+        '£30 a month for each home on your plan, VAT included. Today you pay the first month, then the same date each month, by the card you save.',
+      ],
+    },
+    {
+      title: 'What you get for each home',
+      points: [
+        'Your tenants report repairs to us, and we send you each price before the work.',
+        'Two planned visits a year, each with up to one hour of small fixes.',
+        'A record of the home: visit reports, photos, papers, repairs and what they cost.',
+      ],
+      paragraphs: [
+        'The monthly fee does not pay for repairs, which each have their own price. It is not insurance. We do no gas work. We do not promise night call-outs.',
+      ],
+    },
+    {
+      title: 'We price your repairs first',
+      paragraphs: [
+        'For your first 12 months, you ask us to price each repair at the homes on your plan before you ask anyone else. You can say no to any price and use someone else.',
+      ],
+    },
+    {
+      title: 'Booking without asking you',
+      paragraphs: [
+        'Your spending limit starts at £150. When a repair is priced at or under it and your tenant has told us when they are in, we book it, take the booking deposit from your saved card and tell you straight away. You pay the rest as for any repair.',
+        'Your emergency limit starts at £250. When your tenant reports an emergency and the repair is priced at or under it, we book the first handyman free and tell you straight away.',
+        'You can change either limit at any time, or set it to £0 so we always ask. While a limit is above £0, you ask us to start that work straight away, even inside your first 14 days.',
+      ],
+    },
+    {
+      title: 'Homes and payments',
+      paragraphs: [
+        'A home you add to your plan is charged from your next payment date. You can take a home off if you have sold it or stopped letting it, and it is not charged from your next payment date.',
+        'If a payment fails, we try again after 3 days and after 7 days, tell you how to change your card, and stop booking without asking you. If it still fails, someone at Handy will contact you.',
+      ],
+    },
+    {
+      title: 'How long it lasts',
+      paragraphs: [
+        'The plan lasts at least 12 months. After that it carries on month by month until you leave.',
+      ],
+    },
+    {
+      title: 'Your first 14 days',
+      paragraphs: [
+        'You can cancel within 14 days of joining, for any reason, and we pay back every monthly fee you have paid. Repairs you have had done are still payable at their agreed price.',
+      ],
+    },
+    {
+      title: 'Leaving',
+      paragraphs: [
+        'You can leave on your page at any time. In your first 12 months, the plan ends when those 12 months end, and you pay until then. After that, it ends at the end of the month you have paid for, and nothing more is taken.',
+      ],
+    },
+    {
+      title: 'Reminders and changes',
+      paragraphs: [
+        'Every 6 months, including before your first 12 months end, we remind you what you pay and how to leave. We give you 30 days’ notice of any change to the price or these terms, and you may leave before it starts, even inside your first 12 months.',
+      ],
+    },
+  ],
+};
+
+/** `joining` until the first payment arrives; a plan that is leaving stays `active` until its end. */
+export const LANDLORD_PLAN_STATUSES = ['joining', 'active', 'ended'] as const;
+export type LandlordPlanStatus = (typeof LANDLORD_PLAN_STATUSES)[number];
+
+export const LANDLORD_PLAN_END_REASONS = ['cooling_off', 'left', 'not_completed', 'erased'] as const;
+export type LandlordPlanEndReason = (typeof LANDLORD_PLAN_END_REASONS)[number];
+
+/**
+ * `due` is still to be taken or taken again, `failed` has run out of tries and waits for a person or
+ * a new card, `void` was dropped because the plan ended before it was paid.
+ */
+export const LANDLORD_CHARGE_STATUSES = ['due', 'failed', 'paid', 'refunded', 'void'] as const;
+export type LandlordChargeStatus = (typeof LANDLORD_CHARGE_STATUSES)[number];
+
+/** The messages a landlord gets about their plan. */
+export const LANDLORD_PLAN_NOTICES = [
+  'joined',
+  'payment_failed',
+  'payment_gave_up',
+  'reminder',
+  'ended',
+  'ended_owing',
+] as const;
+export type LandlordPlanNotice = (typeof LANDLORD_PLAN_NOTICES)[number];
+
+/**
+ * Their words: `{{1}}` first name, `{{2}}` the address of their homes page, where they sign in, change
+ * their card, set their limits and leave.
+ */
+export const LANDLORD_PLAN_WORDS: Readonly<Record<LandlordPlanNotice, string>> = {
+  joined:
+    'Hi {{1}}, you are on the Handy Services landlord plan. Your first payment has arrived. You can cancel within 14 days for a full refund, and see or change your plan here: {{2}}',
+  payment_failed:
+    'Hi {{1}}, the monthly payment for your landlord plan did not go through. We will try again. You can change your card here: {{2}} Until it is paid we will ask you before booking any repair.',
+  payment_gave_up:
+    'Hi {{1}}, we still could not take the monthly payment for your landlord plan. Please change your card here: {{2}} Someone at Handy will be in touch.',
+  reminder:
+    'Hi {{1}}, a reminder that you pay £30 a month for each home on your Handy Services landlord plan. You can see your payments or leave here: {{2}}',
+  ended:
+    'Hi {{1}}, your Handy Services landlord plan has ended and nothing more will be taken each month. {{2}}',
+  ended_owing:
+    'Hi {{1}}, your Handy Services landlord plan has ended, but a payment that did not go through, and any month before it ended, will still be taken from your card once the failed payment is made. Nothing is taken for after it ended. You can change your card here: {{2}}',
+};
+
+/** Sent when a repair is booked within a limit: `{{1}}` first name, `{{2}}` the job's link, `{{3}}` the deposit. */
+export const LANDLORD_BOOKED_WORDS =
+  'Hi {{1}}, the repair your tenant reported was within your limit, so we have booked it and taken the {{3}} deposit from your saved card. See the price and the booking here: {{2}}';
+
+/**
+ * Why a plan change was refused (422):
+ *
+ *   joining_closed       the agreement is not approved yet
+ *   agreement_changed    the version agreed to is not the current one
+ *   already_on_plan      this landlord has a plan
+ *   no_homes             no home to join with
+ *   no_plan              nothing to change
+ *   unknown_home         not one of this landlord's homes
+ *   cards_unavailable    cards cannot be saved just now
+ */
+export const LANDLORD_PLAN_REFUSALS = [
+  'joining_closed',
+  'agreement_changed',
+  'already_on_plan',
+  'no_homes',
+  'no_plan',
+  'unknown_home',
+  'cards_unavailable',
+] as const;
+export type LandlordPlanRefusal = (typeof LANDLORD_PLAN_REFUSALS)[number];
+
+const id = z.uuid();
+const day = z.iso.date();
+const pence = z.number().int().nonnegative();
+const limit = z.number().int().min(0).max(LANDLORD_LIMIT_MAX_PENCE);
+
+export const MyPlan = z.object({
+  /** Whether a landlord without a plan may join. */
+  open: z.boolean(),
+  monthlyFeePence: pence,
+  agreementVersion: z.number().int(),
+  status: z.enum(['none', ...LANDLORD_PLAN_STATUSES]),
+  joinedOn: day.nullable(),
+  /** Null when nothing more will be taken. */
+  nextCharge: z.object({ on: day, pence }).nullable(),
+  /** Set once the landlord has asked to leave, or the plan has ended. */
+  endsOn: day.nullable(),
+  card: z.object({ brand: z.string(), last4: z.string() }).nullable(),
+  /**
+   * A monthly payment that has not arrived: still being retried, or out of tries. `later` is the months
+   * that passed behind it, which are taken once it is paid.
+   */
+  owed: z
+    .object({
+      pence,
+      state: z.enum(['retrying', 'failed']),
+      nextTryOn: day.nullable(),
+      later: z.object({ months: z.number().int(), pence }).nullable(),
+    })
+    .nullable(),
+  spendingLimitPence: pence,
+  emergencyLimitPence: pence,
+  homes: z.array(z.object({ propertyId: id, address: z.string(), onPlan: z.boolean() })),
+  /** What leaving today would do. Null without an active plan that is not already leaving. */
+  leaving: z.object({ endsOn: day, refundPence: pence }).nullable(),
+  payments: z.array(
+    z.object({
+      on: day,
+      pence,
+      homes: z.number().int().nonnegative(),
+      status: z.enum(LANDLORD_CHARGE_STATUSES),
+    }),
+  ),
+});
+export type MyPlan = z.infer<typeof MyPlan>;
+
+export const JoinPlanRequest = z.strictObject({
+  agreementVersion: z.number().int().positive(),
+  propertyIds: z.array(id).min(1),
+});
+export type JoinPlanRequest = z.infer<typeof JoinPlanRequest>;
+
+/** The payment provider's own page, where a card is saved and anything owed is paid. */
+export const CardPageView = z.object({ url: z.string().min(1) });
+export type CardPageView = z.infer<typeof CardPageView>;
+
+export const PlanLimitsRequest = z.strictObject({ spendingLimitPence: limit, emergencyLimitPence: limit });
+export type PlanLimitsRequest = z.infer<typeof PlanLimitsRequest>;
+
+export const PlanHomeRequest = z.strictObject({ propertyId: id, onPlan: z.boolean() });
+export type PlanHomeRequest = z.infer<typeof PlanHomeRequest>;
+
+/** `leave: false` takes back a request to leave that has not taken effect. */
+export const PlanLeaveRequest = z.strictObject({ leave: z.boolean() });
+export type PlanLeaveRequest = z.infer<typeof PlanLeaveRequest>;
+
+const decide = ['approvals.decide_own_properties'] as const;
+
+export const LANDLORD_PLAN_ROUTES = {
+  myPlan: { path: '/v1/landlord/plan', anyOf: decide, response: MyPlan },
+  myPlanJoin: {
+    path: '/v1/landlord/plan',
+    method: 'POST',
+    anyOf: decide,
+    body: JoinPlanRequest,
+    response: CardPageView,
+  },
+  myPlanCard: {
+    path: '/v1/landlord/plan/card',
+    method: 'POST',
+    anyOf: decide,
+    body: z.strictObject({}),
+    response: CardPageView,
+  },
+  myPlanLimits: {
+    path: '/v1/landlord/plan/limits',
+    method: 'POST',
+    anyOf: decide,
+    body: PlanLimitsRequest,
+    response: MyPlan,
+  },
+  myPlanHome: {
+    path: '/v1/landlord/plan/homes',
+    method: 'POST',
+    anyOf: decide,
+    body: PlanHomeRequest,
+    response: MyPlan,
+  },
+  myPlanLeave: {
+    path: '/v1/landlord/plan/leave',
+    method: 'POST',
+    anyOf: decide,
+    body: PlanLeaveRequest,
+    response: MyPlan,
+  },
+} as const;

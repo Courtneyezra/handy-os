@@ -1569,6 +1569,25 @@ describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
     expect(screen.getByText(/The date they chose has been given back/)).toBeVisible();
   });
 
+  it('shows a failed landlord plan month with its fee and that nothing is booked without asking', async () => {
+    const item: ExceptionItem = {
+      id: 'payment_failed:job-4:plan',
+      kind: 'payment_failed',
+      stage: 'plan',
+      amountPence: 3_000,
+      job: job(4),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 75,
+      assignee: 'desk',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(
+      await screen.findByText(/monthly fee of £30.00 on the customer’s landlord plan was tried three times/),
+    ).toBeVisible();
+    expect(screen.getByText('Nothing is booked without asking them until it is paid.')).toBeVisible();
+  });
+
   it('reverses the payout an anomaly is about, with a reason off the list', async () => {
     const payoutId = '7c5b0a8e-2f1d-4d8b-9a51-3e7f4c2b1a09';
     const item: ExceptionItem = {

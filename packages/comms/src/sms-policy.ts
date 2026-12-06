@@ -11,10 +11,12 @@ import {
   HOME_VISIT_NOTICE_WORDS,
   HOME_VISIT_OFF_WORDS,
   HOME_VISIT_REPORT_WORDS,
+  LANDLORD_BOOKED_WORDS,
   LANDLORD_EMERGENCY_WORDS,
   LANDLORD_FINISHED_WORDS,
   LANDLORD_INVITATION_WORDS,
   LANDLORD_LINK_WORDS,
+  LANDLORD_PLAN_WORDS,
   LANDLORD_REMINDER_WORDS,
   LANDLORD_VISIT_WORDS,
   TENANT_BOOKED_WORDS,
@@ -147,6 +149,15 @@ export const APPROVED_SMS_TEMPLATES = {
   landlord_finished: {
     sender: 'system.notification',
     matches: (body: string) => renderedFrom(LANDLORD_FINISHED_WORDS, body),
+  },
+  /** The landlord plan: money taken or not, and leaving, must reach a landlord who is not on WhatsApp. */
+  landlord_plan: {
+    sender: 'system.notification',
+    matches: (body: string) => Object.values(LANDLORD_PLAN_WORDS).some((words) => renderedFrom(words, body)),
+  },
+  landlord_booked: {
+    sender: 'system.notification',
+    matches: (body: string) => renderedFrom(LANDLORD_BOOKED_WORDS, body),
   },
   landlord_price_reminder: {
     sender: 'system.quote_followup',

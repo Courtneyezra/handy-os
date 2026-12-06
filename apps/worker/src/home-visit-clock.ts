@@ -1,5 +1,5 @@
 /**
- * The home visits' clock: every landlord's home has a visit waiting, a later one is given its day as
+ * The home visits' clock: every home on a paid landlord plan has a visit waiting, a later one is given its day as
  * it falls due, and whoever is owed word of a booked day is texted.
  */
 import type { GateDeps } from '@handy-os/comms';

@@ -988,6 +988,20 @@
       "when": 1796534799807,
       "tag": "0140_evening_switch",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1796565931824,
+      "tag": "0141_landlord_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1796565939757,
+      "tag": "0142_guard_landlord_plans",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 /**
- * The signed-in landlord's page: Repairs, Homes and Visits, in the customer look. It draws its own
+ * The signed-in landlord's page: Repairs, Homes, Visits and Plan, in the customer look. It draws its own
  * header and tabs, outside the staff shell.
  */
 import { Body, Button, Screen, TopBar } from '@handy-os/ui';
@@ -9,6 +9,7 @@ import { LIVE_REFRESH_MS, useRoute } from '../../api/hooks';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { Failed, Loading } from '../../ui/states';
 import { Homes } from './Homes';
+import { Plan } from './Plan';
 import { Repair, Repairs, REPAIRS_PATH } from './Repairs';
 import { Visits } from './Visits';
 import './mine.css';
@@ -17,6 +18,7 @@ const TABS = [
   { href: REPAIRS_PATH, label: 'Repairs' },
   { href: `${REPAIRS_PATH}/homes`, label: 'Homes' },
   { href: `${REPAIRS_PATH}/visits`, label: 'Visits' },
+  { href: `${REPAIRS_PATH}/plan`, label: 'Plan' },
 ] as const;
 
 const REPAIR_ADDRESS = /^\/my-homes\/repairs\/([0-9a-f-]{36})$/;
@@ -68,6 +70,8 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
           <Homes view={view} added={added} onAdded={(id) => setAdded((held) => new Set(held).add(id))} />
         ) : tab === `${REPAIRS_PATH}/visits` ? (
           <Visits view={view} />
+        ) : tab === `${REPAIRS_PATH}/plan` ? (
+          <Plan />
         ) : (
           <Repairs view={view} />
         )}
