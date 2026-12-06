@@ -358,12 +358,13 @@ export async function returnUndoneWishes(
 
 /**
  * A tenant tells the desk a fix they said had worked has stopped working: that sorted issue reopens
- * and rides the chat's own job, which the tenant repair flow hands to the landlord and prices, so no
- * second repair opens. Null when the issue is not theirs at that home, or is no longer sorted.
+ * and the chat's own job carries the repair, which the tenant repair flow hands to the landlord and
+ * prices, so no second repair opens. The issue keeps its own job: one sorted issue holds a job.
+ * Null when the issue is not theirs at that home, or is no longer sorted.
  */
 export async function reopenSortedIssue(
   scope: BusinessScope,
-  input: { issueId: string; tenantPartyId: string; propertyId: string; jobId: string; by: Actor; now?: Date },
+  input: { issueId: string; tenantPartyId: string; propertyId: string; jobId: string; by: Actor },
 ): Promise<{ issueId: string } | null> {
   const [issue] = await scope.tx
     .select({ id: homeIssues.id })
@@ -380,10 +381,7 @@ export async function reopenSortedIssue(
     )
     .for('update');
   if (!issue) return null;
-  await scope.tx
-    .update(homeIssues)
-    .set({ status: 'reopened', jobId: input.jobId })
-    .where(issueIs(scope, issue.id));
+  await scope.tx.update(homeIssues).set({ status: 'reopened' }).where(issueIs(scope, issue.id));
   await appendEvent(scope, {
     type: 'home_issue.repair_opened',
     actor: input.by,

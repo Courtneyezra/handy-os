@@ -288,9 +288,10 @@ describe('a fix that stopped working, told to the desk', () => {
           propertyId: robin.home,
           jobId: chat,
           by: BY,
-          now: clock,
         }),
       );
+    // A fix that worked in this same chat is kept on its job beside the reopened one.
+    await keep(robin.tomPartyId, robin.home, 'sorted', 'Window latch loose', chat);
     expect(await reopen(stuck)).toEqual({ issueId: stuck });
     // The one they named reopens and rides their chat's job; the other is still counted as sorted.
     expect(await statusOf(stuck)).toBe('reopened');

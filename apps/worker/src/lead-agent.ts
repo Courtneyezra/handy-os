@@ -815,7 +815,6 @@ export function leadAgentFor(
                   propertyId,
                   jobId: c.jobId,
                   by,
-                  now: now(),
                 });
               return;
             }

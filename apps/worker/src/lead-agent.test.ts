@@ -21,7 +21,7 @@ import {
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
-import { recordOptOut } from '@handy-os/identity';
+import { addHome, addLandlord, partyForTypedPhone, recordOptOut } from '@handy-os/identity';
 import { conversationOf, receiveEmail, receiveMessage, leadOwnsQuote } from '@handy-os/comms';
 import {
   createFakeProviders,
@@ -73,7 +73,7 @@ import {
   takeThread,
 } from '@handy-os/desk';
 import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
-import { vetHandyman } from '@handy-os/orchestration';
+import { recordHomeIssue, vetHandyman } from '@handy-os/orchestration';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -1822,4 +1822,113 @@ it('coverage is false while no handyman fits the job, and true once one does', a
     ),
   );
   expect(await coverage()).toBe(true);
+});
+
+// Piece 3 of the approved landlord plan: a sorted issue needs no handyman, and a fix that came back
+// "reopens as a repair". What the lead's port does with the tool's effects, over the database.
+describe('what the lead keeps on a tenant’s home (the port behind record_home_issue)', () => {
+  const by = systemActor('test');
+  async function aTenantChat(line: string) {
+    // The seeded case's customer is made the tenant, so the port finds them as the case's owner.
+    const [identity] = await t.admin<{ value: string }>(
+      'select value from party_identifiers where party_id = $1 limit 1',
+      [business.parties.customer],
+    );
+    const phone = identity!.value;
+    const home = await withBusiness(t.db, business, async (scope) => {
+      const writing = { by, createdFrom: 'staff' as const };
+      const landlord = await addLandlord(scope, {
+        ...writing,
+        name: 'Robin Example',
+        phone: mobile(),
+        kind: 'landlord',
+      });
+      const placed = await addHome(scope, {
+        ...writing,
+        landlordId: landlord.landlordId,
+        address: `${line} Test Road, Beeston, NG9 2AB`,
+        tenants: [{ name: 'Sam Example', phone }],
+      });
+      const tenant = await partyForTypedPhone(scope, { ...writing, name: 'Sam Example', phone });
+      return { propertyId: placed.propertyId, tenantPartyId: tenant.partyId };
+    });
+    expect(home.tenantPartyId).toBe(business.parties.customer);
+    const stored = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadCaseFile(scope, business.caseFileId))!,
+    );
+    const { jobId } = await withBusiness(t.db, business, (scope) =>
+      openEnquiryJob(scope, { customerPartyId: home.tenantPartyId, by }),
+    );
+    const c = leadCaseOf(
+      stored.file,
+      stored.file.turns.find((turn) => turn.direction === 'inbound')!,
+      stored.file.parties[0]!,
+      {
+        now: now(),
+        jobId,
+      },
+    );
+    return { ...home, jobId, ports: leadAgentFor(t.db, business, now).ports(stored.file, c) };
+  }
+  const issues = (propertyId: string) =>
+    t.admin<{ id: string; kind: string; status: string; title: string }>(
+      'select id, kind, status, title from home_issues where property_id = $1 order by title',
+      [propertyId],
+    );
+  const stageOf = async (jobId: string) =>
+    (await t.admin<{ stage: string }>('select stage from jobs where id = $1', [jobId]))[0]!.stage;
+
+  it('closes the chat’s unpriced job for a sorted issue only when it was the one thing raised', async () => {
+    const alone = await aTenantChat('31');
+    await alone.ports.recordHomeIssue!({
+      issue: 'sorted',
+      title: 'Dripping tap',
+      propertyId: alone.propertyId,
+      alone: true,
+    });
+    expect(await issues(alone.propertyId)).toMatchObject([{ kind: 'sorted', status: 'sorted' }]);
+    expect(await stageOf(alone.jobId)).toBe('cancelled');
+
+    const shared = await aTenantChat('33');
+    await shared.ports.recordHomeIssue!({
+      issue: 'sorted',
+      title: 'Dripping tap',
+      propertyId: shared.propertyId,
+    });
+    expect(await issues(shared.propertyId)).toHaveLength(1);
+    expect(await stageOf(shared.jobId)).toBe('enquiry');
+  });
+
+  it('reopens the named earlier issue on the chat’s job, beside a new sorted one on that job', async () => {
+    const chat = await aTenantChat('35');
+    const earlier = await withBusiness(t.db, business, (scope) =>
+      recordHomeIssue(scope, {
+        tenantPartyId: chat.tenantPartyId,
+        propertyId: chat.propertyId,
+        kind: 'sorted',
+        title: 'Door sticks',
+        jobId: null,
+        by,
+      }),
+    );
+    // One chat: a fix that worked is kept on its job, and an earlier one that came back reopens.
+    await chat.ports.recordHomeIssue!({
+      issue: 'sorted',
+      title: 'Dripping tap',
+      propertyId: chat.propertyId,
+    });
+    await chat.ports.recordHomeIssue!({
+      issue: 'returned',
+      title: 'Door sticks',
+      propertyId: chat.propertyId,
+      issueId: earlier!.issueId,
+    });
+    expect(await issues(chat.propertyId)).toMatchObject([
+      { title: 'Door sticks', status: 'reopened' },
+      { title: 'Dripping tap', status: 'sorted' },
+    ]);
+    expect(await stageOf(chat.jobId)).toBe('enquiry');
+  });
 });
