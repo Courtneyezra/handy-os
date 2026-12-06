@@ -126,6 +126,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.threshold = asPounds(e.thresholdPence);
   } else if (id === 'quote_call') {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
+  } else if (id === 'ring_line') {
+    fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -234,6 +236,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     return all({ policy: fields.policy, thresholdPence: threshold }, [threshold]);
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
+  if (id === 'ring_line') {
+    const line = toPence(fields.line!);
+    return all({ pence: line }, [line]);
+  }
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
 }
@@ -637,6 +643,15 @@ function Fields({
         />
         <span>Big quotes offer a call with whoever is doing the job</span>
       </label>
+    );
+  if (id === 'ring_line')
+    return (
+      <Amount
+        label="Ben rings once when a customer hesitates over a quote from (0 for nobody)"
+        unit="£"
+        value={form.fields.line!}
+        onChange={field('line')}
+      />
     );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />

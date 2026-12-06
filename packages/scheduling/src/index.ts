@@ -238,6 +238,7 @@ export { JobNotFoundError, jobNeeds, normaliseSkill, type JobNeeds } from './job
 export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
 export {
   addWorkingMinutes,
+  callCalendar,
   CONTACT_HOURS,
   isWithinClock,
   nextWorkingSlot,

@@ -164,6 +164,17 @@ function WeekPanel({
           })}
         </section>
       )}
+      {week.ring.linePence > 0 && (
+        <section aria-label="Quotes Ben rings" className="hs-card hs-stack">
+          <b>Quotes of {poundsLabel(week.ring.linePence)} or more</b>
+          <KeyValue
+            rows={[
+              ['Ben rang', ringShare(week.ring.rung)],
+              ['Ben did not ring', ringShare(week.ring.notRung)],
+            ]}
+          />
+        </section>
+      )}
       <section aria-label="Flexible bookings" className="hs-card hs-stack">
         <b>Flexible bookings</b>
         <KeyValue rows={[['Booked with Let us pick', String(week.flexible.booked.count)]]} />
@@ -270,6 +281,9 @@ function JobList({ title, rows }: { title: string; rows: readonly { job: JobRef;
     </section>
   );
 }
+
+const ringShare = ({ quotes, paid }: { quotes: number; paid: number }) =>
+  quotes === 0 ? 'none' : `${quotes}, ${paid} paid (${Math.round((paid / quotes) * 100)}%)`;
 
 export function FounderView() {
   const view = useRoute('founderView');

@@ -2,12 +2,12 @@
  * The two panels beside Today's card: Activity (what waits on Ben, what moves without him and what
  * happened lately, under tabs he can sort) and the team's week. Each row opens on the stage.
  */
-import type { DeskHomeView, ExceptionsView, HomeHandyman } from '@handy-os/contracts';
+import type { DeskHomeView, ExceptionsView, HomeHandyman, HomeRing } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { usePost } from '../api/hooks';
-import { dayTimeLabel } from '../lib/format';
+import { agoLabel, dayTimeLabel, poundsLabel } from '../lib/format';
 import { Failed, Loading } from '../ui/states';
 import {
   ACTIVITY_SORTS,
@@ -244,6 +244,56 @@ function Group({
   );
 }
 
+/** What the customer did on the quote page, in the words Ben reads. */
+const RING_REACH: Record<HomeRing['reach'], string> = {
+  unopened: 'has not opened it',
+  opened: 'opened it and has not booked',
+  book: 'tapped Book and did not pay',
+};
+
+function RingRow({ ring, now }: { ring: HomeRing; now: Date }) {
+  const call = usePost('deskLeadCall', { conversationId: ring.conversationId ?? '' }, ['deskCalls']);
+  const answer = usePost('deskRingResolve', { versionId: ring.versionId }, ['deskHome']);
+  const rang = async () => {
+    if (ring.conversationId) await call.mutateAsync({});
+    answer.mutate({ outcome: 'rung' });
+  };
+  return (
+    <li className="hs-stack">
+      <b>{ring.title}</b>
+      <span>
+        {poundsLabel(ring.totalPence)}: {RING_REACH[ring.reach]}. Your ring was due {agoLabel(new Date(ring.dueAt), now)}.
+      </span>
+      {ring.spoke && <span className="hs-tiny hs-mut">They have already spoken to us: pick up from that call.</span>}
+      <span className="hs-row">
+        <Button disabled={call.isPending || answer.isPending || !ring.conversationId} onClick={() => void rang()}>
+          Ring
+        </Button>
+        <Link href={`/desk/jobs/${ring.jobId}/manual-quote`}>Change the quote</Link>
+        <Button disabled={answer.isPending} onClick={() => answer.mutate({ outcome: 'no_need' })}>
+          No need
+        </Button>
+      </span>
+      {(call.isError || answer.isError) && <p role="alert">That did not go through. Try again.</p>}
+    </li>
+  );
+}
+
+/** Customers over the ring line who hesitated: one ring each. It holds nothing. */
+export function RingList({ rings, now }: { rings: readonly HomeRing[]; now: Date }) {
+  if (!rings.length) return null;
+  return (
+    <section aria-label="Customers to ring" className="hs-stack">
+      <h3>To ring ({rings.length})</h3>
+      <ul className="hs-stack">
+        {rings.map((ring) => (
+          <RingRow key={ring.versionId} ring={ring} now={now} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ActivityPanel({
   queue,
   home,
@@ -304,6 +354,7 @@ export function ActivityPanel({
         </label>
       )}
       <div className="hb-scroll">
+        <RingList rings={view?.rings ?? []} now={now} />
         {(tab === 'stage' || tab === 'handyman') && queueState}
         {groups.map((group) => (
           <Group key={`${tab}:${group.key}`} group={group} open={open} onOpen={onOpen}>

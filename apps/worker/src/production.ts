@@ -49,7 +49,7 @@ import {
   videoForReading,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
-import { screwfixApifyFromEnv } from '@handy-os/quoting';
+import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
   DIRECT_MEDIA_CONFIRMED_ENV,
@@ -397,6 +397,14 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     UNSENT_QUOTE_WATCH_INTERVAL_MS,
   );
+  // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
+  const ringItems = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => raiseRingItems(scope, new Date())).catch((error: unknown) =>
+        reportFailure({ about: 'ring list' }, error),
+      ),
+    UNSENT_QUOTE_WATCH_INTERVAL_MS,
+  );
   const retiredCards = startDeskLoop(
     () =>
       closeRetiredCards(handle.db, context).then(
@@ -447,6 +455,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
     const retiredCardsStopped = retiredCards.stop();
+    const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
     const creditWatchStopped = creditWatch.stop();
     server.close(() => {
@@ -462,6 +471,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         callCardsStopped,
         unsentQuotesStopped,
         retiredCardsStopped,
+        ringItemsStopped,
         retiredOfferThreadsStopped,
         creditWatchStopped,
         lostRetriesStopped,

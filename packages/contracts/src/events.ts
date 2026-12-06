@@ -44,6 +44,7 @@ import {
   TIME_CHANGE_REASONS,
   PROGRESS_STEPS,
   QUOTE_FOLLOW_UP_LINES,
+  QUOTE_RING_OUTCOMES,
   QUOTE_FOLLOW_UP_STEPS,
   QUOTE_LINE_STATUSES,
   SERVICE_OPTIONS,
@@ -2135,6 +2136,21 @@ export const EVENT_REGISTRY = {
       line: z.enum(QUOTE_FOLLOW_UP_LINES),
       channel: z.enum(CHANNELS),
     }),
+  },
+  /**
+   * Ben is to ring this customer: they opened a quote over the ring line and hesitated (packages/quoting
+   * `raiseRingItems`). One per quote version. It holds nothing: the desk carries on with the customer.
+   */
+  'quote.ring_due': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
+  },
+  /** The ring item is done with: Ben rang, said there is no need, or the day it fell due ended unrung. */
+  'quote.ring_closed': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id, outcome: z.enum(QUOTE_RING_OUTCOMES) }),
   },
   'booking.held': {
     subject: 'bookings',

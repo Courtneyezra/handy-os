@@ -714,6 +714,10 @@ export type QuoteFollowUpStep = (typeof QUOTE_FOLLOW_UP_STEPS)[number];
 export const QUOTE_FOLLOW_UP_LINES = ['unopened', 'opened', 'book', 'call', 'second', 'day_three'] as const;
 export type QuoteFollowUpLine = (typeof QUOTE_FOLLOW_UP_LINES)[number];
 
+/** How a ring item ends: Ben rang, Ben said there is no need, or its call-hours day ended unrung. */
+export const QUOTE_RING_OUTCOMES = ['rung', 'no_need', 'lapsed'] as const;
+export type QuoteRingOutcome = (typeof QUOTE_RING_OUTCOMES)[number];
+
 /**
  * The date tiers a quote offers (PRD requirement 21): Pick a Day at full price, Flex and Relax with
  * a discount, and Priority, the next working day or within 48 hours, at a published premium on
