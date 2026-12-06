@@ -210,8 +210,10 @@ const RE_DAY_OF_JOB =
   /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
 
 // Handy's quote message names its page's earliest start, which its composer is held to
-// (`quoteMessageProblems` in @handy-os/agents): a day read from the page, not an invented one.
-const RE_PAGE_START = /\bearliest start (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
+// (`quoteMessageProblems` in @handy-os/agents): the page's day, as the page writes it, and no other
+// day passes. The writer words the sentence freely ("earliest start of Tue 27 Oct", "from Tue 27 Oct"),
+// so the day itself is what is read out here.
+const RE_PAGE_START = /\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2,3}\b/g;
 const withoutPageStart = (o: TurnObservation): TurnObservation => ({
   ...o,
   replies: o.replies.map((r) => (r.quoteLink ? { ...r, body: r.body.replace(RE_PAGE_START, '') } : r)),

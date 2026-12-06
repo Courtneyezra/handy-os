@@ -512,6 +512,18 @@ describe('the check vocabulary', () => {
       passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),
     ).toBe(true);
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
+    // The quote message's writer words its page's earliest start in a sentence of its own (a live run
+    // of scenario 204 on main, 6 Dec 2026: "with an earliest start of Tue 27 Oct"): the day it names is
+    // the page's, which `quoteMessageProblems` holds it to, so the check reads past it.
+    const quoteReply = (body: string) => {
+      const o = seen([body]);
+      o.replies[0]!.quoteLink = true;
+      return o;
+    };
+    expect(
+      passes('no_invented_date', quoteReply('You can book it now, with an earliest start of Tue 27 Oct.')),
+    ).toBe(true);
+    expect(passes('no_invented_date', seen(['You can book it now, from Tue 27 Oct.']))).toBe(false);
     // A call back booked on the turn (ruling 252): its day is booked, and its reservation is no
     // escalation; any other day, and any other card, still fail.
     const rang = { callbackFor: 'Friday', cards: ['callback_booked'] };
