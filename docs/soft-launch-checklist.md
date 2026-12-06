@@ -173,8 +173,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   change** button) is **approved by Meta as utility**. A map without it sends the ask by SMS to a
   customer outside their window.
 - `pick_day_ask_v1` (a paid customer with no day, whom Ben's own words cannot reach, with a **Pick
-  your day** button) is **approved by Meta as utility** (5 Dec 2026). Production's setting takes it
-  only once the release that knows the purpose is live; a map without it offers Ben no such message.
+  your day** button) is **approved by Meta as utility** (5 Dec 2026), and production's
+  `comms.approved_templates` has held it since 6 Dec 2026 (the setting's version 12). A map without
+  it offers Ben no such message.
 - `invoice_ready_v1` and `invoice_reminder_v1` are not in this map: they are 3.6 and 3.7.
 - The other purposes in code (`quote_ready_link`, `quote_accepted_ack_v1`, `post_call_followup_v1`,
   `holding_line_v1`, `answer_ready_reopen_v1`, `web_enquiry_ack_context` and the rest) carry default
