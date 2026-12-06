@@ -37,6 +37,16 @@ describe('staging providers', () => {
     expect(fakes.email.sent.map((sent) => sent.to)).toEqual(['Founder@Example.invalid']);
   });
 
+  it('shows typing only to an allowlisted phone', async () => {
+    const fakes = createFakeProviders();
+    const staging = stagingProviders(fakes, allow);
+    await staging.messaging.showTyping!({ to: '+447700900101', messageId: 'SMa' });
+    await expect(staging.messaging.showTyping!({ to: '+447700900102', messageId: 'SMb' })).rejects.toThrow(
+      ProviderSendError,
+    );
+    expect(fakes.messaging.typing).toEqual([{ to: '+447700900101', messageId: 'SMa' }]);
+  });
+
   it('still reads a received email from anyone', async () => {
     const fakes = createFakeProviders();
     const email = {

@@ -53,6 +53,8 @@ export interface GateMessage {
   runId: string;
   contactRevision?: string;
   preparedThrough: number | string | readonly string[];
+  /** The customer's WhatsApp message (the provider's id) this reply answers, for the typing indicator between bubbles. */
+  typingFor?: string;
   datePicker?: boolean;
   unansweredSince?: string;
   jobId?: string;

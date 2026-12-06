@@ -251,6 +251,11 @@ interface MessageContent {
   contactRevision?: string;
   datePicker?: boolean;
   /**
+   * The customer's WhatsApp message this desk reply answers. Between a reply's bubbles the gate asks
+   * for the typing indicator against it again; a failure never delays a bubble.
+   */
+  typingFor?: string;
+  /**
    * The words are the desk's own reply, held for a person and approved unchanged
    * (`sendProposedReply`): by SMS they answer as the desk's would. Read for `desk.human_reply` only.
    */
@@ -347,6 +352,8 @@ export interface GateDeps {
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
   providers: Providers;
   now?: () => Date;
+  /** One line about something that failed without stopping the send, such as a typing indicator. */
+  log?: (line: string) => void;
 }
 
 /**
@@ -425,6 +432,7 @@ interface Plan {
   approver: Actor;
   datePicker?: boolean;
   unansweredSince?: string;
+  typingFor?: string;
   fallback?: boolean;
   /** WhatsApp has refused this number and nothing else may carry the words: no provider is asked. */
   refusedNumber?: true;
@@ -513,6 +521,7 @@ export async function sendMessage(
       deps.now ?? (() => new Date()),
       transportGuard,
       completed,
+      deps.log,
     );
   } catch (error) {
     if (guardRejected) {
@@ -1082,6 +1091,7 @@ async function decide(
       approver: who,
       datePicker: message.datePicker,
       unansweredSince: message.unansweredSince,
+      typingFor: message.sender === 'agent.desk' ? message.typingFor : undefined,
       inboundSequence,
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
@@ -1310,7 +1320,7 @@ async function approverMaySend(
 }
 
 /** A switchable sender is on unless its setting says `false`. A read that fails throws, and nothing is sent. */
-async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
+export async function switchedOn(scope: BusinessScope, sender: SenderKey): Promise<boolean> {
   const [row] = await scope.tx
     .select({ value: settings.value })
     .from(settings)
@@ -1493,6 +1503,7 @@ async function guardedDelivery(
   now: () => Date,
   assertCurrent?: GateDeps['assertCurrent'],
   completed: SendAttempt[] = [],
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
@@ -1522,13 +1533,20 @@ async function guardedDelivery(
     plan.entry.kind === 'agent' ||
     (plan.entry.actor.is === 'party' && plan.entry.actor.assignedToCustomer)
   )
-    return deliver(plan, providers, (send, channel) =>
-      withBusiness(db, context, async (scope) =>
-        (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
-      ),
+    return deliver(
+      plan,
+      providers,
+      (send, channel) =>
+        withBusiness(db, context, async (scope) =>
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+        ),
+      log,
     );
-  return deliver(plan, providers, async (send, channel) =>
-    (await mayDeliver(db, context, plan, now, channel)) ? track(send) : null,
+  return deliver(
+    plan,
+    providers,
+    async (send, channel) => ((await mayDeliver(db, context, plan, now, channel)) ? track(send) : null),
+    log,
   );
 }
 
@@ -1728,6 +1746,7 @@ async function deliver(
   plan: Plan,
   providers: Providers,
   authorized: (send: () => Promise<SendAttempt>, channel: MessageChannel) => Promise<SendAttempt | null>,
+  log?: GateDeps['log'],
 ): Promise<Delivery> {
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
   const sms = async (from: string): Promise<SendAttempt | null> => {
@@ -1814,6 +1833,10 @@ async function deliver(
   if (whatsapp.ok) {
     const attempts = [whatsapp];
     for (const burst of later) {
+      if (plan.typingFor && providers.messaging.showTyping)
+        void providers.messaging
+          .showTyping({ to: plan.to, messageId: plan.typingFor })
+          .catch((error) => log?.(`typing indicator failed: ${String(error?.message ?? error)}`));
       await (providers.messaging.pace
         ? providers.messaging.pace(typingGap(burst))
         : new Promise<void>((done) => setTimeout(done, typingGap(burst))));

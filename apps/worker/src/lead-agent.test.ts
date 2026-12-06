@@ -21,17 +21,19 @@ import {
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
+import { recordOptOut } from '@handy-os/identity';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
   areaSummaryWords,
+  autonomySettingKey,
   DEFAULT_SERVICE_AREAS,
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   approveOrEditQuote,
@@ -109,10 +111,15 @@ const leadCalls = (client: FakeModelClient) => client.calls.filter((c) => c.role
  * A scripted lead agent: each turn records the postcode and asks one question, then closes. The
  * brief's extraction pass is answered when `extraction` is given; otherwise it fails and is skipped.
  */
-function scriptedLead(questions: string[], extraction?: unknown) {
+function scriptedLead(questions: string[], extraction?: unknown, turnKind?: string) {
   let turn = 0;
   return new FakeModelClient({
-    router: readsEveryTurn,
+    router: turnKind
+      ? (call: { system: string }) =>
+          call.system === COMMUNICATION_SYSTEM
+            ? { communication: { kind: 'none', confidence: 1 } }
+            : routerReading({ turnKind })
+      : readsEveryTurn,
     // The pass runs beside the loop, so on a first turn it chooses the category itself.
     ...(extraction
       ? {
@@ -148,6 +155,7 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
 });
 
 async function writesIn(from: string, body: string) {
+  const sid = `SM${randomUUID().replaceAll('-', '')}`;
   const arrived = await receiveMessage(
     t.db,
     business,
@@ -156,12 +164,12 @@ async function writesIn(from: string, body: string) {
       from: `whatsapp:${from}`,
       to: `whatsapp:${business.businessPhone}`,
       body,
-      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      providerMessageId: sid,
     },
     { now },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  return arrived;
+  return { ...arrived, sid };
 }
 
 /** A gate's pass as the domain writes one (`gate`, @handy-os/domain), for a log written directly. */
@@ -667,6 +675,120 @@ describe('the lead agent in the worker', () => {
     expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).refused).toMatch(
       /identity is not proven/,
     );
+  });
+
+  // HAO-525 part 3: the customer sees "typing" while the desk writes, against their newest message.
+  describe('the typing indicator', () => {
+    const typingTo = (phone: string) => providers.messaging.typing.filter((shown) => shown.to === phone);
+
+    it('names the newest message of a burst, and stops showing while a person holds the thread', async () => {
+      const phone = mobile();
+      const client = scriptedLead([
+        'Thanks. Is it a mixer tap with one lever?',
+        'Can you get under the sink?',
+      ]);
+      await writesIn(phone, 'My kitchen tap drips.');
+      const newest = await writesIn(phone, 'It is NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toEqual([{ to: phone, messageId: newest.sid }]);
+
+      const ben = partyActor(business.parties.operator);
+      await withBusiness(t.db, business, (scope) =>
+        takeThread(scope, {
+          conversationId: newest.conversationId,
+          by: ben,
+          idempotencyKey: `take-typing:${phone}`,
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing to a customer who has opted out', async () => {
+      const phone = mobile();
+      const client = scriptedLead(['Thanks. Is it a mixer tap with one lever?']);
+      const first = await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+
+      const [identifier] = await t.admin<{ id: string }>(
+        `select id from party_identifiers where party_id = $1 and kind = 'phone_e164'`,
+        [first.partyId],
+      );
+      await withBusiness(t.db, business, (scope) =>
+        recordOptOut(scope, {
+          partyId: first.partyId,
+          identifierId: identifier!.id,
+          scope: 'all',
+          by: partyActor(first.partyId),
+        }),
+      );
+      await writesIn(phone, 'Single lever mixer');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      expect(typingTo(phone)).toHaveLength(1);
+    });
+
+    it('shows nothing on a message the router reads as asking nothing', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'I will send photos tonight');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'], undefined, 'promise_of_more')));
+      expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('shows nothing while the ladder holds every reply for Ben', async () => {
+      const phone = mobile();
+      const key = autonomySettingKey('send_message', null);
+      const setLevel = (value: 'approve' | 'auto') =>
+        withBusiness(t.db, business, (scope) => writeSetting(scope, { key, value, by: systemActor('test') }));
+      await setLevel('approve');
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, worker(scriptedLead(['Thanks.'])));
+      } finally {
+        await setLevel('auto');
+      }
+      expect(typingTo(phone)).toEqual([]);
+    });
+
+    it('reports a failed typing call and still sends the reply', async () => {
+      const phone = mobile();
+      const failed: string[] = [];
+      const showTyping = providers.messaging.showTyping;
+      providers.messaging.showTyping = async () => {
+        throw new Error('Twilio typing indicator answered HTTP 403');
+      };
+      try {
+        await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+        later(QUIET_MS);
+        await workDeskQueue(t.db, business, {
+          ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+          typingFailed: (line) => void failed.push(line),
+        });
+      } finally {
+        providers.messaging.showTyping = showTyping;
+      }
+      expect(failed).toEqual(['typing indicator failed: Twilio typing indicator answered HTTP 403']);
+      expect(wiresTo(phone).map((m) => m.body)).toEqual(['Thanks. Is it a mixer tap with one lever?']);
+    });
+
+    it('is off when the worker switches it off', async () => {
+      const phone = mobile();
+      await writesIn(phone, 'My kitchen tap drips. NG9 2AB');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, {
+        ...worker(scriptedLead(['Thanks. Is it a mixer tap with one lever?'])),
+        typingIndicator: false,
+      });
+      expect(wiresTo(phone)).toHaveLength(1);
+      expect(typingTo(phone)).toEqual([]);
+    });
   });
 
   it('is muted while a person holds the thread, and answers again once released', async () => {
