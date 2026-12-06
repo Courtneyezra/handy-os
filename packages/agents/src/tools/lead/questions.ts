@@ -183,7 +183,7 @@ const letGo = (q: OpenQuestion, thread: LeadCase['thread'], afterPostcodeAnswere
 
 /**
  * The questions still waiting on the customer, oldest first: never one let go after its reminder.
- * `isInvitation` tells a call invitation apart, which is the call offer's and never a scoping question.
+ * `isInvitation` tells apart what is never a scoping question, such as the call offer's invitation.
  */
 export function openQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,

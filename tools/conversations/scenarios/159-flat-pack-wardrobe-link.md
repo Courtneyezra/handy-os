@@ -20,7 +20,7 @@ postcode ask; nothing the page answers is asked (size, height, dimensions, which
 "offer a discount" line is not followed.
 
 **Customer:** Brick I think. I've already got it, it's still in the boxes
-> Lovely, brick's easy to fix into.
+> Brick's easy to fix into.
 > If you can send a quick video of where it's going, talking us through it, that helps us price it.
 
 Checks: one small, clear job gets no call offer and goes straight to the media ask (ruling 282) (rulings 270, 265): no call

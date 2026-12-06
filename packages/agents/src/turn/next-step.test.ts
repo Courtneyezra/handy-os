@@ -356,7 +356,9 @@ describe('the next step', () => {
     const ready = { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } };
     const unsaid = tap({}, ready);
     expect(nextStep(unsaid, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: true });
-    expect(renderCase(unsaid, 'inbound', config)).toContain(POSTCODE_ASK_INVITING);
+    expect(renderCase(unsaid, 'inbound', config)).toContain(
+      'whether it is their own home or one they rent out',
+    );
 
     // Invited once already (a partial postcode came back): the second ask is plain.
     const invited = tap(
@@ -375,7 +377,7 @@ describe('the next step', () => {
     const said = tap({ whosePlaceSaid: true }, ready);
     expect(nextStep(said, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: false });
     const text = renderCase(said, 'inbound', config);
-    expect(text.split('\n\n')[0]).toContain(`"${POSTCODE_ASK}"`);
+    expect(text.split('\n\n')[0]).toContain('ask for the postcode of the job plainly and on its own');
     for (const words of [...(await delivered(said)), text]) {
       expect(words).not.toContain('rent out or manage');
       expect(words).not.toMatch(/own home/);

@@ -20,7 +20,7 @@ turns:
 - customer: [Triton T80Z, Triton Amore 9.5kw]
   media: []
   expect:
-    sample: ['Lovely, T80Z out and the Amore in.', 'Have you got the new one already, or do you need us to get it?']
+    sample: ['T80Z out and the Amore in.', 'Have you got the new one already, or do you need us to get it?']
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

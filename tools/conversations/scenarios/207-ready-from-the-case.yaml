@@ -20,13 +20,13 @@ turns:
 - customer: ['Yes the old frame is staying, it just needs the door hung']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
     checks: [asks_video, no_postcode_ask]
 - customer: ['Here you go. Just the one door, and the postcode is NG5 3AB']
   media:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Nothing is open and the reply asks nothing: the quote follows this turn, whoever moves the case.
     checks: [quote_message_only, quote_drafted, no_escalation, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']

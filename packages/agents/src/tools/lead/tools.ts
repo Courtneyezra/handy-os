@@ -99,6 +99,7 @@ import type {
 import { linkIsUsable } from './types';
 import { pageSentenceList, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
+import { repeatedPhrasing } from './repeats';
 import { newBuildOf, scopingBriefOf } from './new-build';
 
 /** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
@@ -569,8 +570,13 @@ export function scopingQuestionsIn(text: string): string[] {
   return jobDetailAsks(text);
 }
 
+/**
+ * The questions that count as asked about the job: the budget, the questions waiting on the customer
+ * and the one after the postcode. A photo or video request worded as a question is none of them: it is
+ * never insisted on and never holds up the quote (ruling 282), and has its own limit (`mediaAsksIn`).
+ */
 export function jobDetailAsks(text: string): string[] {
-  return questionParts(text).filter((q) => !isCallInvitation(q));
+  return questionParts(text).filter((q) => !isCallInvitation(q) && !RE_MEDIA_ASK.test(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -726,8 +732,7 @@ export function answeredInWords(
   const answer = thread.find((m) => m.n === evidence);
   if (!answer || answer.from !== 'customer' || answer.media.length > 0) return false;
   const ours = thread.findLast((m) => m.n < answer.n && m.from !== 'customer');
-  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).some((q) => !RE_MEDIA_ASK.test(q)))
-    return false;
+  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).length) return false;
   const open = openQuestionsOf(
     { thread, brief: leadCase.brief, settledQuestions: leadCase.settledQuestions ?? [] },
     (q) => !jobDetailAsks(q).length,
@@ -797,7 +802,7 @@ function scopingVerdict(
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
 
-/** The postcode ask as it is once the case says whose place the job is at. */
+/** A postcode ask with nothing about whose place it is. */
 export const POSTCODE_ASK = "What's the postcode for the job?";
 /**
  * The one invitation an ask carries (the captain, 5 Nov 2026: anything more is "too aggressive to get
@@ -1141,7 +1146,8 @@ const updateBrief: LeadToolDef<{
           source &&
           source === latest &&
           ctx.leadCase.thread.some(
-            (m) => m.from === 'agent' && m.n < source.n && questionsIn(m.text).length > 0,
+            (m) =>
+              m.from === 'agent' && m.n < source.n && questionsIn(m.text).some((q) => !RE_MEDIA_ASK.test(q)),
           )
         );
       }) &&
@@ -1541,7 +1547,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (c.humanHoldsThread)
       return refuse('a person holds this thread: the agent sends nothing until released');
     // The reply's bubbles may come as separate calls; a template is the whole reply on its own.
-    const staged = ctx.state.reply;
+    // A reply sent in place of one refused for its phrasing is read alone, not added to it.
+    const replacing = ctx.state.rephrase === 'open';
+    const staged = replacing ? null : ctx.state.reply;
     if (staged && (staged.template !== null || args.template !== null))
       return refuse(
         'one reply per turn: this turn has already staged its reply, so stop calling tools and give your closing answer',
@@ -1888,10 +1896,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
       );
-    const unjudged = unaskableOfCustomer(
-      c,
-      jobAsks.filter((q) => !RE_MEDIA_ASK.test(q)),
-    );
+    const unjudged = unaskableOfCustomer(c, jobAsks);
     if (unjudged) return refuse(unjudged);
     if (media && mediaAsks >= 2)
       return refuse(
@@ -1967,14 +1972,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // messaging bench, 5 Nov 2026: "I've moved into a new house", then asked whether it was their own home).
     if (postcodeAsk && RE_WHOSE_PLACE.test(postcodeAsk) && !postcodeInviteDue(c))
       return refuse(
-        `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode and nothing else: "${POSTCODE_ASK}"`,
+        `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode of the job on its own, in your own words, with nothing about whose place it is`,
       );
     // The budget is for questions about the job. The postcode is none: ready needs it, nothing can
     // stand in for it, and it is asked last and on its own, so the budget never holds it back
     // (the sweep of 5 Nov 2026, s015: five questions asked, the postcode ask refused as over budget,
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
-    const budgeted = briefHasPostcode(c) ? scoped : scoped.filter((q) => !RE_POSTCODE_ASK.test(q));
+    const budgeted = scoped.filter(
+      (q) => !RE_MEDIA_ASK.test(q) && (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(q)),
+    );
     if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
         `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) only where one helps (ruling 270: several jobs, hard to judge, likely a large job, or they are struggling to explain), none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
@@ -2093,11 +2100,33 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(`"${handyman}": say "we" for whoever does the work (ruling 269), never "the handyman"`);
     const unpriced = safety ? null : whoPricedRefusal(ctx, text);
     if (unpriced) return refuse(unpriced);
+    // Phrasing is judged last, so a reply refused for it has met every other rule: it is staged all
+    // the same, so a style check never holds a reply, and is refused once a turn for a better one.
+    const repeated =
+      safety || ctx.state.rephrase
+        ? null
+        : repeatedPhrasing(c.thread, text, [
+            ...approvedWords,
+            ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+            ...(approvedCoverSentence ? [approvedCoverSentence] : []),
+            ...(ctx.state.quotePageSentences ?? []),
+            ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
+            ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+          ]);
+    if (!staged) ctx.state.refusedWordsStaged = false;
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
     else ctx.effects[at] = { kind: 'reply', text, template: null };
+    if (replacing) ctx.state.rephrase = 'closed';
+    if (repeated) {
+      ctx.state.rephrase = 'asked';
+      ctx.state.refusedWordsStaged = true;
+      return refuse(
+        `${repeated}: it is staged and goes as it is unless you replace it. Send the whole reply again in one send_message in your next round, saying the same things in fresh words`,
+      );
+    }
     return ok({ staged: 'reply', bubbles: bubblesOf(text).length, questions: questions.length });
   },
 };

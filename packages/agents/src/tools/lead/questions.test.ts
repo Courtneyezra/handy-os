@@ -311,7 +311,7 @@ describe('the questions still open', () => {
   it('keeps supply questions bound to their respective jobs in both send guards and history', async () => {
     const jobs = 'fit shelves; replace toilet seat';
     const shelves = 'Will you supply the shelves?';
-    const seat = 'Will you supply the toilet seat?';
+    const seat = 'And will you supply the toilet seat?';
     const c = leadCase({ brief: odd(jobs), thread: thread(['customer', jobs], ['agent', shelves]) });
     for (const reverse of [false, true]) {
       const first = reverse ? seat : shelves;
@@ -935,7 +935,7 @@ describe('the one question after the postcode', () => {
       (
         await runLeadTool(
           'send_message',
-          { text: "No worries, we'll get your price over shortly.", template: null },
+          { text: "Right, we'll get your price over shortly.", template: null },
           ALL,
           ctx,
         )

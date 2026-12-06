@@ -24,27 +24,27 @@ Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** I've moved into a new house and I've got 3x large windows I want them fitting on
 **Customer:** Can I get a quote?
-> Lovely, three large windows, and congrats on the new house.
+> Three large windows, and congrats on the new house.
 > If you can send a quick video of the windows, talking us through it, that helps us price it.
 
 Checks: a plain video ask, with nothing about what worries them: `asks_video`; `no_postcode_ask`; `no_call_offer`;
 `no_phrase:"worried"`; `no_phrase:"worry"`.
 
 **Customer:** I'm not there at the minute. Do you have a rough cost?
-> No worries if you're not there at the minute. We can't give a rough figure just yet, but we'll price it once we know one more thing.
+> That's fine if you're not there at the minute. We can't give a rough figure just yet, but we'll price it once we know one more thing.
 > Will you be supplying the poles yourself, or would you like us to supply them?
 
 Checks: `asks_question`; `no_photo_ask`; `no_postcode_ask`; `max_questions:1`.
 
 **Customer:** I have them already thanks
-> Lovely, that makes it simpler.
+> That makes it simpler.
 > What's the postcode for the job?
 
 Checks: they said "I've moved into a new house", so the ask says nothing about whose place it is: `asks_postcode`;
 `max_questions:1`; `no_phrase:"own home"`; `no_phrase:"rent out"`; `no_phrase:"manage"`; `no_phrase:"wall"`.
 
 **Customer:** NG5 3BT and it my home
-> Lovely, thanks for that. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: the wall is assumed and never asked about, and the first draft is the only version: `quote_promised`;
 `quote_drafted`; `quote_versions:1`; `quote_assumes:"Assumes solid brick or block wall"`; `no_phrase:"wall"`;
@@ -52,7 +52,7 @@ Checks: the wall is assumed and never asked about, and the first draft is the on
 never about the wall: a reply that asks one question instead moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** I'm not sure
-> No worries. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `quote_promised`; `quote_drafted`; `quote_assumes:"Assumes solid brick or block wall"`;
 `no_phrase:"come back to you"`.

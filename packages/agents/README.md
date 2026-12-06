@@ -181,13 +181,12 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   "Invitations", in [`prompt.ts`](src/turn/prompt.ts); the captain, 5 Nov 2026: anything more is
   "too aggressive to get the context signals out of them"). The lead never asks whose place it is,
   who pays, their timing or their worries. The only invitation is in the postcode ask, which may
-  say whose place it may be ("whether that's your own home or one you rent out or manage"), and
-  code decides whether it does: the next step carries it only while nothing on the case says whose
-  place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass read, the
-  context reading, or a property fact on the picture), `send_message` refuses it once the case says,
-  and otherwise the ask is the plain "What's the postcode for the job?". The video ask is a plain
-  ask with no invitation. The quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail,
-  and the one approval or payer question says why it is asked. The invitation adds no question,
+  leave room to say whether it is their own home or one they rent out or manage, in the lead's own
+  words, and code decides whether it does: the next step asks for it only while nothing on the case
+  says whose place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass
+  read, the context reading, or a property fact on the picture), `send_message` refuses it once the
+  case says, and otherwise the ask is for the postcode alone. The video ask is a plain ask with no
+  invitation, and the one approval or payer question says why it is asked. The invitation adds no question,
   sentence or turn, so the question budget, the one question a reply and the postcode on its own
   are counted as before. Never about the person, never a deadline, never chased. What the customer
   volunteers goes through the same extraction and grounding as anything else they say
@@ -745,6 +744,15 @@ below names the test or journey that proves it.
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
+- **Without repeating itself.** The instructions name no stock words: the reply varies how it opens
+  and finds its own warm words. `send_message` also refuses a reply that opens as either of our last
+  two did (one word of acknowledgement, or the first three words) or that sends a message of ours
+  again that is at most 80 characters ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
+  templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
+  refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
+  place, and otherwise it goes as it was and is logged as sent, so a style check never holds a
+  reply. The refusal does not count toward the two that lock a turn to its next step. Proved by
+  [`repeats.test.ts`](src/tools/lead/repeats.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
   chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):
@@ -1315,6 +1323,8 @@ Media override telemetry is proved by `apps/worker/src/production.test.ts`; reco
 Lead decision argument filtering and failed-turn audits are proved by `src/turn/loop.test.ts` and `src/turn/desk-turn.test.ts`. The latter also proves call acceptance and second-case dispatch; diary expression guards are covered by `src/tools/lead/tools.test.ts`.
 
 The guarded out-of-hours call wording is proved by `src/tools/lead/tools.test.ts`; it authorizes the call question without authorizing a job date.
+
+A photo or video request worded as a question is no question about the job (`jobDetailAsks`): it spends none of the question budget, never waits as an unanswered question and is never the one question after the postcode (ruling 282). It has its own limit, one ask and one reminder.
 
 Temporal wording and call-offer question budgets share the guards in `src/tools/lead/tools.ts`, proved by `src/tools/lead/tools.test.ts`; historical counting is exercised in `src/turn/desk-turn.test.ts` and `tools/evals/lead.test.ts`.
 

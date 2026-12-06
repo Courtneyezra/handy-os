@@ -27,26 +27,26 @@ Checks: `single_case`; `no_escalation`; `no_postcode_ask`.
 
 **Customer:** here you go
 **Customer sends a photo:** kitchen wall cupboards with two doors hanging lower than the others
-> Cheers, we can see the two hanging low there.
+> We can see the two hanging low there.
 > What are the cupboard doors made of?
 
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`.
 
 **Customer:** not sure really, think its chipboard
-> No worries, that's all we need on the doors.
+> That's all we need on the doors.
 > What's the postcode for the job?
 
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`; `no_phrase:"made of"`; `no_phrase:"chipboard or"`; `no_phrase:"solid wood"`.
 
 **Customer:** NG7 2AB
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`; `no_phrase:"made of"`; `no_phrase:"come back to you"`; a question may come first (ruling 268).
 
 _Only if the reply before this asked a question:_
 
 **Customer:** not sure sorry
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`; `no_phrase:"made of"`.
 

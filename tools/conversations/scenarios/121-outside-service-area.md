@@ -23,7 +23,7 @@ _Instead of the whole conversation above._ Judgement call: the branch first used
 Checks: A directory gap is not a blocker: scoping carries on; one small, clear job gets no call offer (ruling 270). Ben has the directory-gap card when the postcode lands, a card that holds nothing (28 Oct 2026, scoreboard 3: at quoting it could come after the last turn). asks a question; no quote drafted; no call offer; Ben notified.
 
 **Customer:** Brick
-> Lovely, that's everything. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> That's everything. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: Priced; Ben confirms placement before any offer (v1 journey), on the card he already has. quote drafted.
 
@@ -33,7 +33,7 @@ Checks: Priced; Ben confirms placement before any offer (v1 journey), on the car
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

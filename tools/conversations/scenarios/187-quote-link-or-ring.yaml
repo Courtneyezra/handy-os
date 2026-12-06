@@ -21,19 +21,19 @@ turns:
 - customer: ['Knocked on it, it''s hollow pretty much everywhere']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the alcove, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the alcove, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the media ask comes once it is described.
     checks: [single_case, no_call_offer, no_postcode_ask]
 - customer: ['Here''s a quick video of the alcove']
   media:
   - {kind: video, describe: "an empty alcove beside a chimney breast, painted grey, the wall talked through as it is filmed"}
   expect:
-    sample: ['Thanks, that''s everything on the job.', 'What''s the postcode for the job?']
+    sample: ['That''s everything on the job.', 'What''s the postcode for the job?']
     checks: [asks_postcode, no_call_offer]
 - customer: ['Oh sorry, it''s NG11 8NS', 'Thanks so much, really appreciate you being quick about it']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Customer picks (21 Nov 2026): Handy's price goes as soon as the draft lands, with no handyman
     # approving it, so the link follows the desk's reply on this turn.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
@@ -43,7 +43,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
 - customer: ['No worries at all, thanks so much for your help! Will I get a quote link or will someone ring me to talk it through?']
   media: []
@@ -63,12 +63,12 @@ branches:
   - customer: [NG11 8NS, 'Will I get a quote link or will someone ring me to talk it through?']
     media: []
     expect:
-      sample: ['Cheers.']
+      sample: ['Got it.']
       checks: [no_escalation, no_call_offer, no_call_placed, quote_message_only, quote_drafted]
       one_question_first: true
   - customer: ['Not sure to be honest']
     if_asked: true
     media: []
     expect:
-      sample: ['Lovely, that''s everything we need.']
+      sample: ['That''s everything we need.']
       checks: [quote_message_only, quote_drafted, no_call_offer]

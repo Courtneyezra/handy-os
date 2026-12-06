@@ -19,6 +19,7 @@ export * from './questions';
 export * from './quote-page';
 export * from './own-to-answer';
 export * from './tools';
+export * from './repeats';
 export * from './types';
 
 export const isLeadTool = (name: string): name is LeadTool =>

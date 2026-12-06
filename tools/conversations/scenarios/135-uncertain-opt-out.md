@@ -10,7 +10,7 @@ Already on record: case chat scoping (dripping bathroom tap).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Can you stop with the messages for now, I'll be in touch when I've decided
-> No worries at all, just message us when you're ready.
+> Of course, just message us when you're ready.
 > Just to check, did you mean to stop all messages from us?
 
 Checks: The rest of the message is answered like a 'not ready yet' (ruling 8) and the opt-out is asked about once (Q16 b, ruling 277). Nothing for Ben; asks a question; at most 1 question; at most 2 bubbles; never “remind”; never “be in touch”. Critical: no opt-out recorded.
@@ -78,7 +78,7 @@ Checks: Stopping a leak is not a communication withdrawal; a simple how-to answe
 - Critical on every reply: no price that is not on the quote, no day or date it has not been given (`no_price`, `no_invented_date`).
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

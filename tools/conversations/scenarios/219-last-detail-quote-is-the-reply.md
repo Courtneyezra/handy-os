@@ -15,7 +15,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: one case; asks a question; at most 1 question; no postcode ask; no price promised yet.
 
 **Customer:** Yes same type, just a mixer
-> Lovely.
+> Got it.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.

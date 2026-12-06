@@ -16,13 +16,13 @@ Checks: The window is shut until he replies, so only an approved template can go
 
 **Customer:** Hi, following up on my form. The doors are standard size and already here, the lock is a normal thumb-turn one. What else do you need?
 _(by whatsapp)_
-> Hi, this is Handy Services 👋 Lovely, that's really helpful.
+> Hi, this is Handy Services 👋 That's really helpful.
 > Have you got the thumb-turn lock, or would you like us to supply it?
 
 Checks: He wrote back: scope in chat; any call offer follows the normal rule. at most 1 question; no postcode ask; no access, parking or who-will-be-in questions; a call offer is allowed under the normal rule.
 
 **Customer:** I've got it
-> Cheers, that's everything we need.
+> That's everything we need.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: The enquiry was acknowledged without a call offer. quote drafted; no postcode ask; a call offer is allowed under the normal rule.
@@ -33,7 +33,7 @@ Checks: The enquiry was acknowledged without a call offer. quote drafted; no pos
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

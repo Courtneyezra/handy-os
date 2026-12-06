@@ -99,12 +99,15 @@ import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } fr
 import { extractBrief, extractionDue, type ExtractionResult } from './extract';
 import { nextStep, nextStepWords, offStep } from './next-step';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
+import { READY_LINE } from '../tools/lead/repeats';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 import { putsOff } from './putting-off';
 
-/** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
-export const READY_LINE = "We'll get your price over shortly.";
+export { READY_LINE };
+
+/** Marks a `send_message` refused only for its phrasing: no fault the turn is held to. */
+const REPHRASE = 'rephrase_once';
 
 /** What the turn did, as the closing answer reports it. */
 const TURN_OUTCOMES = ['replied', 'silent', 'handed_to_person'] as const;
@@ -429,6 +432,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const effects = exit === 'error' ? [] : ctx.effects;
     const reply = exit === 'error' ? null : ctx.state.reply;
     const said = oneLine(rationale, `the turn ended: ${exit}`);
+    // A send refused only for its phrasing, whose words go all the same, is logged and read as sent.
+    if (reply && ctx.state.refusedWordsStaged)
+      for (const call of toolCalls)
+        if (call.preconditions.includes(REPHRASE)) {
+          delete call.refused;
+          call.result = { staged: 'reply' };
+        }
     return {
       exit,
       toolCalls,
@@ -716,10 +726,15 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const step = call.refused ? stepNow() : null;
     if (step) call.refused = `${call.refused!.replace(/[.\s]*$/, '')}. Next step: ${nextStepWords(step)}.`;
   };
+  // Read through a call: the compiler would keep the narrowing of the round's start across a tool's own write.
+  const justRefusedForPhrasing = () => ctx.state.rephrase === 'asked';
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
+    // The round after a reply was refused for its phrasing, one send may take its place.
+    if (ctx.state.rephrase === 'asked') ctx.state.rephrase = 'open';
+    const rephrasing = ctx.state.rephrase === 'open';
     // Snapshot at the round boundary: several send_message calls in this round still combine.
-    const replyLocked = !!ctx.state.reply;
+    let replyLocked = !!ctx.state.reply && !rephrasing;
     let res: AgentStepResult<LeadTurnAnswer>;
     try {
       res = await input.client.step({
@@ -747,6 +762,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         res.failure === 'provider' && typeof res.status === 'number' ? res.status : null,
       );
     if (!res.toolUses.length) {
+      // What code adds to a staged reply from here is added to it, never put in its place.
+      if (rephrasing) ctx.state.rephrase = 'closed';
       if (!res.output) return failed('no answer', 'the model gave no closing answer');
       const refusedSend = toolCalls.findLast((call) => call.name === 'send_message' && call.refused);
       if (
@@ -845,7 +862,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       // After two refusals restrict the question shape with offStep; a route to Ben is never refused.
       const step = stepNow();
       const locked =
-        step && toolCalls.filter((c) => c.refused).length >= 2
+        step && toolCalls.filter((c) => c.refused && !c.preconditions.includes(REPHRASE)).length >= 2
           ? offStep(step, use.name, use.input, ctx.effects)
           : null;
       const lateCall =
@@ -872,15 +889,25 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
                   result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
                 }
               : null;
-      const call = shortcut
+      const refusedBefore = justRefusedForPhrasing();
+      const ran = shortcut
         ? await traceLeadTool(use.name, use.input, ctx, () => shortcut, execution)
         : await runLeadTool(use.name, use.input, config.tools, ctx, execution);
-      made.set(said, progress());
+      const call =
+        !refusedBefore && justRefusedForPhrasing()
+          ? { ...ran, preconditions: [...ran.preconditions, REPHRASE] }
+          : ran;
+      // A refused replacement is not made up of the bubbles after it: the staged reply goes whole.
+      if (rephrasing && use.name === 'send_message' && call.refused) replyLocked = true;
+      const phrasingOnly = call.preconditions.includes(REPHRASE);
+      // The same words sent again after a phrasing refusal are not a call already made: they go.
+      if (!phrasingOnly) made.set(said, progress());
       // A locked reply is complete; scoping guidance would invite another customer bubble.
-      if (!lateCall) namingStep(call);
+      if (!lateCall && !phrasingOnly) namingStep(call);
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }
+    if (rephrasing) ctx.state.rephrase = 'closed';
     messages.push({
       role: 'assistant',
       text: res.text,

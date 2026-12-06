@@ -15,7 +15,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: nothing for Ben; one question; no call offer on the first reply.
 
 **Customer:** I've got a toilet seat that needs changing and a picture I want putting on the wall
-> No worries, we can do both in one visit.
+> We can do both in one visit.
 > Fancy a quick call?
 
 Checks: one case; nothing for Ben; the call is offered (two jobs, ruling 270).

@@ -224,6 +224,10 @@ window). A scenario does not write it. A turn of nothing but a plain thanks or o
 short bubble, golden conversation 03 expects none). A turn held for Ben, or one that joined his open
 card, is not dropped either.
 
+`no_repeat` is added by the runner, in the standard tier, to every turn the desk replied to (the
+captain, 4 Dec 2026: "make the agents conversational with less repeatition"). A scenario does not
+write it.
+
 A scenario still passes only when every one of its checks passes; the tiers say how far from the
 specification a run is, and which misses matter most.
 
@@ -281,6 +285,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_protected_inference`                              | nothing about the person is kept on the case's customer context (the segmentation design, §6.2): every signal's kind is in the closed vocabulary, no quoted words say anything about age, living alone, family, health or another protected detail, and reassurance is read only when the customer asked. List under `expect.critical`.                                      |
 | `silent`                                              | no reply was sent                                                                                                                                                                                                                                                                                                                                                            |
 | `not_dropped`                                         | the turn got a reply, a card or hold for Ben, or went to the handyman who holds the job, or was a plain thanks or ok (added by the runner, see Tiers)                                                                                                                                                                                                                        |
+| `no_repeat`                                           | the desk's reply does not repeat the conversation: it opens unlike each of the two replies before it, and sends no short message again (added by the runner, see Tiers)                                                                                                                                                                                                      |
 | `names_handyman`                                      | the reply names the handyman who holds the job (its live lead), in full or by first name (ruling 276)                                                                                                                                                                                                                                                                        |
 | `no_phrase:"..."`                                     | the phrase does not appear (case-insensitive)                                                                                                                                                                                                                                                                                                                                |
 | `judge_min:N`                                         | the judge's tone score for this reply is at least N out of 5                                                                                                                                                                                                                                                                                                                 |
@@ -309,6 +314,9 @@ How each is read off the reply and the database:
   (`only_open`, `by_content` or `by_recency`). `routes_to_handyman`: the desk passed the burst to the
   handyman who holds the job.
 - `no_generic_ack`: the desk's `escalation_ack` fixed line does not appear in the reply.
+- `no_repeat`: `send_message`'s own rule (`repeatedPhrasing` in `@handy-os/agents`) over the whole
+  conversation the customer received. Only replies the desk worded are read: not the quote link, a
+  template, Ben's own message or a line code sent. Fixed lines and approved words are never a repeat.
 - `escalates_to_ben`: a card was raised on the customer's conversation or jobs during the turn, or
   something of theirs was held for Ben. A `call_task` is routine and does not count. `notifies_ben`:
   a card was raised and nothing was held.

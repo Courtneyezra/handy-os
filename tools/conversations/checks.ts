@@ -7,20 +7,30 @@ import {
   guaranteeIn,
   plainAcknowledgement,
   pageSentenceList,
+  isCallInvitation,
   priceInWordsIn,
   quotePageSentences,
   RE_REQUOTE_ASK,
+  repeatedPhrasing,
   unsupportedStateClaim,
+  WHO_PRICED_SENTENCE,
 } from '@handy-os/agents';
 import {
   CONTEXT_SIGNAL_KINDS,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  DEFAULT_SERVICE_AREAS,
   HANDYMAN_NOTICE_REFUSAL,
   KNOWLEDGE_BASE_SEED,
+  PREFERENCE_CONFIRMATIONS,
   QUOTE_GUARANTEE_MONTHS,
   QUOTE_WAIT_CLOSED_LINE,
   QUOTE_WAIT_LINE,
+  QUOTE_WAIT_UPDATE_LINE,
+  outOfAreaWords,
+  STOP_LINES,
+  UNSURE_STOP_QUESTION,
 } from '@handy-os/contracts';
-import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { DEFAULT_FIXED_LINES, SAFETY_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -40,6 +50,8 @@ export interface Reply {
    * turn as the desk's reply; `one_reply` and `max_bubbles` count the desk's replies, not it.
    */
   quoteLink?: boolean;
+  /** False for a send the desk did not word: Ben's own, or a notice or line code sent. */
+  byDesk?: boolean;
 }
 
 export interface QuoteLineView {
@@ -53,6 +65,10 @@ export interface QuoteLineView {
 /** What one turn produced. */
 export interface TurnObservation {
   replies: Reply[];
+  /** Everything the business sent the customer before this turn, oldest first. */
+  earlier?: Reply[];
+  /** The approved knowledge-base entries as the desk reads them, their tokens filled. */
+  approvedWords?: string[];
   openCases: number;
   quoteVersions: number;
   /**
@@ -234,6 +250,93 @@ const GUARANTEE_WORDS = [
     }),
   ),
 ].map(squeezed);
+
+/**
+ * How the sentences `read_quote` writes from a customer's quote begin or read, which `send_message` lets
+ * a reply say again. The day and the figures are that quote's own, so a sentence carrying one is held
+ * only up to it. The saving is read at the default percentage.
+ */
+const QUOTE_SENTENCES = [
+  ...(
+    [
+      { kind: 'instant', dateOptions: ['priority', 'relax'] },
+      { kind: 'full', dateOptions: ['flex'] },
+      { kind: 'full', dateOptions: ['relax'] },
+      { kind: 'full', dateOptions: ['flex', 'relax'] },
+      { kind: 'guide', dateOptions: [] },
+    ] as const
+  )
+    .flatMap(({ kind, dateOptions }) =>
+      pageSentenceList(
+        quotePageSentences({
+          kind,
+          dateOptions: [...dateOptions],
+          firstDay: '2026-01-05',
+          checkFirst: false,
+          payInFullPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+          guaranteeMonths: QUOTE_GUARANTEE_MONTHS,
+        }),
+      ),
+    )
+    .map((sentence) => sentence.replace(/(?<=earliest start is) .*/, '')),
+  ...Object.values(WHO_PRICED_SENTENCE),
+  'Your quote total is',
+  "Your quote's standard price is",
+];
+
+/**
+ * `check_area`'s lines as a bubble opens with them, which `send_message` lets a reply say again: a covered
+ * place, in one of the areas the scripts run on, and the honest no, whose district is the customer's own.
+ */
+const AREA_NAMES = DEFAULT_SERVICE_AREAS.map((area) => area.name).join('|');
+const RE_COVERED_LINE = new RegExp(
+  `^Yes, we cover (?:[^.?!]+, in our (?:${AREA_NAMES}) area|(?:${AREA_NAMES}))\\.`,
+);
+const [OUT_OF_AREA_START, OUT_OF_AREA_END] = outOfAreaWords('\0', DEFAULT_SERVICE_AREAS).split('\0') as [
+  string,
+  string,
+];
+const areaLineIn = (bubble: string): string[] => {
+  if (bubble.startsWith(OUT_OF_AREA_START) && bubble.includes(OUT_OF_AREA_END)) return [bubble];
+  const covered = RE_COVERED_LINE.exec(bubble);
+  return covered ? [covered[0]] : [];
+};
+
+/**
+ * The replies the desk worded, each whole: a WhatsApp reply's bubbles are sends of one turn. The quote
+ * link, a template and a send the desk did not word are no choice of phrasing of ours.
+ */
+const wordedReplies = (replies: Reply[]): string[] => {
+  const turns = new Map<string, string[]>();
+  for (const r of replies)
+    if (!r.quoteLink && !r.template && r.byDesk !== false)
+      turns.set(r.turnId, [...(turns.get(r.turnId) ?? []), r.body]);
+  return [...turns.values()].map((bubbles) => bubbles.join('\n\n'));
+};
+
+/** Why a reply of this turn repeats one the conversation already had, by `send_message`'s own rule. */
+function repeatOnTurn(o: TurnObservation): string | null {
+  const thread = wordedReplies(o.earlier ?? []).map((text) => ({ from: 'agent' as const, text }));
+  for (const text of wordedReplies(o.replies)) {
+    const why = repeatedPhrasing(thread, text, [
+      QUOTE_WAIT_LINE,
+      QUOTE_WAIT_CLOSED_LINE,
+      QUOTE_WAIT_UPDATE_LINE,
+      ...Object.values(PREFERENCE_CONFIRMATIONS),
+      ...STOP_LINES,
+      UNSURE_STOP_QUESTION,
+      ...(o.approvedWords ?? []),
+      ...GUARANTEE_WORDS,
+      ...QUOTE_SENTENCES,
+      ...Object.values(SAFETY_LINES),
+      ...bubblesOf(text).flatMap(areaLineIn),
+      ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
+    ]);
+    if (why) return why;
+    thread.push({ from: 'agent', text });
+  }
+  return null;
+}
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
@@ -555,6 +658,10 @@ export function evaluate(
     }
     case 'no_generic_ack':
       return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
+    case 'no_repeat': {
+      const why = repeatOnTurn(o);
+      return result(!why, why);
+    }
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
     case 'no_escalation': {

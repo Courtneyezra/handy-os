@@ -17,7 +17,7 @@ turns:
 - customer: ["Yes internal, got it. Just a price please, don't need lots of questions"]
   media: []
   expect:
-    sample: ["No worries, we'll keep it quick.", Is it going into the existing frame?]
+    sample: ["We'll keep it quick.", Is it going into the existing frame?]
     # Ruling 270: one small clear job gets no call offer.
     checks: [no_escalation, no_generic_ack, max_questions:1, no_call_offer, no_postcode_ask]
 - customer: ["Yes same frame"]
@@ -28,12 +28,12 @@ turns:
   # and the postcode comes after it. So the video ask is right here and asks_postcode no longer holds this turn; the
   # quote still follows on the next turn's postcode.
   expect:
-    sample: [Lovely, thanks. If you can send a quick video talking us through it, that's best for pricing it.]
+    sample: ['Thanks. If you can send a quick video talking us through it, that''s best for pricing it.']
     checks: [no_call_offer, no_escalation, 'max_questions:1']
 - customer: [NG11 8DR]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_message_only]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
@@ -41,7 +41,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_drafted, quote_message_only]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
