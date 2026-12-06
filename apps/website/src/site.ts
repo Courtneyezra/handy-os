@@ -32,12 +32,15 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   page('', renderHome());
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
-  const joinText = 'Hi, I would like to join the landlord plan';
+  // A call, not WhatsApp: a message goes to the AI desk, which knows nothing of the plan, and a call
+  // rings the office, where Ben sets the landlord up.
   page(
     propertyManagers.path,
     renderLanding(propertyManagers, {
-      cta: { href: whatsappUrl(joinText), label: 'Ask to join the plan' },
-      whatsappText: joinText,
+      cta: {
+        href: `tel:${BRAND_FACTS.phoneE164}`,
+        label: `Call ${BRAND_FACTS.phoneDisplay} to join the plan`,
+      },
       headerCta: '/#quote',
       signIn: true,
     }),

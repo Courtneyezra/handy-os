@@ -34,7 +34,7 @@ export const propertyManagers: LandingPage = {
       heading: 'How it works',
       tone: 'dark',
       steps: [
-        { title: 'Ask to join', text: 'We set up your page and add your homes.' },
+        { title: 'Call to join', text: 'We set up your page and add your homes.' },
         { title: 'Save your card', text: 'Choose your homes, agree the terms and pay the first month.' },
         {
           title: 'Book the first visits',
