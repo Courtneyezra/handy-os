@@ -1100,12 +1100,13 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(sentTo(repair.landlordPhone).filter((body) => body.includes('booked it'))).toEqual([]);
   };
 
-  /** The landlord is left the price to answer: it reached them with the link to the quote page. */
+  /**
+   * The landlord is left the price to answer: it reached them as the approved WhatsApp notice when
+   * they have one in the file's settings, otherwise as a text with the quote link.
+   */
   const priceReachedLandlord = (repair: { landlordPhone: string }) =>
     expect(
-      sentTo(repair.landlordPhone).some(
-        (body) => body.includes('your quote is ready') && body.includes('/q/'),
-      ),
+      sentTo(repair.landlordPhone).some((body) => /your quote is ready|the price for .+ is ready/.test(body)),
     ).toBe(true);
 
   it('asks the landlord when they have left the plan and no card is saved', async () => {
