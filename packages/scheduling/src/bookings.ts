@@ -503,16 +503,15 @@ export async function bookingFits(
   contractorPartyId: string,
   now: Date = new Date(),
 ): Promise<{ startsAt: Date } | null> {
-  const capacities = await Promise.all(
-    booking.days.map(async (day) => {
-      const [capacity] = await capacityOverDays(
-        scope,
-        { contractorPartyId, from: day, days: 1, ignoreBookingId: booking.id },
-        now,
-      );
-      return capacity!;
-    }),
-  );
+  const capacities = [];
+  for (const day of booking.days) {
+    const [capacity] = await capacityOverDays(
+      scope,
+      { contractorPartyId, from: day, days: 1, ignoreBookingId: booking.id },
+      now,
+    );
+    capacities.push(capacity!);
+  }
   if (
     capacities.length === 0 ||
     !capacities.every((capacity) =>

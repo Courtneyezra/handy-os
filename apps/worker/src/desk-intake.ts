@@ -89,6 +89,7 @@ import {
   recordScopeAmendment,
   requiresScopeReview,
   scopeReadPending,
+  anyScopeReadPending,
   CUSTOMER_TURN_QUIET_MS,
   NOT_A_CUSTOMER_ROLES,
   noteTenantHome,
@@ -1146,8 +1147,7 @@ async function prepare(
         if (!earlier?.ask || earlier.escalations.length) continue;
         if (!pending.liveJobIds.includes(jobId)) break;
         const pendingRead =
-          pending.materialReviewRequired ||
-          (await Promise.all(pending.turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean);
+          pending.materialReviewRequired || (await anyScopeReadPending(scope, pending.turnIds));
         if (
           !pendingRead &&
           (await routeHeldTurn(scope, { turnId: pending.turnId, jobId, by: DESK_INTAKE })) !== 'routed'
@@ -1502,7 +1502,7 @@ export async function routeOf(
 ): Promise<HandymanRoute | null> {
   const job = live.find((j) => j.jobId === standing.jobId);
   if (!job || !turnIds.length) return null;
-  if ((await Promise.all(turnIds.map((id) => scopeReadPending(scope, id)))).some(Boolean)) return null;
+  if (await anyScopeReadPending(scope, turnIds)) return null;
   if (leadAgent && (await leadOwnsQuote(scope, job.jobId))) return null;
   const rows = await scope.tx
     .select({ jobId: turns.jobId, body: turns.body })

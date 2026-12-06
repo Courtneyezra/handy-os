@@ -71,6 +71,15 @@ export async function scopeReadPending(scope: BusinessScope, turnId: string): Pr
   );
 }
 
+/** Whether any of the turns still waits for its scope read. One query at a time: they share one transaction. */
+export async function anyScopeReadPending(
+  scope: BusinessScope,
+  turnIds: readonly string[],
+): Promise<boolean> {
+  for (const turnId of turnIds) if (await scopeReadPending(scope, turnId)) return true;
+  return false;
+}
+
 export async function completeScopeRead(scope: BusinessScope, turnIds: readonly string[]): Promise<void> {
   for (const turnId of turnIds) {
     if (!(await scopeReadPending(scope, turnId))) continue;

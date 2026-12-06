@@ -100,7 +100,8 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.conversationId, state.conversationId)),
       )
       .orderBy(caseFiles.openedAt, caseFiles.id);
-    const stored = await Promise.all(files.map((file) => loadCaseFile(scope, file.id)));
+    const stored = [];
+    for (const file of files) stored.push(await loadCaseFile(scope, file.id));
     const messages = await threadMessages(scope, state.conversationId, stored);
     const whyCases = [];
     for (const file of stored) {

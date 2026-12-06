@@ -334,11 +334,9 @@ export async function emergencyFollowupSms(
     for (const id of new Set(
       emergencies.map((card) => card.conversationId).filter((id): id is string => !!id),
     )) {
-      const holds = (
-        await Promise.all(
-          (['form', 'sms', 'whatsapp'] as const).map((channel) => unresolvedJobHolds(scope, id, channel)),
-        )
-      ).flat();
+      const holds = [];
+      for (const channel of ['form', 'sms', 'whatsapp'] as const)
+        holds.push(...(await unresolvedJobHolds(scope, id, channel)));
       for (const hold of holds) {
         const rows = await scope.tx
           .select({ id: schema.jobs.id, title: schema.objectives.title })

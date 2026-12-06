@@ -73,9 +73,10 @@ async function waitingWelcomes(scope: BusinessScope) {
       ),
     )
     .orderBy(asc(tenancies.startedAt), asc(tenancies.id));
-  return Promise.all(
-    rows.map(async (row) => ({ ...row, preparedThrough: await customerInputSequence(scope, row.partyId) })),
-  );
+  const waiting = [];
+  for (const row of rows)
+    waiting.push({ ...row, preparedThrough: await customerInputSequence(scope, row.partyId) });
+  return waiting;
 }
 
 /**

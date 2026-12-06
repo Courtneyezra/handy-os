@@ -589,12 +589,12 @@ const refundLimit: Editable<'refund_limit'> = {
       const amount = (row.context as { amountPence?: unknown }).amountPence;
       return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
     });
-    const refunds = await Promise.all(
-      requests.map(async (request) => ({
+    const refunds: { amount: number; prior: number }[] = [];
+    for (const request of requests)
+      refunds.push({
         amount: request.amount,
         prior: await refundedOnJob(scope, request.jobId, request.raisedAt),
-      })),
-    );
+      });
     const current = await readRefundLimit(scope);
     const over = (limit: number) =>
       refunds.filter(({ amount, prior }) => refundAssignee(amount, prior, limit) === 'founder').length;
