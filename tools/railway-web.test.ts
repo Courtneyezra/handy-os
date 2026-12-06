@@ -194,3 +194,37 @@ it('survives a browser that aborts its upload, and keeps serving', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(await (await fetch(base + '/ready')).text()).toBe('api:/ready');
 });
+
+it('ends a proxied live stream when the process is told to stop, so the deploy does not wait on it', async () => {
+  const stream = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write(': connected\n\n');
+  }).listen(0, '127.0.0.1');
+  await once(stream, 'listening');
+  const address = stream.address();
+  if (!address || typeof address === 'string') throw new Error('missing stream port');
+  const own = startWeb({
+    port: 0,
+    root,
+    apiUrl: `http://127.0.0.1:${address.port}`,
+    workerUrl: `http://127.0.0.1:${address.port}`,
+  });
+  await once(own, 'listening');
+  try {
+    const port = (own.address() as { port: number }).port;
+    const reply = await fetch(`http://127.0.0.1:${port}/v1/desk/live`);
+    const reader = reply.body!.getReader();
+    await reader.read();
+    own.endStreams();
+    const end = await Promise.race([
+      reader.read().then((r) => r.done),
+      new Promise((resolve) => setTimeout(() => resolve('still open'), 2000)),
+    ]);
+    expect(end).toBe(true);
+  } finally {
+    own.closeAllConnections();
+    own.close();
+    stream.closeAllConnections();
+    stream.close();
+  }
+});

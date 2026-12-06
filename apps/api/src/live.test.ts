@@ -80,9 +80,9 @@ describe('GET /v1/desk/live', () => {
     const hub = createNoticeHub();
     let open = 0;
     const counted = {
-      subscribe(listener: Parameters<typeof hub.subscribe>[0]) {
+      subscribe(...args: Parameters<typeof hub.subscribe>) {
         open += 1;
-        const off = hub.subscribe(listener);
+        const off = hub.subscribe(...args);
         return () => {
           open -= 1;
           off();
@@ -102,6 +102,20 @@ describe('GET /v1/desk/live', () => {
       await vi.waitFor(() => expect(open).toBe(0));
     } finally {
       server.closeAllConnections();
+    }
+  });
+
+  it('ends the stream when the source says so, as at shutdown, and lets the browser reconnect', async () => {
+    const hub = createNoticeHub();
+    const { base, stop } = await serve({ live: hub });
+    try {
+      const response = await live(base);
+      const reading = readUntil(response, () => false);
+      await new Promise((r) => setTimeout(r, 30));
+      hub.endAll();
+      expect(await reading).toContain(': connected');
+    } finally {
+      stop();
     }
   });
 

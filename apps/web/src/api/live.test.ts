@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 /** The browser end of the desk's live stream (HAO-525 part 2). */
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { LIVE_REFRESH_MS } from './hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { followDeskLive, type LiveSource } from './live';
 
 function fakeSource() {
   const handlers = new Map<string, () => void>();
-  const source: LiveSource & { fire(type: string): void; closed: boolean } = {
+  const source: LiveSource & { fire(type: string): void; closed: boolean; readyState: number } = {
     closed: false,
+    readyState: 0,
     addEventListener: (type, listener) => void handlers.set(type, listener),
     close() {
       this.closed = true;
@@ -48,5 +50,61 @@ describe('following the desk stream', () => {
     followDeskLive(queries, () => again);
     again.fire('open');
     expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a stream the browser gave up on', () => {
+  it('is opened again after a pause, since a refused reconnect never retries by itself', async () => {
+    vi.useFakeTimers();
+    const sources = [fakeSource(), fakeSource()];
+    const open = vi.fn(() => sources[open.mock.calls.length - 1]!);
+    const stop = followDeskLive(new QueryClient(), open);
+    sources[0]!.readyState = 2;
+    sources[0]!.fire('error');
+    expect(open).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS);
+    expect(open).toHaveBeenCalledTimes(2);
+    stop();
+    sources[1]!.readyState = 2;
+    sources[1]!.fire('error');
+    await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS * 2);
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what a notice reads again', () => {
+  const queriesWith = async () => {
+    const queries = new QueryClient();
+    const reads = { desk: vi.fn(async () => 1), preview: vi.fn(async () => 1) };
+    for (const [key, read] of [
+      ['deskHome', reads.desk],
+      ['deskManualQuotePreview', reads.preview],
+    ] as const) {
+      const observer = new QueryObserver(queries, { queryKey: [key], queryFn: read });
+      observer.subscribe(() => undefined);
+    }
+    await vi.waitFor(() => expect(reads.desk).toHaveBeenCalledTimes(1));
+    return { queries, reads };
+  };
+
+  it('leaves Ben’s quote preview alone', async () => {
+    const { queries, reads } = await queriesWith();
+    const source = fakeSource();
+    followDeskLive(queries, () => source);
+    source.fire('notice');
+    await vi.waitFor(() => expect(reads.desk).toHaveBeenCalledTimes(2));
+    expect(reads.preview).toHaveBeenCalledTimes(1);
+  });
+
+  it('only marks stale in a hidden tab, so nothing is read until it is shown', async () => {
+    const { queries, reads } = await queriesWith();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const source = fakeSource();
+    followDeskLive(queries, () => source);
+    source.fire('notice');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reads.desk).toHaveBeenCalledTimes(1);
+    expect(queries.getQueryState(['deskHome'])?.isInvalidated).toBe(true);
+    vi.restoreAllMocks();
   });
 });

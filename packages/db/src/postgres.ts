@@ -100,39 +100,53 @@ const RELISTEN_MS = 2_000;
 /**
  * One long-lived connection that hears every event's notice (`appendEvent`). It holds a connection
  * out of the pool for as long as it runs, and takes a new one after a drop. A notice sent while it
- * was down is lost, which the browser covers by polling and by reading again when its stream returns.
+ * was down is lost, so `onReconnect` runs when listening resumes after a drop, for the caller to make
+ * its listeners read everything again.
  */
-export function listenToEvents(pool: Pool, onNotice: (notice: LiveNotice) => void): { close(): void } {
+export function listenToEvents(
+  pool: Pool,
+  onNotice: (notice: LiveNotice) => void,
+  onReconnect: () => void = () => undefined,
+): { close(): void } {
   let closed = false;
   let timer: NodeJS.Timeout | undefined;
   let release: (() => void) | undefined;
 
+  let dropped = false;
   const connect = async (): Promise<void> => {
     if (closed) return;
+    let end: ((error?: unknown) => void) | undefined;
     try {
       const client = await pool.connect();
       let ended = false;
-      const end = (error?: unknown) => {
+      end = (error?: unknown) => {
         if (ended) return;
         ended = true;
+        dropped = true;
         release = undefined;
         if (error) reportFailure({ about: 'event listener' }, error);
         client.removeAllListeners('notification');
         client.release(true);
         if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
       };
-      client.on('error', end);
-      client.on('end', () => end());
+      client.on('error', (error) => end?.(error));
+      client.on('end', () => end?.());
       client.on('notification', (message) => {
         const notice = parseNotice(message.payload);
         if (notice) onNotice(notice);
       });
-      release = () => end();
+      release = () => end?.();
       await client.query(`LISTEN ${EVENT_CHANNEL}`);
-      if (closed) return end();
+      if (closed) return end?.();
+      if (dropped) onReconnect();
+      dropped = false;
     } catch (error) {
-      reportFailure({ about: 'event listener' }, error);
-      if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+      // Once a client is in hand, `end` releases it and schedules the one retry.
+      if (end) end(error);
+      else {
+        reportFailure({ about: 'event listener' }, error);
+        if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+      }
     }
   };
   void connect();

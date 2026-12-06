@@ -2,13 +2,17 @@ import type { QueryClient } from '@tanstack/react-query';
 import { DESK_LIVE_ROUTE } from '@handy-os/contracts';
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { setStreamOpen } from './hooks';
+import { LIVE_REFRESH_MS, setStreamOpen } from './hooks';
+
+const CLOSED = 2;
 
 /** The most often a burst of notices marks what is cached stale. */
 export const LIVE_STALE_EVERY_MS = 1_000;
 
 export interface LiveSource {
   addEventListener(type: string, listener: () => void): void;
+  /** 2 once the browser has given up on the stream, as after a refused reconnect. */
+  readonly readyState: number;
   close(): void;
 }
 
@@ -26,12 +30,18 @@ export function followDeskLive(
   let source: LiveSource | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last = -Infinity;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
 
   const refresh = () => {
     last = clock.now();
     timer = undefined;
-    void queries.invalidateQueries();
+    // Ben's quote preview posts what he typed and is read only when he asks, so a notice leaves it be.
+    // A hidden tab reads nothing; what is stale is read when it is shown.
+    void queries.invalidateQueries({
+      predicate: (query) => query.queryKey[0] !== 'deskManualQuotePreview',
+      refetchType: document.hidden ? 'none' : 'active',
+    });
   };
   const onNotice = () => {
     if (timer) return;
@@ -41,20 +51,27 @@ export function followDeskLive(
   };
   const connect = () => {
     if (stopped) return;
+    source?.close();
     source = open();
     source.addEventListener('open', () => {
       setStreamOpen(true);
       onNotice();
     });
     source.addEventListener('notice', onNotice);
-    // The browser reconnects by itself after a drop; a refusal (signed out, not desk) ends the
-    // stream for good, which `readyState` tells, and the lists simply keep polling.
-    source.addEventListener('error', () => setStreamOpen(false));
+    // The browser reconnects by itself after a drop, but gives up for good on a refused reconnect (a
+    // lapsed session, the proxy answering 502 mid-restart): then it is opened again after a pause,
+    // and the lists poll meanwhile.
+    const opened = source;
+    source.addEventListener('error', () => {
+      setStreamOpen(false);
+      if (opened.readyState === CLOSED && !stopped) retry = setTimeout(connect, LIVE_REFRESH_MS);
+    });
   };
   connect();
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearTimeout(retry);
     setStreamOpen(false);
     source?.close();
   };

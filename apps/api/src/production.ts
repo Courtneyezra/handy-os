@@ -167,13 +167,20 @@ export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<vo
   const config = loadProductionConfig(env);
   const handle = openDatabase(config.databaseUrl);
   const hub = createNoticeHub();
-  const listener = listenToEvents(handle.pool, (notice) => hub.publish(notice));
+  const listener = listenToEvents(
+    handle.pool,
+    (notice) => hub.publish(notice),
+    // Notices sent while the listener was down are lost: ending the streams makes each browser
+    // reconnect and read everything again.
+    () => hub.endAll(),
+  );
   const app = createProductionApp(config, handle.db, { live: hub });
   const server = listenHttp(app, config.port);
   const stop = () => {
     listener.close();
-    // An open live stream would hold the close forever; the browser reconnects to the next process.
-    server.closeAllConnections();
+    // An open live stream would hold the close forever, so only those end; the browser reconnects to
+    // the next process. Requests in hand finish as before.
+    hub.endAll();
     server.close(() => {
       void handle
         .close()

@@ -335,6 +335,9 @@ describe('the live notice', () => {
       expect(heard).toEqual([]);
     });
     await stop();
+    expect(heard.map((payload) => Object.keys(JSON.parse(payload) as object).sort())).toEqual([
+      ['b', 'j', 'p', 't'],
+    ]);
     expect(heard.map(parseNotice)).toEqual([
       { businessId: seeded.first.businessId, type: 'party.created', jobId: null, partyId: null },
     ]);

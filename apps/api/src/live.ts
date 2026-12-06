@@ -5,19 +5,24 @@
 import type { LiveNotice } from '@handy-os/db';
 
 export interface LiveNotices {
-  subscribe(listener: (notice: LiveNotice) => void): () => void;
+  /** `onEnd` is called when the source ends the stream itself: at shutdown, or after a notice may have been missed. */
+  subscribe(listener: (notice: LiveNotice) => void, onEnd: () => void): () => void;
 }
 
 /** A source the process publishes into; production feeds it from the database's listener. */
-export function createNoticeHub(): LiveNotices & { publish(notice: LiveNotice): void } {
-  const listeners = new Set<(notice: LiveNotice) => void>();
+export function createNoticeHub(): LiveNotices & { publish(notice: LiveNotice): void; endAll(): void } {
+  const streams = new Set<{ listener: (notice: LiveNotice) => void; onEnd: () => void }>();
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    subscribe(listener, onEnd) {
+      const stream = { listener, onEnd };
+      streams.add(stream);
+      return () => streams.delete(stream);
     },
     publish(notice) {
-      for (const listener of listeners) listener(notice);
+      for (const { listener } of streams) listener(notice);
+    },
+    endAll() {
+      for (const { onEnd } of [...streams]) onEnd();
     },
   };
 }
@@ -35,10 +40,20 @@ export function liveStream(source: LiveNotices, businessId: string, heartbeatMs:
           stop();
         }
       };
-      const unsubscribe = source.subscribe((notice) => {
-        if (notice.businessId !== businessId) return;
-        send(`event: notice\ndata: ${JSON.stringify({ type: notice.type })}\n\n`);
-      });
+      const unsubscribe = source.subscribe(
+        (notice) => {
+          if (notice.businessId !== businessId) return;
+          send(`event: notice\ndata: ${JSON.stringify({ type: notice.type })}\n\n`);
+        },
+        () => {
+          stop();
+          try {
+            controller.close();
+          } catch {
+            // already closed by the browser leaving
+          }
+        },
+      );
       const beat = setInterval(() => send(': heartbeat\n\n'), heartbeatMs);
       stop = () => {
         clearInterval(beat);
