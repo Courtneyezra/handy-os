@@ -85,6 +85,7 @@ import {
   resolveException,
   transitionJobStage,
 } from '@handy-os/desk';
+import { loadPaidCheckout } from '@handy-os/money';
 import { addressesOfParty, isUkNonMobile, repairLandlordStands } from '@handy-os/identity';
 import {
   enqueueJob,
@@ -654,10 +655,13 @@ async function tryQuoteLink(
   if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
   const prepared = await withBusiness(db, context, async (scope) => {
     const [job] = await scope.tx
-      .select({ customerPartyId: jobs.customerPartyId })
+      .select({ customerPartyId: jobs.customerPartyId, tenantPartyId: jobs.tenantPartyId })
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
     if (!job) return null;
+    // A tenant's emergency booked before its price went has nothing left for the landlord to approve.
+    if (job.tenantPartyId && (await loadPaidCheckout(scope, input.jobId))?.quoteVersionId === input.versionId)
+      return null;
     const version = await loadQuoteVersion(scope, input.versionId);
     if (
       !version ||
@@ -686,7 +690,21 @@ async function tryQuoteLink(
     // A tenant's repair waits for the days they are in: the landlord is told them with the price,
     // and the page offers no other.
     const landlord = await landlordQuoteOf(scope, input.jobId);
-    if (landlord && !landlord.days.length) return null;
+    if (landlord && !landlord.days.length) {
+      // Only an emergency within the landlord's limit is booked without waiting: the booker judges.
+      const at = input.now ?? new Date();
+      await enqueueJob(
+        scope,
+        {
+          type: 'landlord_plan.auto_book',
+          payload: { jobId: input.jobId, versionId: input.versionId },
+          dedupeKey: `landlord_plan.auto_book:${input.versionId}:awaiting_days`,
+          runAt: at,
+        },
+        at,
+      );
+      return null;
+    }
     // Validated before creating a durable quote token.
     const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;

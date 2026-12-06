@@ -562,13 +562,13 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ landlordPartyId: id, tenantPartyId: id, propertyId: id }),
   },
-  /** The days the tenant said they are in; the days themselves stay on the job. */
   /** A tenant's repair booked without asking, within the limit on its landlord's plan. */
   'job.booked_within_limit': {
     subject: 'jobs',
     version: 1,
     payload: z.strictObject({ planId: id, checkoutId: id }),
   },
+  /** The days the tenant said they are in; the days themselves stay on the job. */
   'job.tenant_days_recorded': { subject: 'jobs', version: 1, payload: none },
   /**
    * The job moved to a stage the state machine allows (`transition` in @handy-os/domain, the write in

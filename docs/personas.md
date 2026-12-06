@@ -190,7 +190,8 @@ terms and pay the first month on the payment provider's page, which saves their 
 and take off homes, change the card and leave there. A failed payment is retried twice, then Ben has a
 card. A tenant's repair priced within the landlord's spending limit (£150 to start; £250 for an
 emergency) is booked on one of the tenant's days, the deposit is taken from the saved card and the
-landlord is told. Joining is open only under terms whose wording the captain has approved. Visits are
+landlord is told. An emergency within the emergency limit takes the first free handyman, without
+waiting for the tenant's days. Joining is open only under terms whose wording the captain has approved. Visits are
 given only for homes on a paid plan; Ben can still book one himself.
 
 **Not built.** Certificate reminders, and one monthly bill for a manager in place of a saved card. A

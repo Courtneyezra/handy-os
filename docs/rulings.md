@@ -170,7 +170,7 @@ not shown.
 Revised 6 Dec 2026 (captain): the monthly fee is built. A landlord pays £30 a month for each home by saved card, for at
 least 12 months with 14 days to cancel, and Handy prices their repairs first in that time. Visits go with the paid fee.
 A repair priced within the landlord's limit, £150 to start and £250 in an emergency, is booked and its deposit taken
-without asking. Nobody is charged until the captain has approved the agreement's wording.
+without asking; an emergency takes the first free handyman, whatever days the tenant gave. Nobody is charged until the captain has approved the agreement's wording.
 
 ## Batch 6, answered 10 Sep (closing the fresh-design decisions before the /goal build)
 

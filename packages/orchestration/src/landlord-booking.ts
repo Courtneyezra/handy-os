@@ -1,8 +1,9 @@
 /**
  * Booking a tenant's repair without asking its landlord, where the price is within the limit they set
- * on their plan: the tenant's first day any suitable handyman can start is taken, and the deposit
- * from the saved card. It runs after the price has gone to the landlord, so anything that stops it
- * leaves them the price to answer as before.
+ * on their plan: the first day any suitable handyman can start is taken, and the deposit from the
+ * saved card. The day is one the tenant gave, and the booking follows the price to the landlord, so
+ * anything that stops it leaves them the price to answer as before. An emergency takes the first free
+ * handyman and waits for neither.
  *
  * It takes the same steps as the quote page's instant route and the payment webhook, at the standard
  * price: a tenant's repair offers no date tiers.
@@ -24,10 +25,11 @@ import {
 import {
   customerContribution,
   instantPriceOf,
+  createQuoteLink,
+  loadPriceLock,
   loadQuoteVersion,
   QuoteEconomicsError,
   recordCheckoutEconomics,
-  recordQuoteOpened,
 } from '@handy-os/quoting';
 import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import {
@@ -155,21 +157,23 @@ async function prepare(scope: BusinessScope, input: { jobId: string; versionId: 
     .select({ status: quoteVersions.status })
     .from(quoteVersions)
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)));
-  if (standing?.status !== 'approved' || !job.tenantDays?.length) return null;
+  if (standing?.status !== 'approved') return null;
+  const emergency = await isEmergency(scope, { ...job, tenantPartyId: job.tenantPartyId });
+  if (!emergency && !job.tenantDays?.length) return null;
   const version = await loadQuoteVersion(scope, input.versionId);
   if (!version || version.jobId !== job.id) return null;
   const kept = version.lines.filter((line) => line.status !== 'declined');
   const lines = pricedLinesOfQuote(kept);
   const total = lines.reduce((sum, line) => sum + line.grossPence, 0);
-  const limit = (await isEmergency(scope, { ...job, tenantPartyId: job.tenantPartyId }))
+  const limit = emergency
     ? Math.max(plan.emergencyLimitPence, plan.spendingLimitPence)
     : plan.spendingLimitPence;
   if (total > limit) return null;
   if (!(await instantPriceOf(scope, job.id)).instant) return null;
-  const lock = await recordQuoteOpened(scope, version, now);
-  if (lock.state !== 'live' || !lock.lockedUntil) return null;
-  // The tenant's days only, the soonest first.
-  const places = (await instantDays(scope, job.id, now)).flatMap(({ day, slots }) =>
+  // Read only: the landlord's price lock starts when they open the price, not when we try to book it.
+  const lock = await loadPriceLock(scope, version.id, now);
+  if (lock.state === 'lapsed') return null;
+  const places = (await instantDays(scope, job.id, now, emergency)).flatMap(({ day, slots }) =>
     slots.map((slot) => ({ day, slot })),
   );
   if (!places.length) return null;
@@ -180,13 +184,21 @@ async function prepare(scope: BusinessScope, input: { jobId: string; versionId: 
     lines,
     { paymentOption: 'deposit_then_balance' },
   );
-  const until = new Date(Math.min(now.getTime() + HOLD_MINUTES * 60_000, lock.lockedUntil.getTime()));
+  const until = new Date(
+    Math.min(now.getTime() + HOLD_MINUTES * 60_000, lock.lockedUntil?.getTime() ?? Infinity),
+  );
   let claimId: string | null = null;
   for (const place of places) {
     try {
       const claim = await startInstantBooking(
         scope,
-        { jobId: job.id, ...place, by: BOOKER, holdMinutes: (until.getTime() - now.getTime()) / 60_000 },
+        {
+          jobId: job.id,
+          ...place,
+          anyDay: emergency,
+          by: BOOKER,
+          holdMinutes: (until.getTime() - now.getTime()) / 60_000,
+        },
         now,
       );
       claimId = claim.claimId;
@@ -281,6 +293,9 @@ export async function bookWithinLandlordLimit(
         at: result.at,
       });
     await instantBookingPaid(scope, { jobId: checkout.jobId, checkoutId: checkout.id }, now);
+    // The booked notice carries the way to the price, which an emergency may be booked before sending.
+    const version = (await loadQuoteVersion(scope, checkout.quoteVersionId))!;
+    await createQuoteLink(scope, { quoteId: version.quoteId, by: BOOKER });
     await clearPaymentFailed(scope, { jobId: checkout.jobId, stage: 'deposit', by: BOOKER, at: result.at });
     await appendEvent(scope, {
       type: 'job.booked_within_limit',

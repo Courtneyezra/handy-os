@@ -571,13 +571,17 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
     return settled === 'unwanted';
   });
   if (unwanted && outcome.payment)
-    await cards.refund({
-      idempotencyKey: `plan-unwanted:${outcome.payment.reference}`,
-      businessId: money.context.businessId,
-      reference: outcome.payment.reference,
-      amountPence: outcome.payment.amountPence,
-    });
+    await giveBack(money, outcome.payment.reference, outcome.payment.amountPence);
 }
+
+/** Return money taken for a month that is no longer owed it. */
+const giveBack = (money: PlanMoney, reference: string, amountPence: number) =>
+  cardsOf(money.provider).refund({
+    idempotencyKey: `plan-unwanted:${reference}`,
+    businessId: money.context.businessId,
+    reference,
+    amountPence,
+  });
 
 /** One try of the saved card that the bank refused: the next one's day, or after the last, a person. */
 async function declineCharge(
@@ -666,20 +670,21 @@ export async function tryCharge(
     card: { customerRef: plan.cardCustomer!, methodRef: plan.cardMethod! },
     description: 'Handy Services landlord plan',
   });
-  return withBusiness(money.db, money.context, async (scope) => {
+  const answer = await withBusiness(money.db, money.context, async (scope) => {
     if (result.status === 'declined') {
       await declineCharge(scope, charge.id, result.reason, now);
       return 'declined' as const;
     }
     if (result.status === 'succeeded') {
-      await settleCharge(scope, {
+      const settled = await settleCharge(scope, {
         chargeId: charge.id,
         provider: money.provider.name,
         reference: result.reference,
         pence: charge.pence,
         at: result.at,
       });
-      return 'paid' as const;
+      // The plan ended, or the month was paid another way, while the card was being charged.
+      return settled === 'unwanted' ? ('unwanted' as const) : ('paid' as const);
     }
     await lockPlan(scope, plan.id);
     await scope.tx
@@ -696,6 +701,9 @@ export async function tryCharge(
     });
     return 'waiting' as const;
   });
+  if (answer !== 'unwanted') return answer;
+  if (result.status === 'succeeded') await giveBack(money, result.reference, charge.pence);
+  return 'waiting';
 }
 
 /** Give back every fee of a plan cancelled inside its cooling-off days. Safe to repeat. */

@@ -860,7 +860,7 @@ In Stripe, create an account webhook endpoint at `https://SITE_ADDRESS/webhooks/
 
 The three `payment_intent` events serve wallet payments (below), the record of declined cards and a
 booking deposit taken from a landlord's saved card. The landlord plan needs no other event: a card
-page that is completed is read from `checkout.session.completed`. A hosted Checkout session also has an intent, and Stripe sends these events for it too; whether a payment succeeded or ended is read only from the intents the adapter created as wallet payments (`metadata.flow = wallet`), so a card payment is never read twice. `payment_intent.payment_failed` is read for both: it records why a card was declined on a booking and moves no money.
+page that is completed is read from `checkout.session.completed`. A hosted Checkout session also has an intent, and Stripe sends these events for it too; whether a payment succeeded or ended is read from the intents the adapter created as wallet payments (`metadata.flow = wallet`), and success alone from a saved card's intent for a checkout (`metadata.flow = saved_card` with a `checkoutId`), so a hosted Checkout payment is never read twice. `payment_intent.payment_failed` is read for both: it records why a card was declined on a booking and moves no money.
 
 Stripe sends the signature in `stripe-signature`. The API verifies the untouched raw body with the SDK and refuses signatures more than five minutes from the current time, including future timestamps. Keep the host clock synchronized. A verified event for another business is refused. Paid events settle through the existing deposit/booking or balance paths; duplicate deliveries post no duplicate payment or refund.
 

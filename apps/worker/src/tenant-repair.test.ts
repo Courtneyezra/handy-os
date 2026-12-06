@@ -6,7 +6,8 @@
  * tenant's emergency at once; Handy answers a landlord's reply about that price from the repair's
  * quote (the captain's choice at review). And change 5 (monthly fee): "Each landlord sets how much
  * Handy may spend on a repair without asking, starting at £150" and "The landlord's emergency limit
- * starts at £250; under it Handy books the first free handyman". Wired as the production worker wires the desk and the queue, over the
+ * starts at £250; under it Handy books the first free handyman", where ruling 142 starts a price's
+ * lock only when the customer opens it. Wired as the production worker wires the desk and the queue, over the
  * embedded database with scripted models and fake providers; everyone here is invented, on Ofcom's
  * drama numbers.
  */
@@ -45,11 +46,12 @@ import {
 } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
-import { readUnsentQuote, vetHandyman } from '@handy-os/orchestration';
+import { readUnsentQuote, readUnsentQuotes, vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import {
   findQuoteLinkForJob,
   judgeInstantPrice,
+  recordTenantDays,
   setQuotingSetting,
   unansweredLandlordSince,
 } from '@handy-os/quoting';
@@ -965,8 +967,8 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     return repair;
   }
 
-  /** Price the repair, have the tenant give Thursday morning (`day`), and let the worker run. */
-  async function pricedWithADay(repair: Awaited<ReturnType<typeof onThePlan>>, pence: number, day: string) {
+  /** Price the repair, as a scope the pricing agent is sure of, and let the worker run. */
+  async function priced(repair: Awaited<ReturnType<typeof onThePlan>>, pence: number) {
     await price(repair.jobId, { pence });
     // The pricing agent's word that the scope is clear, which the stand-in pricing gives none of.
     const { quoteId } = await quoteOf(repair.jobId);
@@ -984,6 +986,12 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
         now: now(),
       }),
     );
+    await runUntil(new Date(Date.now() + 30 * 60_000));
+  }
+
+  /** `priced`, then the tenant gives the morning of `day` and the worker runs again. */
+  async function pricedWithADay(repair: Awaited<ReturnType<typeof onThePlan>>, pence: number, day: string) {
+    await priced(repair, pence);
     await writesIn(repair.tenantPhone, 'I am in on Thursday morning', lead(`${day} am`));
     expect((await jobOf(repair.jobId)).tenantDays).toEqual([{ day, slot: 'am' }]);
     await runUntil(new Date(Date.now() + 60_000));
@@ -1030,12 +1038,57 @@ describe("a tenant's repair within the limit on the landlord's plan", () => {
     expect(await bookedDays(repair.jobId)).toEqual([]);
   }, 120_000);
 
-  it('books an emergency over that limit but within the emergency one', async () => {
-    goTo(Date.parse('2027-04-19T10:00:00Z'));
-    const repair = await onThePlan('Water is pouring through my kitchen ceiling');
-    await pricedWithADay(repair, 18_000, '2027-04-22');
+  /** Price locks begun on a job's quote: a landlord's starts when they open the price. */
+  const locksOf = async (jobId: string) =>
+    (
+      await t.admin(
+        'select 1 from quote_price_locks l join quote_versions v on v.id = l.quote_version_id join quotes q on q.id = v.quote_id where q.business_id = $1 and q.job_id = $2',
+        [business.businessId, jobId],
+      )
+    ).length;
 
-    expect(await bookedDays(repair.jobId)).toEqual(['2027-04-22']);
+  it('starts no price lock where no handyman can start on the tenant’s day', async () => {
+    goTo(Date.parse('2027-04-26T10:00:00Z'));
+    const repair = await onThePlan();
+    // A Sunday, which nobody's week has.
+    await pricedWithADay(repair, 9_000, '2027-05-02');
+
+    expect(await bookedDays(repair.jobId)).toEqual([]);
+    expect(chargedFor(repair.jobId)).toEqual([]);
+    expect(await locksOf(repair.jobId)).toBe(0);
+  }, 120_000);
+
+  it('books an emergency within the emergency limit for the next day, waiting for no tenant day', async () => {
+    goTo(Date.parse('2027-05-10T10:00:00Z'));
+    const repair = await onThePlan('Water is pouring through my kitchen ceiling');
+    // Over the spending limit, under the emergency one.
+    await priced(repair, 18_000);
+
+    expect((await jobOf(repair.jobId)).tenantDays).toBeNull();
+    expect((await jobOf(repair.jobId)).stage).toBe('scheduled');
+    expect(await bookedDays(repair.jobId)).toEqual(['2027-05-11']);
     expect(chargedFor(repair.jobId)).toHaveLength(1);
+    const told = sentTo(repair.landlordPhone);
+    expect(told.join('\n')).toContain('we have booked it and taken the £54.00 deposit from your saved card');
+
+    // Days that reach the job afterwards send no price to approve and leave Ben nothing to send.
+    await withBusiness(t.db, business, (scope) =>
+      recordTenantDays(scope, {
+        jobId: repair.jobId,
+        days: [{ day: '2027-05-13', slot: 'am' }],
+        by,
+        at: now(),
+      }),
+    );
+    await runUntil(new Date(Date.now() + 30 * 60_000));
+    expect(sentTo(repair.landlordPhone)).toEqual(told);
+    const { versionId } = await quoteOf(repair.jobId);
+    expect(
+      await withBusiness(t.db, business, (scope) => readUnsentQuote(scope, versionId, now())),
+    ).toBeNull();
+    const onScreen = await withBusiness(t.db, business, (scope) =>
+      readUnsentQuotes(scope, [versionId], now()),
+    );
+    expect([...onScreen]).toEqual([]);
   }, 120_000);
 });

@@ -3,7 +3,8 @@
  * "a monthly charge for each home, leaving", checked by "each home is charged once a month and never
  * twice; a failed payment is retried, then reaches Ben; adding or removing a home changes the next
  * charge; leaving stops charges; the ledger balances". The agreement's words add the days of the
- * retries and the 14 days to cancel, and no landlord is charged before that wording is approved. An
+ * retries, the 14 days to cancel and reminders in months 6, 11, 18, 24 and every six after, and no
+ * landlord is charged before that wording is approved. An
  * embedded Postgres and the fake card provider; every person and address is invented, on Ofcom's
  * drama numbers.
  */
@@ -21,6 +22,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   completeCardPage,
+  endPlansForErasure,
   leavePlan,
   openCardPage,
   refundCancelledFees,
@@ -238,6 +240,56 @@ describe('the monthly charge', () => {
     expect(await planRow(plan.planId)).toMatchObject({ cardLast4: '1881' });
     expect(taken(plan.provider)).toEqual([3000, 3000]);
     await balanced();
+  });
+});
+
+describe('money taken for a month no longer owed', () => {
+  it('is given back when the plan ends while the card is being charged', async () => {
+    const before = await held();
+    const plan = await aPlan(1);
+    const given: Array<[string, number]> = [];
+    const cards = plan.provider.cards;
+    const provider: FakePaymentProvider = {
+      ...plan.provider,
+      cards: {
+        ...cards,
+        charge: async (request) => {
+          const result = await cards.charge(request);
+          await scoped((scope) => endPlansForErasure(scope, { landlordId: plan.landlordId, by: TEST, now }));
+          return result;
+        },
+        refund: async (request) => {
+          const refund = await cards.refund(request);
+          given.push([refund.status, refund.amountPence]);
+          return refund;
+        },
+      },
+    };
+    now = on('2026-11-07');
+    await runLandlordPlanClock({ ...plan.money, provider }, now);
+
+    expect(taken(plan.provider)).toEqual([3000, 3000]);
+    expect(given).toEqual([['succeeded', 3000]]);
+    expect((await months(plan.planId)).at(-1)).toEqual(['2026-11-07', 3000, 'void']);
+    // Only the joining month stays in the books.
+    expect((await held()) - before).toBe(3000);
+    await balanced();
+  });
+});
+
+describe('reminders', () => {
+  it('go in the 6th month, before the first year ends and every six months after, once each', async () => {
+    const plan = await aPlan(1);
+    for (let month = 1; month <= 24; month += 1) {
+      const day = new Date(Date.UTC(2026, 9 + month, 7)).toISOString().slice(0, 10);
+      await clock(plan, day);
+      await clock(plan, day);
+    }
+    const queued = await t.admin<{ day: string }>(
+      "select to_char(run_at, 'YYYY-MM-DD') as day from queue.jobs where business_id = $1 and type = 'landlord_plan.notice' and payload->>'notice' = 'reminder' order by run_at",
+      [business.businessId],
+    );
+    expect(queued.map((row) => row.day)).toEqual(['2027-04-07', '2027-09-07', '2028-04-07', '2028-10-07']);
   });
 });
 
