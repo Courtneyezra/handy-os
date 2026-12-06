@@ -1647,6 +1647,14 @@ export function quoteGoneRefusal(quote: LeadQuoteRef | null | undefined, text: s
   return null;
 }
 
+/**
+ * A question that asks how many, how big or what size: about the job's size, which the gate's own
+ * details need, never a hidden detail, each of which asks what kind or whether (a working valve, what
+ * a wall is made of). Scripted scenario 155: "How many walls is it?" for wallpapering fits the wall
+ * detail's words.
+ */
+const RE_SIZE_ASK = /\bhow (?:many|much|big|large|long|wide|tall|high)\b|\bwhat size\b|\bmeasure/i;
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -2086,10 +2094,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         ? scopingStillNeeded(c).filter((f) => f.evidence !== 'photo')
         : [];
     const hiddenAsk = inWords.length
-      ? jobAsks.find((q) =>
-          hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c)).some((job) =>
-            job.fields.some((f) => f.askMatch && new RegExp(f.askMatch, 'i').test(q)),
-          ),
+      ? jobAsks.find(
+          (q) =>
+            !RE_SIZE_ASK.test(q) &&
+            hiddenDetails(GATE_TAXONOMY, scopingBriefOf(c)).some((job) =>
+              job.fields.some((f) => f.askMatch && new RegExp(f.askMatch, 'i').test(q)),
+            ),
         )
       : undefined;
     if (hiddenAsk)

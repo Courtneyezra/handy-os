@@ -733,6 +733,20 @@ describe('the guards', () => {
     );
     const access = { under_sink_access: { value: true, confidence: 0.9, evidence: 1 } };
     expect(await ask(valve, { ...first, brief: tapBrief(access) })).toBeUndefined();
+    // A question about the job's size is the gate's own, though its words fit a hidden detail's (scripted
+    // scenario 155: "How many walls is it?" for wallpapering, against the wall detail's "walls").
+    const papering = {
+      ...underway('Do you do wallpapering?'),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'hang wallpaper', confidence: 0.9, evidence: 3 } },
+        questions: [],
+      },
+    };
+    expect(await ask('Yes, we do wallpapering. Are the walls plasterboard or brick?', papering)).toMatch(
+      /asks the hidden price detail/,
+    );
+    expect(await ask('Yes, we do wallpapering. How many walls is it?', papering)).toBeUndefined();
     expect(
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',

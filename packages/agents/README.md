@@ -468,7 +468,9 @@ below names the test or journey that proves it.
   [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is still open
   (asked, said or recorded) and the case names it (golden 209). It is asked only once scoping needs
   nothing more in words: `send_message` refuses it while the gate still needs an answer, which the
-  photo would otherwise leave to be asked in place of the quote (live scenario 220). Where it would
+  photo would otherwise leave to be asked in place of the quote (live scenario 220). A question about
+  the job's size ("How many walls is it?") is the gate's own, never the hidden detail, though its
+  words may fit one (scripted scenario 155). Where it would
   be the one question before the quote and the video ask is still due, the video ask takes its
   place; once they answer the video ask with a photo or video, or once it was made after scoping
   needed nothing more, the detail is read from what they sent and never asked
