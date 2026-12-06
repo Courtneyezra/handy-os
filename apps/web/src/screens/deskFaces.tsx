@@ -199,6 +199,7 @@ function heldLabel(item: Held): string {
         which_job: 'Which job',
         customer_media_review: 'Photos to look at',
         customer_media_review_overdue: 'Photos to look at',
+        call_thread: 'Chat before the call',
         call_task: 'Ring them',
         callback_booked: 'Ring them',
         call_back_now: 'Ring them',
@@ -790,6 +791,22 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       rename: done('Done, I rang'),
     };
   }
+  if (item.reason === 'call_thread')
+    return {
+      ...base,
+      decision: `The chat with ${first} so far`,
+      facts: [{ label: 'Call', value: agoLabel(new Date(item.since), now) }],
+      panels: (
+        <Panel title="Chat so far">
+          {(item.callThread ?? []).map((line, index) => (
+            <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
+              <strong>{line.from === 'customer' ? first : 'Us'}:</strong> {line.text}
+            </p>
+          ))}
+        </Panel>
+      ),
+      rename: done('Done'),
+    };
   const heard = item.callWords ? (
     <Said title="What was said" words={item.callWords} />
   ) : (

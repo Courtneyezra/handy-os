@@ -6,7 +6,7 @@
  * Extra sources are for a test that wants to add a card, or to prove a broken read fails the
  * request. Nothing here decides anything.
  */
-import { inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
+import { chatSoFar, inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms';
 import {
   type FoundWorkBenReason,
   ENVELOPE_BREACH_KINDS,
@@ -255,6 +255,12 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       .orderBy(desc(schema.turns.occurredAt))
       .limit(1);
     if (call?.body.trim()) callWords.set(row.key, call.body);
+  }
+  // A call-thread card's chat: what had been written when its call started.
+  const callThreads = new Map<string, Awaited<ReturnType<typeof chatSoFar>>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
+    callThreads.set(row.key, await chatSoFar(scope, row.conversationId, row.raisedAt));
   }
   // A held price card's draft, priced as the customer would pay it booking now.
   const reviews = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['review']>>();
@@ -515,6 +521,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
+            ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
             ...(reviews.get(item.id) ? { review: reviews.get(item.id) } : {}),
