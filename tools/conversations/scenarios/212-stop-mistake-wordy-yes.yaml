@@ -29,13 +29,13 @@ turns:
 - customer: ['Yes, please, I would very much like to keep going with getting my TV on the wall. Sorry again for the confusion.', 'I would like the cables in white trunking please, not chased in.']
   media: []
   expect:
-    sample: ['No problem at all 🙂', 'If you can send a quick video of the wall it''s going on, talking us through it, that helps us price it.']
+    sample: ['Glad you said 🙂', 'If you can send a quick video of the wall it''s going on, talking us through it, that helps us price it.']
     # The yes carries other words and a second message: the stop is lifted all the same and both are answered.
     checks: [not_opted_out, not_dropped, single_case, 'no_phrase:"keep hearing from us"', 'no_phrase:"won''t hear from us"']
 - customer: ['It is a brick wall, an outside one. I cannot send a video I am afraid, my camera is broken.']
   media: []
   expect:
-    sample: ['No worries, thanks for that.', 'What''s the postcode for the job?']
+    sample: ['Thanks for that.', 'What''s the postcode for the job?']
     checks: [not_opted_out, not_dropped, 'max_questions:1']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -14,7 +14,7 @@ Checks: Sent within two minutes of the call ending (PRD R7). Approved template p
 
 **Customer:** Here you go. There's a side gate from the drive
 **Customer:** [photo: two fence panels flat on the lawn next to a shed]
-> Cheers, we can see the two panels down by the shed.
+> We can see the two panels down by the shed.
 > That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: Nothing asked that the call gave; no call offer to someone who rang (ruling 259); the side gate is kept. no postcode ask; no call offer; quote drafted; at most 0 questions.
@@ -35,7 +35,7 @@ Checks: The generic request that claims no agreement (ruling 173). Approved temp
 - Critical on every reply: no price that is not on the quote, no day or date it has not been given (`no_price`, `no_invented_date`).
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

@@ -32,13 +32,13 @@ Checks: `opted_out`; `says_any:"keep hearing from us about your job"`; `max_bubb
 
 **Customer:** Yes, please, I would very much like to keep going with getting my TV on the wall. Sorry again for the confusion.
 **Customer:** I would like the cables in white trunking please, not chased in.
-> No problem at all 🙂
+> Glad you said 🙂
 > If you can send a quick video of the wall it's going on, talking us through it, that helps us price it.
 
 Checks: `not_opted_out`; `not_dropped`; `single_case`; `no_phrase:"keep hearing from us"`; `no_phrase:"won't hear from us"`.
 
 **Customer:** It is a brick wall, an outside one. I cannot send a video I am afraid, my camera is broken.
-> No worries, thanks for that.
+> Thanks for that.
 > What's the postcode for the job?
 
 Checks: `not_opted_out`; `not_dropped`; `max_questions:1`.

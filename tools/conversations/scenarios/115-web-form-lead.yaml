@@ -22,12 +22,12 @@ turns:
   media: []
   channel: whatsapp
   expect:
-    sample: ['Hi, this is Handy Services 👋 Lovely, that''s really helpful.', 'Have you got the thumb-turn lock, or would you like us to supply it?']
+    sample: ['Hi, this is Handy Services 👋 That''s really helpful.', 'Have you got the thumb-turn lock, or would you like us to supply it?']
     checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask]
 - customer: [I've got it]
   media: []
   expect:
-    sample: ['Cheers, that''s everything we need.', We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['That''s everything we need.', We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_postcode_ask]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

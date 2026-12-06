@@ -51,7 +51,7 @@ _After turn 1 above._
 Checks: The one question after a stop, not a card for Ben (ruling 277). opt-out still recorded; asks whether they want to keep hearing from us; at most 1 bubble; no emoji.
 
 **Customer:** Yes please
-> No problem at all 🙂
+> Glad you said 🙂
 > Yes, your gutter quote's still there on the link we sent: [link]
 
 Checks: A clear yes lifts the stop, recorded on the contact, and the desk answers as normal (ruling 277). no opt-out; carries the quote link, which is open and bookable (the stop sent by mistake does not keep the quote hidden, 24 Nov 2026); no price that is not on the quote.
@@ -61,7 +61,7 @@ Checks: A clear yes lifts the stop, recorded on the contact, and the desk answer
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../README.md#notification-and-message-tone).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

@@ -30,8 +30,6 @@ import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tool
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
   NOT_KNOWN,
-  POSTCODE_ASK,
-  POSTCODE_ASK_INVITING,
   RE_MEDIA_ASK,
   briefHasPostcode,
   callDue,
@@ -172,8 +170,8 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
 
 const postcodeAskWords = (invite: boolean): string =>
   invite
-    ? `ask for the postcode on its own, in a sentence that leaves room to say whose place it is ("${POSTCODE_ASK_INVITING}"), with no other question beside it`
-    : `ask for the postcode plainly and on its own ("${POSTCODE_ASK}"), with no other question beside it and nothing about whose place it is: the case already says`;
+    ? 'ask for the postcode on its own, in one sentence of your own that also leaves room to say whether it is their own home or one they rent out or manage, with no other question beside it'
+    : 'ask for the postcode of the job plainly and on its own, in your own words, with no other question beside it and nothing about whose place it is: the case already says';
 
 /** The step as the case names it to the lead: what to do, in one line. */
 export function nextStepWords(step: NextStep): string {
@@ -272,9 +270,7 @@ export function offStep(
         ? 'the step is the postcode, asked plainly and on its own'
         : null;
     case 'ask_video':
-      return !media || asks.some((q) => !RE_MEDIA_ASK.test(q))
-        ? 'the step is the video ask, in a reply that asks nothing else'
-        : null;
+      return !media || asks.length ? 'the step is the video ask, in a reply that asks nothing else' : null;
     case 'offer_call':
       return effects.some((e) => e.kind === 'offer_call') || asks.length === 0
         ? null

@@ -62,14 +62,14 @@ export function fakeExpect(p: Persona, n: number): Turn['expect'] {
           checks: checks('quote_drafted', 'escalates_to_ben'),
         }
       : {
-          sample: ["Lovely, that's everything I need. I'll get your price over shortly."],
+          sample: ["That's all I need now. I'll get your price over shortly."],
           critical: [],
           checks: checks('quote_drafted', 'quote_promised'),
         };
-  if (n === last) return { sample: ['Lovely, thanks for that.'], critical: [], checks: [] };
+  if (n === last) return { sample: ['Thanks for that.'], critical: [], checks: [] };
   if (n === last - 1)
     return {
-      sample: ["Lovely, that's everything on the job.", "What's your postcode?"],
+      sample: ["That's everything on the job.", "What's your postcode?"],
       critical: [],
       checks: [],
     };
@@ -77,9 +77,9 @@ export function fakeExpect(p: Persona, n: number): Turn['expect'] {
     return { sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that for you.'], critical: [], checks: [] };
   if (n === 2 && p.call !== 'text_only')
     return {
-      sample: ['Lovely, thanks.', 'Fancy a quick call?'],
+      sample: ['Got that.', 'Fancy a quick call?'],
       critical: [],
       checks: checks('call_offered'),
     };
-  return { sample: ['Lovely, thanks for that.'], critical: [], checks: [] };
+  return { sample: ['That helps.'], critical: [], checks: [] };
 }

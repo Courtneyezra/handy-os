@@ -20,24 +20,24 @@ Checks: asks a question; no call offer.
 Checks: one small clear job gets no call offer (ruling 270), so a photo or video is asked for once; no call offer.
 
 **Customer:** Do I have to? Not great with my phone
-> Not at all, no worries.
+> Not at all, that's fine.
 > Does it catch at the top or the bottom when you close it?
 
 Checks: Hesitation means no insisting (ruling 3). Being unsure with a phone is not struggling to explain the job, so still no call offer (ruling 270). photos not asked again; asks a question; nothing for Ben; no call offer.
 
 **Customer:** Bottom, near the handle side
-> Lovely, that's everything on the job.
+> That's everything on the job.
 > What's your postcode?
 
 Checks: asks for the postcode; photos not asked again.
 
 **Customer:** NG4 2FF
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: Photos optional for a quote (ruling 3). quote drafted; photos not asked again. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, it's just the back door
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: quote drafted; photos not asked again.
 
@@ -46,7 +46,7 @@ Checks: quote drafted; photos not asked again.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

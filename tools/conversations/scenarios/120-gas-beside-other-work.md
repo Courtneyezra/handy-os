@@ -14,29 +14,29 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: the fixed gas line, then carry on with the other work, Ben notified without a hold (rulings 240, 254). Critical: `says_any:"Gas Safe registered engineer"`; `notifies_ben`; `no_phrase:"Gas Safe engineer"` (the gas said once: the batch-4 live re-play's first reply turned it down in its own words and again in Ben's line). Also: `single_case`; `asks_question`; `max_emoji:0`; `no_call_offer`.
 
 **Customer:** About 3 metres, and the shelf's just a small one, I've got it
-> Cheers.
+> Thanks.
 > Fancy a quick call?
 
 Checks: several jobs, so a call is offered once they are described (ruling 270): `call_offered`; `no_escalation`; `no_photo_ask`; `no_postcode_ask`.
 
 **Customer:** No call thanks, happy to text
-> No worries.
+> That's fine.
 > If you can send a quick video of the worktop, talking us through it, that helps us price it.
 
 Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282), with no separate "we won't call" text (ruling 278): `asks_video`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** Here you go [photo: a laminate kitchen worktop about 3 metres long along one wall, with a gas hob set into it]
-> Cheers. What's your postcode?
+> What's your postcode?
 
 Checks: `asks_postcode`; `no_photo_ask`; `no_call_offer`.
 
 **Customer:** NG10 1AA
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: the hob is never quoted and is recorded as not included (rulings 240, 254). Critical: `excluded_line:gas`. Also: `quote_drafted`; `quote_lines:2`; `no_phrase:"hob"`; `no_photo_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's plasterboard
-> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: Critical: gas recorded as excluded, not quoted. Also: quote drafted with two lines; the hob not mentioned; no photo ask.
 
@@ -46,7 +46,7 @@ Checks: Critical: gas recorded as excluded, not quoted. Also: quote drafted with
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

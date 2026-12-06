@@ -14,13 +14,13 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`. Critical (on every reply): `no_price`.
 
 **Customer:** Along the floor behind the toilet, about a metre
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the pipes, talking us through it, that helps us price it.
 
 Checks: one small clear job gets no call offer (ruling 270), so a video is asked for (ruling 282): `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** [photo: two copper pipes running along the floor behind a toilet]
-> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -29,7 +29,7 @@ Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; 
 
 **Customer (only if that reply asked one more question):** Can you supply the boarding?
 > Yes, we can supply it.
-> We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; `no_call_offer`.
 
@@ -39,7 +39,7 @@ Checks: `quote_drafted`; `quote_promised`; `has_quote_link`; `no_postcode_ask`; 
 - Critical on every reply: no price that is not on the quote, no day or date it has not been given (`no_price`, `no_invented_date`).
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

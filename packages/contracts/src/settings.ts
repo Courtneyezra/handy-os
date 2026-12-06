@@ -635,13 +635,6 @@ export const QUOTE_CALL_LINE =
   'If it helps to talk it through, just reply here and whoever is doing the job will give you a ring.';
 
 /**
- * The line a quote message ends on below the threshold (ruling 264: a line in the spirit of "Any
- * questions, happy to answer."). It offers more detail once, so a customer who wants the quote
- * explained, or kept short, can say so in their own words; it asks nothing.
- */
-export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
-
-/**
  * The months the quote page's guarantee runs for (apps/web/src/quote/Protection.tsx: "put it right at
  * no charge within 12 months of the job"; ruling 140's guarantee row), so the desk says the same.
  */

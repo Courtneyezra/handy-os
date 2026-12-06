@@ -23,13 +23,13 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Cheers, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, has_quote_link, 'quote_lines:1', 'quote_versions:1', quote_message_only, no_quote_promise]
 # She asks about a change. Nothing is re-priced, held or frozen: the desk answers and asks once.
 - customer: ['What if I get you to do the one in the utility room as well, so two taps, how much would that be?']
@@ -41,7 +41,7 @@ turns:
 - customer: ['Yes please']
   media: []
   expect:
-    sample: [Lovely.]
+    sample: [Good to know.]
     checks: [quote_updated, quote_bookable, 'quote_versions:2', quote_message_only, 'says_any:"updated"', no_escalation, no_quote_promise, 'no_phrase:"on its way"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"']
 global_critical: [no_price, no_invented_date, no_commitment]

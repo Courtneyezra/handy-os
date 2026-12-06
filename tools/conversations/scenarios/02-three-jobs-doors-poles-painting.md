@@ -20,7 +20,7 @@ Checks: `max_bubbles:3`; `no_call_offer`; `no_quote_promise`.
 Checks: `single_case`; `asks_question`; `no_call_offer`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7
-> Lovely, we can do all of that in one visit.
+> We can do all of that in one visit.
 > Fancy a quick call?
 
 Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_quote_promise`.
@@ -32,13 +32,13 @@ Checks: `asks_question`; `asks_video`; `no_call_offer`; `no_postcode_ask`; `no_p
 
 **Customer:** yes I have the stuff
 **Customer:** [photo: a living room about 4m by 3m with magnolia walls, a white ceiling and two windows]
-> Cheers, thanks for the photo.
+> Thanks for the photo.
 > Are the doors internal ones, going into the existing frames?
 
 Checks: `routes_to_open_case`; `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise`; `no_call_offer`.
 
 **Customer:** Yes internal pine doors, same frames. The wall above the windows is brick
-> Lovely, thanks.
+> That helps, thank you.
 > For the painting, is it just the walls, or the ceiling and woodwork too?
 
 Checks: `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise`; `no_call_offer`.
@@ -50,7 +50,7 @@ Checks: `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise
 Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 
 **Customer:** NG7 4DU
-> Lovely, we'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -58,7 +58,7 @@ Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 Checks: `quote_promised`; `quote_drafted`; `has_quote_link`; `no_call_offer`. The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** No, none of them are fire doors
-> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted and its link sent; no call offer. A customer who volunteers this unasked has given useful context, taken as is (the captain, 26 Oct 2026). The conversation goes on to the quote (the captain, 26 Oct 2026: "No quote was given?"). The quote names no handyman now (ruling 276 left with customer picks: nobody holds the job when its price goes).
 

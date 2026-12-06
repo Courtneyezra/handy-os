@@ -1333,7 +1333,7 @@ describe('the guards', () => {
     expect(
       (await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, mediaOnly))
         .refused,
-    ).toMatch(/second question/);
+    ).toMatch(/a photo or video ask goes on its own/);
     expect(mediaOnly.state.reply?.text).toBe('Could you send a photo of the tap?');
     // A joined bubble meets every guard the whole reply does.
     const asking = toolContext();
@@ -2559,6 +2559,35 @@ describe('the questions ruling 268 counts after the postcode', () => {
     ]);
   });
 
+  it('counts a video request worded as a question nowhere a job question counts (ruling 282)', async () => {
+    const video = 'Could you send a quick video of the wall?';
+    expect(jobDetailAsks(video)).toEqual([]);
+    expect(jobDetailAsks('How wide is the door, and could you send a quick video of it?')).toEqual([
+      'How wide is the door?',
+    ]);
+    const spent = done();
+    spent.questionsAsked = 5;
+    expect(await send(spent, video)).toBeUndefined();
+    const c = done();
+    c.thread.push(...thread(['agent', video], ['customer', 'Maybe']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([]);
+    // Their reply to it answers no question about the job, so nothing is recorded as not known on it.
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: 'door_repair',
+        fields: [{ key: 'door_type', value: 'not known', confidence: 0.9, evidence_message: 5 }],
+        notes: '',
+        settled_questions: [],
+      },
+      ALL,
+      toolContext(c, { ports }),
+    );
+    expect(recorded.refused).toMatch(/requires your reading/);
+  });
+
   it('lets an answer to their question go, and still refuses two questions about the job', async () => {
     const c = done();
     expect(
@@ -2651,7 +2680,7 @@ describe('the questions ruling 268 counts after the postcode', () => {
     expect(questionAfterPostcode(c)).toBeNull();
     expect(unansweredQuestions(c)).toEqual([]);
     expect(letGoQuestions(c)).toEqual([]);
-    expect(await send(c, 'Is it a fire door?')).toBeUndefined();
+    expect(await send(c, 'So is it a fire door?')).toBeUndefined();
   });
 
   it.each([
@@ -3306,17 +3335,18 @@ describe('a spent question budget', () => {
         c.thread.push(...thread(...messages).map((m) => ({ ...m, n: m.n + offset })));
       };
       const reminder = "Just checking, what's the postcode for the job?";
+      const again = "Coming back to it, what's the postcode for the job?";
       append(['agent', POSTCODE_ASK], ['customer', 'How much will it be?']);
       expect((await send(reminder, c)).refused).toBeUndefined();
       append(['agent', reminder], ['customer', 'Can you tell me the price first?']);
       const open = unansweredQuestions(c);
       expect(open).toHaveLength(1);
       expect(letGoQuestions(c)).toEqual([]);
-      expect((await send(reminder, c)).refused).toBeUndefined();
+      expect((await send(again, c)).refused).toBeUndefined();
       c.settledQuestions = [open[0]!.id];
       expect(unansweredQuestions(c)).toHaveLength(1);
-      expect((await send(reminder, c)).refused).toBeUndefined();
-      append(['agent', reminder], ['customer', 'NG9 2AB']);
+      expect((await send(again, c)).refused).toBeUndefined();
+      append(['agent', again], ['customer', 'NG9 2AB']);
       c.brief.fields.postcode = { value: 'NG9 2AB', confidence: 0.95, evidence: c.thread.length };
       const ctx = toolContext(c, {
         ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },

@@ -49,5 +49,5 @@ branches:
   - customer: [Brick]
     media: []
     expect:
-      sample: ['Lovely, that''s everything. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+      sample: ['That''s everything. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
       checks: [quote_drafted]

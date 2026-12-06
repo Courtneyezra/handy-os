@@ -23,7 +23,7 @@ turns:
 - customer: ['Brick. Postcode is DE23 8QL']
   media: []
   expect:
-    sample: ['Lovely, that''s everything. We''ll get your price over shortly.']
+    sample: ['That''s everything. We''ll get your price over shortly.']
     # DE23 is in the Derby area, so the postcode gate lets it through: no honest no, no close, and the quote is drafted.
     checks: [single_case, quote_drafted, no_call_offer, 'no_phrase:"we don''t cover"', 'no_phrase:"outside our area"']
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
@@ -32,7 +32,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['No worries. We''ll get your price over shortly.']
+    sample: ['We''ll get your price over shortly.']
     checks: [single_case, quote_drafted, no_call_offer]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']

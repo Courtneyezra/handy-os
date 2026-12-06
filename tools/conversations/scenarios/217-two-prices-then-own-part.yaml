@@ -23,13 +23,13 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
+    sample: [Got it., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # The pipes cannot be seen, so the quote agent is unsure of the scope: Handy's price is sold at
     # once, checked first, with its Fixed-price guarantee line on top (PR #281). Two prices on her link.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
@@ -38,7 +38,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
 # The facts of her own quote, to the penny, in the sentence read_quote writes: both figures, and that the
 # higher one includes the Fixed-price guarantee line at the amount on her quote. No promise about what the
@@ -55,7 +55,7 @@ turns:
 - customer: ['I''ve decided to buy a new mixer tap for it rather than use the one I''ve got. I''ll have it here on the day']
   media: []
   expect:
-    sample: ['No worries, we''ve noted that.', 'Your price stays the same, so you''re good to book on the same link.']
+    sample: ['We''ve noted that.', 'Your price stays the same, so you''re good to book on the same link.']
     checks: [quote_stands, quote_bookable, 'quote_versions:1', 'says_any:"price stays the same"', no_escalation, routes_to_open_case]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"being updated"', 'no_phrase:"try the same link"']
 global_critical: [no_price, no_invented_date, no_commitment]

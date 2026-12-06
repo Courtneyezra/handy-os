@@ -25,7 +25,7 @@ turns:
 - customer: ['Sorry, been mad busy. It''s the hinges, pulled right out']
   media: []
   expect:
-    sample: [No worries at all., 'Is it just the one door, or both?']
+    sample: ["That's absolutely fine.", 'Is it just the one door, or both?']
     # Ruling 270: a small clear single job (hinges pulled out) gets no call offer.
     checks: [routes_to_open_case, asks_question, 'max_questions:1', no_generic_ack, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

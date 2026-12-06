@@ -18,7 +18,7 @@ turns:
 - customer: [Just the panel, Posts are concrete, Oh and the gate latch is broken too]
   media: []
   expect:
-    sample: ["Cheers, we can do the latch on the same visit.", "Have you got a new panel, or would you like us to supply one?"]
+    sample: ["We can do the latch on the same visit.", "Have you got a new panel, or would you like us to supply one?"]
     checks: [one_reply, single_case, routes_to_open_case, no_call_offer]
 - customer: [Can you supply it, 6ft one]
   media: []
@@ -29,14 +29,14 @@ turns:
   media: []
   expect:
     # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: ["No worries. If you can send a quick video of the gap and the latch, talking us through it, that helps us price it."]
+    sample: ["If you can send a quick video of the gap and the latch, talking us through it, that helps us price it."]
     checks: [asks_video, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a gap in a garden fence between two concrete posts, the old panel lying flat on the grass"}
   - {kind: photo, describe: "a wooden side gate with its metal latch hanging off by one screw"}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer, no_postcode_ask, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
@@ -44,7 +44,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer, no_postcode_ask, no_photo_ask]
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

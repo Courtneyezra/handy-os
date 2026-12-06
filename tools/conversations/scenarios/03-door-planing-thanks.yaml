@@ -28,7 +28,7 @@ turns:
 - customer: [yes just one door please. How much?]
   media: []
   expect:
-    sample: ["Lovely, just the one. We'll need a bit more on the door before we can price it.", "If you can send a quick video of it catching on the carpet, that's best for pricing it."]
+    sample: ["Just the one. We'll need a bit more on the door before we can price it.", "If you can send a quick video of it catching on the carpet, that's best for pricing it."]
     # Ruling 270: one small clear job gets no call offer and goes straight to the media ask, asked once
     # (ruling 265: a short video suits a door that sticks). The bench never asked for one.
     checks: [routes_to_open_case, no_generic_ack, no_call_offer, asks_video, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
@@ -36,23 +36,23 @@ turns:
 - customer: [Its just a normal door]
   media: []
   expect:
-    sample: [No worries., "Just so we've got it right, is it an inside door, between two rooms?"]
+    sample: ["That's fine.", "Just so we've got it right, is it an inside door, between two rooms?"]
     # Ruling 3: no video came; never insist, carry on.
     checks: [routes_to_open_case, no_generic_ack, asks_question, no_photo_ask, no_quote_promise, no_postcode_ask, no_call_offer]
 - customer: [Yes its inside between the hall and the lounge]
   media: []
   expect:
-    sample: ["Lovely, thanks. Is the door a fire door?"]
+    sample: ["Thanks. Is the door a fire door?"]
     checks: [asks_question, no_postcode_ask, no_quote_drafted, no_call_offer]
 - customer: [no, just a normal internal wooden door]
   media: []
   expect:
-    sample: ["Lovely, thanks for that.", What's your postcode in Carlton?]
+    sample: ["Great, thanks for that.", What's your postcode in Carlton?]
     checks: [asks_postcode, no_quote_drafted, no_call_offer]
 - customer: [NG3 3EG]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # The batch-4 live re-play (29 Oct 2026): with the question budget spent, the quoter's question after
     # the postcode deadlocked the lead (eight refusals) and the turn was held with no reply. Such a question
     # is let go for the handyman to check on arrival, and the quote follows.
@@ -65,7 +65,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', no_call_offer]
 - customer: [Thanks]
   media: []

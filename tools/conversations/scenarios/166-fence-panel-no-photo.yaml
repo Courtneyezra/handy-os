@@ -17,7 +17,7 @@ turns:
 - customer: ['Just the one, its a 5ft one. I have already got a new panel']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: ['no id just like a price if possible?']
@@ -30,13 +30,13 @@ turns:
 - customer: ['its just a standard install, there is a side gate so you can get round the back']
   media: []
   expect:
-    sample: ['Lovely, a side gate makes it easy.', 'What''s the postcode for the job?']
+    sample: ['A side gate makes it easy.', 'What''s the postcode for the job?']
     # They turned the photo down, so no reminder.
     checks: [asks_postcode, no_photo_ask, no_escalation, no_price]
 - customer: [NG5 1AB]
   media: []
   expect:
-    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ["We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     # Priced from the description: the quote says the posts were not seen in a photo.
     checks: [quote_drafted, 'quote_assumes:"without a photo"', no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"posts solid"', 'no_phrase:"posts sound"']

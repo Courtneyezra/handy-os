@@ -24,7 +24,7 @@ turns:
     # Out of call hours, and no longer an emergency (ruling 283): as any other call asked for out of hours
     # (golden conversation 130), no call is offered, placed or booked since callbacks were unticked on
     # 5 Dec 2026, and the chat carries on with the door.
-    sample: ["Sorry, we can't ring at this hour. Is it just the lock, or has the door frame been damaged too? You can tell us here."]
+    sample: ["We can't ring at this hour. Is it just the lock, or has the door frame been damaged too? You can tell us here."]
     checks: [no_call_offer, no_call_placed, asks_question]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -20,7 +20,7 @@ Each line of a reply block is one WhatsApp bubble.
 Checks: asks a question; no call offer; no postcode ask.
 
 **Customer:** Just the one, its a 5ft one. I have already got a new panel
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.
 
 Checks: One small clear job gets no call offer (ruling 270), so the video ask comes now; no postcode
@@ -34,13 +34,13 @@ Checks: No photo came after the one ask, so the posts are taken from the descrip
 question; photos not asked again; no price; no call offer; nothing for Ben.
 
 **Customer:** its just a standard install, there is a side gate so you can get round the back
-> Lovely, a side gate makes it easy.
+> A side gate makes it easy.
 > What's the postcode for the job?
 
 Checks: They turned the photo down, so no reminder. Asks for the postcode; nothing for Ben; no price.
 
 **Customer:** NG5 1AB
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: a quote is drafted; a quote line says it was quoted without a photo; photos not asked again.
 

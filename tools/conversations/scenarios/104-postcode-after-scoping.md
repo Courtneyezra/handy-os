@@ -8,7 +8,7 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi there, I need a curtain pole putting up in the front room, I've got the pole
-> Hi, this is Handy 👋 No worries, we can put that up for you.
+> Hi, this is Handy 👋 Yes, we can put that up for you.
 > How wide is the window, roughly?
 
 Checks: asks a question; no postcode ask; no call offer; no price promised yet.
@@ -37,12 +37,12 @@ Checks: Scoping done and no postcode in the chat above, so now it is asked (capt
 Checks: A partial postcode never starts a quote (ruling 167). asks for the postcode; no quote drafted; no price promised yet.
 
 **Customer:** NG5 3BT sorry
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Not sure, it's an older house
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted; photos not asked again.
 
@@ -60,7 +60,7 @@ Checks: A place word is not a postcode (ruling 167). asks for the postcode; no q
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

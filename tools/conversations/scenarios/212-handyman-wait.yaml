@@ -32,13 +32,13 @@ turns:
 - customer: ['Yes the old frame is staying, it just needs the door hung']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
     checks: [asks_video, no_postcode_ask]
 - customer: ['Here you go. Just the one door, and the postcode is NG5 3AB']
   media:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # The wait line replaces "shortly": it is a working morning. Customer picks (21 Nov 2026): Handy's price goes
     # as soon as the draft lands, with no handyman approving it, so the link follows the desk's reply on this turn.
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
@@ -48,7 +48,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', 'no_phrase:"within the hour"', no_escalation, no_photo_ask]
 - event: the handyman accepts the offer
   expect:
@@ -86,7 +86,7 @@ branches:
     media:
     - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
     expect:
-      sample: ['Lovely, that''s everything we need.']
+      sample: ['That''s everything we need.']
       # Half past nine at night: the line promises neither the hour nor the morning (the founder, 24 Nov 2026),
       # and Handy's price still goes at once, so its link follows on this turn as it does in the day.
       checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']
@@ -95,5 +95,5 @@ branches:
     if_asked: true
     media: []
     expect:
-      sample: ['Lovely, that''s everything we need.']
+      sample: ['We have all we need now, thanks.']
       checks: [quote_message_only, quote_drafted, has_quote_link, no_photo_ask, 'no_phrase:"within the hour"', 'no_phrase:"in the morning"', 'no_phrase:"once we are open"']

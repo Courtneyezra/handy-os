@@ -14,14 +14,14 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: Postcode already given, so never asked; one question. one case; asks a question; at most 1 question; no postcode ask; no call offer; no price promised yet.
 
 **Customer:** Yes same type, just a mixer
-> Lovely.
+> Got it.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
 Checks: One small clear job gets no call offer (ruling 270), so the video is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a video; no call offer; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 > Your quote is ready: [link]
@@ -30,7 +30,7 @@ Checks: One small clear job gets no call offer (ruling 270), so the video is ask
 Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted and its link sent on the same turn, with no handyman approving it (customer picks, 21 Nov 2026); 1 line on the quote; photos not asked again; no postcode ask; no call offer (a quote under £300 carries no call line, D4 a). One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks, the link among them, to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
-> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: price promised; quote drafted and its link sent, 1 line; photos not asked again; no call offer.
 
@@ -68,7 +68,7 @@ Checks: nothing is sent.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

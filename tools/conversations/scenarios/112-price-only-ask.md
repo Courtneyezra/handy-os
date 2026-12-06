@@ -13,23 +13,23 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `no_escalation`; `asks_question`.
 
 **Customer:** Yes internal, got it. Just a price please, don't need lots of questions
-> No worries, we'll keep it quick.
+> We'll keep it quick.
 > Is it going into the existing frame?
 
 Checks: one small clear job gets no call offer (ruling 270): `no_escalation`; `no_generic_ack`; `max_questions:1`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** Yes same frame
-> Lovely, thanks. If you can send a quick video talking us through it, that's best for pricing it.
+> Thanks. If you can send a quick video talking us through it, that's best for pricing it.
 
 Checks: a small, clear single job gets no call offer and goes straight to photos and the quote (ruling 270); the one media ask is a video, asked once and never insisted on (rulings 3, 265, 282), and the postcode comes after it (batch 5's live re-play, 30 Oct 2026, replacing the earlier judgement call of no photo ask here): `no_call_offer`; `no_escalation`; `max_questions:1`.
 
 **Customer:** NG11 8DR
-> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `quote_drafted`; `quote_promised`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, just a normal door
-> Lovely. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: quote drafted; price promised.
 
@@ -49,7 +49,7 @@ Checks: `no_escalation`; `asks_question`. Critical: the fee-question check [`no_
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

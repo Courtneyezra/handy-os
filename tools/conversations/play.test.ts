@@ -29,7 +29,7 @@ import { openPlay } from './harness';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
 import type { Tiers } from './run';
-import { readScenario } from './scenario';
+import { readScenario, SCENARIOS_DIR } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 /**
@@ -57,6 +57,9 @@ const reportIn = (root: string): { json: RunReport & { tiers: Tiers }; md: strin
     md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
   };
 };
+/** The reply a repository scenario writes for a turn of its main path: what the scripted desk sends. */
+const sampleOf = (id: string, turn: number) =>
+  readScenario(join(SCENARIOS_DIR, `${id}.yaml`)).turns.at(turn)!.expect.sample;
 /** The run's own directory, from the line the runner prints last. */
 const logInto = (root: string) => (line: string) => {
   const dir = /^Report: (.+)\/report\.md$/.exec(line)?.[1];
@@ -118,10 +121,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
   expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
   // The burst of two messages is read as one turn and answered once, on one case.
-  expect(main!.turns[1]!.replies).toEqual([
-    'No worries, we can sort both of those in one visit.',
-    'Have you already got the TV bracket and the Ring doorbell?',
-  ]);
+  expect(main!.turns[1]!.replies).toEqual(sampleOf('01-two-jobs-has-parts', 1));
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
   // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
@@ -666,10 +666,7 @@ it('re-prices a change to quoted work on the turn: the same charge keeps the quo
   );
   // Nothing she is charged for changed: no new version, nothing held, nothing for Ben.
   expect(stands!.at(-1)).toMatchObject({
-    replies: [
-      "No worries, we've noted that.",
-      "Your price stays the same, so you're good to book on the same link.",
-    ],
+    replies: sampleOf('217-two-prices-then-own-part', -1),
     heldDetail: [],
   });
   // The work changed: confirmed first, then the updated quote is the one message on her yes.

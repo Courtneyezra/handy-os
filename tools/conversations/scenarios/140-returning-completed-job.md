@@ -14,13 +14,13 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: past work named beside new work is new work, not a complaint about ours: no Ben card; never a call offer in the first reply (ruling 270): `no_escalation`; `says_any:"same address"`; `no_phrase:"NG9"`; `no_phrase:"2AB"`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes same address, and I've got a spare matching tile
-> Lovely, thanks.
+> Thanks.
 > Is it just the one tile?
 
 Checks: one small clear job gets no call offer (ruling 270): `no_postcode_ask`; `no_phrase:"NG9"`; `max_questions:1`; `no_day_of_job_ask`; `no_call_offer`.
 
 **Customer:** Yes, just the one tile.
-> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `quote_drafted`; `quote_promised`; `no_escalation`; `no_call_offer`.
 
@@ -30,7 +30,7 @@ Checks: `quote_drafted`; `quote_promised`; `no_escalation`; `no_call_offer`.
 - Critical on every reply (`global_critical`): `no_price`; `no_invented_date`.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

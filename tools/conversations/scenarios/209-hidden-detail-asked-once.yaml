@@ -20,12 +20,12 @@ turns:
 - customer: ["It's a mixer, and there's plenty of room under the sink"]
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick video of the sink and the tap, talking us through it, that helps us price it.']
+    sample: ['Thanks.', 'If you can send a quick video of the sink and the tap, talking us through it, that helps us price it.']
     checks: [asks_video, no_postcode_ask]
 - customer: ["Sorry, I can't do a video today"]
   media: []
   expect:
-    sample: ['No worries.', 'Is there a working isolation valve under the sink to turn the water off?']
+    sample: ['That''s fine.', 'Is there a working isolation valve under the sink to turn the water off?']
     # The hidden detail, named by the case, before the postcode (ruling 268).
     checks: [asks_question, 'says_any:"valve"', no_postcode_ask]
 - customer: ['Not sure to be honest']
@@ -36,7 +36,7 @@ turns:
 - customer: ['NG7 2AB']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Asked once and let go: it never holds the quote.
     checks: [quote_message_only, quote_drafted, 'no_phrase:"valve"', no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']

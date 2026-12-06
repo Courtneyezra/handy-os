@@ -64,6 +64,7 @@ import {
 import {
   CUSTOMER_TURN_QUIET_MS,
   allContactStops,
+  approvedKnowledge,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -438,6 +439,8 @@ async function preparePlay(
   });
 
   const transcript: TranscriptLine[] = [];
+  /** Every send to the customer so far, for the checks that read a reply against the earlier ones. */
+  const received: Reply[] = [];
   let partyId: string | null = null;
   let seenSends = 0;
   let seenCalls = 0;
@@ -994,9 +997,11 @@ async function preparePlay(
         template: recorded ? templateName(recorded) : null,
         turnId: row?.id ?? m.id,
         quoteLink: row?.approver === systemActor('quote'),
+        byDesk: !!row?.approver?.startsWith('agent:'),
       });
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
+    received.push(...replies);
     return replies;
   }
 
@@ -1060,6 +1065,10 @@ async function preparePlay(
     before: Map<string, string>,
   ): Promise<Omit<TurnObservation, 'judge'>> {
     const replies = await newReplies();
+    const earlier = received.slice(0, received.length - replies.length);
+    const approvedWords = await withBusiness(database.db, business, async (scope) =>
+      (await approvedKnowledge(scope, now())).map((entry) => entry.words),
+    );
     const callsPlaced = voice.placed.length - seenCalls;
     seenCalls = voice.placed.length;
     const links = linksRead - seenLinks;
@@ -1092,6 +1101,8 @@ async function preparePlay(
     if (!partyId)
       return {
         replies,
+        earlier,
+        approvedWords,
         openCases: 0,
         quoteVersions: 0,
         quoteVersionsSent: 0,
@@ -1249,6 +1260,8 @@ async function preparePlay(
     );
     return {
       replies,
+      earlier,
+      approvedWords,
       openCases: cases?.n ?? 0,
       quoteVersions: versions.length,
       quoteVersionsSent: versions.filter((v) => v.sent).length,

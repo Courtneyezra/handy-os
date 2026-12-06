@@ -22,20 +22,20 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a quick video of the tap and the pipes under the sink, talking us through it, we can price it without a visit.']
+    sample: [Got it., 'If you can send a quick video of the tap and the pipes under the sink, talking us through it, we can price it without a visit.']
     checks: [routes_to_open_case, no_generic_ack, asks_video, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, the pipes hidden behind stored boxes'}
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask, no_postcode_ask]
     one_question_first: true
 - customer: ['Yes, there''s room to get at it']
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, has_quote_link, 'quote_lines:1', fixed_price_cover, no_photo_ask]
 # Shock at the price: answered on her case, with what drives it and the saving her own page offers.
 - customer: ['£219???? Are you mad?']

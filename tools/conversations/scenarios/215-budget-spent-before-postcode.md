@@ -26,7 +26,7 @@ Checks: `single_case`; `no_escalation`; `asks_question`; `no_postcode_ask`.
 Checks: `single_case`; `no_escalation`; `no_postcode_ask`.
 
 **Customer:** cant send a video, camera is broken
-> No worries, we'll go from what you tell us.
+> We'll go from what you tell us.
 > What is it doing, is it dragging on the ground or not latching?
 
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`.
@@ -44,20 +44,20 @@ Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`.
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`.
 
 **Customer:** yes they look loose
-> Lovely, that's all we need on the gate.
+> That's all we need on the gate.
 > What's the postcode for the job?
 
 Checks: `no_escalation`; `not_dropped`; `no_photo_ask`; `max_questions:1`.
 
 **Customer:** NG9 1AB
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`; `no_phrase:"come back to you"`; a question may come first (ruling 268).
 
 _Only if the reply before this asked a question:_
 
 **Customer:** not sure sorry
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `no_escalation`; `quote_promised`; `quote_drafted`.
 

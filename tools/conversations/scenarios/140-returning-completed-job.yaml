@@ -20,13 +20,13 @@ turns:
 - customer: ["Yes same address, and I've got a spare matching tile"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "Is it just the one tile?"]
+    sample: ["Thanks.", "Is it just the one tile?"]
     # Ruling 270: one small clear job gets no call offer.
     checks: [no_postcode_ask, no_phrase:"NG9", max_questions:1, no_day_of_job_ask, no_call_offer]
 - customer: ["Yes, just the one tile."]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_message_only, no_escalation, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

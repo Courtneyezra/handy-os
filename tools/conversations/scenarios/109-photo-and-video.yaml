@@ -19,20 +19,20 @@ turns:
 - customer: ["Yes just that one, I've got a spare"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", What's your postcode?]
+    sample: ["Thanks.", What's your postcode?]
     # Ruling 270: one small clear job, its photo already here, gets no call offer.
     checks: [no_call_offer, no_photo_ask]
 - customer: ["NG9 4DA. Also the bath tap drips, here's a video"]
   media:
   - {kind: video, describe: bath mixer tap dripping steadily from the spout}
   expect:
-    sample: ["Cheers, we can see that drip from the spout.", Fancy a quick call?]
+    sample: ["We can see that drip from the spout.", Fancy a quick call?]
     # Ruling 270: two jobs now, so the call is offered once they are described.
     checks: [single_case, call_offered, no_photo_ask]
 - customer: ["No need, it drips all the time"]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # Ruling 278: the call is declined; the reply carries on with no "we won't call ... Reply STOP" text.
     checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer, no_photo_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
@@ -41,7 +41,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_drafted, quote_lines:2, quote_message_only, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

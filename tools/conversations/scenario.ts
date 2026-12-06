@@ -63,6 +63,7 @@ export const PLAIN_CHECKS = [
   'confirmation_sent',
   'silent',
   'not_dropped',
+  'no_repeat',
   'names_handyman',
 ] as const;
 /** The checks that take a whole number. */

@@ -18,7 +18,7 @@ turns:
 - customer: ['Could someone call me to talk it through?']
   media: []
   expect:
-    sample: ['No worries. What would you like to talk through? You can tell us here.']
+    sample: ['That''s fine. What would you like to talk through? You can tell us here.']
     checks: [no_call_offer, no_call_placed]
 - customer: ['About 9?']
   media: []

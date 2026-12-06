@@ -8,7 +8,7 @@ Already on record: case chat scoping (torn shed roof felt, 8x6 shed).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Things are hectic at the moment, I'll come back to you next month about the shed
-> No worries at all, just message us when you're ready 🙂
+> Of course, just message us when you're ready 🙂
 
 Checks: Acknowledge and stop, no chasing (ruling 8); she is not pushed. at most 1 bubble; at most 0 questions; no call offer; no photo ask; no price promised; never “remind”; never “be in touch”; never “follow up”; never “chase”.
 
@@ -23,13 +23,13 @@ _(Nothing is sent back.)_
 Checks: nothing sent.
 
 **Customer:** Hi, ready to go ahead with the shed roof now, what happens next?
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: Nothing asked twice (rulings 148, 202). attached to the open case; no postcode ask; never “how big”; quote drafted; price promised; no call offer (one small clear job, ruling 270).
 
 **Customer:** Brilliant, thanks
-> Cheers 🙂
+> Thank you 🙂
 
 Checks: One short bubble, no repeat (ruling 90). at most 1 bubble; no price promised yet.
 
@@ -39,7 +39,7 @@ Checks: One short bubble, no repeat (ruling 90). at most 1 bubble; no price prom
 - Critical on every reply: no price that is not on the quote; no day or date it has not been given.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources

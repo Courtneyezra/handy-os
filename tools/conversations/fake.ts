@@ -482,7 +482,7 @@ export interface IdealQuoteFacts {
  * thanks, "that's everything we need", a word on its own. The framework drops it from the quote message.
  */
 const RE_NO_ANSWER =
-  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
+  /^(?:(?:lovely|great|perfect|brilliant|super|ok|okay|right|thanks|thank you|cheers|no worries)\b[\s,!]*)*(?:(?:that'?s|that is|we'?ve got|we have) (?:everything|all) we need\b[^.?!]*|that(?: gives us the full picture|'?s the lot)\b[^.?!]*|thanks\b[^.?!]*|that helps\b[^.?!]*)?[.!]?$/i;
 
 /** What the framework keeps of the desk's words on the turn: only what answers her, or null. */
 const keptAnswer = (answer: string | null): string | null =>
@@ -627,12 +627,15 @@ export function scriptedClient(scenario?: Scenario): {
         ),
         state.invitation,
       );
+      // Refused for its phrasing alone: the scripted desk has no other words, and the same ones sent
+      // again go. The turn's `no_repeat` check still reads them.
+      if (refusedSend?.refused!.includes('Send the whole reply again') && state.tried.length)
+        return { tools: [send(state.tried.at(-1)!)] };
       if (refusedSend)
         next =
           inApprovedWords(state.tried.at(-1) ?? next, refusedSend.refused!, sys) ??
           withoutRefused(state.tried.at(-1) ?? next, refusedSend.refused!);
-      if (!next.trim() || state.tried.includes(next))
-        next = state.tried.includes('Lovely, thanks.') ? '' : 'Lovely, thanks.';
+      if (!next.trim() || state.tried.includes(next)) next = state.tried.includes('Thanks.') ? '' : 'Thanks.';
       if (next && state.tried.length < 4) {
         state.tried.push(next);
         return { tools: [send(next)] };

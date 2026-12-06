@@ -14,25 +14,25 @@ Checks: `single_case`; `asks_question`; `no_call_offer`.
 
 **Customer:** Sorry, two shelves not three, and the wall is brick
 **Customer:** And yes got them
-> No worries, two on brick then.
+> Two on brick then.
 > How long are the shelves, roughly?
 
 Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `routes_to_open_case`; `no_escalation`; `no_generic_ack`; `single_case`; `no_quote_drafted`; `asks_question`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** 90cm each
-> Lovely, thanks.
+> Thanks.
 > If you can send a quick video of the wall they're going on, talking us through it, that helps us price it.
 
 Checks: one small clear job gets no call offer and goes to the video ask, once (rulings 265, 270, 282): `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** [photo: a plain painted brick wall in a living room above a sofa, a light switch to one side]
-> Cheers, that's everything on the job.
+> That's everything on the job.
 > What's your postcode?
 
 Checks: `asks_postcode`; `no_photo_ask`.
 
 **Customer:** NG3 5JR
-> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent on the same turn: Handy's own message, not the desk's reply]
 > Hi … 👋 Your quote for the … is ready. 👉 See your quote: [link]
@@ -40,7 +40,7 @@ Checks: `asks_postcode`; `no_photo_ask`.
 Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`; `has_quote_link`; `no_call_offer` (under £300, Q3 a). The quote's link goes on this turn too, with no handyman approving it (customer picks, 21 Nov 2026): `has_quote_link`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, nothing there
-> Cheers. We'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`; `has_quote_link`; `no_call_offer`.
 
@@ -49,7 +49,7 @@ Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`; `has_quote_link`; `n
 _After turn 6 above (the answer turn is played only when turn 5 asked one more question). The quote's link has gone by then: it went when the draft landed (customer picks, 21 Nov 2026)._
 
 **Customer:** Ah sorry, it's actually three shelves after all
-> No worries, three it is.
+> Three it is.
 > We'll get the quote updated for three shelves and send you the new link.
 
 Checks: between the quote link and the booking the desk answers (ruling 274), as the signed quote-revision journey has it: takes in the change, no figure, not claimed done. `says_any:"three|3"`; `no_generic_ack`; `no_phrase:"we've updated"`; `no_phrase:"quote is ready"`.
@@ -59,7 +59,7 @@ Checks: between the quote link and the booking the desk answers (ruling 274), as
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
-- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Tone: friendly local Nottingham handyman: plain and warm in words of its own, never the same opener twice running.
 - Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

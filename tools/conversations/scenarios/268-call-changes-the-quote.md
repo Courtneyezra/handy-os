@@ -12,11 +12,11 @@ Each line of a Ben block is one WhatsApp bubble.
 > Is it a straight swap for the old tap, same type?
 
 **Customer:** Yes same type, just a mixer
-> Lovely.
+> Got it.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
+> That's everything we need. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 

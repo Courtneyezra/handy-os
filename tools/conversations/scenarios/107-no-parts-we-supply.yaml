@@ -25,17 +25,17 @@ turns:
   media:
   - {kind: photo, describe: round white extractor fan high on a tiled bathroom wall}
   expect:
-    sample: ['Cheers, that''s a round wall fan by the look of it.', 'Does it come on with the light, or has it got its own pull cord?']
+    sample: ['That''s a round wall fan by the look of it.', 'Does it come on with the light, or has it got its own pull cord?']
     checks: ['max_questions:1', no_photo_ask]
 - customer: [With the light]
   media: []
   expect:
-    sample: ['Lovely, that''s everything on the job.', 'What''s your postcode?']
+    sample: ['That''s everything on the job.', 'What''s your postcode?']
     checks: [asks_postcode]
 - customer: [NG8 1FP]
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     checks: [quote_drafted, quote_message_only]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
@@ -43,7 +43,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_drafted, quote_message_only, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]

@@ -11,11 +11,11 @@ leg is placed with answering-machine detection so its voicemail is a miss.
 Turns 1 and 2 are golden conversation 3's.
 
 **Customer:** Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too
-> No worries, we can sort both of those.
+> We can sort both of those.
 > Is it a wooden door, and does it catch at the top or the side?
 
 **Customer:** It's a wooden one and it catches at the top. The tap's a mixer
-> Lovely, thanks.
+> Thanks.
 > Fancy a quick call?
 
 **Customer:** Yes now please
@@ -59,7 +59,7 @@ speak" follow-up goes.
 _After turn 3 above._
 
 **Customer:** Oh and the door is upstairs
-> Thanks, noted.
+> Noted, upstairs it is.
 
 **Event:** Ben answers the call-now leg, but the customer has written since.
 > (the same message)

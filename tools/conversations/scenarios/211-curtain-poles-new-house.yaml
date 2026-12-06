@@ -20,24 +20,24 @@ turns:
 - customer: ["I've moved into a new house and I've got 3x large windows I want them fitting on", 'Can I get a quote?']
   media: []
   expect:
-    sample: ['Lovely, three large windows, and congrats on the new house.', 'If you can send a quick video of the windows, talking us through it, that helps us price it.']
+    sample: ['Three large windows, and congrats on the new house.', 'If you can send a quick video of the windows, talking us through it, that helps us price it.']
     # A plain video ask: nothing about what worries them (the captain, 5 Nov 2026).
     checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"worried"', 'no_phrase:"worry"']
 - customer: ["I'm not there at the minute. Do you have a rough cost?"]
   media: []
   expect:
-    sample: ["No worries if you're not there at the minute. We can't give a rough figure just yet, but we'll price it once we know one more thing.", 'Will you be supplying the poles yourself, or would you like us to supply them?']
+    sample: ["That's fine if you're not there at the minute. We can't give a rough figure just yet, but we'll price it once we know one more thing.", 'Will you be supplying the poles yourself, or would you like us to supply them?']
     checks: [asks_question, no_photo_ask, no_postcode_ask, 'max_questions:1']
 - customer: ['I have them already thanks']
   media: []
   expect:
-    sample: ['Lovely, that makes it simpler.', "What's the postcode for the job?"]
+    sample: ['That makes it simpler.', "What's the postcode for the job?"]
     # They said "I've moved into a new house": the postcode ask says nothing about whose place it is.
     checks: [asks_postcode, 'max_questions:1', 'no_phrase:"own home"', 'no_phrase:"rent out"', 'no_phrase:"manage"', 'no_phrase:"wall"']
 - customer: ['NG5 3BT and it my home']
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['That''s everything we need.']
     # The wall above a window is assumed solid and never asked about; the first draft is the only version.
     checks: [quote_message_only, quote_drafted, 'quote_versions:1', 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"wall"', 'no_phrase:"come back to you"', no_escalation]
     # Ruling 268: one extra question after the postcode is fine, though never about the wall.
@@ -46,7 +46,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ['Lovely, that''s everything we need.']
+    sample: ['We have all we need now, thanks.']
     checks: [quote_message_only, quote_drafted, 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"come back to you"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"worried about"', 'no_phrase:"rent out or manage"']
 global_critical: [no_price, no_invented_date, no_commitment]

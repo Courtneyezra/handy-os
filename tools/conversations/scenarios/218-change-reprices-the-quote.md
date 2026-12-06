@@ -13,21 +13,21 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: one case; asks a question; at most 1 question; no postcode ask; no price promised yet.
 
 **Customer:** Yes same type, just a mixer
-> Lovely.
+> Got it.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
 Checks: attached to the open case; not the generic acknowledgement; asks for a video; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
-> Lovely, that's everything we need. (The quote message itself goes as this reply.)
-> That'Lovely, that's everything we need. (The quote message itself goes as this reply.)'Lovely, that's everything we need. (The quote message itself goes as this reply.)'ll come as a link where you can pick a day that suits.
+> That's everything we need. (The quote message itself goes as this reply.)
+> We have all we need now, thanks. (The quote message itself goes as this reply.)
 
 [quote drafted, link sent]
 
 Checks: price promised; quote drafted and its link sent on the same turn (customer picks, 21 Nov 2026); 1 line on the quote; 1 version. A reply that asks one question instead (at most one) moves these checks to the next turn.
 
 **Customer:** Could you do the one in the utility room as well, same again? So that's two taps to fit
-> No worries, we can do both on the one visit.
+> We can do both on the one visit.
 > Two taps then, shall we update your quote?
 
 Checks (the founder, 26 Nov 2026): nothing re-priced, held or frozen until she says yes; still one version, her link
