@@ -1144,23 +1144,17 @@ export async function runQuoteAgent(
         if (again.output?.lines.length) res = again;
       }
     }
-    // A choice asked about but not priced both ways is asked for once more as the pair, so the
-    // customer picks on the quote rather than being asked again or having one way assumed.
+    // A choice asked about but not priced both ways is asked for as the pair, so the customer picks
+    // on the quote rather than being asked again or having one way assumed. It rides with any other
+    // correction, so the draft costs at most one more request for it.
     const unpriced =
       res.output && !input.foundWork && !res.output.lines.some((line) => line.instead_of?.trim())
         ? res.output.open_questions.filter((q) => q.choice).map((q) => q.question.trim())
         : [];
-    if (unpriced.length) {
-      const again = await ask(
-        `Your last answer asks "${unpriced.join('" and "')}", which only picks between two ways of doing the work. Ask nothing about it: write both ways as complete lines of their own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
-      );
-      // An answer that failed or still prices one way leaves the first standing: its question is asked as any other.
-      if (again.output?.lines.some((line) => line.instead_of?.trim())) res = again;
-    }
     const left = res.output ? unanswered(res.output) : [];
     const lost = res.output ? dropped(res.output).filter((job) => !left.includes(job.lineKey)) : [];
-    if (left.length || lost.length) {
-      res = await ask(
+    if (left.length || lost.length || unpriced.length) {
+      const again = await ask(
         [
           ...(left.length
             ? [
@@ -1172,8 +1166,22 @@ export async function runQuoteAgent(
                 `Your last answer left out work the customer described: ${lost.map((job) => `${job.lineKey} "${job.title}"`).join('; ')}. Draft every piece of work the customer described, each of these under its line_key with its own time, materials and steps; the explanation, headline and job_top_line describe only the work on the lines.`,
               ]
             : []),
+          ...(unpriced.length
+            ? [
+                `Your last answer asks "${unpriced.join('" and "')}", which only picks between two ways of doing the work. Ask nothing about it: write both ways as complete lines of their own, and on the second give the first line’s description, word for word, in instead_of, so the customer picks one on their quote.`,
+              ]
+            : []),
         ].join('\n'),
       );
+      // Asked only for the pair, an answer that failed, still prices one way or loses a job leaves
+      // the first standing: its question is asked as any other.
+      if (left.length || lost.length) res = again;
+      else if (
+        again.output?.lines.some((line) => line.instead_of?.trim()) &&
+        !unanswered(again.output).length &&
+        !dropped(again.output).length
+      )
+        res = again;
       // Stored without it, the job would be charged inside another line or not at all.
       if (res.output && unanswered(res.output).length)
         return {
