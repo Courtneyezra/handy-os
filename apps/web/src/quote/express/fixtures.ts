@@ -7,6 +7,10 @@ import {
   QUOTE_PAGE_BASELINE,
   QuotePageView,
   standardQuotePresentation,
+  type QuoteAddressPicked,
+  type QuoteAddressPickRequest,
+  type QuoteAddressSearchRequest,
+  type QuoteAddressSuggestions,
   type QuoteCheckoutRequest,
   type QuoteChoicePrice,
   type QuoteChoicePriceRequest,
@@ -307,7 +311,22 @@ export interface FakeApi {
   addresses: QuoteServiceAddressRequest[];
   /** Make the next service address refuse with this code. */
   refuseAddress: string | null;
+  /** What the page asked the address search, and which suggestions it picked, in order. */
+  searches: QuoteAddressSearchRequest[];
+  picks: QuoteAddressPickRequest[];
 }
+
+/** What the fake search lists for anything typed, and what picking the first of them fills in. */
+export const ADDRESS_SUGGESTIONS: QuoteAddressSuggestions['suggestions'] = [
+  { id: 'place-fiction-row-7', main: '7 Fiction Row', secondary: 'Nottingham' },
+  { id: 'place-fiction-row-9', main: '9 Fiction Row', secondary: 'Nottingham' },
+];
+export const PICKED_ADDRESS: QuoteAddressPicked = {
+  line1: '7 Fiction Row',
+  line2: '',
+  town: 'Nottingham',
+  postcode: 'NG1 1AA',
+};
 
 /** A client that answers a quote from the fixture and records what the page asked of it. */
 export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
@@ -324,6 +343,8 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     refuse: null,
     addresses: [],
     refuseAddress: null,
+    searches: [],
+    picks: [],
     client: undefined as never,
   };
   const amountOf = (request: QuoteCheckoutRequest) => {
@@ -379,6 +400,14 @@ export function fakeApi(page: View = EXPRESS_VIEW): FakeApi {
     acceptExtraWork: async () => api.page,
     declineExtraWork: async () => api.page,
     concern: async () => api.page,
+    addressSearch: async (request) => {
+      api.searches.push(request);
+      return { suggestions: ADDRESS_SUGGESTIONS };
+    },
+    addressPick: async (request) => {
+      api.picks.push(request);
+      return PICKED_ADDRESS;
+    },
     serviceAddress: async (address) => {
       api.addresses.push(address);
       if (api.refuseAddress) {

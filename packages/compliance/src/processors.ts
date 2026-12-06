@@ -75,6 +75,22 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Paid-tier Gemini API terms (no training on prompts or media); confirm before the trial',
   },
   {
+    id: 'google_maps',
+    name: 'Google Maps (Places API)',
+    purpose:
+      'Suggesting addresses while a customer searches for the job’s address on their quote page. Our server asks Google, so nothing of Google’s loads on the page; typing the address by hand sends Google nothing. Google’s privacy policy applies to what it receives: policies.google.com/privacy',
+    data: [
+      'what a customer types into the address search',
+      'which suggested address they pick',
+      'the approximate area of the job, so that nearby addresses come first',
+    ],
+    location: 'United States and global; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Google Maps Platform terms and its data protection terms, under which Google may act as a controller of what it receives rather than as our processor, and may not forbid training: a founder and adviser review of that, before GOOGLE_MAPS_API_KEY is set in production. Until it is set nothing is sent',
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter',
     purpose: 'Model gateway for every model call: the desk and quote agents, and photo and video description',

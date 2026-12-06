@@ -1906,6 +1906,165 @@ describe('the service address on Review and pay', () => {
   });
 });
 
+// Intent: piece 3 of the approved checkout plan. Typing lists addresses to pick from, a pick fills a form
+// she can still edit, typing by hand is always on offer, and a booking never depends on the search.
+describe('searching for the address', () => {
+  const SEARCHABLE = expressView({
+    welcomeGift: undefined,
+    serviceAddress: { needed: true, postcode: 'NG1 1AA', search: true },
+  });
+  const sheet = () => screen.getByRole('dialog', { name: 'Review and pay' });
+  const form = () => within(sheet()).getByRole('form', { name: 'Where’s the job?' });
+  const box = () => within(form()).getByRole('combobox', { name: 'Search near NG1 1AA' });
+  const line1 = () => within(form()).getByLabelText('Address line 1');
+  const save = () => within(sheet()).getByRole('button', { name: 'Save address' });
+
+  async function asked(api: FakeApi = fakeApi(SEARCHABLE)) {
+    const shown = show(SEARCHABLE, { api });
+    await ready();
+    await shown.user.click(bookButton());
+    return shown;
+  }
+
+  it('fills the form from a picked suggestion, and saves only what she then confirms', async () => {
+    const { user, api } = await asked();
+    expect(within(form()).queryByLabelText('Address line 1')).toBeNull();
+    await user.type(box(), '7 Fic');
+    const list = await within(form()).findByRole('listbox', { name: 'Addresses' });
+    expect(within(list).getAllByRole('option')).toHaveLength(2);
+    // Google's words sit with its suggestions.
+    expect(within(list.parentElement!).getByText('Google Maps')).toHaveAttribute('translate', 'no');
+    // One ask once she stops typing, not one a letter.
+    expect(api.searches.map((search) => search.input)).toEqual(['7 Fic']);
+
+    await user.click(within(list).getByRole('option', { name: /7 Fiction Row/ }));
+    expect(await within(form()).findByText('Check the address, then save it.')).toHaveFocus();
+    expect(api.picks).toEqual([{ id: 'place-fiction-row-7', session: api.searches[0]!.session }]);
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).getByLabelText('Town or city')).toHaveValue('Nottingham');
+    expect(within(form()).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+    expect(api.addresses).toEqual([]);
+
+    await user.type(within(form()).getByLabelText(/Address line 2/), 'Flat 2');
+    await user.click(save());
+    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
+    expect(api.addresses).toEqual([
+      { line1: '7 Fiction Row', line2: 'Flat 2', town: 'Nottingham', postcode: 'NG1 1AA' },
+    ]);
+    expect(JSON.stringify(api.interactions)).not.toMatch(/Fic|Nottingham|NG1|place-/);
+  });
+
+  it('picks from the keyboard, and Escape closes the list but not the sheet', async () => {
+    const { user, api } = await asked();
+    await user.type(box(), '9 Fic');
+    await within(form()).findByRole('listbox', { name: 'Addresses' });
+    await user.keyboard('{Escape}');
+    expect(within(form()).queryByRole('listbox')).toBeNull();
+    expect(sheet()).toBeInTheDocument();
+    await user.type(box(), 't');
+    await within(form()).findByRole('listbox', { name: 'Addresses' });
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(within(form()).getByRole('option', { name: /9 Fiction Row/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(api.picks.map((pick) => pick.id)).toEqual(['place-fiction-row-9']));
+    expect(api.addresses).toEqual([]);
+  });
+
+  it('offers typing by hand from the start, keeping what she typed, and the way back', async () => {
+    const { user, api } = await asked();
+    await user.type(box(), '7 Fiction Row');
+    await user.click(within(form()).getByRole('button', { name: 'Enter address by hand' }));
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).queryByRole('combobox')).toBeNull();
+    await user.type(within(form()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(within(form()).getByRole('button', { name: 'Search for the address instead' }));
+    expect(box()).toHaveFocus();
+    await user.click(within(form()).getByRole('button', { name: 'Enter address by hand' }));
+    await user.click(save());
+    await waitFor(() => expect(within(sheet()).queryByRole('form')).toBeNull());
+    expect(api.addresses).toEqual([{ line1: '7 Fiction Row', town: 'Nottingham', postcode: 'NG1 1AA' }]);
+  });
+
+  it('brings the fields up, saving nothing, when Save is pressed on the search alone', async () => {
+    const { user, api } = await asked();
+    await user.click(save());
+    expect(line1()).toHaveFocus();
+    expect(line1()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(api.addresses).toEqual([]);
+  });
+
+  it('shows the typed form under a search that found nothing', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressSearch = async () => ({ suggestions: [] });
+    const { user } = await asked(fake);
+    await user.type(box(), 'Nowhere Lane');
+    expect(await within(form()).findByText('No address found. Type it below.')).toBeInTheDocument();
+    expect(line1()).toBeInTheDocument();
+    expect(box()).toHaveValue('Nowhere Lane');
+  });
+
+  it('hands over to the typed form when the search does not answer, and she can still pay', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressSearch = async () => {
+      throw new QuoteFailure(503, 'search_unavailable');
+    };
+    const { user, api } = await asked(fake);
+    await user.type(box(), '7 Fiction Row');
+    await waitFor(() => expect(line1()).toHaveFocus());
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).queryByRole('combobox')).toBeNull();
+    expect(within(form()).queryByRole('button', { name: /Search for the address/ })).toBeNull();
+    await user.type(within(form()).getByLabelText('Town or city'), 'Nottingham');
+    await user.click(save());
+    expect(await within(sheet()).findByRole('button', { name: /by card/ })).toBeInTheDocument();
+    expect(api.addresses).toHaveLength(1);
+  });
+
+  it('leaves her to finish the form when a picked address cannot be fetched', async () => {
+    const fake = fakeApi(SEARCHABLE);
+    fake.client.addressPick = async () => {
+      throw new QuoteFailure(503, 'search_unavailable');
+    };
+    const { user } = await asked(fake);
+    await user.type(box(), '7 Fic');
+    await user.click(await within(form()).findByRole('option', { name: /7 Fiction Row/ }));
+    expect(
+      await within(form()).findByText('We could not fill all of that in. Please finish it here.'),
+    ).toBeInTheDocument();
+    expect(line1()).toHaveValue('7 Fiction Row');
+    expect(within(form()).getByLabelText('Town or city')).toHaveValue('');
+    expect(within(form()).getByLabelText('Postcode')).toHaveValue('NG1 1AA');
+  });
+
+  it('searches on the booked screen too, and offers none where the API offers none', async () => {
+    const booked = expressView({
+      state: 'accepted',
+      dates: [],
+      priceLockedUntil: null,
+      welcomeGift: undefined,
+      serviceOptions: undefined,
+      serviceAddress: { needed: true, postcode: 'NG1 1AA', search: true },
+      booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+    });
+    const first = show(booked, { returned: true });
+    const screenOf = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    await first.user.type(within(screenOf).getByRole('combobox', { name: 'Search near NG1 1AA' }), '7 Fic');
+    await first.user.click(await within(screenOf).findByRole('option', { name: /7 Fiction Row/ }));
+    await first.user.click(await within(screenOf).findByRole('button', { name: 'Save address' }));
+    expect(await screen.findByText('Thanks, we have your address.')).toBeInTheDocument();
+    cleanup();
+
+    const typed = { ...booked, serviceAddress: { needed: true, postcode: 'NG1 1AA' } };
+    show(typed, { returned: true });
+    const plain = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(within(plain).queryByRole('combobox')).toBeNull();
+    expect(within(plain).getByLabelText('Address line 1')).toBeInTheDocument();
+  });
+});
+
 describe('only one yellow button at any time (section 9)', () => {
   it('has one on the quote, one in the grown bar and one on the review sheet', async () => {
     const { user } = show();

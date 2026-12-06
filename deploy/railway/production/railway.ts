@@ -84,6 +84,8 @@ export const SHARED = [
  */
 export const OPTIONAL_SHARED: readonly string[] = [
   'STRIPE_PUBLISHABLE_KEY',
+  // The quote page's address search (docs/deploy.md, Address search). Unset, the address is typed.
+  'GOOGLE_MAPS_API_KEY',
   // Trace export to Langfuse (packages/telemetry): on only with all three.
   'LANGFUSE_PUBLIC_KEY',
   'LANGFUSE_SECRET_KEY',

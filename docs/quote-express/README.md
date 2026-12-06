@@ -139,6 +139,11 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   with a wallet payment's billing address offered as one suggestion, saved only on a tap and only
   when it is in the quoted area. Only a job with no full postcode (`serviceAddress.needed` on an open
   quote) is still asked on Review and pay, where the foot's one button saves it before any way to pay.
+- **Address search.** Where the API has a Google Maps key (`serviceAddress.search`), the address form
+  opens on a search near the job's postcode (`AddressSearch.tsx`), asked through the quote page's own
+  API with the words "Google Maps" beside the suggestions. A pick fills the fields for the customer
+  to check, and only what they save is recorded. Enter address by hand is always offered, and a
+  search that fails or finds nothing leaves the typed fields.
 - **No visit day in the wallet sheet.** The wallet charges exactly what the sheet shows and asks for
   no shipping address: its visit-day options need one, so they are off whatever `walletVisitDays`
   says, and `wallet_day_changed` is not sent. It does ask for the card's billing address, for the

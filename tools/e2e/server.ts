@@ -488,6 +488,14 @@ const app = createApp({
     paymentWebhookSecretFor: () => secret,
     publicBaseUrl: origin,
     webBaseUrl: origin,
+    // Stands in for Google: two invented addresses for anything typed, and the first one's parts.
+    addressLookup: {
+      suggest: async () => [
+        { id: 'e2e-fiction-row-7', main: '7 Fiction Row', secondary: 'Nottingham' },
+        { id: 'e2e-fiction-row-9', main: '9 Fiction Row', secondary: 'Nottingham' },
+      ],
+      address: async () => ({ line1: '7 Fiction Row', line2: '', town: 'Nottingham', postcode: 'NG1 1AA' }),
+    },
   },
 });
 // Jobs nobody holds, posted to the Feed as the worker does, and the customer's

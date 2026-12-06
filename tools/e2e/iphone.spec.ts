@@ -140,7 +140,8 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
-// Intent: payment needs only a full postcode, and the booked page asks for the address first.
+// Intent: payment needs only a full postcode, and the booked page asks for the address first. Typing
+// lists addresses to pick from, and typing by hand is always on offer (the approved checkout plan).
 test('customer pays with only a postcode held, then gives the address on the booked page', async ({
   page,
   request,
@@ -149,13 +150,24 @@ test('customer pays with only a postcode held, then gives the address on the boo
   await page.goto(`/quote/${fixture.addressQuote.token}`);
   const booked = await bookAndPayByCard(page);
   const form = booked.getByRole('form', { name: 'One thing left: where’s the job?' });
+  const search = form.getByRole('combobox', { name: 'Search near NG1 1AA' });
+  await search.fill('7 Fiction');
+  await expect(form.getByRole('option')).toHaveCount(2);
+  await expect(form.getByText('Google Maps', { exact: true })).toBeVisible();
+  await shot(page, info, 'address search');
+  await form.getByRole('button', { name: 'Enter address by hand' }).tap();
   // The postcode we hold is filled in; the door is hers to give.
   await expect(form.getByLabel('Postcode')).toHaveValue('NG1 1AA');
+  await expect(form.getByLabel('Address line 1')).toHaveValue('7 Fiction');
+  await form.getByLabel('Address line 1').fill('');
   await expect(form.getByLabel('Address line 1')).toHaveValue('');
   await form.getByRole('button', { name: 'Save address' }).tap();
   await expect(form.getByText('Enter the first line of the address.')).toBeVisible();
-  await form.getByLabel('Address line 1').fill('7 Fiction Row');
-  await form.getByLabel('Town or city').fill('Nottingham');
+  await form.getByRole('button', { name: 'Search for the address instead' }).tap();
+  await search.fill('7 Fiction');
+  await form.getByRole('option', { name: /7 Fiction Row/ }).tap();
+  await expect(form.getByLabel('Address line 1')).toHaveValue('7 Fiction Row');
+  await expect(form.getByLabel('Town or city')).toHaveValue('Nottingham');
   await form.scrollIntoViewIfNeeded();
   await shot(page, info, 'service address');
   await form.getByRole('button', { name: 'Save address' }).tap();
