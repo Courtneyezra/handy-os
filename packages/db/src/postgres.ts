@@ -5,6 +5,7 @@ import { reportFailure } from '@handy-os/contracts';
 import type { Database } from './client';
 import { migrationsFolder } from './migrations-folder';
 import { queueJobs } from './queue-schema';
+import { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 import * as schema from './schema';
 
 /** The statement that lets the login `withBusiness` switches from become `handy_app`. A second grant changes nothing. */
@@ -92,4 +93,55 @@ export async function runMigrations(
   } finally {
     await pool.end();
   }
+}
+
+const RELISTEN_MS = 2_000;
+
+/**
+ * One long-lived connection that hears every event's notice (`appendEvent`). It holds a connection
+ * out of the pool for as long as it runs, and takes a new one after a drop. A notice sent while it
+ * was down is lost, which the browser covers by polling and by reading again when its stream returns.
+ */
+export function listenToEvents(pool: Pool, onNotice: (notice: LiveNotice) => void): { close(): void } {
+  let closed = false;
+  let timer: NodeJS.Timeout | undefined;
+  let release: (() => void) | undefined;
+
+  const connect = async (): Promise<void> => {
+    if (closed) return;
+    try {
+      const client = await pool.connect();
+      let ended = false;
+      const end = (error?: unknown) => {
+        if (ended) return;
+        ended = true;
+        release = undefined;
+        if (error) reportFailure({ about: 'event listener' }, error);
+        client.removeAllListeners('notification');
+        client.release(true);
+        if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+      };
+      client.on('error', end);
+      client.on('end', () => end());
+      client.on('notification', (message) => {
+        const notice = parseNotice(message.payload);
+        if (notice) onNotice(notice);
+      });
+      release = () => end();
+      await client.query(`LISTEN ${EVENT_CHANNEL}`);
+      if (closed) return end();
+    } catch (error) {
+      reportFailure({ about: 'event listener' }, error);
+      if (!closed) timer = setTimeout(() => void connect(), RELISTEN_MS);
+    }
+  };
+  void connect();
+
+  return {
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      release?.();
+    },
+  };
 }

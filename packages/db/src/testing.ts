@@ -151,3 +151,12 @@ export async function failure(work: Promise<unknown>): Promise<string> {
   }
   throw new Error('expected the work to fail, and it succeeded');
 }
+
+/** Hear a channel's notices on a `createTestDatabase()` database: the committed ones only, as Postgres delivers them. Returns what stops it. */
+export function listenOn(
+  t: TestDatabase,
+  channel: string,
+  onNotice: (payload: string) => void,
+): Promise<() => Promise<void>> {
+  return (t.db as unknown as { $client: PGlite }).$client.listen(channel, onNotice);
+}

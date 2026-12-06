@@ -6,7 +6,7 @@
  * the one place that decides (`authenticate` in @handy-os/identity). It decides nothing itself, and
  * what the principal may then do is asked of `can`.
  */
-import { BUSINESS_HEADER } from '@handy-os/contracts';
+import { BUSINESS_HEADER, DESK_LIVE_ROUTE } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
 import {
   authenticate,
@@ -61,6 +61,14 @@ export function credentialOf(request: Request): string | null {
   return null;
 }
 
+/** The business a request names: its header, or for the live stream, which cannot send one, its query. */
+function businessOf(request: Request): string | null {
+  const header = request.headers.get(BUSINESS_HEADER);
+  if (header !== null) return header;
+  const url = new URL(request.url);
+  return url.pathname === DESK_LIVE_ROUTE.path ? url.searchParams.get('business') : null;
+}
+
 /**
  * The principal behind a request, or null: the party the request's login is linked to in the
  * business it names, with the roles they hold there. Throws only when the credential could not be
@@ -71,7 +79,7 @@ export async function authenticateRequest(auth: Auth, request: Request): Promise
   return authenticate(
     auth.db,
     auth.provider,
-    { credential: credentialOf(request), businessId: request.headers.get(BUSINESS_HEADER) },
+    { credential: credentialOf(request), businessId: businessOf(request) },
     auth.now?.() ?? new Date(),
   );
 }

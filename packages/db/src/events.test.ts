@@ -14,10 +14,12 @@ import {
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { withBusiness, type BusinessScope } from './client';
+import { EVENT_CHANNEL, parseNotice } from './live-notice';
 import { appendEvent, appendEventFrom, DuplicateEventError, InvalidEventError } from './events';
 import * as schema from './schema';
 import {
   createTestDatabase,
+  listenOn,
   failure,
   seedTestBusinesses,
   type SeededBusinesses,
@@ -318,5 +320,37 @@ describe('the event record is append-only', () => {
       );
     expect(await failure(insert('ben', 'parties'))).toMatch(/events_actor_check/);
     expect(await failure(insert('system:test', 'spreadsheets'))).toMatch(/events_subject_table_check/);
+  });
+});
+
+describe('the live notice', () => {
+  // HAO-525 part 2: the desk is told a change happened, with ids only, once it has committed.
+  it('is sent when the transaction commits, with ids and no words', async () => {
+    const heard: string[] = [];
+    const stop = await listenOn(t, EVENT_CHANNEL, (payload) => heard.push(payload));
+    let id = '';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      id = await newParty(scope);
+      await appendEvent(scope, partyCreated(id));
+      expect(heard).toEqual([]);
+    });
+    await stop();
+    expect(heard.map(parseNotice)).toEqual([
+      { businessId: seeded.first.businessId, type: 'party.created', jobId: null, partyId: null },
+    ]);
+  });
+
+  it('is never sent for a transaction that rolls back', async () => {
+    const heard: string[] = [];
+    const stop = await listenOn(t, EVENT_CHANNEL, (payload) => heard.push(payload));
+    await expect(
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const id = await newParty(scope);
+        await appendEvent(scope, partyCreated(id));
+        throw new Error('rolled back');
+      }),
+    ).rejects.toThrow('rolled back');
+    await stop();
+    expect(heard).toEqual([]);
   });
 });

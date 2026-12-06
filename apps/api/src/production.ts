@@ -13,14 +13,16 @@ import {
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
 import type { Database } from '@handy-os/db';
-import { openDatabase } from '@handy-os/db/production';
+import { listenToEvents, openDatabase } from '@handy-os/db/production';
 import { createGooglePlacesLookup } from '@handy-os/identity';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { configuredVroom } from '@handy-os/orchestration';
 import { createApp } from './app';
+import { createNoticeHub } from './live';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
+import type { LiveNotices } from './live';
 
 function storageConfig(
   config: ProductionConfig,
@@ -32,6 +34,8 @@ function storageConfig(
 export interface ProductionAppOptions {
   /** Replaces the process fetch. Tests pass one so a request never leaves the machine. */
   fetch?: typeof fetch;
+  /** Where the desk's live stream hears of changes; absent, the stream answers 503. */
+  live?: LiveNotices;
 }
 
 export function createProductionApp(
@@ -104,6 +108,7 @@ export function createProductionApp(
   const onError = (error: unknown, route: string) => reportFailure({ route }, error);
   return createApp({
     auth,
+    ...(options.live ? { live: options.live } : {}),
     photos,
     quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
     ...(allow ? { stagingAllowlist: allow } : {}),
@@ -161,9 +166,14 @@ export function createProductionApp(
 export async function startApi(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const config = loadProductionConfig(env);
   const handle = openDatabase(config.databaseUrl);
-  const app = createProductionApp(config, handle.db);
+  const hub = createNoticeHub();
+  const listener = listenToEvents(handle.pool, (notice) => hub.publish(notice));
+  const app = createProductionApp(config, handle.db, { live: hub });
   const server = listenHttp(app, config.port);
   const stop = () => {
+    listener.close();
+    // An open live stream would hold the close forever; the browser reconnects to the next process.
+    server.closeAllConnections();
     server.close(() => {
       void handle
         .close()

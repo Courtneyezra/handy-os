@@ -7,7 +7,9 @@ import {
   type EventType,
   type NewEvent,
 } from '@handy-os/contracts';
+import { sql } from 'drizzle-orm';
 import type { BusinessScope } from './client';
+import { EVENT_CHANNEL, noticePayload } from './live-notice';
 import { eventOutbox, events } from './schema';
 
 export interface RecordedEvent {
@@ -96,6 +98,16 @@ export async function appendEventFrom(
       })),
     );
   }
+  // Postgres holds a notice until its transaction commits and drops it on a rollback, so a listener
+  // never hears of a change that did not happen.
+  await scope.tx.execute(
+    sql`select pg_notify(${EVENT_CHANNEL}, ${noticePayload({
+      businessId: scope.businessId,
+      type: event.type,
+      jobId: event.jobId ?? null,
+      partyId: event.partyId ?? null,
+    })})`,
+  );
   return { ...row, type: event.type };
 }
 

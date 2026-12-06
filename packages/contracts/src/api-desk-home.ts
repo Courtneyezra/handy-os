@@ -433,6 +433,18 @@ export const DeskHomeView = z.strictObject({
 });
 export type DeskHomeView = z.infer<typeof DeskHomeView>;
 
+/**
+ * The desk's live stream (server-sent events), apart from `API_ROUTES` because it answers no schema:
+ * each `notice` event says only that something changed for the business, and the browser reads again.
+ * An EventSource cannot set headers, so the business is named in the `business` query.
+ */
+export const DESK_LIVE_ROUTE = {
+  path: '/v1/desk/live',
+  anyOf: ['approvals.decide'],
+  /** A comment line this often keeps a quiet stream open through proxies. */
+  heartbeatMs: 25_000,
+} as const;
+
 export const DESK_HOME_ROUTES = {
   /** Ben's home: the report, then the team board. It decides and sends nothing. */
   deskHome: { path: '/v1/desk/home', anyOf: ['approvals.decide'], response: DeskHomeView },
