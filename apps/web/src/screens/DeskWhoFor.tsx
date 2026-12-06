@@ -398,42 +398,44 @@ export function DeskWhoFor({
             </p>
           )}
           {list.data && !found.length && <p className="dk-quiet">No customer matches.</p>}
-          <ul className="dv-list" aria-label="Customers">
-            {found.slice(0, SHOWN).map((customer) =>
-              customer.jobs.length ? (
-                <li key={customer.partyId} className="dv-card">
-                  <button
-                    type="button"
-                    className="dv-row"
-                    aria-expanded={customer.jobs.length > 1 ? which === customer.partyId : undefined}
-                    onClick={() => {
-                      if (customer.jobs.length === 1) onPick(customer.jobs[0]!.jobId);
-                      else setWhich(which === customer.partyId ? null : customer.partyId);
-                    }}
-                  >
-                    <span className="dv-row-main">
-                      <b>{customer.name}</b>
-                      <small>{aboutWords(customer, now)}</small>
-                    </span>
-                    {customer.jobs.length > 1 && (
-                      <span className="dk-tag dk-wait">{customer.jobs.length} jobs</span>
+          {found.length > 0 && (
+            <ul className="dv-list" aria-label="Customers">
+              {found.slice(0, SHOWN).map((customer) =>
+                customer.jobs.length ? (
+                  <li key={customer.partyId} className="dv-card">
+                    <button
+                      type="button"
+                      className="dv-row"
+                      aria-expanded={customer.jobs.length > 1 ? which === customer.partyId : undefined}
+                      onClick={() => {
+                        if (customer.jobs.length === 1) onPick(customer.jobs[0]!.jobId);
+                        else setWhich(which === customer.partyId ? null : customer.partyId);
+                      }}
+                    >
+                      <span className="dv-row-main">
+                        <b>{customer.name}</b>
+                        <small>{aboutWords(customer, now)}</small>
+                      </span>
+                      {customer.jobs.length > 1 && (
+                        <span className="dk-tag dk-wait">{customer.jobs.length} jobs</span>
+                      )}
+                    </button>
+                    {which === customer.partyId && (
+                      <Which name={customer.name} jobs={customer.jobs} onPick={onPick} />
                     )}
-                  </button>
-                  {which === customer.partyId && (
-                    <Which name={customer.name} jobs={customer.jobs} onPick={onPick} />
-                  )}
-                </li>
-              ) : (
-                <PastCustomer
-                  key={customer.partyId}
-                  customer={customer}
-                  about={aboutWords(customer, now)}
-                  onPick={onPick}
-                  onStarted={onStarted}
-                />
-              ),
-            )}
-          </ul>
+                  </li>
+                ) : (
+                  <PastCustomer
+                    key={customer.partyId}
+                    customer={customer}
+                    about={aboutWords(customer, now)}
+                    onPick={onPick}
+                    onStarted={onStarted}
+                  />
+                ),
+              )}
+            </ul>
+          )}
           {found.length > SHOWN && <p className="dk-quiet">Type to find anyone else.</p>}
           <button type="button" className="hb-btn hq-someone" onClick={() => setAdding(true)}>
             {typed && !PHONE_AS_TYPED.test(typed) ? `Add ${typed}` : 'Add someone new'}
