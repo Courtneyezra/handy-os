@@ -4618,3 +4618,81 @@ describe('check_area: the service area’s one coverage check (the founder, 26 N
     expect((await runLeadTool('check_area', { place: 'Derby' }, ALL, ctx)).refused).toMatch(/not available/);
   });
 });
+
+// Piece 3 of the approved landlord plan: "when a tenant says the safe fix worked, the desk records the
+// issue as sorted"; "when a tenant asks for something not urgent, the desk records a wish on the home
+// and says it is on their landlord's list"; checked by "sorted only on the tenant's word".
+describe('record_home_issue: what a tenant put right or asked for', () => {
+  const home = (propertyId: string) => ({
+    propertyId,
+    address: `${propertyId} Test Road`,
+    postcode: null,
+    repairs: [],
+  });
+  const tools = configFor('chat_scoping').tools;
+  const run = (args: Record<string, unknown>, messages: ReturnType<typeof thread>, homes = [home('p1')]) => {
+    const context = toolContext(leadCase({ thread: messages, homes }));
+    return runLeadTool('record_home_issue', args, tools, context).then((outcome) => ({
+      outcome,
+      effects: context.effects,
+    }));
+  };
+  const tried = thread(
+    ['customer', 'The tap under the sink drips.'],
+    ['agent', 'Please try turning the small valve under the sink a quarter turn.'],
+    ['customer', 'That worked, it has stopped.'],
+  );
+
+  it('keeps a sorted issue only after a fix was suggested and the tenant wrote that it worked', async () => {
+    const { outcome, effects } = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 3 }, tried);
+    expect(outcome.refused).toBeUndefined();
+    expect(effects).toEqual([
+      { kind: 'home_issue', issue: 'sorted', title: 'Dripping tap', propertyId: 'p1' },
+    ]);
+  });
+
+  it('refuses a sorted issue when no fix was suggested, or the evidence is not the tenant’s word', async () => {
+    const unprompted = thread(['customer', 'The tap drips.'], ['customer', 'It is fine now.']);
+    const none = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 2 }, unprompted);
+    expect(none.outcome.refused).toMatch(/nothing has been suggested/);
+    expect(none.effects).toEqual([]);
+    const ours = await run({ issue: 'sorted', title: 'Dripping tap', evidence: 2 }, tried);
+    expect(ours.outcome.refused).toMatch(/message the tenant wrote/);
+    expect(ours.effects).toEqual([]);
+  });
+
+  it('keeps a wish and gives the line that it is on the landlord’s list, with no day promised', async () => {
+    const { outcome, effects } = await run(
+      { issue: 'wish', title: 'Re-grout the bathroom', evidence: 1 },
+      thread(['customer', 'No rush, but the bathroom grout needs redoing.']),
+    );
+    expect(outcome.refused).toBeUndefined();
+    expect(outcome.result).toMatchObject({
+      kept: 'wish',
+      say: "I've put that on your landlord's list for the next home visit.",
+    });
+    expect(effects).toHaveLength(1);
+  });
+
+  it('keeps a returned fix so it can go to the landlord as a repair, and needs no earlier suggestion', async () => {
+    const { outcome, effects } = await run(
+      { issue: 'returned', title: 'Dripping tap', evidence: 1 },
+      thread(['customer', 'The tap you helped with is dripping again.']),
+    );
+    expect(outcome.refused).toBeUndefined();
+    expect(effects).toEqual([
+      { kind: 'home_issue', issue: 'returned', title: 'Dripping tap', propertyId: 'p1' },
+    ]);
+  });
+
+  it('asks which home when a tenant rents more than one, and refuses a person with no let home', async () => {
+    const said = thread(['customer', 'No rush, but the grout needs redoing.']);
+    const args = { issue: 'wish', title: 'Re-grout', evidence: 1 };
+    expect((await run(args, said, [home('p1'), home('p2')])).outcome.refused).toMatch(/property_id/);
+    const named = await run({ ...args, property_id: 'p2' }, said, [home('p1'), home('p2')]);
+    expect(named.effects).toEqual([
+      { kind: 'home_issue', issue: 'wish', title: 'Re-grout', propertyId: 'p2' },
+    ]);
+    expect((await run(args, said, [])).outcome.refused).toMatch(/only a tenant of a let home/);
+  });
+});

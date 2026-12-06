@@ -407,6 +407,15 @@ export interface LeadPorts {
    * Absent, `flag_human` with `fact_not_approved` holds the question for Ben as before.
    */
   knowledgeGap?(input: { question: string; note: string }): Promise<void>;
+  /**
+   * Keeps what the tenant said on their home's record: an issue they put right with the safe fix, or a
+   * request that can wait. Applied once the turn's tools have run; kept once however often it is told.
+   */
+  recordHomeIssue?(input: {
+    issue: 'sorted' | 'wish' | 'returned';
+    title: string;
+    propertyId: string;
+  }): Promise<void>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
@@ -501,7 +510,8 @@ export type LeadEffect =
       response: 'accept' | 'decline' | 'question';
     }
   | { kind: 'flag_human'; reason: FlagReason; note: string }
-  | { kind: 'escalate'; target: EscalationTarget; reason: EscalationReason; note: string };
+  | { kind: 'escalate'; target: EscalationTarget; reason: EscalationReason; note: string }
+  | { kind: 'home_issue'; issue: 'sorted' | 'wish' | 'returned'; title: string; propertyId: string };
 
 /** What the tools of one turn have seen and staged so far. */
 export interface LeadToolState {

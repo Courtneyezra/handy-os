@@ -274,6 +274,27 @@ export type HomeCheckKind = (typeof HOME_CHECK_KINDS)[number];
 export const HOME_CHECK_STATES = ['good', 'fixed', 'needs_work', 'not_here'] as const;
 export type HomeCheckState = (typeof HOME_CHECK_STATES)[number];
 
+/**
+ * What a home keeps of what its tenants report that is not a repair yet. A `sorted` issue was put
+ * right by the tenant with a safe fix and needed no call-out; `reopened` is one whose fix did not
+ * hold, now a repair. A `wish` is a request that is not urgent: it waits `wished`, rides a home
+ * visit's hour (`next_visit`, then `done`), or is priced as a repair (`priced`).
+ */
+export const HOME_ISSUE_KINDS = ['sorted', 'wish'] as const;
+export type HomeIssueKind = (typeof HOME_ISSUE_KINDS)[number];
+export const HOME_ISSUE_STATUSES = [
+  'sorted',
+  'reopened',
+  'wished',
+  'next_visit',
+  'done',
+  'priced',
+  'dismissed',
+] as const;
+export type HomeIssueStatus = (typeof HOME_ISSUE_STATUSES)[number];
+/** The longest title an issue keeps. */
+export const HOME_ISSUE_TITLE_MAX = 120;
+
 /** A paper kept for a let home, each with the date it runs out. */
 export const HOME_PAPER_KINDS = ['gas_safety', 'electrical', 'energy'] as const;
 export type HomePaperKind = (typeof HOME_PAPER_KINDS)[number];

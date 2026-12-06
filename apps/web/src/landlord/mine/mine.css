@@ -694,3 +694,10 @@
 .hs-mine-main .hs-body .hs-mine-cols ul.hs-stack {
   display: flex;
 }
+
+/* A wish's choices: Next visit first, wrapping on a phone. */
+.hs-mine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

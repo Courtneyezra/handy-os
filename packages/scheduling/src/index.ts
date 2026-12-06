@@ -100,6 +100,7 @@ export {
 } from './capacity';
 export {
   sendHomeVisitCalledOff,
+  sendHomeWishNotice,
   sendHomeVisitLate,
   sendHomeVisitNotices,
   sendHomeVisitReport,

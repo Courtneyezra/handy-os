@@ -657,6 +657,8 @@ function applyEffect(
       return false;
     case 'escalate':
       return true;
+    case 'home_issue':
+      return false;
     case 'reply':
       return false;
   }
@@ -1358,6 +1360,15 @@ async function leadTurn(
       const asked = c.thread.findLast((m) => m.from === 'customer')?.text.trim();
       await knowledgeGap({ question: asked || effect.note, note: effect.note });
       gaps.add(effect);
+    }
+    // What a tenant said of their home is kept on it before anything else moves.
+    for (const effect of r.effects) {
+      if (effect.kind !== 'home_issue') continue;
+      await lead.ports(file, c).recordHomeIssue?.({
+        issue: effect.issue,
+        title: effect.title,
+        propertyId: effect.propertyId,
+      });
     }
     let held = false;
     for (const effect of r.effects) {

@@ -345,6 +345,7 @@ function tenantFacts(c: LeadCase): string[] {
     ...c.homes.map((home) => `their home: ${home.address}. Past repairs there: ${pastRepairs(home)}`),
     ...todayFact(c),
     `a repair at their home: first suggest one safe, simple thing they can try, never anything with gas, electrics, water under pressure or working at height, and ask for a photo. If it still needs a handyman, ask which days they are in, and never say a price is coming to them. As soon as they name a day, record it with update_brief typed_notes fact ${TENANT_DAYS_NOTE}, as ISO dates separated by semicolons, with am or pm after a date only when they gave a part of the day, such as "2026-12-08 am; 2026-12-10"; these are days they are in, so propose_slots is not needed for them`,
+    `when they say the safe fix you suggested worked, and only then, keep it with record_home_issue issue sorted, citing their message, and say you are glad. When they ask for something that is not urgent and can wait, keep it with issue wish, say it is on their landlord's list for the next home visit and that no price is coming to them, and do not ask for days. When a fix they said worked comes back, keep it with issue returned. Never keep an emergency or a thing still being tried`,
     ...(c.tenantRepair
       ? [
           c.quote?.status === 'accepted'

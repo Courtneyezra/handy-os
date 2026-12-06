@@ -47,6 +47,7 @@ import {
   type HomeVisitRow,
 } from '@handy-os/scheduling';
 import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { markWishDone, returnUndoneWishes, visitWishes } from './home-issues';
 import { documentUploaded, signDocumentRead, type ObjectStore } from './storage';
 
 const {
@@ -324,6 +325,7 @@ export async function finishHomeVisit(
       },
       now,
     );
+  await returnUndoneWishes(scope, { visitId: visit.id, by });
   const landlord = await landlordById(scope, visit.landlordId);
   const homes = landlord ? await homesOf(scope, landlord.partyId) : [];
   if (homes.some((home) => home.propertyId === visit.propertyId))
@@ -359,6 +361,16 @@ async function homeOf(scope: BusinessScope, propertyId: string) {
   return addressLine(home?.address, home?.postcode ?? null);
 }
 
+/** The handyman did a wish the landlord put on this visit, which he has started and not finished. */
+export async function doVisitWish(
+  scope: BusinessScope,
+  input: { visitId: string; partyId: string; issueId: string },
+  now: Date = new Date(),
+): Promise<void> {
+  await underWay(scope, input.visitId, input.partyId);
+  await markWishDone(scope, { ...input, now });
+}
+
 export async function handymanVisitView(
   scope: BusinessScope,
   input: { visitId: string; partyId: string },
@@ -392,6 +404,7 @@ export async function handymanVisitView(
       after: photo(check.afterId),
     })),
     missing: visit.status === 'done' ? [] : gapsOf(checks),
+    wishes: await visitWishes(scope, visit.id),
   };
 }
 

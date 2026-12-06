@@ -25,6 +25,7 @@ export const AGENT_TOOLS = [
   'propose_slots',
   'flag_human',
   'escalate',
+  'record_home_issue',
   'rate_card',
   'materials_catalogue',
   'materials_search',

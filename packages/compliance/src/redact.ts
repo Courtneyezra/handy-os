@@ -32,6 +32,7 @@ const {
   inboundReceipts,
   tenancies,
   landlordNotes,
+  homeIssues,
   homeVisitChecks,
 } = schema;
 
@@ -69,6 +70,7 @@ async function record(
     | 'tenancy.redacted'
     | 'landlord_note.redacted'
     | 'home_visit_check.redacted'
+    | 'home_issue.redacted'
   >,
   subjectId: string,
   how: Redaction,
@@ -236,6 +238,24 @@ export async function redactHomeVisitCheck(
     })
     .where(and(eq(homeVisitChecks.businessId, scope.businessId), eq(homeVisitChecks.id, checkId)));
   await record(scope, 'home_visit_check.redacted', checkId, how);
+  return true;
+}
+
+/** A tenant's words on a home's issue or wish go; that it was reported, and when, stay with the home. */
+export async function redactHomeIssue(scope: BusinessScope, issueId: string, how: Redaction): Promise<boolean> {
+  const [row] = await scope.tx
+    .update(homeIssues)
+    .set({ title: ERASED_WORDS, redactedAt: how.now })
+    .where(
+      and(
+        eq(homeIssues.businessId, scope.businessId),
+        eq(homeIssues.id, issueId),
+        isNull(homeIssues.redactedAt),
+      ),
+    )
+    .returning({ id: homeIssues.id });
+  if (!row) return false;
+  await record(scope, 'home_issue.redacted', row.id, how);
   return true;
 }
 
