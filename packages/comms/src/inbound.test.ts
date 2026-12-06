@@ -19,6 +19,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { deskEmailFor } from './conversations';
 import { sendMessage } from './gate';
 import {
   inboundDocumentIds,
@@ -1063,6 +1064,62 @@ describe('an inbound email', () => {
       (withMedia as { turnId: string }).turnId,
     ]);
     expect(turn).toEqual({ body: 'Photo attached.\nThanks,\nKaren' });
+  });
+
+  // The journey map's S5: a customer who texts was told we cannot give an email address, and a text
+  // cannot carry their photos to us. The desk gives them their own form of its address instead.
+  it("files mail sent to a texting customer's own desk address on their conversation, from any mailbox", async () => {
+    const phone = mobile();
+    const texted = await receive({
+      channel: 'sms',
+      from: phone,
+      to: seeded.first.businessPhone,
+      body: 'My garden gate has dropped and drags on the path.',
+      providerMessageId: sid(),
+    });
+    if (texted.outcome !== 'recorded') throw Error(texted.outcome);
+    const issue = () =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        deskEmailFor(scope, { conversationId: texted.conversationId, by: systemActor('desk') }),
+      );
+    const address = (await issue())!;
+    const [mailbox, domain] = seeded.first.businessEmail.split('@');
+    expect(address).toMatch(new RegExp(`^${mailbox}\\+[0-9a-hjkmnp-tv-z]{8}@${domain}$`));
+
+    const from = `karen.${serial++}@example.invalid`;
+    const photo = { id: 'p1', filename: 'gate.jpg', contentType: 'image/jpeg', size: 300_000, inline: false };
+    const emailed = await take(email({ from, to: [address.toUpperCase()], text: 'Here it is', attachments: [photo] }));
+    expect(emailed).toMatchObject({
+      outcome: 'recorded',
+      partyId: texted.partyId,
+      conversationId: texted.conversationId,
+      newParty: false,
+      documents: 1,
+    });
+    expect(
+      await t.admin('select party_id, proven_on from party_identifiers where business_id = $1 and value = $2', [
+        seeded.first.businessId,
+        from,
+      ]),
+    ).toEqual([{ party_id: texted.partyId, proven_on: 'email' }]);
+    // Kept: the address they were given still reaches them after an email thread is noted beside it.
+    expect(await issue()).toBe(address);
+
+    // Copied in, or delivered blind, it is theirs all the same.
+    const copied = await take(email({ to: ['someone@example.invalid'], cc: [address] }));
+    const blind = await take(email({ to: ['someone@example.invalid'], receivedFor: [address] }));
+    expect([copied, blind]).toMatchObject([{ partyId: texted.partyId }, { partyId: texted.partyId }]);
+
+    // An address another party holds stays theirs; a tag that is no key is the plain mailbox.
+    const known = await take(email());
+    if (known.outcome !== 'recorded') throw Error(known.outcome);
+    const knownFrom = (
+      await t.admin<{ value: string }>('select value from party_identifiers where party_id = $1', [known.partyId])
+    )[0]!.value;
+    expect(await take(email({ from: knownFrom, to: [address] }))).toMatchObject({ partyId: known.partyId });
+    const tagged = await take(email({ to: [`${mailbox}+quotes@${domain}`] }));
+    expect(tagged).toMatchObject({ outcome: 'recorded', newParty: true });
+    expect(await take(email({ from: address }))).toEqual({ outcome: 'refused', reason: 'own_address' });
   });
 
   it('reads a mailbox with or without a display name', () => {

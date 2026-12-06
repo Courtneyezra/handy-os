@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Actor, ConversationControl } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { senderIdentityFor } from './sender-identities';
 
 const { conversations, events, parties } = schema;
 
@@ -87,13 +88,13 @@ export async function noteEmailThread(
   scope: BusinessScope,
   note: { conversationId: string; thread: EmailThread; by: Actor; eventKey: string },
 ): Promise<void> {
-  const [row] = await scope.tx
-    .select({ channelState: conversations.channelState })
-    .from(conversations)
-    .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, note.conversationId)));
+  // Merged in the statement, not read and written back: the reply key beside it is never lost to a
+  // turn that read the state before the key was made.
   await scope.tx
     .update(conversations)
-    .set({ channelState: { ...((row?.channelState as object | null) ?? {}), email: note.thread } })
+    .set({
+      channelState: sql`${conversations.channelState} || jsonb_build_object('email', ${JSON.stringify(note.thread)}::jsonb)`,
+    })
     .where(and(eq(conversations.businessId, scope.businessId), eq(conversations.id, note.conversationId)));
   await appendEvent(scope, {
     type: 'conversation.channel_state_changed',
@@ -103,6 +104,97 @@ export async function noteEmailThread(
     idempotencyKey: `conversation.channel_state_changed:${note.eventKey}`,
     channel: 'email',
   });
+}
+
+/**
+ * A reply key: eight of these, a 40-bit secret. Lower case, so the lower-casing every address gets on
+ * arrival (`parseEmail`) leaves it whole; no i, l, o or u, so one read off a text and typed is not
+ * misread.
+ */
+const REPLY_KEY_ALPHABET = '0123456789abcdefghjkmnpqrstvwxyz';
+const REPLY_KEY = /^[0-9a-hjkmnp-tv-z]{8}$/;
+
+/**
+ * The desk's own email address for this conversation: the business's mailbox with the
+ * conversation's reply key after a plus, `hello+k3f8q2rm@example.invalid`. What arrives there is
+ * filed on this conversation whichever mailbox it comes from (`receiveEmail`), so a customer who
+ * texts can email the photos a text cannot carry. The key is made the first time it is asked for
+ * and kept. Null when the business has no mailbox.
+ */
+export async function deskEmailFor(
+  scope: BusinessScope,
+  conversation: { conversationId: string; by: Actor },
+): Promise<string | null> {
+  const own = await senderIdentityFor(scope, 'email');
+  if (!own) return null;
+  const mine = and(
+    eq(conversations.businessId, scope.businessId),
+    eq(conversations.id, conversation.conversationId),
+  );
+  const held = async () => {
+    const [row] = await scope.tx
+      .select({ key: sql<string | null>`${conversations.channelState}->>'replyKey'` })
+      .from(conversations)
+      .where(mine);
+    if (!row) throw new Error(`no conversation ${conversation.conversationId} in this business`);
+    return row.key;
+  };
+  let key = await held();
+  if (!key) {
+    const made = Array.from(randomBytes(8), (byte) => REPLY_KEY_ALPHABET[byte & 31]).join('');
+    // Only where no key is held yet: a turn that made one first, and committed, keeps its key.
+    const [issued] = await scope.tx
+      .update(conversations)
+      .set({ channelState: sql`${conversations.channelState} || jsonb_build_object('replyKey', ${made}::text)` })
+      .where(and(mine, sql`${conversations.channelState}->>'replyKey' is null`))
+      .returning({ id: conversations.id });
+    if (issued)
+      await appendEvent(scope, {
+        type: 'conversation.channel_state_changed',
+        actor: conversation.by,
+        subjectId: conversation.conversationId,
+        payload: { channel: 'email' },
+        idempotencyKey: `conversation.channel_state_changed:reply_key:${conversation.conversationId}`,
+        channel: 'email',
+      });
+    key = issued ? made : await held();
+  }
+  const at = own.address.lastIndexOf('@');
+  return `${own.address.slice(0, at)}+${key}${own.address.slice(at)}`;
+}
+
+/**
+ * Whether a recipient is the business's mailbox, and the reply key it carries: `''` for the plain
+ * mailbox or a tag that is no key, the key for `local+key@domain`, null for any other mailbox.
+ */
+export function deskMailboxKey(own: string, recipient: string | null | undefined): string | null {
+  if (!recipient) return null;
+  if (recipient === own) return '';
+  const at = own.lastIndexOf('@');
+  const local = `${own.slice(0, at)}+`;
+  const domain = own.slice(at);
+  if (!recipient.startsWith(local) || !recipient.endsWith(domain)) return null;
+  const tag = recipient.slice(local.length, recipient.length - domain.length);
+  return REPLY_KEY.test(tag) ? tag : '';
+}
+
+/** The conversation a reply key was made for, with its party; null for a key no conversation holds. */
+export async function conversationOfReplyKey(
+  scope: BusinessScope,
+  key: string,
+): Promise<{ conversationId: string; partyId: string } | null> {
+  if (!REPLY_KEY.test(key)) return null;
+  const [row] = await scope.tx
+    .select({ conversationId: conversations.id, partyId: conversations.partyId })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.businessId, scope.businessId),
+        sql`${conversations.channelState}->>'replyKey' = ${key}`,
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }
 
 /**
