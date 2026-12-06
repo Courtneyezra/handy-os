@@ -90,6 +90,21 @@ async function isEmergency(
   return card !== undefined;
 }
 
+/** Whether this checkout is one booking within a limit opened, rather than the customer. */
+async function openedByBooker(scope: BusinessScope, checkoutId: string): Promise<boolean> {
+  const [opened] = await scope.tx
+    .select({ actor: events.actor })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, checkoutId),
+        eq(events.type, 'checkout.opened'),
+      ),
+    );
+  return opened?.actor === BOOKER;
+}
+
 /** The checkout an earlier try at this booking left open, so that retaking it charges once. */
 async function ownOpenCheckout(scope: BusinessScope, jobId: string) {
   const open = await scope.tx
@@ -102,19 +117,8 @@ async function ownOpenCheckout(scope: BusinessScope, jobId: string) {
         eq(checkouts.status, 'open'),
       ),
     );
-  for (const checkout of open) {
-    const [opened] = await scope.tx
-      .select({ actor: events.actor })
-      .from(events)
-      .where(
-        and(
-          eq(events.businessId, scope.businessId),
-          eq(events.subjectId, checkout.id),
-          eq(events.type, 'checkout.opened'),
-        ),
-      );
-    if (opened?.actor === BOOKER) return { checkout, others: false };
-  }
+  for (const checkout of open)
+    if (await openedByBooker(scope, checkout.id)) return { checkout, others: false };
   return { checkout: null, others: open.length > 0 };
 }
 
@@ -150,7 +154,7 @@ async function prepare(scope: BusinessScope, input: { jobId: string; versionId: 
   const card = { customerRef: plan.cardCustomer, methodRef: plan.cardMethod };
   const earlier = await ownOpenCheckout(scope, job.id);
   if (earlier.checkout)
-    return earlier.checkout.providerReference ? null : { planId: plan.id, card, checkout: earlier.checkout };
+    return earlier.checkout.providerReference ? null : { card, checkout: earlier.checkout };
   if (earlier.others) return null;
 
   const [standing] = await scope.tx
@@ -230,7 +234,7 @@ async function prepare(scope: BusinessScope, input: { jobId: string; versionId: 
     basis: economics.basis,
     by: BOOKER,
   });
-  return { planId: plan.id, card, checkout };
+  return { card, checkout };
 }
 
 /** Safe to repeat: a try cut short charges the same checkout, which the provider takes once. */
@@ -292,29 +296,58 @@ export async function bookWithinLandlordLimit(
         evidence: `payment.received:${settled.paymentId}`,
         at: result.at,
       });
-    await instantBookingPaid(scope, { jobId: checkout.jobId, checkoutId: checkout.id }, now);
-    // The booked notice carries the way to the price, which an emergency may be booked before sending.
-    const version = (await loadQuoteVersion(scope, checkout.quoteVersionId))!;
-    await createQuoteLink(scope, { quoteId: version.quoteId, by: BOOKER });
+    const place = await instantBookingPaid(scope, { jobId: checkout.jobId, checkoutId: checkout.id }, now);
     await clearPaymentFailed(scope, { jobId: checkout.jobId, stage: 'deposit', by: BOOKER, at: result.at });
-    await appendEvent(scope, {
-      type: 'job.booked_within_limit',
-      actor: BOOKER,
-      subjectId: checkout.jobId,
-      payload: { planId: ready!.planId, checkoutId: checkout.id },
-      idempotencyKey: `job.booked_within_limit:${checkout.id}`,
-      occurredAt: now,
-      jobId: checkout.jobId,
-    });
-    await enqueueJob(
-      scope,
-      {
-        type: 'landlord_plan.booked_notice',
-        payload: { jobId: checkout.jobId, depositPence: checkout.amountPence },
-        dedupeKey: `landlord_plan.booked:${checkout.id}`,
-      },
-      now,
-    );
+    if (place?.dated) await noteBookedWithinLimit(scope, checkout.id, now);
     return 'booked' as const;
   });
+}
+
+/**
+ * What follows a deposit taken without asking, whether the card's own answer settled it or the
+ * provider's later payment notice: the record, and the landlord told with the way to the price, which
+ * an emergency may be booked before sending. Any other checkout is left alone. Safe to repeat.
+ */
+export async function noteBookedWithinLimit(
+  scope: BusinessScope,
+  checkoutId: string,
+  now: Date,
+): Promise<void> {
+  if (!(await openedByBooker(scope, checkoutId))) return;
+  const [paid] = await scope.tx
+    .select({
+      jobId: checkouts.jobId,
+      versionId: checkouts.quoteVersionId,
+      amountPence: checkouts.amountPence,
+      landlordId: landlords.id,
+    })
+    .from(checkouts)
+    .innerJoin(jobs, and(eq(jobs.businessId, checkouts.businessId), eq(jobs.id, checkouts.jobId)))
+    .innerJoin(
+      landlords,
+      and(eq(landlords.businessId, jobs.businessId), eq(landlords.partyId, jobs.customerPartyId)),
+    )
+    .where(and(eq(checkouts.businessId, scope.businessId), eq(checkouts.id, checkoutId)));
+  const plan = paid && (await planOfLandlord(scope, paid.landlordId));
+  if (!plan) return;
+  const version = (await loadQuoteVersion(scope, paid.versionId))!;
+  await createQuoteLink(scope, { quoteId: version.quoteId, by: BOOKER });
+  await appendEvent(scope, {
+    type: 'job.booked_within_limit',
+    actor: BOOKER,
+    subjectId: paid.jobId,
+    payload: { planId: plan.id, checkoutId },
+    idempotencyKey: `job.booked_within_limit:${checkoutId}`,
+    occurredAt: now,
+    jobId: paid.jobId,
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'landlord_plan.booked_notice',
+      payload: { jobId: paid.jobId, depositPence: paid.amountPence },
+      dedupeKey: `landlord_plan.booked:${checkoutId}`,
+    },
+    now,
+  );
 }

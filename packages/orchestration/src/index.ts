@@ -40,7 +40,7 @@ export {
   type ExtraWorkResult,
   type ProgressResult,
 } from './job-progress';
-export { bookWithinLandlordLimit, type LandlordBooking } from './landlord-booking';
+export { bookWithinLandlordLimit, noteBookedWithinLimit, type LandlordBooking } from './landlord-booking';
 export {
   landlordLinkMessage,
   sendLandlordBookedNotice,

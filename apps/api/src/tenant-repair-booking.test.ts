@@ -54,15 +54,19 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
+  type PaymentProvider,
 } from '@handy-os/money';
+import { joinedPlan } from '@handy-os/money/testing';
 import {
   assignLead,
+  bookWithinLandlordLimit,
   closeUnsentQuote,
   completeJob,
   confirmJobFile,
   memoryObjectStore,
   prepareJobFile,
   reportProgress,
+  sendLandlordBookedNotice,
   sendLandlordFinishedNotice,
   vetHandyman,
   watchUnsentQuotes,
@@ -250,8 +254,8 @@ async function aReportedRepair(
   return { ...home, jobId, tenantPartyId };
 }
 
-/** A reported repair that Handy has priced. */
-async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
+/** A reported repair that Handy has priced and whose price has gone nowhere yet. */
+async function aRepairPriceUnsent(...args: Parameters<typeof aReportedRepair>) {
   const repair = await aReportedRepair(...args);
   const { jobId } = repair;
   const drafted = await draftAgentQuote(
@@ -292,7 +296,13 @@ async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
       now: new Date(),
     }),
   );
-  const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: drafted.quoteId, by: BY }));
+  return { ...repair, quoteId: drafted.quoteId, versionId: drafted.versionId };
+}
+
+/** A reported repair that Handy has priced, with the landlord's link to it. */
+async function aPricedRepair(...args: Parameters<typeof aReportedRepair>) {
+  const repair = await aRepairPriceUnsent(...args);
+  const { token } = await scoped((scope) => createQuoteLink(scope, { quoteId: repair.quoteId, by: BY }));
   return { ...repair, token };
 }
 
@@ -386,6 +396,13 @@ async function runQueue() {
         await notifyCustomerOfHandyman(t.db, business, p.assignmentId!, deps);
       if (work.type === 'booking.confirm_notice')
         await retryBookingConfirmation(t.db, business, p.bookingId!, deps);
+      if (work.type === 'landlord_plan.booked_notice')
+        await sendLandlordBookedNotice(
+          t.db,
+          business,
+          { jobId: p.jobId!, depositPence: Number(p.depositPence) },
+          { ...deps, publicSiteOrigin: WEB },
+        );
       if (work.type === 'landlord.finished_notice')
         await sendLandlordFinishedNotice(t.db, business, p.jobId!, { ...deps, publicSiteOrigin: WEB });
     }
@@ -894,6 +911,75 @@ describe('Ben’s own views of a tenant’s repair', () => {
     expect(
       items.find((item) => item.job?.jobId === repair.jobId && 'completion' in item && item.completion),
     ).toMatchObject({ customerName: 'Maya Example', payerName: 'Robin Example' });
+  });
+});
+
+/**
+ * The agreement's words to a landlord on the plan: a repair within their limit is booked without
+ * asking, and they are told straight away, whenever the saved card's payment arrives.
+ */
+describe("a plan landlord's saved card that is still taking the deposit", () => {
+  it('books the repair when the payment notice arrives, and tells the landlord with the way to the price', async () => {
+    const [landlordPhone, tenantPhone] = ['+447700900993', '+447700900994'];
+    const repair = await aRepairPriceUnsent(
+      { landlordPhone, tenantPhone, address: '93 Test Road, Beeston, NG9 2AB' },
+      [{ day: '2026-12-23', slot: 'am' }],
+    );
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    await joinedPlan(t.db, business, {
+      landlordId: landlord!.id,
+      propertyIds: [repair.propertyId],
+      at: new Date(),
+      provider: payments,
+    });
+    let reference = '';
+    const stillTaking: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request) => {
+          reference = (await payments.cards!.charge(request)).reference!;
+          return { status: 'pending', reference };
+        },
+      },
+    };
+    expect(
+      await bookWithinLandlordLimit(
+        { db: t.db, context: business, provider: stillTaking },
+        { jobId: repair.jobId, versionId: repair.versionId },
+        new Date(),
+      ),
+    ).toBe('waiting');
+    await runQueue();
+    expect(sentTo(landlordPhone).join('\n')).not.toContain('we have booked it');
+
+    const delivery = payments.webhookFor(reference, SECRET, new Date());
+    const deliver = () =>
+      app.request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      });
+    expect(await (await deliver()).json()).toMatchObject({ outcome: 'booked' });
+    expect(await (await deliver()).json()).toMatchObject({ outcome: 'already_settled' });
+    await runQueue();
+
+    const told = sentTo(landlordPhone).filter((body) => body.includes('we have booked it'));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('deposit from your saved card');
+    const link = told[0]!.match(/\/q\/([^\s]+)/)![1]!;
+    expect((await pageOf(link)).repairHome).toContain('93 Test Road');
+    expect(sentTo(tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
   });
 });
 
