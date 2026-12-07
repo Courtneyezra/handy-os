@@ -91,7 +91,7 @@ export const landlordOffer: { path: string; title: string; description: string; 
             from: 'handy',
             who: 'Us, to you',
             text: 'Done. We arranged the visit with your tenant.',
-            photo: 'The handyman at the kitchen sink',
+            photo: 'A new kitchen tap fitted, with the handyman wiping it clean',
             kept: 'Photos and what it cost are on the home’s record',
           },
         ],

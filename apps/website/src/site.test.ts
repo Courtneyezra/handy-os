@@ -64,7 +64,7 @@ it('carries the approved plan’s evidence: both sourced renter facts, the Awaab
   expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
 });
 
-// The captain asked for a simple product demonstration of how easy maintenance becomes (message 583).
+// One simple example of a repair, with no price.
 it('shows one invented repair from the tenant’s message to the home’s record, with no price', async () => {
   const html = String((await built()).get('landlords/index.html'));
   const demo = /<section id="demo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';

@@ -29,7 +29,7 @@ import type { Offer, ThreadMessage } from './config';
 import { useCtaClick, useLanding } from './context';
 import { StepCards } from './home-sections';
 import ben from './images/ben-estimator.webp';
-import doneJob from './images/job-sink.webp';
+import doneJob from './images/after.webp';
 import reportedTap from './images/pain-mould.webp';
 import { BUTTON, HERO_BUTTON, HandLogo } from './parts';
 import { ROSTER } from './roster';
