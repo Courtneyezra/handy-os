@@ -91,7 +91,7 @@ import { CheckoutSheet, onlyPriority, type BlockedPress, type CardPath } from '.
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
-import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
+import { ContextNotes, presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { AddressForm } from './AddressForm';
 import { ReviewSheet } from './ReviewSheet';
 import { useSheetPhase, useStepBack } from './sheetMotion';
@@ -914,6 +914,7 @@ export function ExpressPage({
                   >
                     <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
                       <div className="p-6 text-center" role="region" aria-label="Your price">
+                        <ContextNotes view={view} facts={facts} />
                         <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
                         {!rangeOnly && (
                           <div className="text-slate-400 text-sm mb-1">

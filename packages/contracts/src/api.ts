@@ -2032,6 +2032,9 @@ export type FounderSettingsView = z.infer<typeof FounderSettingsView>;
  *   accepted     the deposit (or all of it) is paid
  *   unavailable  there is no approved quote to show: it is being priced, or revised
  */
+/** The fewest finished jobs in a postcode district before a quote page may say it has done work there. */
+export const LOCAL_PROOF_MIN_JOBS = 5;
+
 export const QUOTE_PAGE_STATES = ['open', 'expired', 'accepted', 'unavailable'] as const;
 export type QuotePageState = (typeof QUOTE_PAGE_STATES)[number];
 
@@ -2501,6 +2504,31 @@ export const QuotePageView = z.object({
    * one asked about. A kind the business has not written is absent, and the page never writes one.
    */
   proof: z.partialRecord(z.enum(PRESENTATION_PROOF), z.string().min(1).max(200)).optional(),
+  /**
+   * What this link's own job record lets the page say in the customer's words and from the
+   * business's own finished jobs. Words and facts only, never a price. Each part is absent when the
+   * record does not support it: no deadline said, no earlier finished job for this customer, or
+   * fewer than `LOCAL_PROOF_MIN_JOBS` finished jobs in the job's postcode district.
+   */
+  context: z
+    .object({
+      /** The customer's own wording of when they need it, as the job recorded it. */
+      deadline: z
+        .object({
+          label: z.string().min(1).max(200),
+          urgency: z.enum(['urgent', 'this_week', 'next_two_weeks', 'by_date']),
+          byDate: z.iso.date().nullable(),
+        })
+        .optional(),
+      /** The business has finished an earlier job for this customer. */
+      returning: z.literal(true).optional(),
+      /**
+       * Finished jobs in the job's postcode district, rounded down to a step of five so the page
+       * never claims more than the record holds. Never below `LOCAL_PROOF_MIN_JOBS`.
+       */
+      localProof: z.object({ district: z.string().min(2).max(4), jobs: z.number().int().min(LOCAL_PROOF_MIN_JOBS) }).optional(),
+    })
+    .optional(),
   /**
    * The business's own Google rating and reviews, as the business copied them from its Google
    * profile (`quoting.reviews`). Never one handyman's. Absent while the business has set none.
