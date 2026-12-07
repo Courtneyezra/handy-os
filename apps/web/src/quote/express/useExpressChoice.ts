@@ -327,7 +327,8 @@ export function useExpressChoice({
 
   const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
-  const routeBandPence = priced?.routeBandPence ?? 0;
+  // Where every date of Pick a Day carries a route charge, the tier's own price is its cheapest date's.
+  const routeBandPence = exact ? (priceTier?.routeBandPence ?? 0) : (priced?.routeBandPence ?? 0);
   // The fast-track booking's own line on Handy's instant price, as the API priced it.
   const fastTrackPence = exact
     ? ((priceTier ? priceTier.fastTrackPence : quote.fastTrackPence) ?? 0)
@@ -349,7 +350,7 @@ export function useExpressChoice({
     options: recorded.length
       ? keptLines
           .filter((line) => line.serviceOption)
-          .map((line) => ({ label: line.description, pence: line.pricePence }))
+          .map((line) => ({ label: line.description, pence: line.pricePence, listed: true }))
       : adding.map((option) => ({
           option,
           label: offeredOptions.find((o) => o.option === option)?.label ?? option,

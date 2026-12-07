@@ -1129,7 +1129,6 @@ export function Lines({
   const crossedOff = quote.lines.filter((line) => !line.eitherOr && leftOff(line));
   const saved = crossedOff.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const materialsTotalPence = kept.reduce((sum, line) => sum + (line.materialsPence ?? 0), 0);
   // Only a job is crossed: a welcome gift and a chosen service option have their own controls, and
   // the last job kept stays, so the visit is never empty (the API refuses it too).
   const isJob = (line: QuotePageLine) => line.giftListPricePence === undefined && !line.serviceOption;
@@ -1235,9 +1234,6 @@ export function Lines({
             ask you first.
           </p>
         )}
-        <p className="mt-2 text-[12px] font-medium tabular-nums text-slate-300">
-          Materials {pounds(materialsTotalPence)}
-        </p>
       </section>
       {options}
       {quote.included && (
@@ -1354,7 +1350,7 @@ function LineRow({
           </span>
           {isWork && !crossed && (
             <p className="text-[11px] font-medium tabular-nums mt-0.5 text-slate-300">
-              Labour {pounds(labourPence)} · Materials {pounds(materialsPence)}
+              Labour {pounds(labourPence)} · Materials {pounds(materialsPence)} included
             </p>
           )}
           {line.answer && !isGift && (

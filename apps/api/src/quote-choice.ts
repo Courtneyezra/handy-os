@@ -413,6 +413,7 @@ export async function tiersOnPage(
     const pricedDays: QuoteDateTier['days'] = [];
     // What a day with a route band costs in all, for the tier to read as its cheapest bookable day.
     const bandedTotals = new Map<string, typeof totals>();
+    const bandedWork = new Map<string, Awaited<ReturnType<typeof chargeFor>>>();
     for (const day of days) {
       if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
@@ -429,19 +430,22 @@ export async function tiersOnPage(
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, price);
+        bandedWork.set(day.day, work);
       } catch (error) {
         if (error instanceof QuoteEconomicsError) continue;
         throw error;
       }
     }
     // Where every day carries a route band, the tier's own price is its cheapest day's: no date costs the base.
-    const cheapest =
+    const cheapestDay =
       pricedDays.length > 0 && pricedDays.every((day) => bandedTotals.has(day.day))
-        ? pricedDays
-            .map((day) => bandedTotals.get(day.day)!)
-            .reduce((a, b) => (b.totalPence < a.totalPence ? b : a))
+        ? pricedDays.reduce((a, b) =>
+            bandedTotals.get(b.day)!.totalPence < bandedTotals.get(a.day)!.totalPence ? b : a,
+          )
         : null;
-    if (cheapest) totals = cheapest;
+    if (cheapestDay) totals = bandedTotals.get(cheapestDay.day)!;
+    // The tier's price is that day's, so its fees and travel charge are that day's too: they add up to it.
+    const priced = cheapestDay ? bandedWork.get(cheapestDay.day)! : charged;
     tiers.push({
       tier: rule.tier,
       label: rule.label,
@@ -454,10 +458,11 @@ export async function tiersOnPage(
       confirmNoticeHours: rule.confirmNoticeHours,
       popular: rule.popular,
       totalPence: totals.totalPence,
-      discountPence: charged.discountPence,
-      ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
-      ...(charged.fastTrackPence ? { fastTrackPence: charged.fastTrackPence } : {}),
-      ...(charged.fixedPriceCoverPence ? { fixedPriceCoverPence: charged.fixedPriceCoverPence } : {}),
+      discountPence: priced.discountPence,
+      ...(rule.premium ? { premiumPence: priced.premiumPence, premiumLabel: rule.premiumLabel } : {}),
+      ...(priced.fastTrackPence ? { fastTrackPence: priced.fastTrackPence } : {}),
+      ...(priced.fixedPriceCoverPence ? { fixedPriceCoverPence: priced.fixedPriceCoverPence } : {}),
+      ...(cheapestDay && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),
