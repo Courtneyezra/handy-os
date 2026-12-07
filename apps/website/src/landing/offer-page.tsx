@@ -39,6 +39,7 @@ export function LandlordOfferPage({ config }: { config: OfferConfig }) {
       <LazyMotion features={domAnimation}>
         <div className="bg-slate-50 text-slate-900 font-medium">
           <LandingHeader
+            unrated="Google reviews"
             links={[
               { href: '#how', label: steps.heading },
               { href: '#faq', label: faq.heading },

@@ -24,7 +24,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ComparisonCell, ComparisonLabels } from './comparison';
-import type { Offer, OfferContent } from './config';
+import type { Offer } from './config';
 import { useCtaClick, useLanding } from './context';
 import { StepCards } from './home-sections';
 import { BUTTON, HERO_BUTTON } from './parts';

@@ -17,9 +17,12 @@ const LINKS = [
 export function LandingHeader({
   links = LINKS,
   action,
+  unrated = '300+ homeowners served',
 }: {
   links?: { href: string; label: string }[];
   action?: ReactNode;
+  /** What the bar says before the public read gives a rating; a page whose plan has no such count says only that it has reviews. */
+  unrated?: string;
 }) {
   const { city, offer, brandName, phoneE164, phoneDisplay, whatsappDigits, showcase } = useLanding();
   const clicked = useCtaClick();
@@ -48,9 +51,7 @@ export function LandingHeader({
             <div className="flex items-center gap-0.5">
               <Stars className="w-4 h-4 fill-amber-400 text-amber-400" />
             </div>
-            <span className="text-sm font-medium">
-              {rated(showcase.reviews?.rating, '300+ homeowners served')}
-            </span>
+            <span className="text-sm font-medium">{rated(showcase.reviews?.rating, unrated)}</span>
           </div>
         </div>
 
