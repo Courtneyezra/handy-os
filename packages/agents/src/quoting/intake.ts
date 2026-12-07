@@ -19,6 +19,7 @@ import { rethrowObsoleteWork } from '../currentness';
  * read-only, and the price is written only by the quoting package.
  */
 import { z } from 'zod';
+import { PRICE_BOTH_MARK } from './quote-agent';
 import { jobListState } from './job-list';
 import { assumedFieldAssumptions, fromDescriptionAssumptions } from '../turn/desk-case';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
@@ -68,6 +69,8 @@ export const intakeOutputSchema = z.object({
         detail: z.string().max(1000).nullable(),
         assumptions: z.array(z.string().min(1).max(400)).max(12),
         notIncluded: z.array(z.string().min(1).max(400)).max(12),
+        /** The other way, when the customer asked for the price of two ways of this job and keeps one. */
+        priceBoth: z.string().min(1).max(300).nullable().optional(),
       }),
     )
     .min(1)
@@ -96,6 +99,7 @@ export function clampIntake(out: IntakeOutput): IntakeOutput {
       detail: l.detail ? clamp(l.detail, 160) : null,
       assumptions: l.assumptions.map((a) => clamp(a, 120)).slice(0, 4),
       notIncluded: l.notIncluded.map((n) => clamp(n, 80)).slice(0, 4),
+      priceBoth: l.priceBoth ? clamp(l.priceBoth, 120) : null,
     })),
   };
 }
@@ -168,6 +172,7 @@ const INTAKE_SYSTEM = [
   'lines: one per piece of eligible work the customer asked for, title in plain words ("Replace one 6ft fence panel"), a category, qty, detail (what matters for pricing: size, material, access, what the customer supplies), assumptions the quote will state, and what is not included. Only what the thread supports; never invent.',
   'Only work the customer asked for is a line. A defect, damage or wear seen only in a photo description is never a line.',
   'For a supported task in the scoping assessment, copy its task text exactly as the line title. Do not shorten or rephrase it: the title associates the scoping assumptions with that line. Put any further pricing detail in detail.',
+  'priceBoth: when the customer asks for the price of two ways of doing the same job and will keep one (an electric or a mixer shower, with or without something, a price for both), make one line for the first way and put the other way in priceBoth, never as a second line; null otherwise. Keep it whenever the customer asked, however the job is described.',
   'Gas and asbestos work are never a line. A boiler cupboard, casing or box is joinery and remains ours. If the desk or your reading suggests other work might be excluded, name it in missing as excluded for the assigned handyman to decide; never silently drop it. Quote the eligible work beside it; artex is work we do.',
   'missing: work the customer asked for that is not a line, each as "withdrawn: <the work>", "gas or asbestos: <the work>" for gas or asbestos, or "excluded: <the work>" for other excluded work. Nothing else; empty when there is none.',
   'Reply with the JSON object only.',
@@ -330,7 +335,8 @@ function toIntakeLines(
 ): IntakeLine[] {
   const out: IntakeLine[] = lines.map((l, i) => {
     const qty = l.qty > 1 ? `Quantity: ${l.qty}.` : '';
-    const detail = [l.detail, qty].filter(Boolean).join(' ').trim();
+    const both = l.priceBoth ? `${PRICE_BOTH_MARK}${l.priceBoth}.` : '';
+    const detail = [l.detail, qty, both].filter(Boolean).join(' ').trim();
     return {
       lineId: `line_${i + 1}`,
       title: l.title,
