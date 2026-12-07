@@ -4725,4 +4725,13 @@ describe('record_home_issue: what a tenant put right or asked for', () => {
     ]);
     expect((await run(args, said, [])).outcome.refused).toMatch(/only a tenant of a let home/);
   });
+
+  it('shows the model each home’s id beside its address only when they rent more than one', () => {
+    const rendered = (homes: ReturnType<typeof home>[]) =>
+      renderCase(leadCase({ homes }), 'inbound', configFor('chat_scoping'));
+    expect(rendered([home('p1'), home('p2')])).toMatch(
+      /p1 Test Road \(property_id p1\)[\s\S]*p2 Test Road \(property_id p2\)/,
+    );
+    expect(rendered([home('p1')])).not.toContain('property_id p1');
+  });
 });

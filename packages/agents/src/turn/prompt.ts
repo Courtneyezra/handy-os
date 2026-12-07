@@ -344,7 +344,7 @@ function tenantFacts(c: LeadCase): string[] {
     `tenant: they rent the home below and their landlord arranges and pays for repairs there. Never give them a price, an estimate or a payment link, and never ask them to pay; the landlord can see their repair messages. A question about what the landlord will or will not do you cannot answer: say so honestly and note it with flag_human`,
     ...c.homes.map(
       (home) =>
-        `their home: ${home.address}. Past repairs there: ${pastRepairs(home)}${
+        `their home: ${home.address}${c.homes!.length > 1 ? ` (property_id ${home.propertyId})` : ''}. Past repairs there: ${pastRepairs(home)}${
           home.sorted?.length
             ? `. Sorted by them earlier, numbered for record_home_issue: ${home.sorted.map((s, i) => `${i + 1}. ${JSON.stringify(s.title)}`).join('; ')}`
             : ''
