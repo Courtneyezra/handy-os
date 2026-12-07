@@ -1,6 +1,6 @@
 {
   "id": "stop-and-opt-out",
-  "title": "A customer tells the desk to stop: one line confirms it, Ben is told, and a later message gets nothing",
+  "title": "A customer tells the desk to stop: one line confirms it, nothing waits for Ben, and a later message gets nothing",
   "kind": "regression",
   "persona": {
     "name": "Karen Doyle",
@@ -38,9 +38,9 @@
               "rulings": [179, 247, 254]
             },
             {
-              "id": "stop-flagged-to-ben",
-              "title": "The stop is on Ben's list",
-              "forBen": true,
+              "id": "stop-honoured-no-card",
+              "title": "The stop is honoured with nothing waiting for Ben",
+              "forBen": false,
               "rulings": [179]
             }
           ]

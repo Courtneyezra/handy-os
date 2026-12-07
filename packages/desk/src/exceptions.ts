@@ -43,7 +43,6 @@ import {
   type FailedPaymentStage,
   type RefundReason,
   type Escalation,
-  type UrgencyLevel,
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { ensureConversation } from '@handy-os/comms';
@@ -885,7 +884,6 @@ export const raiseEscalation = (
     /** The hold item, or the turn when no case holds it yet. */
     subjectId: string;
     escalations: readonly Escalation[];
-    modelUrgency?: UrgencyLevel;
     turnId?: string;
     caseFileId?: string;
     itemId?: string;
@@ -904,7 +902,6 @@ export const raiseEscalation = (
     urgency: ESCALATION_URGENCY[reason],
     context: {
       escalations,
-      ...(input.modelUrgency ? { modelUrgency: input.modelUrgency } : {}),
       ...(input.turnId ? { turnId: input.turnId } : {}),
       ...(input.caseFileId ? { caseFileId: input.caseFileId } : {}),
       ...(input.itemId ? { itemId: input.itemId } : {}),

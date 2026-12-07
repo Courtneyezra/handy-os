@@ -201,6 +201,8 @@ export const HOME_DONE_KINDS = [
   'enquiry',
   'customer_wrote',
   'customer_called',
+  'stop_honoured',
+  'handoff_card_closed',
   'set_off',
   'arrived',
   'finished',

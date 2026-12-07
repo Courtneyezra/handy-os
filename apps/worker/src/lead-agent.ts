@@ -30,14 +30,7 @@ import {
   systemActor,
   type LeadState,
 } from '@handy-os/contracts';
-import {
-  attributeTurnToJob,
-  deskEmailFor,
-  liveAssigneeOf,
-  readHandymanThread,
-  refusedMobile,
-  type Providers,
-} from '@handy-os/comms';
+import { deskEmailFor, refusedMobile, type Providers } from '@handy-os/comms';
 import {
   schema,
   withBusiness,
@@ -61,7 +54,6 @@ import {
   isAgentTurn,
   caseSegment,
   loadCaseFile,
-  messagesOf,
   SOCIABLE_HOURS,
   isWithinClock,
   open,
@@ -847,27 +839,6 @@ export function leadAgentFor(
           return { pass: result.verdict === 'pass', missing: result.missing.map((field) => field.key) };
         },
       };
-    },
-    async escalateHandyman(file, turn, jobId) {
-      if (!jobId) return { ok: false, reason: 'the case has no job' };
-      const ids = messagesOf(turn);
-      const routed = await withBusiness(db, context, async (scope) => {
-        await assertCurrent?.(scope);
-        const assignee = await liveAssigneeOf(scope, jobId);
-        if (!assignee) return null;
-        for (const turnId of ids)
-          await attributeTurnToJob(scope, { turnId, jobId, by: systemActor('lead_escalation') });
-        const thread = await readHandymanThread(scope, { jobId, partyId: assignee, desk: false, now: now() });
-        if (!thread || !ids.every((id) => thread.messages.some((message) => message.id === id))) return null;
-        return assignee;
-      });
-      if (!routed)
-        return { ok: false, reason: 'the clarification could not reach the assigned handyman thread' };
-      for (const id of ids) {
-        const message = file.turns.find((t) => t.id === id);
-        if (message) message.handledBy = `routed:${routed}`;
-      }
-      return { ok: true };
     },
     async openCase(file, turn, note) {
       await withBusiness(db, context, async (scope) => {

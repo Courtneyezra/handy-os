@@ -360,14 +360,14 @@ export interface DeskDeps extends CaseFileDeps {
    */
   ringUs?: () => Promise<string | null>;
   /**
-   * Puts an emergency at the top of Ben's desk as a card that holds nothing (ruling 279): the reply
-   * has gone and the conversation carries on. Unset, or when it fails, the emergency is held for him
-   * instead, so he is told whatever.
+   * Tells whoever else an emergency written to us concerns, such as the landlord of a tenant. Throwing,
+   * it is held for Ben, so somebody knows they were not told.
    */
-  emergencyCard?: (file: CaseFile, turn: Turn, emergency: Emergency) => Promise<void>;
+  emergencyHeard?: (file: CaseFile, turn: Turn) => Promise<void>;
   /**
-   * Puts the lead agent's flag on Ben's desk as a card that holds nothing, beside a reply that went
-   * (the `lead_flag` reason). Unset, or when it fails, the flag is held for him instead.
+   * Puts a note for Ben in his Activity list (the `lead_flag` reason): a flag from the lead agent, or
+   * a matter the desk handles itself, a safety emergency among them. It holds nothing. Unset, or when
+   * it fails, the note is held for him instead.
    */
   leadFlagCard?: (file: CaseFile, turn: Turn) => Promise<void>;
   /** The Quoting lane's part in a route, once that lane exists. */
@@ -492,6 +492,12 @@ export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
 
 /** The fact that records what the lead agent put on Ben's desk beside a reply, the card itself holding no words. */
 export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
+/**
+ * How every note of an emergency begins. The landlord plan's booker reads a tenant's emergency by
+ * this prefix on the case file's `LEAD_FLAG_FACT` words, so each writer builds them with `emergencyNote`.
+ */
+export const EMERGENCY_NOTE_PREFIX = 'emergency (';
+export const emergencyNote = (kind: string, rest: string) => `${EMERGENCY_NOTE_PREFIX}${kind})${rest}`;
 /** A router notice the conversation went on past: a marker on the case, not a card (the founder's decision of 18 Nov 2026). */
 export const ROUTER_NOTICE_FACT = 'ben_notified:router_notice';
 
@@ -788,6 +794,8 @@ export class Desk implements DeskLike {
     if (file.callOffer) delete file.callOffer.refused;
     const at = this.now();
     const canRing = await deps.times.nowCanRing(at);
+    // Out of hours, a request for a call waits for Ben's ring list (a quote over the line); the chat reply is unchanged.
+    if (!canRing) file.callAskedAt = at.toISOString();
     if (reply.kind === 'now' && !canRing) return null;
     const read = offerAnswerOf(reply, turn.body);
     if (!read || read.kind === 'declined') return null;
@@ -1556,16 +1564,26 @@ export class Desk implements DeskLike {
         (priorCommunication ? priorCommunication.unsure === true : qualifiedStop(turn.body));
       const confident =
         verdict && Number.isFinite(verdict.confidence) && verdict.confidence >= threshold && !unsureStop;
+      // An unsure wish not to be rung is honoured as read: less contact is the safe way to be wrong.
+      // Any other unsure reading adds no contact and removes none.
+      const quieter =
+        !!verdict &&
+        !confident &&
+        verdict.kind === 'call_only' &&
+        Number.isFinite(verdict.confidence) &&
+        communicationBlocks(verdict, threshold, turn.body);
       if (!priorCommunication) {
         const current = await this.deps.commitCommunication?.(
           file,
           turn,
-          confident &&
-            (verdict.kind === 'call_only' ||
-              verdict.kind === 'calls_allowed' ||
-              verdict.kind === 'all_contact')
-            ? verdict.kind
-            : null,
+          quieter
+            ? 'call_only'
+            : confident &&
+                (verdict.kind === 'call_only' ||
+                  verdict.kind === 'calls_allowed' ||
+                  verdict.kind === 'all_contact')
+              ? verdict.kind
+              : null,
         );
         if (current === false) preferenceCurrent = false;
       }
@@ -1581,26 +1599,21 @@ export class Desk implements DeskLike {
         // (ruling 277, the captain's Q16 b as aligned 26 Oct 2026). A yes to it is the stop.
         if (verdict?.kind === 'all_contact' || verdict?.kind === 'none')
           ctx.stopCheckLine = { kind: 'communication_preference', text: UNSURE_STOP_QUESTION, kbId: null };
-        // Any other unsure reading of how they want to be contacted is put to Ben, the rest answered,
-        // and is not a stop, so later turns and sends carry on. A failed reading holds the whole turn.
-        const item = ctx.stopCheckLine
-          ? null
-          : this.holdFor(
-              file,
-              'opt_out',
-              verdict
-                ? `confirm_opt_out:${turn.id}: perhaps a request to stop, held for Ben to confirm; no consent change recorded; the rest of the message is answered`
-                : `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
-              { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
-            );
-        if (item)
-          item.optOutReview = {
-            sourceTurnIds: messagesOf(turn),
-            proposedKind: verdict?.kind ?? null,
-            confidence: verdict?.confidence ?? null,
-            threshold,
-          };
-        if (!verdict)
+        // A failed reading holds the whole turn for Ben. Any other unsure reading is the desk's.
+        if (!verdict || (!ctx.stopCheckLine && !Number.isFinite(verdict.confidence))) {
+          const item = this.holdFor(
+            file,
+            'opt_out',
+            `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
+            { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
+          );
+          if (item)
+            item.optOutReview = {
+              sourceTurnIds: messagesOf(turn),
+              proposedKind: verdict?.kind ?? null,
+              confidence: verdict?.confidence ?? null,
+              threshold,
+            };
           return this.nothing(
             file,
             party.personId,
@@ -1609,12 +1622,12 @@ export class Desk implements DeskLike {
             'confirm opt-out: failed model reading; no consent change',
             'hold',
           );
+        }
       }
-      // Only a sure reading changes anything: an unsure one was asked about or put to Ben above.
       if (
-        confident &&
         preferenceCurrent &&
-        (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed')
+        verdict &&
+        (quieter || (confident && (verdict.kind === 'call_only' || verdict.kind === 'calls_allowed')))
       ) {
         if (priorCommunication) {
           for (const id of priorCommunication.sourceTurnIds) {
@@ -1803,12 +1816,11 @@ export class Desk implements DeskLike {
       (reason) => reason === 'low_confidence' || ((reason === 'safety' || reason === 'urgent') && !dangerNow),
     );
     if (nonStopping.length) {
-      // Safety with no danger now is answered and scoped with Ben's card on top (ruling 283); gas
-      // alone has his fixed line instead. An urgent job or a low-confidence reading is a marker,
-      // never a card (ruling 284, the founder's decision of 18 Nov 2026): the intake puts the Priority marker on an urgent
-      // job, and a low-confidence reading is a note on the case for Ben to read.
+      // Safety with no danger now is answered and scoped with a note for Ben; gas alone has his fixed
+      // line instead. An urgent job or a low-confidence reading is a marker only (ruling 284): the
+      // intake puts the Priority marker on an urgent job, and a low-confidence reading is on the case.
       if (nonStopping.includes('safety') && !regulatedKind)
-        this.holdFor(file, 'router_escalation', 'router_notice: safety', { turn, onTop: true });
+        await this.noteForBen(file, turn, 'safety: read as a safety matter with no danger now; answered');
       const marked = nonStopping.filter((reason) => reason !== 'safety');
       if (marked.length) {
         const fact = recordFact(
@@ -1860,6 +1872,20 @@ export class Desk implements DeskLike {
       ctx.complaintCarded = true;
       ctx.escalation = [];
     }
+    // A safety emergency is the desk's: the safety line goes and Ben reads a note. Only what else is
+    // read beside it can put the customer in front of him.
+    const endangered = !!dangerNow && ctx.escalation.some((e) => e === 'safety' || e === 'urgent');
+    if (endangered) ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
+    if (endangered) await this.noteForBen(file, turn, `safety: ${dangerNow}: the safety line sent`);
+    if (endangered && !ctx.escalation.length && !owned)
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        safetyLine(dangerNow!),
+        this.nothing(file, party.personId, runId, calls, 'safety emergency: the safety line, noted for Ben'),
+      );
     if (ctx.escalation.length || (owned && !warmComplaint)) {
       const why = ctx.escalation.join(', ') || owned!;
       // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
@@ -1878,7 +1904,7 @@ export class Desk implements DeskLike {
             }
           : {}),
       });
-      // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256). A
+      // A safety emergency beside it gets its fixed safety line in place of the acknowledgement. A
       // refund gets Ben's refund line, and a complaint his complaint line (answer 21).
       const emergency = dangerNow ? { kind: dangerNow } : null;
       const bensLine = ctx.escalation.includes('complaint')
@@ -4905,6 +4931,11 @@ export class Desk implements DeskLike {
 
   // ---------------------------------------------------------------- holds
 
+  /** A note for Ben that holds nothing; held for him instead when it cannot be written, so it is never lost. */
+  private async noteForBen(file: CaseFile, turn: Turn, why: string): Promise<void> {
+    if (!(await this.leadFlag(file, turn, why))) this.holdFor(file, 'lead_flag', why, { turn, onTop: true });
+  }
+
   /**
    * Puts a note for Ben on his desk as a card that holds nothing, the note kept on the case file under
    * the turn. False when no card could go or the note could not be kept: the caller holds it instead.
@@ -5458,11 +5489,7 @@ export class Desk implements DeskLike {
             )
           : null;
       }
-      if (ctx.escalation.length)
-        this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
-          turn,
-          onTop: true,
-        });
+      this.holdBesideEmergency(file, turn, ctx);
       const rung = offerDeps.acts
         ? await offerDeps.acts
             .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
@@ -5493,15 +5520,8 @@ export class Desk implements DeskLike {
     };
     if (accepted && !fresh) return bridgeEmergency();
     const written = fresh!;
-    await this.emergencyCard(file, turn, written);
-    // The router's safety and urgency for it are answered here and on Ben's card; anything graver
-    // beside it (a complaint, a legal question) is still his first, with no second line.
-    ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
-    if (ctx.escalation.length)
-      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
-        turn,
-        onTop: true,
-      });
+    // Anything graver beside it (a complaint, a legal question) is still Ben's, with no second line.
+    this.holdBesideEmergency(file, turn, ctx);
     const number = await this.ringUsNumber();
     const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
     const delivery = emergencyDelivery({
@@ -5516,6 +5536,17 @@ export class Desk implements DeskLike {
       : offered
         ? 'a call with Ben offered now'
         : 'the safety advice sent';
+    await this.noteForBen(file, turn, emergencyNote(written.kind, `: ${told}`));
+    try {
+      await this.deps.emergencyHeard?.(file, turn);
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      this.log(`emergency: others it concerns were not told (${messageOf(error)}); held for Ben`);
+      this.holdFor(file, 'callback', emergencyNote(written.kind, ': the landlord could not be told'), {
+        turn,
+        onTop: true,
+      });
+    }
     const result = await this.offerLineAlone(
       file,
       party,
@@ -5527,7 +5558,7 @@ export class Desk implements DeskLike {
         party.personId,
         runId,
         calls,
-        `emergency (${written.kind}): ${told}; Ben has the card, and the conversation carries on`,
+        `emergency (${written.kind}): ${told}; noted for Ben, and the conversation carries on`,
         ctx.escalation.length ? 'hold' : 'none',
       ),
       written.safety ? [safetyLine(written.safety)] : [],
@@ -5595,23 +5626,14 @@ export class Desk implements DeskLike {
     return { kind, advice: SAFETY_LINES[kind], safety: kind };
   }
 
-  /**
-   * Ben's card for an emergency, at the top of his desk and holding nothing (ruling 279). With no
-   * card to raise, or when raising it fails, the emergency is held for him instead: he is told whatever.
-   */
-  private async emergencyCard(file: CaseFile, turn: Turn, emergency: Emergency): Promise<void> {
-    if (this.deps.emergencyCard)
-      try {
-        await this.deps.emergencyCard(file, turn, emergency);
-        return;
-      } catch (error) {
-        rethrowObsoleteWork(error);
-        this.log(`emergency: Ben's card could not be raised, so it is held for him (${messageOf(error)})`);
-      }
-    this.holdFor(file, 'callback', `emergency (${emergency.kind}): on Ben's desk at once`, {
-      turn,
-      onTop: true,
-    });
+  /** The router's safety and urgency are the emergency path's own; what else it read is held. */
+  private holdBesideEmergency(file: CaseFile, turn: Turn, ctx: RunContext): void {
+    ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent' && e !== 'low_confidence');
+    if (ctx.escalation.length)
+      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+        turn,
+        onTop: true,
+      });
   }
 
   private async offerLineAlone(

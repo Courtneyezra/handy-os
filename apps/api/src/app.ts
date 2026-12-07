@@ -164,6 +164,7 @@ import {
 import { mountHomeVisits, mountVisitReport } from './home-visits';
 import { mountLandlordPage } from './landlord-page';
 import { mountLandlordForm } from './landlord-form';
+import { mountLandlordOffer } from './landlord-offer';
 import { mountLandlordPlan } from './landlord-plan';
 import {
   deskWriter,
@@ -328,6 +329,8 @@ export interface AppOptions {
   quoteAgent?: DeskQuoteDraftDeps;
   /** For tests: the landlord agreement in force, in place of the one in `@handy-os/contracts`. */
   landlordAgreement?: { version: number; approvedOn: string | null };
+  /** How many homes the founding offer covers, where not `FOUNDING_OFFER.homes`: tests only. */
+  landlordFoundingHomes?: number;
   /** What a refund Ben resolves goes back through. Absent, resolving one as refunded answers 503. */
   payments?: PaymentProvider;
   /**
@@ -499,6 +502,8 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
   // Apart from the routes too: the link's token is the credential.
   mountLandlordForm(app, auth.db, landlordDeps);
+  // The website's offer form: public, so it too sits apart from the routes.
+  mountLandlordOffer(app, auth.db, landlordDeps);
   mountVisitReport(app, auth.db, photos, () => auth.now?.() ?? new Date());
 
   // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
@@ -636,6 +641,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   mountLandlordPlan(app, auth.db, {
     ...landlordDeps,
     ...(options.landlordAgreement ? { agreement: options.landlordAgreement } : {}),
+    ...(options.landlordFoundingHomes !== undefined ? { foundingHomes: options.landlordFoundingHomes } : {}),
     payments: payments ?? quotePage?.payments ?? null,
     ...(quotePage?.onError ? { onError: quotePage.onError } : {}),
   });

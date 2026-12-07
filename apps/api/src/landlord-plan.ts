@@ -5,6 +5,7 @@
 import {
   API_ROUTES,
   LANDLORD_AGREEMENT,
+  FOUNDING_OFFER,
   LANDLORD_PLAN,
   LANDLORD_PLAN_ROUTES,
   MyPlan,
@@ -18,6 +19,8 @@ import { leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/domain';
 import { addressLine, can, homesOf, LandlordNotFoundError, type Principal } from '@handy-os/identity';
 import {
   chargeableHomes,
+  foundingHomesGiven,
+  isLeftFoundingTry,
   monthsToRaise,
   completeCardPage,
   LandlordPlanRefusedError,
@@ -42,6 +45,8 @@ import { landlordOfParty } from './views/landlord-page';
 export interface LandlordPlanDeps extends LandlordDeps {
   /** Where cards are saved and charged. Absent, or without saved cards, nothing that needs one works. */
   payments?: PaymentProvider | null;
+  /** How many homes the founding offer covers in all, where not `FOUNDING_OFFER.homes`: tests only. */
+  foundingHomes?: number;
   onError?: (error: unknown, route: string) => void;
 }
 
@@ -70,11 +75,14 @@ export async function myPlan(
   const landlord = await landlordOfParty(scope, landlordPartyId);
   if (!landlord) throw new LandlordNotFoundError();
   const agreement = agreementOf(deps);
-  const plan = await planOfLandlord(scope, landlord.id);
+  const latest = await planOfLandlord(scope, landlord.id);
+  // A try left past the founding hold reads as no plan: joining again counts it afresh.
+  const plan = latest && (await isLeftFoundingTry(scope, latest, now)) ? null : latest;
   const running = plan && plan.status !== 'ended' ? plan : null;
   const onPlan = new Set(running ? await planHomeIds(scope, running.id) : []);
   const charges = plan ? await planCharges(scope, plan.id) : [];
   const today = ukDay(now);
+  const given = await foundingHomesGiven(scope, now);
 
   const toRaise = plan && plan.status !== 'joining' ? await monthsToRaise(scope, plan, now) : [];
   let nextCharge: MyPlan['nextCharge'] = null;
@@ -104,6 +112,7 @@ export async function myPlan(
   return MyPlan.parse({
     open: agreement.approvedOn !== null,
     monthlyFeePence: LANDLORD_PLAN.monthlyFeePence,
+    foundingHomesLeft: Math.max(0, (deps.foundingHomes ?? FOUNDING_OFFER.homes) - given.size),
     agreementVersion: agreement.version,
     status: plan?.status ?? 'none',
     joinedOn: plan?.joinedOn ?? null,
@@ -134,6 +143,7 @@ export async function myPlan(
       propertyId: home.propertyId,
       address: addressLine(home.address, home.postcode),
       onPlan: onPlan.has(home.propertyId),
+      freeMonthUsed: given.has(home.propertyId),
     })),
     leaving,
     payments: charges
@@ -242,6 +252,7 @@ export function mountLandlordPlan<E extends Env & { Variables: { principal: Prin
         by: partyActor(principal.partyId),
         now: now(),
         agreement: agreementOf(deps),
+        foundingHomes: deps.foundingHomes ?? FOUNDING_OFFER.homes,
       });
     });
     return openPage(principal, planId, url);

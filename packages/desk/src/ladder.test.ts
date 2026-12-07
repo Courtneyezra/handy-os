@@ -21,7 +21,8 @@ import { readReviewSample, readReviewThread, recordReview } from './review-captu
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
-const ACTION = 'transition.not_serviceable';
+// An action the launch ladder does not name starts at approve, which promotion per segment needs.
+const ACTION = 'propose_close';
 let start: number;
 const minute = 60_000;
 let n = 0;
@@ -103,6 +104,8 @@ describe('the autonomy ladder, read from the decision log', () => {
   it('starts every action at its launch level', async () => {
     await inFirst(async (scope) => {
       expect(await autonomyLevel(scope, 'send_message', null)).toBe('auto');
+      // The owner's approved plan: the desk declines work we do not do itself.
+      expect(await autonomyLevel(scope, 'transition.not_serviceable', null)).toBe('auto');
       expect(await autonomyLevel(scope, ACTION, 'plumbing_minor')).toBe('approve');
       expect(await autonomyLevel(scope, 'price.set', null)).toBe('never');
       expect(await autonomyLevel(scope, 'something_new', null)).toBe('approve');

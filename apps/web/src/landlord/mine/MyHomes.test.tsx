@@ -101,35 +101,26 @@ const view: MyLandlordView = {
 const base = { ...answer('me', meAs('landlord')), ...answer('myLandlord', view) };
 
 describe('a signed-in landlord’s repairs', () => {
-  it('draws the price needing a yes with its approval on the quote page, and the booked day', async () => {
-    renderApp({ answers: base, at: '/my-homes' });
+  it('lists each repair as a row with its state, and the price on the one needing a yes', async () => {
+    renderApp({ answers: base, at: '/my-homes/repairs' });
     const list = await screen.findByRole('list', { name: 'Repairs' });
-    await userEvent.click(screen.getByRole('button', { name: /Priya Example/ }));
-    expect(within(screen.getByRole('dialog', { name: 'Your account' })).getByText('2 homes')).toBeVisible();
     const [first, second] = within(list)
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.closest('li')!);
     expect(first).toHaveTextContent('Needs your yes');
     expect(first).toHaveTextContent('£144');
-    expect(first).toHaveTextContent('Maya can be in Tue 8 Dec, morning.');
-    expect(within(first!).getByRole('link', { name: 'Approve £144' })).toHaveAttribute('href', QUOTE);
-    expect(within(first!).getByRole('link', { name: '07700 900962' })).toHaveAttribute(
-      'href',
-      'tel:+447700900962',
-    );
-    expect(within(first!).getByRole('link', { name: 'Ask Handy' })).toHaveAttribute(
-      'href',
-      expect.stringContaining('wa.me/447700900960'),
-    );
-    expect(second).toHaveTextContent('9 December 2026');
-    expect(second).toHaveTextContent("Sam is doing it. You don't need to do anything.");
-    expect(second).toHaveTextContent('Approved, and £43 paid');
-    expect(within(second!).queryByRole('link', { name: /Approve/ })).toBeNull();
+    expect(first).toHaveTextContent('Maya reported this');
+    expect(second).toHaveTextContent('Booked for Wed 9 Dec');
+    expect(second).not.toHaveTextContent('£');
+    expect(screen.getByRole('button', { name: 'Open 2' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Done 0' }));
+    expect(screen.queryByRole('list', { name: 'Repairs' })).toBeNull();
+    expect(screen.getByText('Nothing finished yet.')).toBeVisible();
   });
 
   it('opens a repair from the keyboard and shows the tenant’s messages without kept words', async () => {
     const { path } = renderApp({
-      at: '/my-homes',
+      at: '/my-homes/repairs',
       answers: {
         ...base,
         ...answer(
@@ -174,14 +165,14 @@ describe('a signed-in landlord’s repairs', () => {
 describe('the landlord’s frame', () => {
   it('keeps the four tabs on screen with a count of what needs a yes, and each opens its page', async () => {
     renderApp({ answers: base, at: '/my-homes' });
-    await screen.findByRole('list', { name: 'Repairs' });
+    await screen.findByRole('heading', { name: '1 thing needs you' });
     const tabs = screen.getByRole('navigation', { name: 'Your homes' });
     expect(
       within(tabs)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Repairs1 need you', 'Homes', 'Visits', 'Plan']);
-    expect(within(tabs).getByRole('link', { name: /^Repairs/ })).toHaveAttribute('aria-current', 'page');
+    ).toEqual(['Home1 need you', 'Repairs1 need you', 'Homes', 'Plan']);
+    expect(within(tabs).getByRole('link', { name: /^Home\d/ })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(within(tabs).getByRole('link', { name: 'Homes' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Homes' })).toBeVisible();
     expect(within(tabs).getByRole('link', { name: 'Homes' })).toHaveAttribute('aria-current', 'page');
@@ -203,20 +194,57 @@ describe('the landlord’s frame', () => {
   });
 });
 
+describe('the landlord’s first page', () => {
+  it('lists what needs a yes first, then what is coming up with a date for each', async () => {
+    renderApp({ answers: base, at: '/my-homes' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Hello Priya' })).toBeVisible();
+    const needs = screen.getByRole('region', { name: 'What needs you' });
+    expect(needs).toHaveTextContent('Needs your yes');
+    expect(needs).toHaveTextContent('Maya can be in Tue 8 Dec, morning');
+    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveAttribute('href', QUOTE);
+    const coming = screen.getByRole('region', { name: 'Coming up' });
+    const rows = within(coming).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Wed 9 DecKitchen tap drips');
+    expect(rows[1]).toHaveTextContent('Fri 15 JanGas safety certificate runs out 15 January 2027');
+    expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', `/my-homes/repairs/${TAP}`);
+  });
+
+  it('says so when nothing needs the landlord', async () => {
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [booked] }) },
+      at: '/my-homes',
+    });
+    expect(await screen.findByRole('heading', { name: 'Nothing needs you right now' })).toBeVisible();
+  });
+});
+
 describe('a signed-in landlord’s homes', () => {
-  it('shows what is open, the paper due and an empty home', async () => {
+  it('lists each home with its tenant, what is open and the paper due, and says when it is empty', async () => {
     renderApp({ answers: base, at: '/my-homes/homes' });
     const list = await screen.findByRole('list', { name: 'Homes' });
     const [let_, empty] = within(list)
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.closest('li')!);
-    expect(let_).toHaveTextContent('2 repairs open');
+    expect(let_).toHaveTextContent('Maya Example · 2 repairs open');
     expect(let_).toHaveTextContent('Gas check due 15 January 2027');
-    expect(let_).toHaveTextContent('Paid for repairs this year: £43');
-    expect(
-      within(let_!).getByRole('link', { name: 'Gas safety certificate, runs out 15 January 2027' }),
-    ).toHaveAttribute('href', 'https://files.invalid/gas.pdf');
     expect(empty).toHaveTextContent('Empty');
+  });
+
+  it('opens a home to what needs the landlord there, its papers and its cost', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    expect(await screen.findByRole('heading', { level: 1, name: ADDRESS })).toBeVisible();
+    const needs = screen.getByRole('region', { name: 'Needs you here' });
+    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveAttribute('href', QUOTE);
+    const repairs = screen.getByRole('region', { name: 'Repairs here' });
+    expect(within(repairs).getByRole('heading', { name: 'Kitchen tap drips' })).toBeVisible();
+    const papers = screen.getByRole('region', { name: 'Papers' });
+    expect(
+      within(papers).getByRole('link', { name: 'Gas safety certificate, runs out 15 January 2027' }),
+    ).toHaveAttribute('href', 'https://files.invalid/gas.pdf');
+    expect(papers).toHaveTextContent('Due soon');
+    expect(screen.getByRole('region', { name: 'Costs and plan' })).toHaveTextContent(
+      'Paid for repairs this year: £43',
+    );
   });
 
   it('adds a home with its tenant and marks it new', async () => {
@@ -276,12 +304,13 @@ describe('a signed-in landlord’s homes', () => {
 });
 
 const homes = [
-  { propertyId: HOME, address: ADDRESS, onPlan: false },
-  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false },
+  { propertyId: HOME, address: ADDRESS, onPlan: false, freeMonthUsed: false },
+  { propertyId: EMPTY_HOME, address: '8 Test Close, Beeston, NG9 2AB', onPlan: false, freeMonthUsed: false },
 ];
 const notJoined: MyPlan = {
   open: true,
   monthlyFeePence: 3000,
+  foundingHomesLeft: 0,
   agreementVersion: 1,
   status: 'none',
   joinedOn: null,
@@ -301,7 +330,7 @@ const onPlan: MyPlan = {
   joinedOn: '2026-12-04',
   nextCharge: { on: '2027-01-04', pence: 6000 },
   card: { brand: 'visa', last4: '4242' },
-  homes: homes.map((home) => ({ ...home, onPlan: true })),
+  homes: homes.map((home) => ({ ...home, onPlan: true, freeMonthUsed: false })),
   leaving: { endsOn: '2026-12-04', refundPence: 6000 },
 };
 const planPage = (plan: MyPlan) =>
@@ -334,6 +363,38 @@ describe('a landlord’s plan', () => {
     await waitFor(() =>
       expect(posted(calls, '/v1/landlord/plan')).toEqual([{ agreementVersion: 1, propertyIds: [HOME] }]),
     );
+  });
+
+  it('says which homes have their first month free and takes only the rest today', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: { ...base, ...answer('myPlan', { ...notJoined, foundingHomesLeft: 1 }) },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+
+    expect(form).toHaveTextContent('One home has their first month free');
+    expect(form).toHaveTextContent('its first visit is booked once that month is paid');
+    expect(form).toHaveTextContent('£30 today');
+    await userEvent.click(within(form).getByRole('checkbox', { name: /8 Test Close/ }));
+    expect(form).toHaveTextContent('£0 today');
+  });
+
+  it('promises no free month for homes that have had theirs, however many are left', async () => {
+    renderApp({
+      at: '/my-homes/plan',
+      answers: {
+        ...base,
+        ...answer('myPlan', {
+          ...notJoined,
+          foundingHomesLeft: 5,
+          homes: notJoined.homes.map((home) => ({ ...home, freeMonthUsed: true })),
+        }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Join the plan' });
+
+    expect(form).not.toHaveTextContent(/homes? ha(s|ve) their first month free/);
+    expect(form).toHaveTextContent('£60 today');
   });
 
   it('says joining is not open while the terms are not approved', async () => {

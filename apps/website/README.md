@@ -3,17 +3,23 @@
 The public website, `handyservices.app`: the home page, the city landing pages, the service and suburb
 pages, the recruiting pages and the privacy page. It is plain HTML written at build time
 (`pnpm --filter @handy-os/website build [folder]`, `src/build.ts`), with no sign-in, and no script except
-the enquiry form, the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
+the enquiry form, the landlord offer form (it posts to the API and reads the count of founding homes left; the offer page's own script, `src/landing/offer-client.tsx`, reads the same count for its badge and phone bar), the showcase and cancellation-terms readers of the public read, and PostHog's visit counting.
 
 It imports only `@handy-os/contracts`, for the form route's path.
 
-## The two city pages
+## The city pages and the landlord offer page
 
-`/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They are the one part
-built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
+`/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They and the landlord
+offer page at `/landlords` are the parts built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
 time, and one script takes them over in the browser for the form, the tabs, the carousel and the videos.
 Their pictures, fonts and script are served from `/assets`. The number, the brand, the form and the review
 figures come from the same places as on every other page.
+
+`/landlords` (and the old `/property-managers`, the same page) is drawn from the same components and
+build, with its own sections (`src/landing/offer-sections.tsx`) and its own script. Its words are in
+`src/content/property-managers.ts` and its figures are the plan's, from `@handy-os/contracts`. Its join
+form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`),
+and it has no WhatsApp link: a message reaches the AI desk, which knows nothing of the plan.
 
 ## One source for the facts
 
@@ -35,7 +41,8 @@ A new brand domain is a change of these variables, not of pages.
 ## How it is served
 
 `deploy/railway/web.mjs` serves the build (`/srv/site`) to `WEBSITE_ADDRESS` and the app to every
-other address. From the website's address only the enquiry form route (`/v1/forms/…`) and the public
+other address. From the website's address only the enquiry form route (`/v1/forms/…`), the landlord offer form
+and its count (`/public/v1/landlord-offer/…`) and the public
 gallery read (`/public/v1/showcase/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
 `/admin`, the old shop and the rest, listed in `src/routes.ts`) pass to the old app on
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages

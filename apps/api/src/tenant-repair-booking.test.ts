@@ -54,10 +54,12 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
+  setPlanLimits,
   type PaymentProvider,
 } from '@handy-os/money';
 import { joinedPlan } from '@handy-os/money/testing';
 import {
+  approveWithSavedCard,
   assignLead,
   bookWithinLandlordLimit,
   closeUnsentQuote,
@@ -442,6 +444,10 @@ describe("a tenant's repair on the landlord's quote page", () => {
     expect(view.customerMedia).toHaveLength(1);
     expect(view.quote!.included).toEqual(['photo_report', 'tenant_liaison']);
     expect(view.quote!.dateTiers).toEqual([]);
+    // Only the two included options are waived: the alarm check is still the landlord's to add.
+    expect(view.serviceOptions?.map((o) => o.option)).toContain('alarm_check');
+    expect(view.serviceOptions?.map((o) => o.option)).not.toContain('photo_report');
+    expect(view.serviceOptions?.map((o) => o.option)).not.toContain('tenant_liaison');
 
     const picks = QuotePicksView.parse(await (await app.request(path('picks'))).json());
     expect(picks.instant!.days).toEqual([{ day: TENANT_DAY, slots: ['am'] }]);
@@ -979,6 +985,8 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
     expect(told[0]).toContain('deposit from your saved card');
     const link = told[0]!.match(/\/q\/([^\s]+)/)![1]!;
     expect((await pageOf(link)).repairHome).toContain('93 Test Road');
+    // The plan booked it under the limit, so the page says so.
+    expect((await pageOf(link)).landlord?.bookedUnderLimit).toBe(true);
     expect(sentTo(tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
   });
 });
@@ -1059,5 +1067,253 @@ describe('a paid tenant’s repair whose day was lost', () => {
     expect(sentTo('+447700900981').join('\n')).toContain(
       'The repair your tenant reported is booked for Tuesday 22 December 2026',
     );
+  });
+});
+
+/**
+ * HAO-568 piece 2: the landlord's price link approves with the card on their plan. One press books
+ * the tenant's day and charges the deposit once, at any price; a lapsed or changed price charges
+ * nothing; the tenant is told nothing of money.
+ */
+describe("a plan landlord approving their tenant's repair on the price link", () => {
+  async function planned(
+    n: number,
+    options: { card?: boolean; onPlan?: boolean; limitPence?: number; day?: string } = {},
+  ) {
+    const [landlordPhone, tenantPhone] = [`+4477009009${n}`, `+4477009009${n + 1}`];
+    const repair = await aPricedRepair(
+      { landlordPhone, tenantPhone, address: `${n} Test Road, Beeston, NG9 2AB` },
+      [{ day: options.day ?? '2026-12-09', slot: 'am' }],
+    );
+    const [landlord] = await scoped((scope) =>
+      scope.tx
+        .select({ id: schema.landlords.id })
+        .from(schema.landlords)
+        .where(
+          and(
+            eq(schema.landlords.businessId, scope.businessId),
+            eq(schema.landlords.partyId, repair.landlordPartyId),
+          ),
+        ),
+    );
+    let planId: string | null = null;
+    // A plan needs a home: one that is not the tenant's repair's, for the repair a plan does not cover.
+    const elsewhere =
+      options.onPlan === false
+        ? (
+            await scoped((scope) =>
+              addHome(scope, {
+                ...writing,
+                landlordId: landlord!.id,
+                address: `${n} Other Road, Beeston, NG9 2AB`,
+                tenants: [{ name: 'Noor Example', phone: `+4477009009${n + 2}` }],
+              }),
+            )
+          ).propertyId
+        : null;
+    if (options.card ?? true) {
+      ({ planId } = await joinedPlan(t.db, business, {
+        landlordId: landlord!.id,
+        propertyIds: options.onPlan === false ? [elsewhere!] : [repair.propertyId],
+        at: new Date(),
+        provider: payments,
+      }));
+      if (options.limitPence !== undefined)
+        await scoped((scope) =>
+          setPlanLimits(scope, {
+            planId: planId!,
+            spendingLimitPence: options.limitPence!,
+            emergencyLimitPence: options.limitPence!,
+            by: BY,
+            now: new Date(),
+          }),
+        );
+    }
+    return { ...repair, tenantPhone, landlordPhone };
+  }
+  const chargesFor = (jobId: string) =>
+    payments.cardCharges().filter((charge) => 'jobId' in charge.about && charge.about.jobId === jobId);
+  const openedView = async (token: string) =>
+    QuotePageView.parse(await (await post('open', {}, token)).json());
+  const approve = (token: string, versionId: string) => post('approveSavedCard', { versionId }, token);
+  const checkoutsOf = (jobId: string) =>
+    scoped((scope) =>
+      scope.tx
+        .select({ id: schema.checkouts.id })
+        .from(schema.checkouts)
+        .where(and(eq(schema.checkouts.businessId, scope.businessId), eq(schema.checkouts.jobId, jobId))),
+    );
+
+  it('shows the saved card on the landlord view, and books and charges the deposit once, over their limit', async () => {
+    vi.setSystemTime(NOW);
+    // A limit below the price: only the landlord's own press books it.
+    const repair = await planned(31, { limitPence: 100 });
+    const opened = await openedView(repair.token);
+    expect(opened.landlord).toMatchObject({
+      savedCard: { last4: expect.stringMatching(/^\d{4}$/) },
+      limitPence: 100,
+      withinLimit: false,
+      tenantDays: [{ day: '2026-12-09', slot: 'am' }],
+      bookedUnderLimit: false,
+    });
+    const deposit = opened.quote!.deposit.duePence;
+
+    expect((await approve(repair.token, opened.quote!.versionId!)).status).toBe(200);
+    // Pressed again, once it is booked: the same page, nothing more charged.
+    expect((await approve(repair.token, opened.quote!.versionId!)).status).toBe(200);
+
+    expect(chargesFor(repair.jobId)).toEqual([expect.objectContaining({ amountPence: deposit })]);
+    expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+    const page = await pageOf(repair.token);
+    expect(page.state).toBe('accepted');
+    expect(page.booking?.days).toEqual(['2026-12-09']);
+    // The landlord pressed it: the plan did not book it under the limit.
+    expect(page.landlord?.bookedUnderLimit).toBe(false);
+
+    await runQueue();
+    expect(sentTo(repair.tenantPhone).join('\n')).not.toMatch(MONEY_OR_LINK);
+  });
+
+  it('charges a retry once when the first press was cut short after its checkout opened', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(33);
+    const opened = await openedView(repair.token);
+    const cutShort: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async () => {
+          throw new Error('the connection dropped before the card answered');
+        },
+      },
+    };
+    await expect(
+      approveWithSavedCard(
+        { db: t.db, context: business, provider: cutShort },
+        { jobId: repair.jobId, versionId: opened.quote!.versionId! },
+        new Date(),
+      ),
+    ).rejects.toThrow('connection dropped');
+    expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+
+    expect((await approve(repair.token, opened.quote!.versionId!)).status).toBe(200);
+    expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+    expect(chargesFor(repair.jobId)).toHaveLength(1);
+    expect((await pageOf(repair.token)).state).toBe('accepted');
+  });
+
+  it('refuses a lapsed price and charges nothing', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(35);
+    const opened = await openedView(repair.token);
+    vi.setSystemTime(new Date(NOW.getTime() + 10 * 24 * 60 * 60_000));
+    const refused = await approve(repair.token, opened.quote!.versionId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'price_expired' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    expect(await checkoutsOf(repair.jobId)).toEqual([]);
+    vi.setSystemTime(NOW);
+  });
+
+  it('refuses a price other than the one that stands, and charges nothing', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(37);
+    await openedView(repair.token);
+    const refused = await approve(repair.token, randomUUID());
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'quote_changed' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
+  });
+
+  it('refuses where no card is held, and shows no saved card on the view', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(39, { card: false });
+    const opened = await openedView(repair.token);
+    expect(opened.landlord?.savedCard).toBeNull();
+    const refused = await approve(repair.token, opened.quote!.versionId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'no_saved_card' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
+  });
+
+  it('says a payment is already being taken when the provider has one pending, and charges nothing more', async () => {
+    vi.setSystemTime(NOW);
+    // Another day: the diary's morning of the 9th is full by now.
+    const repair = await planned(41, { day: '2026-12-10' });
+    const opened = await openedView(repair.token);
+    const pending: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request) => {
+          const taken = await payments.cards!.charge(request);
+          return { status: 'pending' as const, reference: taken.reference ?? 'pending-charge' };
+        },
+      },
+    };
+    expect(
+      await approveWithSavedCard(
+        { db: t.db, context: business, provider: pending },
+        { jobId: repair.jobId, versionId: opened.quote!.versionId! },
+        new Date(),
+      ),
+    ).toBe('waiting');
+    const refused = await approve(repair.token, opened.quote!.versionId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
+    expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+  });
+
+  it('answers a declined card with card_declined, closes the checkout and books nothing', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(47, { day: '2026-12-11' });
+    const opened = await openedView(repair.token);
+    payments.declineCards('insufficient_funds');
+    try {
+      const refused = await approve(repair.token, opened.quote!.versionId!);
+      expect(refused.status).toBe(402);
+      expect(await refused.json()).toEqual({ error: 'card_declined' });
+    } finally {
+      payments.declineCards(null);
+    }
+    const checkouts = await t.admin<{ status: string }>(
+      'select status from checkouts where business_id = $1 and job_id = $2',
+      [business.businessId, repair.jobId],
+    );
+    expect(checkouts).toEqual([{ status: 'abandoned' }]);
+    expect(chargesFor(repair.jobId)).toEqual([]);
+    const booked = await t.admin<{ n: string }>(
+      "select count(*)::text as n from bookings where business_id = $1 and job_id = $2 and status = 'confirmed'",
+      [business.businessId, repair.jobId],
+    );
+    expect(booked).toEqual([{ n: '0' }]);
+    expect((await pageOf(repair.token)).state).toBe('open');
+  });
+
+  it('records no A/B reading for a landlord on a tenant repair', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(45);
+    const opened = await openedView(repair.token);
+    const reading = await post('interaction', { name: 'quote_opened' }, repair.token);
+    expect(reading.status).toBe(200);
+    const kept = await t.admin<{ n: string; p: string | null }>(
+      `select count(*)::text as n, min(payload::text) as p from events
+        where business_id = $1 and type = 'quote_page.interaction' and subject_id = $2`,
+      [business.businessId, opened.quote!.versionId],
+    );
+    expect(kept).toEqual([{ n: '0', p: null }]);
+    expect(opened.landlord).toBeDefined();
+  });
+
+  it('offers no saved card for a home that is not on the plan, and refuses its approval', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(43, { onPlan: false });
+    const opened = await openedView(repair.token);
+    expect(opened.landlord?.savedCard).toBeNull();
+    expect(opened.express).toBeUndefined();
+    const refused = await approve(repair.token, opened.quote!.versionId!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'no_saved_card' });
+    expect(chargesFor(repair.jobId)).toEqual([]);
   });
 });

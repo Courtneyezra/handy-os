@@ -3130,13 +3130,9 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
         after: expect.stringMatching(/more than about £500/),
       },
     ]);
-    expect(offer.previewed.notes).toContain(
-      'Quotes of £500 or more will offer a call with whoever is doing the job.',
-    );
+    expect(offer.previewed.notes).toContain('Quotes of £500 or more will offer a call.');
     expect(offer.saved.summary).toMatch(/more than about £500/);
-    expect((await settingOf('quote_call')).summary).toBe(
-      'Quotes of £500 or more offer a call with whoever is doing the job',
-    );
+    expect((await settingOf('quote_call')).summary).toBe('Quotes of £500 or more offer a call');
 
     const emoji = await change('emoji', { style: 'none' });
     expect(emoji.previewed.changes[0]).toMatchObject({ after: 'Use no emoji at all.' });
@@ -3224,6 +3220,11 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     const options = values.find((setting) => setting.id === 'service_options')!.edit as {
       options: { option: string; enabled: boolean; fixedPence: number; percent: number }[];
     };
+    // The alarm check's £15 is the captain's price (docs/pricing-provenance.md).
+    expect(options.options.find((o) => o.option === 'alarm_check')).toMatchObject({
+      enabled: true,
+      fixedPence: 1_500,
+    });
     const next = options.options.map((option) => ({ ...option, fixedPence: 4_000, percent: 10 }));
     const services = await preview('service_options', { options: next });
     expect(services.notes).toEqual([

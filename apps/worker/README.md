@@ -329,10 +329,12 @@ precedence over its cached ambiguous routing. `src/call-case-routing.test.ts` pr
 A call the router escalates is Ben's first, and its card (`held:router_escalation:<turn>`) is raised
 only while nobody has it (the founder's instruction of 23 Nov 2026). A reading below the confidence
 floor alone raises none: a placed call goes on to the post-call reading, and an unplaced one has the
-which-job hold as its one card. A complaint, safety, legal or urgent call the office answered raises
-none, since Ben heard it. From a voicemail, or a call their handyman took, the card stands until the
+which-job hold as its one card. A complaint or legal call the office answered raises none, since Ben
+heard it. From a voicemail, or a call their handyman took, the card stands until the
 office is next connected with the customer for `call.min_talk_seconds` of talk or someone at the
-desk writes to them. Proved by
+desk writes to them. A reported danger raises no card: it gets the safety line inside the
+customer's open chat window (or with the which-job question) and a note for Ben that says whether
+the line went, except for a withheld number, whose note holds no words. Proved by
 `src/call-case-routing.test.ts` and `packages/desk/src/call-cards.test.ts`.
 
 Ambiguous calls lose their provisional attribution until Ben explicitly selects a job. A returning

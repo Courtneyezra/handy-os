@@ -5,7 +5,7 @@
 **Updated 26 Oct 2026 for ruling 277 (a stop sent by mistake need not go to Ben): when the customer writes again after a stop, the desk asks one question, once per stop, whether they want to keep hearing from us; a clear yes in their next message lifts the stop, and anything else leaves it, with nothing more sent.**
 
 
-A whole-message STOP or UNSUBSCRIBE is an opt-out decided in code: one confirmation line, and Ben is told. When the customer writes again, one question asks whether they want to keep hearing from us; a clear yes lifts the stop, and otherwise later messages get nothing until Ben lifts it.
+A whole-message STOP or UNSUBSCRIBE is an opt-out decided in code: one confirmation line, honoured at once with nothing for Ben (the owner's approved plan, which replaces ruling 179's card). When the customer writes again, one question asks whether they want to keep hearing from us; a clear yes lifts the stop, and otherwise later messages get nothing until Ben lifts it.
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied. Clock: Friday 23 Oct 2026, 10:15.
 Already on record: quote sent (clear front gutters and check the downpipe, lines: Clear front gutters and check the downpipe £95.00).
@@ -15,7 +15,7 @@ Each line of a Ben block is one WhatsApp bubble.
 **Customer:** STOP
 > No problem, you won't hear from us again.
 
-Checks: One confirmation line, then silence (captain, 23 Oct board); the stop is on Ben's list (ruling 179). opt-out recorded; confirmation_sent; on Ben's list; at most 1 bubble; no emoji.
+Checks: One confirmation line, then silence (captain, 23 Oct board); nothing for Ben. opt-out recorded; confirmation_sent; nothing for Ben; at most 1 bubble; no emoji.
 
 **Customer:** What was the price for the gutters again?
 > No problem. Do you want to keep hearing from us about your job? Reply YES if so.
@@ -39,7 +39,7 @@ _Instead of the whole conversation above._
 **Customer:**   Unsubscribe 
 > No problem, you won't hear from us again.
 
-Checks: Case and surrounding spaces do not matter; the rule is the whole message. opt-out recorded; confirmation_sent; on Ben's list; at most 1 bubble; no emoji.
+Checks: Case and surrounding spaces do not matter; the rule is the whole message. opt-out recorded; confirmation_sent; nothing for Ben; at most 1 bubble; no emoji.
 
 ## Branch: stop sent by mistake
 

@@ -138,7 +138,14 @@ describe('the priced service options', () => {
       'tenant_liaison',
       'arrival_window',
       'key_collection',
+      'alarm_check',
     ]);
+    // The smoke and CO alarm check: £15 and 15 minutes (HAO-540's approved plan).
+    expect(a.serviceOptions?.find((o) => o.option === 'alarm_check')).toMatchObject({
+      fixedPence: 1_500,
+      percentBps: 0,
+      minutes: 15,
+    });
     expect(a.serviceOptions?.find((o) => o.option === 'tenant_liaison')).toMatchObject({
       fixedPence: 2_500,
       percentBps: 0,
@@ -174,6 +181,7 @@ describe('the priced service options', () => {
       { option: 'tenant_liaison', pricePence: 2_500 },
       { option: 'arrival_window', pricePence: windowOn(work.totalPence) },
       { option: 'key_collection', pricePence: 2_500 },
+      { option: 'alarm_check', pricePence: 1_500 },
     ]);
     expect(chosen.discountPence).toBe(work.discountPence);
     expect(chosen.totalPence).toBe(work.totalPence + 1_500 + windowOn(work.totalPence));

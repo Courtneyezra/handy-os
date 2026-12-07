@@ -681,12 +681,14 @@ export type PriceBasis = (typeof PRICE_BASES)[number];
  *   tenant_liaison   access arranged with the tenant, and the tenant kept told
  *   arrival_window   a guaranteed two-hour arrival window on the day
  *   key_collection   the keys collected before the visit and returned after it
+ *   alarm_check      each smoke and carbon monoxide alarm tested, with a photo of each
  */
 export const SERVICE_OPTIONS = [
   'photo_report',
   'tenant_liaison',
   'arrival_window',
   'key_collection',
+  'alarm_check',
 ] as const;
 export type ServiceOption = (typeof SERVICE_OPTIONS)[number];
 

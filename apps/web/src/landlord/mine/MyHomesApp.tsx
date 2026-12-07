@@ -1,5 +1,5 @@
 /**
- * The signed-in landlord's page: Repairs, Homes, Visits and Plan, in the customer look. It draws its own
+ * The signed-in landlord's page: Home, Repairs, Homes and Plan, in the customer look. It draws its own
  * frame outside the staff shell: a navy bar and tabs that stay on screen (at the foot of a phone, in a
  * side menu on a laptop), and an account menu.
  */
@@ -10,36 +10,40 @@ import { LIVE_REFRESH_MS, useRoute } from '../../api/hooks';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { whatsappLink } from '../../quote/format';
 import { Failed, Loading } from '../../ui/states';
-import { Homes } from './Homes';
+import { needsYou } from './Home';
+import { firstName } from './words';
+import { Homes, HomePage } from './Homes';
 import { Plan } from './Plan';
-import { Repair, Repairs, REPAIRS_PATH } from './Repairs';
+import { Home } from './Home';
+import { Repair, Repairs, REPAIRS_PATH, HOME_PATH } from './Repairs';
 import { Visits } from './Visits';
 import './mine.css';
 
 const TABS = [
+  {
+    href: HOME_PATH,
+    label: 'Home',
+    icon: <path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5" />,
+  },
   {
     href: REPAIRS_PATH,
     label: 'Repairs',
     icon: <path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.4 2.4-2.3-.7-.7-2.3z" />,
   },
   {
-    href: `${REPAIRS_PATH}/homes`,
+    href: `${HOME_PATH}/homes`,
     label: 'Homes',
-    icon: <path d="M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5" />,
+    icon: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 11h2M13 11h2M9 15h2M13 15h2" />,
   },
   {
-    href: `${REPAIRS_PATH}/visits`,
-    label: 'Visits',
-    icon: <path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4" />,
-  },
-  {
-    href: `${REPAIRS_PATH}/plan`,
+    href: `${HOME_PATH}/plan`,
     label: 'Plan',
     icon: <path d="M3 6h18v12H3zM3 10h18M7 15h4" />,
   },
 ] as const;
 
 const REPAIR_ADDRESS = /^\/my-homes\/repairs\/([0-9a-f-]{36})$/;
+const HOME_ADDRESS = /^\/my-homes\/homes\/([0-9a-f-]{36})$/;
 
 const initials = (name: string) =>
   name
@@ -102,43 +106,58 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState(false);
   const jobId = REPAIR_ADDRESS.exec(location)?.[1];
-  const tab = TABS.find((each) => each.href === location)?.href ?? REPAIRS_PATH;
+  const homeId = HOME_ADDRESS.exec(location)?.[1];
+  // A repair belongs to Repairs; a home's page and the old Visits address belong to Homes.
+  const tab = jobId
+    ? REPAIRS_PATH
+    : homeId || location === `${HOME_PATH}/visits`
+      ? `${HOME_PATH}/homes`
+      : (TABS.find((each) => each.href === location)?.href ?? HOME_PATH);
   const view = read.data;
   const homes = view?.homes.length ?? 0;
 
-  // What waits for the landlord: a price to say yes to or work to confirm, and a visit still without a day.
+  // What waits for the landlord: on Home, every yes and every visit without a day; on Repairs, the yeses.
+  const todo = view ? needsYou(view) : null;
   const counts: Record<string, number> = {
-    [REPAIRS_PATH]:
-      view?.repairs.filter((repair) => repair.state === 'needs_yes' || repair.toConfirm).length ?? 0,
-    [`${REPAIRS_PATH}/visits`]: view?.visits.filter((visit) => visit.open && !visit.open.day).length ?? 0,
+    [HOME_PATH]: todo ? todo.repairs.length + todo.visits.length : 0,
+    [REPAIRS_PATH]: todo?.repairs.length ?? 0,
   };
 
-  const title = TABS.find((each) => each.href === tab)!.label;
+  const tabLabel = TABS.find((each) => each.href === tab)!.label;
+  const title = homeId
+    ? null
+    : jobId
+      ? null
+      : tab === HOME_PATH && view
+        ? `Hello ${firstName(view.name)}`
+        : tabLabel;
   let page: ReactNode;
   if (read.isPending) page = <Loading label="Opening your homes" />;
   else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
   else if (jobId) page = <Repair jobId={jobId} />;
-  else if (tab === `${REPAIRS_PATH}/homes`)
+  else if (homeId) page = <HomePage view={view} propertyId={homeId} />;
+  else if (location === `${HOME_PATH}/visits`) page = <Visits view={view} />;
+  else if (tab === `${HOME_PATH}/homes`)
     page = <Homes view={view} added={added} onAdded={(id) => setAdded((held) => new Set(held).add(id))} />;
-  else if (tab === `${REPAIRS_PATH}/visits`) page = <Visits view={view} />;
-  else if (tab === `${REPAIRS_PATH}/plan`)
+  else if (tab === `${HOME_PATH}/plan`)
     page = (
       <div className="hs-mine-cols">
         <Plan />
       </div>
     );
-  else page = <Repairs view={view} />;
+  else if (tab === REPAIRS_PATH) page = <Repairs view={view} />;
+  else page = <Home view={view} />;
 
   return (
     <div className="hs hs-cust hs-mine hs-mine-app">
       <div className="hs-mine-side">
         <header className="hs-mine-top">
-          {jobId ? (
-            <Link className="hs-mine-backlink" href={REPAIRS_PATH}>
+          {jobId || homeId ? (
+            <Link className="hs-mine-backlink" href={jobId ? REPAIRS_PATH : `${HOME_PATH}/homes`}>
               <OutlineIcon>
                 <path d="M15 5l-7 7 7 7" />
               </OutlineIcon>
-              Repairs
+              {jobId ? 'Repairs' : 'Homes'}
             </Link>
           ) : (
             <Wordmark />
@@ -200,7 +219,7 @@ export function MyHomesApp({ onSignOut }: { onSignOut: () => void }) {
         )}
       </div>
       <main className="hs-mine-main">
-        {!jobId && <h1 className="hs-mine-title">{title}</h1>}
+        {title && <h1 className="hs-mine-title">{title}</h1>}
         <div className="hs-body hs-landlord">{page}</div>
       </main>
     </div>

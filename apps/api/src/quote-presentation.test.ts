@@ -162,8 +162,8 @@ const KEPT = {
     'refund_if_we_cancel',
   ],
   fears: 'letting',
-  extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
-  extrasAfterPayment: ['tenant_liaison', 'photo_report', 'key_collection'],
+  extrasOrder: ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection', 'arrival_window'],
+  extrasAfterPayment: ['tenant_liaison', 'alarm_check', 'photo_report', 'key_collection'],
 };
 
 describe("the quote page's presentation", () => {

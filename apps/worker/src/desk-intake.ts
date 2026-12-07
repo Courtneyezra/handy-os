@@ -150,12 +150,17 @@ import {
 import { repricesItself } from './quote-reprice';
 import { addressesOfParty, can, isUkNonMobile, liveTenanciesOf, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
+import {
+  plainAcknowledgement,
+  emergencyIn,
+  emergencyNote,
+  type Emergency,
+  type OpenCase,
+} from '@handy-os/agents';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
   classifyBurst,
-  raiseEmergencyCard,
   recordedRouting,
   routerQuestionsOf,
   type RoutedBurst,
@@ -163,8 +168,9 @@ import {
   prefilterTurn,
   type CaseRouterDeps,
 } from './case-routing';
+import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
-import { raiseRouterCard, routeCallTurn } from './call-case-routing';
+import { forBen, noteEmergency, raiseRouterCard, routeCallTurn } from './call-case-routing';
 import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
@@ -282,7 +288,8 @@ export interface IntakeDeps {
     /** The live jobs a `question` asks between, so the question can name them (ruling 277). */
     jobIds?: readonly string[],
     callbackTurnId?: string,
-  ) => Promise<void>;
+    /** For an emergency: whether its safety line was sent, as the gate answered it. */
+  ) => Promise<void | { emergencySent: boolean }>;
 }
 
 export type TurnRow = typeof turns.$inferSelect;
@@ -297,17 +304,10 @@ function ambiguousEmergency(text: string, classification: RoutedBurst): Emergenc
   );
 }
 
-/**
- * What an ambiguous message's router reading puts on Ben's desk: a low-confidence or urgent reading
- * alone is no card (ruling 284, the founder's decision of 18 Nov 2026); the customer is asked which job instead.
- */
-function cardedEscalations(classification: RoutedBurst): RoutedBurst['escalations'] {
-  return classification.escalations.filter((reason) => reason !== 'low_confidence' && reason !== 'urgent');
-}
+const cardedEscalations = (classification: RoutedBurst) => forBen(classification.escalations);
 
-function ambiguousReplyKind(classification: RoutedBurst, emergency: boolean): RouterReplyKind {
-  // An emergency keeps its card and its acknowledgement beside the safety line (ruling 279).
-  const carded = emergency ? classification.escalations : cardedEscalations(classification);
+function ambiguousReplyKind(classification: RoutedBurst): RouterReplyKind {
+  const carded = cardedEscalations(classification);
   return carded.includes('complaint') ? 'complaint' : carded.length ? 'acknowledgement' : 'question';
 }
 
@@ -468,8 +468,40 @@ async function readInboundTurn(
     });
     if (routedCall.kind === 'skipped') return { outcome: 'skipped', reason: 'prefiltered' };
     if (routedCall.kind === 'held') {
-      if (routedCall.ask && deps.routerReply)
-        await deps.routerReply(routedCall.partyId, turnId, 'question', undefined, deps.claim);
+      if (routedCall.ask && deps.routerReply) {
+        // A call that reported a danger gets its safety line with the question, as a text does.
+        const danger = routedCall.danger;
+        const replied = await deps.routerReply(
+          routedCall.partyId,
+          turnId,
+          'question',
+          danger ? { kind: danger, advice: SAFETY_LINES[danger], safety: danger } : undefined,
+          deps.claim,
+          danger ? routedCall.jobIds : undefined,
+        );
+        if (danger)
+          await withBusiness(db, context, async (scope) => {
+            await deps.claim?.assertCurrent(scope);
+            const [source] = await scope.tx
+              .select({ conversationId: turns.conversationId })
+              .from(turns)
+              .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+            if (!source) return;
+            await noteEmergency(scope, {
+              partyId: routedCall.partyId,
+              conversationId: source.conversationId,
+              turnId,
+              words: replied?.emergencySent
+                ? emergencyNote(
+                    danger,
+                    ' on a call: the safety line went with the question of which job it is',
+                  )
+                : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
+              by: DESK_INTAKE,
+              at: now(),
+            });
+          });
+      }
       if (routedCall.followUp) {
         // Ben took this call, so the hold raised no card; the follow-up he promised is still owed, or a
         // card when nothing can send it (a stall that held_for_job alone left silent: Nero, 5 Dec).
@@ -854,21 +886,14 @@ async function prepare(
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
         .orderBy(asc(turns.occurredAt), asc(turns.id));
       const emergency = ambiguousEmergency(held.map(turnWords).join('\n'), classification);
-      if (emergency)
-        await raiseEmergencyCard(scope, {
-          turnId: pending.turnId,
-          emergency,
-          escalations: classification.escalations,
-          by: DESK_INTAKE,
-          at: now,
-        });
+      if (emergency) await queueLandlordEmergencyNotice(scope, pending.turnId, now);
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
         routerReply: {
           partyId: from.partyId,
           turnId: decisionTurnId,
-          kind: ambiguousReplyKind(classification, !!emergency),
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: held.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),
@@ -1091,17 +1116,23 @@ async function prepare(
           return { go: false, outcome: { outcome: 'held_for_job', turnIds, jobIds } };
       }
       await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
-      if (emergency)
-        await raiseEmergencyCard(scope, {
+      // Any other reading is no card: the customer is asked which job, an emergency with its safety
+      // line and a note for Ben, and the message is answered on the one they name.
+      if (emergency) {
+        await noteEmergency(scope, {
+          partyId: from.partyId,
+          conversationId: row.conversationId,
           turnId: burst[0]!.id,
-          emergency,
-          escalations: classification.escalations,
+          words: emergencyNote(
+            emergency.kind,
+            ': the safety advice goes with the question of which job it is',
+          ),
           by: DESK_INTAKE,
           at: now,
         });
-      // A low-confidence or urgent reading alone is no card (ruling 284, the founder's decision of 18 Nov 2026): the customer
-      // is asked which job, and the message is answered on the one they name.
-      else if (carded.length)
+        await queueLandlordEmergencyNotice(scope, burst[0]!.id, now);
+      }
+      if (carded.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
           escalations: carded,
@@ -1117,7 +1148,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
-          kind: ambiguousReplyKind(classification, !!emergency),
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: burst.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),

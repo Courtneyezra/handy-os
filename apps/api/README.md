@@ -75,7 +75,7 @@ is open, its quote lines already carry the charged prices: `checkout.paymentOpti
 
 The quote also carries `presentation`: how this version is set out for this customer (`leadWith`,
 `detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`, and the Handy Guarantee's promises in
-order, `guaranteeOrder`, with the set of worried questions above them, `fears`, and the order the four
+order, `guaranteeOrder`, with the set of worried questions above them, `fears`, and the order the
 service options are offered in, `extrasOrder`: presentation only, read by no price). The
 [desk guide](../../packages/desk/README.md) owns how `quotePagePresentation` reads the version's
 receipt, including inheritance and the standard fallback. Presentation changes no figure, and no
@@ -145,6 +145,12 @@ already made is claimed, never copied. The form's token is the only credential: 
 last, it runs out after 30 days, and it reads back a tenant's number by its last three digits only.
 Whoever holds a live link can add homes and tenants, and each new tenant is welcomed. Staging takes only
 its allowlisted numbers. Proved by `src/landlords.test.ts`.
+
+The landlord offer form (`POST /public/v1/landlord-offer/:businessId`, `src/landlord-offer.ts`) is
+public, for the website's offer page. It finds the landlord with that number or makes one, notes it for Ben,
+and texts their own link, but not again within the hour. A filled hidden field or a post sent in under
+1.5 seconds is answered as accepted and keeps nothing. "Call me first" texts nothing and leaves Ben
+a note. `GET` on the same path gives the founding homes left. Proved by `src/landlord-offer.test.ts`.
 
 ## Ben's home read
 

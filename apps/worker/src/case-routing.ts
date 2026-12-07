@@ -14,7 +14,6 @@
  * Each step is the worker's to switch on (`IntakeDeps`), as the production worker does; with none
  * handed in the desk reads every turn as before.
  */
-import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { knownSupplierAddresses, KNOWN_SUPPLIERS_SETTING, systemSmsReason } from '@handy-os/comms';
 import {
   DEFAULT_ROUTER_LOW_CONFIDENCE,
@@ -22,26 +21,17 @@ import {
   systemActor,
   type Actor,
   type PrefilterReason,
-  type RouterEscalation,
 } from '@handy-os/contracts';
 import {
   DANGER_KINDS,
   routeCase,
   type CaseRoute,
-  type Emergency,
   type CaseRouterInput,
   type ModelClient,
   type OpenCase,
 } from '@handy-os/agents';
 import { schema, type BusinessScope } from '@handy-os/db';
-import {
-  raiseEscalation,
-  joinEscalation,
-  recordAgentDecision,
-  type CaseFile,
-  type Role,
-  type StoredCaseFile,
-} from '@handy-os/desk';
+import { recordAgentDecision, type CaseFile, type Role, type StoredCaseFile } from '@handy-os/desk';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
 const { partyIdentifiers, settings, turns } = schema;
@@ -95,51 +85,6 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
     return 'known_supplier';
   if (row.channel === 'sms' && systemSmsReason(row.body)) return 'system_message';
   return null;
-}
-
-/**
- * An emergency written to us goes to the top of Ben's desk on a card that holds nothing (ruling 279):
- * the customer has had the safety line and the push to ring us, and the conversation carries on. A
- * safety emergency is his at the safety rank, any other at the urgent one. Once a message.
- */
-export async function raiseEmergencyCard(
-  scope: BusinessScope,
-  input: {
-    turnId: string;
-    emergency: Pick<Emergency, 'safety'>;
-    escalations?: readonly RouterEscalation[];
-    by: Actor;
-    at: Date;
-  },
-): Promise<void> {
-  const [turn] = await scope.tx
-    .select({ conversationId: turns.conversationId, jobId: turns.jobId })
-    .from(turns)
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
-  if (!turn) throw new Error(`the emergency's turn ${input.turnId} is not on record`);
-  const escalations: RouterEscalation[] = [
-    ...(input.escalations ?? []),
-    ...(input.emergency.safety ? ['safety' as const] : []),
-    'urgent',
-  ];
-  const card = await raiseEscalation(scope, {
-    subjectId: input.turnId,
-    escalations,
-    turnId: input.turnId,
-    conversationId: turn.conversationId,
-    jobId: turn.jobId,
-    by: input.by,
-    at: input.at,
-  });
-  await joinEscalation(scope, {
-    key: card.key,
-    escalations,
-    turnId: input.turnId,
-    by: input.by,
-    at: input.at,
-  });
-  // A tenant's emergency is their landlord's to hear of at once.
-  await queueLandlordEmergencyNotice(scope, input.turnId, input.at);
 }
 
 /** How many messages on a case, up to our last, the router reads beside the new one. */
@@ -403,25 +348,5 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
-  // An urgent job that is no emergency is answered as any other, with the Priority marker on its job in
-  // place of a card (ruling 284; the intake marks the job once it is known). An emergency in no words of
-  // danger is answered too, and Ben gets the urgent card on top that holds nothing (ruling 283).
-  if (route.urgency === 'emergency' && !route.escalations.includes('urgent') && !route.prefiltered) {
-    const [turn] = await scope.tx
-      .select({ conversationId: turns.conversationId, jobId: turns.jobId })
-      .from(turns)
-      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-    if (turn)
-      await raiseEscalation(scope, {
-        subjectId: turnId,
-        escalations: ['urgent'],
-        modelUrgency: route.urgency,
-        turnId,
-        conversationId: turn.conversationId,
-        jobId: turn.jobId,
-        by: CASE_ROUTER,
-        at,
-      });
-  }
   return { ...route, prefiltered: !!route.prefiltered };
 }

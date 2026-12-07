@@ -1,25 +1,108 @@
 /**
- * The captain chose that a landlord's request to join the plan goes straight to Ben: the page's join
- * button rings the office, and no WhatsApp link carries the request to the AI desk.
+ * The landlord offer page (HAO-568, piece 1): the captain chose a join form that texts the landlord
+ * their own page, 12 months with 14 days to cancel, and the first 50 homes' first month free. The
+ * page reads those figures from the contracts and carries no clock.
  */
+import { FOUNDING_OFFER, LANDLORD_PLAN, landlordOfferPath } from '@handy-os/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { showcasePath } from './pages/showcase';
+
+const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 
 beforeEach(() => {
   vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
   vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
   vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
   vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
-  vi.stubEnv('WEBSITE_BUSINESS_ID', '00000000-0000-4000-8000-0000000000aa');
+  vi.stubEnv('WEBSITE_BUSINESS_ID', BUSINESS);
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('sends a landlord who asks to join to a call to the office, not to WhatsApp', async () => {
+const built = async () => {
   const { buildSite } = await import('./site');
-  const { propertyManagers } = await import('./content/property-managers');
-  const html = String((await buildSite()).get(`${propertyManagers.path}/index.html`));
+  return buildSite();
+};
+
+it('serves the offer page at the new address and at the old one, with the join form', async () => {
+  const files = await built();
+  const fresh = String(files.get('landlords/index.html'));
+  const old = String(files.get('property-managers/index.html'));
+
+  expect(old).toBe(fresh);
+  const heading = /<h1[\s\S]*?<\/h1>/.exec(fresh)?.[0].replace(/<[^>]*>/g, ' ');
+  expect(heading?.split(/\s+/).join(' ').trim()).toBe('Your tenants message us. You just say yes.');
+  expect(fresh).toContain('<link rel="canonical" href="https://handy.example.invalid/landlords"');
+  expect(fresh).toContain('<form class="enquiry" data-landlord-offer');
+  expect(fresh).toContain(JSON.stringify(landlordOfferPath(BUSINESS)));
+  expect(fresh).toContain('name="callFirst"');
+  expect(fresh).toContain('name="hp"');
+});
+
+it('reads its figures from the plan: the fee, 12 months, 14 days and the first 50 homes', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+
+  expect(html).toContain(`£${LANDLORD_PLAN.monthlyFeePence / 100} a month`);
+  expect(html).toContain(`At least ${LANDLORD_PLAN.minimumMonths} months`);
+  expect(html).toContain(`${LANDLORD_PLAN.coolingOffDays} days to change your mind`);
+  expect(html).toContain(`The first ${FOUNDING_OFFER.homes} homes get their first month free`);
+});
+
+it('carries the approved plan’s evidence: both sourced renter facts, the Awaab’s Law news and the insurance', async () => {
+  const html = String((await built()).get('landlords/index.html'));
 
   expect(html).toContain(
-    '<a class="btn btn-amber btn-arrow" href="tel:+447700900123">Call +44 7700 900123 to join the plan</a>',
+    '68% waited more than 24 hours for their letting agent (Citizens Advice, 3 June 2026)',
   );
-  expect(html).not.toMatch(/wa\.me\/[^"]*join/i);
+  expect(html).toContain('46% were unhappy with the answer (English Housing Survey 2024–25)');
+  expect(html).toContain('consultation closes on 18 December 2026');
+  expect(html).toContain('£2M insured');
+  // The Google rating and reviews come from the same public read as the city pages, whose team it shows.
+  expect(html).toContain(`"showcasePath":${JSON.stringify(showcasePath(BUSINESS))}`);
+  expect(html).toMatch(/<section id="team"[\s\S]*?alt="Craig, /);
+  // The approved plan names Ben and the handymen, by name and photo, as the page's proof.
+  expect(html).toMatch(/<section id="team"[\s\S]*?alt="Ben"[\s\S]*?Ben, from[\s\S]*?Handy Example/);
+  expect(html).toContain('A free home’s first visit is booked once its first month is paid.');
+});
+
+// One simple example of a repair, with no price.
+it('shows one invented repair from the tenant’s message to the home’s record, with no price', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const demo = /<section id="demo"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+  const text = demo.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+  expect(text).toContain('The kitchen tap is leaking and it will not turn off.');
+  expect(text).toContain('Yes, go ahead');
+  expect(text).toContain('Photos and what it cost are on the home’s record');
+  expect(text).toContain('An invented example.');
+  expect(text).not.toMatch(/£\s?\d/);
+});
+
+it('has no limited-time words and no WhatsApp join link', async () => {
+  const html = String((await built()).get('landlords/index.html'));
+  const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+
+  expect(text).not.toMatch(
+    /hurry|today only|limited time|offer ends|ends (today|soon|tonight)|last chance|act now|while stocks/i,
+  );
+  // Nothing on the page reaches WhatsApp: joining is the form or a call.
+  expect(html).not.toContain('wa.me');
+  expect(html).toContain('href="tel:+447700900123"');
+});
+
+it('loads its own script and stylesheet parts from the landing pages’ build', async () => {
+  const files = await built();
+  const html = String(files.get('landlords/index.html'));
+  const assets = new Set(html.match(/\/assets\/[\w.-]+/g));
+
+  expect([...assets].filter((asset) => asset.endsWith('.js'))).toEqual([
+    expect.stringMatching(/^\/assets\/offer-/),
+  ]);
+  for (const asset of assets) expect(files.has(asset.slice(1)), asset).toBe(true);
+});
+
+it('lists the new address in the sitemap and not the old one', async () => {
+  const sitemap = String((await built()).get('sitemap.xml'));
+
+  expect(sitemap).toContain('https://handy.example.invalid/landlords<');
+  expect(sitemap).not.toContain('/property-managers<');
 });

@@ -67,6 +67,6 @@ export function siteRoutes(): SiteRoutes {
         to: '/',
       })),
     ],
-    api: ['/v1/forms/', '/public/v1/showcase/'],
+    api: ['/v1/forms/', '/public/v1/showcase/', '/public/v1/landlord-offer/'],
   };
 }

@@ -10,6 +10,7 @@ import { onboardingDoors } from './onboarding-fixtures';
 import { seedFeedFixtures } from './feed-fixtures';
 import { PICKS_LOGINS, seedPicksHandymen, seedPicksJobs } from './picks-fixtures';
 import { seedLandlordFixtures } from './landlord-fixtures';
+import { seedLandlordApprovalFixtures } from './landlord-approval-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
@@ -209,6 +210,8 @@ const provider = createStubAuthProvider(
   ),
 );
 const fake = createFakePaymentProvider({ now });
+// A landlord's two tenants' repairs, priced and sent: the landlord's price-link journey.
+const landlordApproval = await seedLandlordApprovalFixtures(database.db, business, now, fake);
 /** Where each payment returns to once paid, and where its back link goes: the quote page that started it. */
 const returns = new Map<string, string>();
 const cancels = new Map<string, string>();
@@ -573,6 +576,10 @@ const server = serve({
         journey,
         feed,
         picks,
+        landlordApproval: {
+          saved: { token: landlordApproval.tokens.saved },
+          payOnly: { token: landlordApproval.tokens.payOnly },
+        },
         customerPage: {
           instant: { token: customerPage.tokens.instant },
           // The same job sold fast-track, to compare with `instant` side by side.

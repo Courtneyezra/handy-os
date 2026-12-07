@@ -3097,6 +3097,8 @@ export const landlordPlanHomes = pgTable(
     propertyId: uuid('property_id').notNull(),
     addedAt: at('added_at').notNull(),
     removedAt: at('removed_at'),
+    /** The founding offer made this home's first month free: its plan's first charge leaves it out, and the home never gets that month free again. */
+    freeMonth: boolean('free_month').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),

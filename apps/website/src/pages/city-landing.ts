@@ -16,7 +16,7 @@ import { analyticsFooter } from '../analytics';
 import { site } from '../config';
 import { BRAND_CITIES, BRAND_FACTS, type BrandCity, landingTitle } from '../facts';
 import { jsonLd } from '../html';
-import type { LandingConfig } from '../landing/config';
+import type { LandingConfig, OfferConfig } from '../landing/config';
 import { theme } from '../landing/tailwind';
 import { content } from '../seo/content';
 import { renderHead } from '../seo/layout';
@@ -27,12 +27,19 @@ import { showcasePath } from './showcase';
 
 const LANDING = fileURLToPath(new URL('../landing', import.meta.url));
 
-interface Bundle {
-  /** The pictures, the fonts and the script, by the path each is served at. */
+/** The city pages' script and the landlord offer page's, by the name each is written under. */
+const SCRIPTS = { landing: 'client.tsx', offer: 'offer-client.tsx' };
+
+interface Rendering {
+  renderLanding: (config: LandingConfig) => string;
+  renderOffer: (config: OfferConfig) => string;
+}
+
+export interface LandingBundle extends Rendering {
+  /** The pictures, the fonts and the scripts, by the path each is served at. */
   files: Map<string, Uint8Array>;
   css: string;
-  scriptPath: string;
-  render: (config: LandingConfig) => string;
+  scriptPaths: Record<keyof typeof SCRIPTS, string>;
 }
 
 const OPTIONS = {
@@ -50,17 +57,21 @@ const OPTIONS = {
   logLevel: 'error',
 } satisfies BuildOptions;
 
-async function makeBundle(): Promise<Bundle> {
+async function makeBundle(): Promise<LandingBundle> {
   const sheet = join(LANDING, 'styles.css');
-  const tailwind = tailwindcss({ content: [join(LANDING, '*.tsx'), fileURLToPath(import.meta.url)], theme });
+  const pages = fileURLToPath(new URL('.', import.meta.url));
+  const tailwind = tailwindcss({
+    content: [join(LANDING, '*.tsx'), join(pages, 'city-landing.ts'), join(pages, 'landlord-offer.ts')],
+    theme,
+  });
   const { css } = await postcss([tailwind, autoprefixer]).process(readFileSync(sheet, 'utf8'), {
     from: sheet,
   });
   const [script, styles, server] = await Promise.all([
     build({
       ...OPTIONS,
-      entryPoints: ['client.tsx'],
-      entryNames: 'landing-[hash]',
+      entryPoints: Object.entries(SCRIPTS).map(([out, entry]) => ({ in: entry, out })),
+      entryNames: '[name]-[hash]',
       target: 'es2020',
     }),
     build({ ...OPTIONS, stdin: { contents: css, loader: 'css', resolveDir: LANDING, sourcefile: sheet } }),
@@ -76,7 +87,15 @@ async function makeBundle(): Promise<Bundle> {
   for (const file of [...script.outputFiles, ...styles.outputFiles])
     if (file !== sheetFile) files.set(`assets/${basename(file.path)}`, file.contents);
 
-  const module = { exports: {} as { renderLanding: Bundle['render'] } };
+  const scriptPath = (name: string): string => {
+    const file = script.outputFiles.find(({ path }) =>
+      new RegExp(`^${name}-[^-]+\\.js$`).test(basename(path)),
+    );
+    if (!file) throw new Error(`the landing pages' build wrote no ${name} script`);
+    return `/assets/${basename(file.path)}`;
+  };
+
+  const module = { exports: {} as Rendering };
   compileFunction(output(server, '.js').text, ['require', 'module', 'exports'])(
     createRequire(import.meta.url),
     module,
@@ -85,12 +104,33 @@ async function makeBundle(): Promise<Bundle> {
   return {
     files,
     css: sheetFile.text,
-    scriptPath: `/assets/${basename(output(script, '.js').path)}`,
-    render: module.exports.renderLanding,
+    scriptPaths: { landing: scriptPath('landing'), offer: scriptPath('offer') },
+    renderLanding: module.exports.renderLanding,
+    renderOffer: module.exports.renderOffer,
   };
 }
 
-let bundle: Promise<Bundle> | undefined;
+let bundle: Promise<LandingBundle> | undefined;
+
+/** The one build every page drawn from `../landing` shares. */
+export function landingBundle(): Promise<LandingBundle> {
+  bundle ??= makeBundle();
+  return bundle;
+}
+
+/** The part of a page's configuration that is the same on every page of the deployment. */
+export function sharedConfig(): Omit<LandingConfig, 'city' | 'cityName' | 'services'> {
+  const { brandName, businessId, phoneDisplay, phoneE164, whatsappDigits } = site();
+  return {
+    brandName,
+    phoneE164,
+    phoneDisplay: phoneDisplay.replace(/^\+44 /, '0'),
+    whatsappDigits,
+    enquiryPath: formEnquiryPath(businessId),
+    showcasePath: showcasePath(businessId),
+    year: new Date().getFullYear(),
+  };
+}
 
 /** The order the city pages list the trades in; one not named here comes after these. */
 const TRADE_ORDER = [
@@ -115,27 +155,20 @@ const TRADE_ORDER = [
 const place = (slug: string): number => TRADE_ORDER.indexOf(slug) + 1 || TRADE_ORDER.length + 1;
 
 function pageConfig(city: BrandCity): LandingConfig {
-  const { brandName, businessId, phoneDisplay, phoneE164, whatsappDigits } = site();
   return {
+    ...sharedConfig(),
     city: city.slug,
     cityName: city.name,
-    brandName,
-    phoneE164,
-    phoneDisplay: phoneDisplay.replace(/^\+44 /, '0'),
-    whatsappDigits,
-    enquiryPath: formEnquiryPath(businessId),
-    showcasePath: showcasePath(businessId),
     // This page is the city's own handyman page, so it does not link to a second one.
     services: content
       .listServices()
       .filter(({ slug }) => slug !== 'handyman' && isTradePublished(city.slug, slug))
       .sort((a, b) => place(a.slug) - place(b.slug))
       .map(({ slug, label }) => ({ slug, label })),
-    year: new Date().getFullYear(),
   };
 }
 
-function page(city: BrandCity, { css, scriptPath, render }: Bundle): string {
+function page(city: BrandCity, { css, scriptPaths, renderLanding }: LandingBundle): string {
   const config = pageConfig(city);
   const near = city.neighbourhoods.slice(0, 3).join(', ');
   const where = city.slug === 'derby' ? `${city.name}, ${city.county}` : city.name;
@@ -154,13 +187,13 @@ ${renderHead({
   style: css,
 })}
 <body>
-    <div id="landing">${render(config)}</div>
+    <div id="landing">${renderLanding(config)}</div>
     <div class="bg-slate-800 text-white/40 text-sm text-center px-4 pb-40 lg:pb-8 [&_a]:underline [&_button]:underline">
             <p><a href="/privacy">Privacy</a></p>
 ${analyticsFooter()}
     </div>
     <script type="application/json" id="landing-config">${jsonLd(config)}</script>
-    <script src="${scriptPath}" defer></script>
+    <script src="${scriptPaths.landing}" defer></script>
 </body>
 </html>`;
 }
@@ -170,8 +203,7 @@ export async function renderCityLandings(): Promise<{
   pages: { path: string; html: string }[];
   files: Map<string, Uint8Array>;
 }> {
-  bundle ??= makeBundle();
-  const built = await bundle;
+  const built = await landingBundle();
   return {
     pages: BRAND_CITIES.map((city) => ({ path: city.slug, html: page(city, built) })),
     files: built.files,

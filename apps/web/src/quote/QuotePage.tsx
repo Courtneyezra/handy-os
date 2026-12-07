@@ -24,6 +24,8 @@ import { declinedKeys, visitLines } from './eitherOr';
 import type { Track } from './express/track';
 import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
+import { LandlordApproval } from './LandlordApproval';
+import { Reels } from './Reels';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
@@ -74,6 +76,8 @@ export interface QuotePageProps {
   track?: Track | undefined;
   /** A paid job still without its address: the step that asks for it, until saved. */
   addressStep?: ReactNode;
+  /** The days Handy's instant price can start, which a landlord's pay sheet offers in place of a diary's. */
+  instantDays?: QuotePageView['dates'] | null;
 }
 
 export function QuotePage({
@@ -89,6 +93,7 @@ export function QuotePage({
   returning = false,
   track,
   addressStep,
+  instantDays = null,
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
@@ -158,6 +163,49 @@ export function QuotePage({
     optionMinutes +
     (giftOption && keptPence >= view.welcomeGift!.minQuotePence ? giftOption.minutes : 0);
 
+  if (view.state === 'open' && view.quote && view.landlord)
+    return (
+      <Frame business={view.business} skin={view.skin ?? null}>
+        <LandlordApproval
+          view={view}
+          landlord={view.landlord}
+          client={client}
+          onChanged={() => void page.refetch()}
+          returnedFromPaying={returnedFromPaying}
+          payCard={
+            <QuoteCard
+              view={instantDays ? { ...view, dates: instantDays } : view}
+              quote={view.quote}
+              client={client}
+              waitingForPayment={returnedFromPaying}
+              leftPaying={leftPaying}
+              onPay={onPay ?? ((url) => window.location.assign(url))}
+              onChanged={() => void page.refetch()}
+              declined={declined}
+              setDeclined={setDeclined}
+              picked={pickedOptions}
+              setPicked={setPickedOptions}
+              gift={gift}
+              onGiftChange={onGiftChange}
+              calm={returning}
+              track={track}
+            />
+          }
+          below={
+            <>
+              <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} />
+              <MeetHandyman view={view} minutes={visitMinutes} />
+              <Reels view={view} />
+              <InsuranceProof insurance={view.trust?.insurance} />
+              {view.quote.bullets.length > 0 && <Included bullets={view.quote.bullets} />}
+              <Footer business={view.business} />
+              <div className="h-16 bg-slate-50" aria-hidden="true" />
+            </>
+          }
+        />
+      </Frame>
+    );
+
   if (view.state === 'open' && view.quote)
     return (
       <Frame business={view.business} skin={view.skin ?? null}>
@@ -210,6 +258,9 @@ export function QuotePage({
           {view.repairHome && (
             <Panel>
               <p className="font-semibold">Your tenant’s repair at {view.repairHome}</p>
+              {view.landlord?.bookedUnderLimit && (
+                <p>Booked under your {pounds(view.landlord.limitPence)} limit.</p>
+              )}
             </Panel>
           )}
           {view.quote?.explanation && view.state !== 'unavailable' && (

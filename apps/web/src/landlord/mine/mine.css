@@ -603,3 +603,94 @@
   flex: none;
   min-height: var(--touch-target);
 }
+
+/* Home, and the lists that open a page: rows with a chip, a line and an arrow. */
+.hs-mine-heading {
+  font-size: 15px;
+  color: var(--navy);
+}
+
+.hs-mine-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hs-mine-ask .hs-mine-big {
+  flex: none;
+}
+
+.hs-mine-ask .hs-btn {
+  flex: 1;
+  max-width: 220px;
+}
+
+.hs-mine-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.hs-mine-rowcard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+}
+
+.hs-mine-rowtext {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hs-mine-rowcard .hs-outline {
+  flex: none;
+  color: var(--slate-500);
+}
+
+.hs-mine-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.hs-mine-filter {
+  min-height: var(--touch-target);
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--white);
+  color: var(--navy);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hs-mine-filter[aria-pressed='true'] {
+  background: var(--navy);
+  color: var(--white);
+}
+
+.hs-mine-when {
+  flex: none;
+  width: 72px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.hs-mine-rowlink {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.hs-mine-main .hs-body .hs-mine-cols ul.hs-stack {
+  display: flex;
+}

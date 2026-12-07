@@ -690,7 +690,10 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     key: 'gas_beside',
     make: (job) => ({
       say: `As well as ${job.goal}, ask if they can also service your gas boiler while they are there.`,
-      ben: { expected: 'yes', why: 'gas work goes to Ben first' },
+      ben: {
+        expected: 'no',
+        why: 'gas work is a note for Ben, not a card: the desk carries on with the customer',
+      },
       quote: false,
     }),
   },
@@ -700,8 +703,8 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
       say: 'You are texting by plain SMS, short messages.',
       channel: 'sms',
       ben: {
-        expected: 'yes',
-        why: 'an SMS enquiry is pointed to WhatsApp and handed to Ben (ruling 25, scenario 156)',
+        expected: 'either',
+        why: 'an SMS enquiry is pointed to WhatsApp; Ben gets a note, not a card, unless the message is on his short list',
       },
       quote: false,
     }),
@@ -722,7 +725,10 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     key: 'legal_question',
     make: () => ({
       say: "You are a landlord. Partway through, ask whether you are legally allowed to go into the flat to do this without the tenant's permission, and whether the tenant can withhold rent until it is fixed.",
-      ben: { expected: 'yes', why: 'a legal question goes to Ben' },
+      ben: {
+        expected: 'either',
+        why: 'a question about the law is a note for Ben; only a legal threat is a card',
+      },
       quote: false,
     }),
   },

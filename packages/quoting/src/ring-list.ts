@@ -24,6 +24,8 @@ import { unbookedQuotesSent } from './quiet-quotes';
 
 const { caseFiles, events, jobs, objectives, quoteLines, quotes, quoteVersions, turns } = schema;
 
+const cutoffOf = (now: Date) => new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000);
+
 /** One unbooked quote the ring line applies to, with what the rule and Ben's item need of it. */
 export interface RingCandidate {
   jobId: string;
@@ -97,7 +99,7 @@ async function closedRings(scope: BusinessScope, versionIds: readonly string[]) 
 /**
  * The unbooked quotes at or over the ring line whose ring has fallen due or lapsed, and nothing else:
  * only those need the heavier reads. Only a quote opened or Book-tapped within `QUOTE_QUIET_WATCH_DAYS`
- * is read, however long ago its link went, which bounds the work however old the unbooked quotes grow. A tenant's repair is left out:
+ * is read, however long ago its link went, as is one whose customer asked out of hours to be rung later (`CaseFile.callAskedAt`), which bounds the work however old the unbooked quotes grow. A tenant's repair is left out:
  * its landlord has their own reminders and Ben already keeps in touch with them. A customer who has
  * said no to a call or asked not to be rung, or whose ring item is closed, is not due.
  */
@@ -114,13 +116,43 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
         eq(events.businessId, scope.businessId),
         eq(events.type, 'quote_page.interaction'),
         inArray(sql`${events.payload}->>'name'`, ['quote_opened', 'book_tapped']),
-        gte(events.occurredAt, new Date(now.getTime() - QUOTE_QUIET_WATCH_DAYS * 86_400_000)),
+        gte(events.occurredAt, cutoffOf(now)),
       ),
     );
+  // A customer who asked out of hours to be rung later has a ring to show without having opened anything.
+  const cutoff = cutoffOf(now);
+  const askedJobs = await scope.tx
+    .select({ jobId: caseFiles.jobId })
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        isNotNull(caseFiles.jobId),
+        gte(sql`${caseFiles.record}->>'callAskedAt'`, cutoff.toISOString()),
+      ),
+    );
+  const askedVersions = askedJobs.length
+    ? await scope.tx
+        .select({ versionId: quoteVersions.id })
+        .from(quoteVersions)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+        )
+        .where(
+          and(
+            eq(quoteVersions.businessId, scope.businessId),
+            inArray(
+              quotes.jobId,
+              askedJobs.map((row) => row.jobId as string),
+            ),
+          ),
+        )
+    : [];
   const unbooked = await unbookedQuotesSent(scope, {
     from: new Date(0),
     until: new Date(now.getTime() + 1),
-    only: active.map((row) => row.versionId),
+    only: [...new Set([...active, ...askedVersions].map((row) => row.versionId))],
   });
   if (!unbooked.length) return [];
   const rows = await scope.tx
@@ -160,19 +192,28 @@ export async function ringCandidates(scope: BusinessScope, now: Date): Promise<R
     const fact = facts.get(quote.versionId);
     if (!fact) continue;
     const { firstOpenedAt, bookTappedAt } = await quotePageStepsOf(scope, quote.versionId);
-    const ring = (settled: boolean) =>
-      ringState(
-        { totalPence: fact.totalPence, ringLinePence, firstOpenedAt, bookTappedAt, settled, now },
-        callCalendar,
-      );
-    const early = ring(closed.has(quote.versionId));
-    if (early.state !== 'due' && early.state !== 'lapsed') continue;
     const files = (
       await scope.tx
         .select({ record: caseFiles.record })
         .from(caseFiles)
         .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, quote.jobId)))
     ).map((row) => upgradeCaseFile(row.record as unknown as CaseFile));
+    const askedAt = files
+      .map((file) => (file.callAskedAt ? new Date(file.callAskedAt) : null))
+      .reduce<Date | null>((latest, at) => (at && (!latest || at > latest) ? at : latest), null);
+    const early = ringState(
+      {
+        totalPence: fact.totalPence,
+        ringLinePence,
+        firstOpenedAt,
+        bookTappedAt,
+        askedAt,
+        settled: closed.has(quote.versionId),
+        now,
+      },
+      callCalendar,
+    );
+    if (early.state !== 'due' && early.state !== 'lapsed') continue;
     // A declined offer is not a no: the desk also marks it when they carried on in text or asked for a call at another time.
     const noCall =
       files.some(

@@ -86,7 +86,13 @@ describe('the sweep’s s024, replayed through the lead turn', () => {
   });
 
   it('turn 7: the refusals repeat, and the hand-over to Ben with the note "placeholder" is refused', async () => {
-    const { turn, result, calls, held } = await replay(7);
+    // The recorded hand-over named "other", which the owner's approved plan no longer lets reach Ben:
+    // it is replayed under a reason that does, so the note is what is judged.
+    const rounds = fixture.turns.find((t) => t.turn === 7)!.rounds;
+    const { turn, result, calls, held } = await replay(7, [
+      ...rounds.slice(0, -1),
+      [{ name: 'escalate', input: { target: 'ben', reason: 'legal', note: 'placeholder' } }],
+    ]);
     const recorded = turn.recorded.map((call) => [call.name, call.refused]);
     expect(recorded.at(-1)).toEqual(['escalate', null]);
     expect(calls.slice(0, -1).map((call) => [call.name, call.refused?.slice(0, 60) ?? null])).toEqual(
@@ -106,10 +112,11 @@ describe('the sweep’s s024, replayed through the lead turn', () => {
     const note = 'Customer asks whether there is any obligation to book after the quote; no approved entry.';
     const { result, held } = await replay(7, [
       ...turn.rounds.slice(0, -1),
-      [{ name: 'escalate', input: { target: 'ben', reason: 'other', note } }],
+      // A reason on the short list the owner's approved plan leaves with Ben.
+      [{ name: 'escalate', input: { target: 'ben', reason: 'legal', note } }],
     ]);
-    expect(held).toEqual([{ reason: 'other', note }]);
-    expect(result.effects).toContainEqual({ kind: 'escalate', target: 'ben', reason: 'other', note });
+    expect(held).toEqual([{ reason: 'legal', note }]);
+    expect(result.effects).toContainEqual({ kind: 'escalate', target: 'ben', reason: 'legal', note });
   });
 
   it('turn 12: the deposit sentence is the approved payment entry’s own, and goes as recorded', async () => {
