@@ -58,6 +58,7 @@ import {
   type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
+import { postcodeDirectory } from '@handy-os/desk';
 import { migrationsFolder, openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
@@ -82,7 +83,6 @@ import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
-import { postcodeDirectory } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 

@@ -59,6 +59,7 @@ import {
   liveJobsOf,
   leadOwnsQuote,
   openFileOfUnendedJob,
+  deskStartedJobsOf,
   repeatJobIdOf,
   turnWords,
   unendedJob,
@@ -881,13 +882,15 @@ async function prepare(
   let standing = await openFileOfUnendedJob(scope, from.partyId, { by: DESK_INTAKE, now });
   if (standing?.jobId) standing.file.contactJobId = standing.jobId;
   const live = await liveJobsOf(scope, from.partyId);
+  // Jobs Ben opened for them that this, perhaps their first message, may be about.
+  const fromDesk = await deskStartedJobsOf(scope, from.partyId);
   // What the person had open before this burst lands: what the case router attaches it against.
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   const ownerRead = picked?.attributedJobId;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
   const files =
     router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
-  const openCases: OpenCase[] = await openCasesOf(scope, files, live);
+  const openCases: OpenCase[] = await openCasesOf(scope, files, [...live, ...fromDesk]);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;
     router = undefined;
@@ -1229,6 +1232,8 @@ async function prepare(
   const repeatJobId = repeatJobIdOf(first);
   const jobId =
     dateJobId ??
+    // Unread by a router, their message is about the one job Ben opened for them.
+    (!classification && fromDesk.length === 1 ? fromDesk[0]!.jobId : null) ??
     (
       await openEnquiryJob(scope, {
         customerPartyId: from.partyId,

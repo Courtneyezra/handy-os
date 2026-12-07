@@ -56,6 +56,8 @@ run and refuses new ones with a 503 until `POST /__e2e/live/restore`.
 for Handy to fill in, looks at the conversation, checks the quote, sees the message that goes with it
 and sends it, through the real price writer and API. Handy's answers come from a scripted stand-in
 model; no model is called.
+Its second test starts quotes with no job to hand: someone new, first at a postcode outside the service
+area and then inside it, and an invented past customer whose one job is finished.
 
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent

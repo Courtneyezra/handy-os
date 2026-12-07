@@ -31,7 +31,13 @@
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are
  * not routed again.
  */
-import { attributeTurnToJob, holdForWhichJob, liveJobsOf, reconcileInboundCallCard } from '@handy-os/comms';
+import {
+  attributeTurnToJob,
+  deskStartedJobsOf,
+  holdForWhichJob,
+  liveJobsOf,
+  reconcileInboundCallCard,
+} from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
@@ -192,7 +198,7 @@ export async function routeCallTurn(
   }
   const files = await openCaseFilesOf(scope, partyId, true);
   const live = await liveJobsOf(scope, partyId);
-  const openCases = await openCasesOf(scope, files, live);
+  const openCases = await openCasesOf(scope, files, [...live, ...(await deskStartedJobsOf(scope, partyId))]);
   const routed = await classifyBurst(
     scope,
     {

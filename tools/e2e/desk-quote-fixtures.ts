@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { ensureConversation } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { seedFixtureCustomer } from '@handy-os/api/testing';
 import { createCaseFile } from '@handy-os/desk';
@@ -15,6 +15,7 @@ import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier } from '@handy-os/identity';
 import { vetHandyman } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
+import { eq } from 'drizzle-orm';
 
 const SKILL = 'desk-quote';
 
@@ -128,5 +129,36 @@ export async function seedDeskQuoteJob(db: Database, business: SeededBusiness, n
     file.job.location = 'NG1 1AA';
     await createCaseFile(scope, { file, conversationId, partyId: customerPartyId, jobId, by });
   });
+  await seedPastCustomer(db, business);
   return { jobId };
+}
+
+/** Someone whose one job is finished, so the only way to quote them again is to start a new job. */
+async function seedPastCustomer(db: Database, business: SeededBusiness) {
+  const customerPartyId = await seedFixtureCustomer(db, business, 'Marlow Example');
+  await withBusiness(db, business, (scope) =>
+    addIdentifier(scope, {
+      partyId: customerPartyId,
+      address: { kind: 'phone_e164', value: '+447700900178' },
+      source: 'seed',
+      by: systemActor('fixtures'),
+    }),
+  );
+  const jobId = await addTestJob(db, business, {
+    customerPartyId,
+    skills: [SKILL],
+    postcode: 'NG1 1AA',
+    title: 'Fit a letterbox',
+  });
+  await withBusiness(db, business, async (scope) => {
+    await scope.tx.update(schema.jobs).set({ stage: 'done' }).where(eq(schema.jobs.id, jobId));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: systemActor('fixtures'),
+      subjectId: jobId,
+      payload: { from: 'enquiry', to: 'done' },
+      idempotencyKey: `fixtures:done:${jobId}`,
+      jobId,
+    });
+  });
 }

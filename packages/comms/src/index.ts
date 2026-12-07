@@ -120,6 +120,7 @@ export {
   ACCEPTED_JOB_STAGES,
   attributeTurnToJob,
   closeHeldTurn,
+  deskStartedJobsOf,
   heldForJob,
   holdBeforeJoins,
   holdForWhichJob,

@@ -441,7 +441,7 @@ export function leadAgentFor(
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
   readLink: ProductLinkReader = (url) => readProductLink(url),
   /**
-   * How a postcode is placed (./postcode-locations.ts). Absent, or with no operator's directory
+   * How a postcode is placed (`postcodeDirectory` in @handy-os/desk). Absent, or with no operator's directory
    * behind it (`listed` false), no postcode is judged unplaced when it lands.
    */
   locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean },

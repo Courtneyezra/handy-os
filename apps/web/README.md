@@ -179,22 +179,26 @@ tracker and the web form:
   show staff who hold `customers.see_contact` (owner, admin, operator) the customer's own number
   when one is on file, to ring from their phone or copy; a handyman's screens never carry it. The
   **quote card** (`DeskQuoteCard.tsx`, at `/desk/jobs/:jobId/manual-quote`) is where Ben makes or
-  changes a quote: **New quote** in the top bar asks who it is for (a customer found by name or phone
-  among those with a job to quote, `/desk/new-quote`), and **Make a quote** or **Change quote** sits on
-  a job's card until the customer accepts. Ben sets each job's time, parts and price beside Handy's,
-  **Check it** reads the quote back with the date prices and shows the message in the conversation, and
-  it is sent from there; a message the customer sends meanwhile is shown and the price read again. A
-  tenant's repair is sent to their landlord, whose message is shown on the card, because the
-  conversation beside it is the tenant's. While it is open the Team and Activity panels fold away; on a phone
-  **Conversation** swaps to the messages and photos. A quote half made is kept in that browser until it
-  is sent or closed with its jobs removed. Where the customer has been in touch, an empty quote offers
-  **Handy drafts it** beside **Type it yourself**; a job Ben types or pastes is filled in by Handy, one
-  job for each piece of work (`DeskQuoteHandy.tsx`). He can keep typing meanwhile, what he has edited
-  is never overwritten, and when Handy cannot answer the card says so and keeps what he typed. Each
-  ask is one paid request, made once and again only on **Try again**; where no model is connected,
-  neither is offered. See
-  [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility,
-  typed prices and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
+  changes a quote: **New quote** in the top bar asks who it is for (`/desk/new-quote`): a customer
+  with a job to quote, found by name or phone; a past customer or one whose job is already
+  accepted, who gets a new job at their last job's home (a postcode is asked where there is none,
+  or it is outside the service area); or **Add someone new** by name, phone and postcode, where a
+  number already on record opens that customer ([how a quote is
+  started](../../packages/desk/README.md#a-quote-started-from-the-desk)). **Make a quote** or
+  **Change quote** sits on a job's card until the customer accepts. A job just started opens with
+  the line for its first job ready to type in. Ben sets each job's time, parts and price beside
+  Handy's, **Check it** reads the quote back with the date prices and shows the message in the
+  conversation, and it is sent from there; a message the customer sends meanwhile is shown and the
+  price read again. A tenant's repair is sent to their landlord, whose message is shown on the
+  card, because the conversation beside it is the tenant's. While it is open the Team and Activity
+  panels fold away; on a phone **Conversation** swaps to the messages and photos. A quote half
+  made is kept in that browser until it is sent or closed with its jobs removed. Where the customer has
+  been in touch, an empty quote offers **Handy drafts it** beside **Type it yourself**; a job Ben types
+  or pastes is filled in by Handy, one job for each piece of work (`DeskQuoteHandy.tsx`). He can keep
+  typing meanwhile, what he has edited is never overwritten, and when Handy cannot answer the card says
+  so and keeps what he typed. Each ask is one paid request, made once and again only on **Try again**;
+  where no model is connected, neither is offered. See [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility, typed prices
+  and sending. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
   plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is
   connected, so the screen says payments are made by hand; see
   [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.

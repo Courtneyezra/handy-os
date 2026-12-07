@@ -6,7 +6,7 @@
  * will read and sends it; a price too low for a profit does not go, and half-made work is kept on
  * that computer.
  */
-import type { ApiResponse, JobStage, ManualQuoteJob } from '@handy-os/contracts';
+import { API_ROUTES, type ApiResponse, type JobStage, type ManualQuoteJob } from '@handy-os/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
@@ -167,7 +167,9 @@ describe('where the quote card opens', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'New quote' }));
     const who = await screen.findByRole('region', { name: 'Who is it for?' });
     expect(await within(who).findByText('Robin Example')).toBeInTheDocument();
-    expect(within(who).queryByText('Accepted Already')).not.toBeInTheDocument();
+    // An accepted job is not one to quote: its customer can only be started on a new one.
+    expect(within(who).getByRole('button', { name: /Accepted Already.*Has a job under way/ })).toBeVisible();
+    expect(within(who).queryByRole('button', { name: /Test job 4/ })).not.toBeInTheDocument();
     await userEvent.type(
       within(who).getByRole('searchbox', { name: 'Name or phone number' }),
       '07700 900123',
@@ -196,6 +198,159 @@ describe('where the quote card opens', () => {
     renderApp({ at: quotePath, answers: desk(startOf({ available: false })) });
     expect(await screen.findByText(/cannot be changed here/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check it' })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Intent (the approved desk quoting plan, "A quote for someone new"): Ben quotes someone who has not
+ * been in touch, or starts a new job for a past customer. It asks name, phone and postcode, a known
+ * number opens that customer, and an address outside the service area says so before he builds
+ * anything.
+ */
+describe('a quote for someone new or a past customer', () => {
+  const martin = {
+    ...listed(5, 'Martin Example', { stage: 'done', partyId: uuid(805) }),
+    createdAt: '2026-08-14T09:00:00.000Z',
+  };
+  const justStarted = (openedFor: 'new' | 'past'): Answers => ({
+    ...startOf({
+      customer: { name: 'Wren Example', area: 'NG5' },
+      quote: 'none',
+      versionId: null,
+      jobs: [],
+      openedFor,
+    }),
+    // The route refuses a job nothing has been said about.
+    [API_ROUTES.deskJobThread.path.replace(':jobId', work.jobId)]: refusal(404, 'not_found'),
+  });
+  const starts = (result: ApiResponse<'deskStartQuote'>) => answer('deskStartQuote', result);
+  const whoFor = async (more: Answers) => {
+    const view = renderApp({ at: '/desk/new-quote', answers: desk(more) });
+    const who = await screen.findByRole('region', { name: 'Who is it for?' });
+    await within(who).findByRole('list', { name: 'Customers' });
+    await waitFor(() => expect(within(who).queryByText('Loading your customers')).not.toBeInTheDocument());
+    return { view, who };
+  };
+  const field = (name: string) => screen.getByRole('textbox', { name });
+  const fillIn = async (who: HTMLElement) => {
+    await userEvent.click(within(who).getByRole('button', { name: 'Add someone new' }));
+    await userEvent.type(field('Name'), 'Wren Example');
+    await userEvent.type(field('Phone'), '07700 900123');
+    await userEvent.type(field('Postcode'), 'ng5 1aa');
+    await userEvent.click(within(who).getByRole('button', { name: 'Start the quote' }));
+  };
+  const sentTo = (calls: Call[]) => bodies(calls, '/desk/quotes');
+
+  it('adds someone new from what Ben searched for, by keyboard, and opens their quote ready for a line', async () => {
+    const { view, who } = await whoFor({
+      ...starts({ outcome: 'started', jobId: work.jobId }),
+      ...justStarted('new'),
+    });
+    await userEvent.keyboard('Wren Example');
+    await userEvent.tab();
+    expect(within(who).getByRole('button', { name: 'Add Wren Example' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(field('Name')).toHaveValue('Wren Example');
+    expect(field('Phone')).toHaveFocus();
+    expect(field('Phone')).toHaveAttribute('inputmode', 'tel');
+    expect(within(who).getByRole('button', { name: 'Start the quote' })).toBeDisabled();
+    await userEvent.keyboard('07700 900123');
+    await userEvent.tab();
+    await userEvent.keyboard('NG5 1AA{Enter}');
+    const quote = await card();
+    const add = await within(quote).findByRole('textbox', { name: 'Add a job in your own words' });
+    await waitFor(() => expect(add).toHaveFocus());
+    expect(within(quote).getByText('Wren Example · NG5')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'No messages yet. The quote goes by WhatsApp, or by text if they are not on it.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.path()).toBe(quotePath);
+    expect(sentTo(view.calls)).toEqual([
+      { who: 'new', name: 'Wren Example', phone: '07700 900123', postcode: 'NG5 1AA' },
+    ]);
+  });
+
+  it('takes a searched number as the phone number, and Back returns to the search', async () => {
+    const { who } = await whoFor({});
+    const search = () => within(who).getByRole('searchbox', { name: 'Name or phone number' });
+    await userEvent.type(search(), '07700 900999');
+    await userEvent.click(within(who).getByRole('button', { name: 'Add someone new' }));
+    expect(field('Phone')).toHaveValue('07700 900999');
+    expect(field('Name')).toHaveValue('');
+    expect(field('Name')).toHaveFocus();
+    await userEvent.click(within(who).getByRole('button', { name: 'Back' }));
+    expect(search()).toHaveValue('07700 900999');
+    expect(search()).toHaveFocus();
+  });
+
+  it('says an address is outside the service area and starts nothing', async () => {
+    const { view, who } = await whoFor(starts({ outcome: 'outside_area', district: 'EH1' }));
+    await fillIn(who);
+    expect(await within(who).findByRole('alert')).toHaveTextContent(
+      'EH1 is outside your service area, so no quote was started.',
+    );
+    expect(field('Name')).toHaveValue('Wren Example');
+    expect(view.path()).toBe('/desk/new-quote');
+    await userEvent.type(field('Postcode'), ' ');
+    expect(within(who).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks which job where the number already has several to quote', async () => {
+    const { view, who } = await whoFor({
+      ...starts({
+        outcome: 'open_jobs',
+        name: 'Taylor Sample',
+        jobs: [
+          { jobId: work.jobId, title: 'Hang two shelves', stage: 'quoted' },
+          { jobId: uuid(2), title: 'Fix a gate', stage: 'scoping' },
+        ],
+      }),
+    });
+    await fillIn(who);
+    expect(await within(who).findByRole('status')).toHaveTextContent(
+      'Taylor Sample already has this number. Which job is it?',
+    );
+    await userEvent.click(within(who).getByRole('button', { name: /Hang two shelves/ }));
+    expect(view.path()).toBe(quotePath);
+  });
+
+  it('starts a new job for a past customer at one press', async () => {
+    const { view, who } = await whoFor({
+      ...answer('deskJobs', { jobs: [martin] }),
+      ...starts({ outcome: 'started', jobId: work.jobId }),
+      ...justStarted('past'),
+    });
+    await userEvent.click(within(who).getByRole('button', { name: /Martin Example.*Last job in August/ }));
+    expect(await screen.findByText('No messages since the last job.')).toBeInTheDocument();
+    expect(view.path()).toBe(quotePath);
+    expect(sentTo(view.calls)).toEqual([{ who: 'past', partyId: uuid(805) }]);
+  });
+
+  it('asks a past customer’s new postcode where none is on record', async () => {
+    const [ask] = Object.entries(starts({ outcome: 'refused', reason: 'postcode_needed' }));
+    const [done] = Object.values(starts({ outcome: 'started', jobId: work.jobId }));
+    let presses = 0;
+    const { view, who } = await whoFor({
+      ...answer('deskJobs', { jobs: [martin] }),
+      ...justStarted('past'),
+      // Awaited by the fake API at each call: the first press is refused, the second starts.
+      [ask![0]]: {
+        then: (resolve: (body: unknown) => void) => resolve(presses++ ? done : ask![1]),
+      },
+    });
+    await userEvent.click(within(who).getByRole('button', { name: /Martin Example/ }));
+    expect(await within(who).findByRole('alert')).toHaveTextContent('There is no postcode on record');
+    const postcode = field('Postcode of the new job');
+    expect(postcode).toHaveFocus();
+    await userEvent.keyboard('NG5 1AA{Enter}');
+    expect(await card()).toBeInTheDocument();
+    await waitFor(() => expect(view.path()).toBe(quotePath));
+    expect(sentTo(view.calls)).toEqual([
+      { who: 'past', partyId: uuid(805) },
+      { who: 'past', partyId: uuid(805), postcode: 'NG5 1AA' },
+    ]);
   });
 });
 

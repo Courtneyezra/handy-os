@@ -4,6 +4,7 @@ import { PostalAddress, type Actor } from '@handy-os/contracts';
 import { contactOfJob, appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { canonicalHash, liveTenanciesOf, lockProperties, serviceDedupeKey } from '@handy-os/identity';
 import { and, desc, eq } from 'drizzle-orm';
+import { UNTITLED_ENQUIRY } from './database-store';
 import { formContextProven, isReady, type CaseFile } from './case-file';
 import { fullPostcodeIn } from './lexicon';
 
@@ -68,7 +69,7 @@ async function lastEventOn(
  * postcode is known): the one place a service property is created or completed, with its events.
  * `retry` names what asked, so the same request retried records nothing new.
  */
-async function placeServiceProperty(
+export async function placeServiceProperty(
   scope: BusinessScope,
   input: {
     job: { id: string; propertyId: string | null; customerPartyId: string; tenantPartyId: string | null };
@@ -277,7 +278,7 @@ export async function projectEnquiry(
   const projected = work?.length ? projectedWork(work) : null;
   const title = projected
     ? projected.title
-    : objective!.title === 'New enquiry'
+    : objective!.title === UNTITLED_ENQUIRY
       ? input.file.job.type!
       : objective!.title;
   if (objective!.title !== title || objective!.propertyId !== propertyId) {

@@ -137,10 +137,12 @@ export interface PendingMessage {
 function LastMessages({
   jobId,
   pending,
+  unsaid = 'No conversation on this job.',
 }: {
   jobId: string;
   /** Drawn after the last one. */
   pending?: PendingMessage | undefined;
+  unsaid?: string | undefined;
 }) {
   const byJob = useRoute('deskJobThread', { jobId });
   const conversationId = byJob.data?.conversationId ?? '';
@@ -156,7 +158,7 @@ function LastMessages({
   if (!conversationId)
     return (
       <div className="dk-thread">
-        <p className="dk-quiet">No conversation on this job.</p>
+        <p className="dk-quiet">{unsaid}</p>
         {waiting}
       </div>
     );
@@ -730,6 +732,7 @@ export function ConversationSide({
   closeLabel = 'Close conversation',
   pending,
   photos = false,
+  unsaid,
 }: {
   of: NonNullable<ReturnType<typeof conversationOf>>;
   asked?: Asked | undefined;
@@ -739,6 +742,8 @@ export function ConversationSide({
   pending?: PendingMessage | undefined;
   /** Whether the job's photos sit under the thread, where the card beside does not show them. */
   photos?: boolean;
+  /** Said in place of the usual words where the job has no conversation yet. */
+  unsaid?: string | undefined;
 }) {
   return (
     <aside aria-label={`Conversation with ${of.name}`} className="hb-thread">
@@ -760,7 +765,7 @@ export function ConversationSide({
       </header>
       <div className="hb-thread-body">
         {of.jobId ? (
-          <LastMessages key={of.jobId} jobId={of.jobId} pending={pending} />
+          <LastMessages key={of.jobId} jobId={of.jobId} pending={pending} unsaid={unsaid} />
         ) : (
           <ConversationThread key={of.conversationId} conversationId={of.conversationId!} />
         )}

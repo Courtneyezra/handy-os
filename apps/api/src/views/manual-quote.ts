@@ -1,7 +1,7 @@
 /** What Ben's quote card opens on: the customer, and the quote the job already holds. */
 import { schema, type BusinessScope } from '@handy-os/db';
 import type { ManualQuoteStartView } from '@handy-os/contracts';
-import { caseFileOfJob } from '@handy-os/desk';
+import { caseFileOfJob, STARTED_AT_DESK } from '@handy-os/desk';
 import { customerHasBeenInTouch } from '@handy-os/orchestration';
 import {
   lastSentQuote,
@@ -10,7 +10,7 @@ import {
   manualQuoteJobsOf,
   manualQuoteOpen,
 } from '@handy-os/quoting';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { areaOf } from './jobs';
 
 const { jobs, parties, properties } = schema;
@@ -26,8 +26,9 @@ export async function manualQuoteStart(
       stage: jobs.stage,
       closedAt: jobs.closedAt,
       name: parties.displayName,
-      tenantPartyId: jobs.tenantPartyId,
+      customerPartyId: jobs.customerPartyId,
       scope: jobs.scope,
+      tenantPartyId: jobs.tenantPartyId,
       address: properties.address,
       postcode: properties.postcode,
     })
@@ -41,6 +42,20 @@ export async function manualQuoteStart(
         .select({ name: parties.displayName })
         .from(parties)
         .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, row.tenantPartyId)))
+    : [];
+  const startedAtDesk = (row.scope as Record<string, unknown> | null)?.[STARTED_AT_DESK] === true;
+  const [another] = startedAtDesk
+    ? await scope.tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.businessId, scope.businessId),
+            eq(jobs.customerPartyId, row.customerPartyId),
+            ne(jobs.id, jobId),
+          ),
+        )
+        .limit(1)
     : [];
   const standing = await loadManualStanding(scope, jobId);
   const version = standing?.version ?? null;
@@ -60,6 +75,7 @@ export async function manualQuoteStart(
         postcode: row.postcode,
       }),
     },
+    ...(startedAtDesk ? { openedFor: another ? ('past' as const) : ('new' as const) } : {}),
     tenant: tenant?.name ?? null,
     quote: !version ? 'none' : (await lastSentQuote(scope, standing!.quoteId)) ? 'sent' : 'draft',
     versionId: version?.id ?? null,

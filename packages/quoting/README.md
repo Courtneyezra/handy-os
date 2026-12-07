@@ -94,10 +94,15 @@ and [customer quote tests](../../apps/api/src/quote-choice.test.ts).
 
 Ben makes or changes a quote on the [desk's quote card](../../apps/web/README.md), for a customer's
 job that is open and not yet accepted: one with no quote, one Handy drafted and one already sent.
-Handymen cannot. A quote is a list of jobs (`ManualQuoteRequest`), each with the words the customer
-reads, a kind of work, a time, parts from the price list or typed with their cost, what is included,
-what the price assumes and what is not. A typed part is shown to the customer as an estimate, and no
-words may carry an amount of money. A receipt part the standing quote holds is kept.
+Handymen cannot. For someone who has not written in, or a past customer with nothing left to quote,
+Ben first [starts a job from the desk](../desk/README.md#a-quote-started-from-the-desk); the first
+price names an untitled job after its lines, so the message does not call it a new enquiry. Its
+quote goes as any other: the approved quote message on WhatsApp where they have never written, or
+the approved quote-ready text where WhatsApp cannot deliver. A quote is a list of jobs
+(`ManualQuoteRequest`), each with the words the customer reads, a kind of work, a time, parts from
+the price list or typed with their cost, what is included, what the price assumes and what is not. A
+typed part is shown to the customer as an estimate, and no words may carry an amount of money. A
+receipt part the standing quote holds is kept.
 
 The jobs are priced the way Handy's drafts are, from the same price card, so the same work, time and
 parts make the same price and the customer's page offers the same date choices. No estimator or

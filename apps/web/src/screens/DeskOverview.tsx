@@ -71,6 +71,8 @@ export function DeskOverview() {
   // The quote card is held in the address, so the top bar, a job's card and All jobs all open it.
   const quoting = routeOpenTo('deskManualQuote', capabilities) ? quoteAt(location) : null;
   const quotingJob = quoting && quoting !== 'who' ? quoting.jobId : null;
+  // The job Ben has just started from New quote, whose card opens ready for its first line.
+  const [started, setStarted] = useState<string | null>(null);
   const leaveQuote = () => {
     if (quoting) go('/desk');
   };
@@ -248,6 +250,7 @@ export function DeskOverview() {
     <DeskQuoteCard
       key={quotingJob}
       jobId={quotingJob}
+      focusAdd={quotingJob === started}
       narrow={narrow}
       onClose={closed}
       onDone={() => {
@@ -256,7 +259,15 @@ export function DeskOverview() {
       }}
     />
   ) : quoting ? (
-    <DeskWhoFor now={now} onPick={(jobId) => go(quotePath(jobId))} onClose={closed} />
+    <DeskWhoFor
+      now={now}
+      onPick={(jobId) => go(quotePath(jobId))}
+      onStarted={(jobId) => {
+        setStarted(jobId);
+        go(quotePath(jobId));
+      }}
+      onClose={closed}
+    />
   ) : note?.kind === 'note' ? (
     needCard(note.key, note.title, { aside: closeNote, done: closeNote, words: 'Back to cards' })
   ) : note ? (
