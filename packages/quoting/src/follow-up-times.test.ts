@@ -36,6 +36,32 @@ describe('the first follow-up', () => {
   });
 });
 
+// The captain, 7 Dec 2026: the first follow-up is timed by how urgent the customer reads.
+describe('the first follow-up by urgency', () => {
+  it('goes an hour after the link for an urgent customer', () => {
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'urgent')).toEqual(at(MON, '11:00'));
+  });
+
+  it('goes half an hour after the last step on the page for an urgent customer, when that is later', () => {
+    expect(firstFollowUpDue(at(MON, '10:00'), at(MON, '10:50'), 'urgent')).toEqual(at(MON, '11:20'));
+    expect(firstFollowUpDue(at(MON, '10:00'), at(MON, '10:20'), 'urgent')).toEqual(at(MON, '11:00'));
+  });
+
+  it('still waits for 8 AM when an urgent follow-up falls due at night', () => {
+    expect(firstFollowUpDue(at(MON, '19:30'), null, 'urgent')).toEqual(at(TUE, '08:00'));
+  });
+
+  it('goes at 9 AM the next day for a customer with no rush, whatever the page says', () => {
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'no_rush')).toEqual(at(TUE, '09:00'));
+    expect(firstFollowUpDue(at(MON, '23:00'), at(MON, '23:30'), 'no_rush')).toEqual(at(TUE, '09:00'));
+    expect(firstFollowUpDue(at(FRI, '10:00'), null, 'no_rush')).toEqual(at(SAT, '09:00'));
+  });
+
+  it('is the standard time for a standard reading', () => {
+    expect(firstFollowUpDue(at(MON, '10:00'), null, 'standard')).toEqual(at(MON, '12:00'));
+  });
+});
+
 describe('the second follow-up', () => {
   const quoted = at(MON, '10:00');
   const first = at(MON, '12:00');

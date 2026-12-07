@@ -13,9 +13,10 @@ import {
   type QuoteReach,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { upgradeCaseFile, urgencyReadingOf, type CaseFile } from '@handy-os/desk';
 import { and, asc, eq, gt, gte, inArray } from 'drizzle-orm';
 
-const { bridgeCalls, conversations, events, turns } = schema;
+const { bridgeCalls, caseFiles, conversations, events, turns } = schema;
 
 /** The house rules as the record holds them: the call line's switch and the price it applies from. */
 export async function houseRulesOf(scope: BusinessScope) {
@@ -197,4 +198,22 @@ export async function followUpOffersCall(
   const rules = await houseRulesOf(scope);
   if (!rules.quoteCallLine || input.totalPence < rules.callThresholdPence) return false;
   return !(await spokeToUs(scope, input.partyId));
+}
+
+/**
+ * How urgent the customer's words make the job, for timing the first follow-up: the most urgent
+ * reading on any case file of the job (urgent over standard over no rush), standard where none reads.
+ */
+export async function followUpUrgencyOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<'urgent' | 'no_rush' | 'standard'> {
+  const readings = (
+    await scope.tx
+      .select({ record: caseFiles.record })
+      .from(caseFiles)
+      .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, jobId)))
+  ).map((row) => urgencyReadingOf(upgradeCaseFile(row.record as unknown as CaseFile)));
+  if (readings.includes('urgent')) return 'urgent';
+  return readings.includes('standard') || !readings.length ? 'standard' : 'no_rush';
 }

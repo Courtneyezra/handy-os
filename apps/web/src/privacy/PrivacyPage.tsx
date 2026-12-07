@@ -102,6 +102,12 @@ function Notice({ view }: { view: PrivacyNoticeView }) {
             wrong or if you want us to use the standard presentation. You can ask to see or correct the
             information we hold about your enquiry through your usual Handy contact.
           </p>
+          <p>
+            When we send you a reminder about a quote, we write it from what you have told us about the job
+            and how far you got on your quote page, and we choose when to send it from how urgent the job
+            seems. We send no reminder if you tell us you are not ready, and you can ask us to stop at any
+            time.
+          </p>
         </section>
 
         <section className="hs-stack" aria-labelledby="privacy-price">

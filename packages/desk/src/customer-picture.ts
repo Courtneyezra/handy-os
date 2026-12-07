@@ -109,6 +109,24 @@ const SUPPORT: Record<string, RegExp> = {
   no_preference: /\b(?:no preference|either.*fine)\b/i,
 };
 
+/**
+ * How soon the customer's own words say the job must be done, for timing a quote's follow-up: urgent
+ * or danger read as urgent, a stated no rush as no_rush, anything else (or nothing read) standard.
+ * Reads the picture without creating one, and takes only facts the desk would act on elsewhere.
+ */
+export function urgencyReadingOf(file: CaseFile): 'urgent' | 'no_rush' | 'standard' {
+  const urgency = (file.context?.picture?.facts ?? []).filter(
+    (f) =>
+      f.dimension === 'urgency' &&
+      ['supported', 'confirmed'].includes(f.status) &&
+      f.polarity !== 'negated' &&
+      f.basis !== 'staff_suggested' &&
+      f.confidenceBand !== 'low',
+  );
+  if (urgency.some((f) => f.value === 'urgent' || f.value === 'danger')) return 'urgent';
+  return urgency.some((f) => f.value === 'none') ? 'no_rush' : 'standard';
+}
+
 export function pictureOf(file: CaseFile, deps: CaseFileDeps = {}): CustomerPicture {
   const block = (file.context ??= { signals: [], reading: null, marks: [] });
   if (block.picture) return block.picture;

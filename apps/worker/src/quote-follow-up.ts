@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, gte, notInArray } from 'drizzle-orm';
-import { putsOff } from '@handy-os/agents';
+import { putsOff, writeQuoteFollowUp, type ModelClient } from '@handy-os/agents';
 import {
   conversationOf,
   customerInputSequence,
@@ -28,7 +28,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { quoteFollowUpWords, upgradeCaseFile, type CaseFile } from '@handy-os/desk';
+import { quoteFollowUpWords, upgradeCaseFile, withQuoteLink, type CaseFile } from '@handy-os/desk';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
 import {
   customerWroteAfter,
@@ -37,6 +37,7 @@ import {
   loadQuoteVersion,
   firstFollowUpDue,
   followUpOffersCall,
+  followUpUrgencyOf,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,
@@ -61,6 +62,8 @@ const { caseFiles, conversations, events, jobs, parties, turns } = schema;
 
 export interface QuoteFollowUpDeps {
   gate: GateDeps;
+  /** Writes the first and second follow-up for the customer; without it the approved fixed words go. */
+  writer?: ModelClient;
   publicSiteOrigin?: string;
 }
 
@@ -70,6 +73,15 @@ interface Due {
   channel: 'whatsapp' | 'sms' | 'email';
   line: QuoteFollowUpLine;
   message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
+  /** Set where the desk writes the words: what it is given, and the link that goes under them. */
+  write?: {
+    line: 'unopened' | 'opened' | 'book' | 'call' | 'second';
+    firstName: string | null;
+    urgency: 'urgent' | 'no_rush' | 'standard';
+    theirWords: string[];
+    link: string;
+    byText: boolean;
+  };
 }
 
 const senderOf = (step: QuoteFollowUpStep) =>
@@ -82,8 +94,9 @@ const sendKey = ({ versionId, step, anchorTurnId }: QueueWork<'quote.follow_up'>
   quoteFollowUpJobKey(versionId, step, anchorTurnId);
 
 /**
- * One follow-up to a customer who has a quote link and has not booked: fixed words, no model, and
- * every check made as the job runs. It goes on the channel the message it is timed from went on. It
+ * One follow-up to a customer who has a quote link and has not booked. The desk writes the words
+ * for the customer (`writeQuoteFollowUp`); words that fail its checks, or no writer, send the approved
+ * fixed ones, and the day-3 reminder is always its approved template. Every check is made as the job runs. It goes on the channel the message it is timed from went on. It
  * queues itself again when its time has moved, and sends nothing once the customer has written,
  * booked or said stop, a person holds the thread, the quote no longer stands or waits to be revised,
  * WhatsApp has refused the number it would go to, or the customer has had a follow-up that UK day.
@@ -110,6 +123,16 @@ export async function sendQuoteFollowUp(
     return followUpDue(scope, work.payload, now, deps.publicSiteOrigin);
   });
   if (!due) return;
+  // The model is asked outside the transaction. Words that fail a check never go: the approved
+  // fixed words, already in the message, go instead.
+  let variant: 'approved' | 'desk_written' | undefined = due.write ? 'approved' : undefined;
+  if (due.write && deps.writer) {
+    const written = await writeQuoteFollowUp(deps.writer, due.write);
+    if (written.text) {
+      due.message.body = withQuoteLink(written.text, due.write.link, due.write.byText);
+      variant = 'desk_written';
+    }
+  }
   const from = senderOf(work.payload.step);
   const result = await sendMessage(
     db,
@@ -125,7 +148,9 @@ export async function sendQuoteFollowUp(
     { ...deps.gate, now: () => now, assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) },
   );
   if (result.outcome === 'sent')
-    await withBusiness(db, context, (scope) => recordFollowUp(scope, work.payload, result, now, due.line));
+    await withBusiness(db, context, (scope) =>
+      recordFollowUp(scope, work.payload, result, now, due.line, variant),
+    );
 }
 
 async function recordFollowUp(
@@ -134,6 +159,7 @@ async function recordFollowUp(
   sent: { turnId: string; channel: 'whatsapp' | 'sms' | 'email' },
   now: Date,
   line?: QuoteFollowUpLine,
+  variant?: 'approved' | 'desk_written',
 ): Promise<void> {
   const [recorded] = await scope.tx
     .select({ id: events.id })
@@ -152,7 +178,15 @@ async function recordFollowUp(
     type: 'quote.followed_up',
     actor: senderOf(step).approver,
     subjectId: sent.turnId,
-    payload: { jobId, quoteVersionId: versionId, anchorTurnId, step, line: said, channel: sent.channel },
+    payload: {
+      jobId,
+      quoteVersionId: versionId,
+      anchorTurnId,
+      step,
+      line: said,
+      channel: sent.channel,
+      ...(variant ? { variant } : {}),
+    },
     idempotencyKey: `quote.followed_up:${sent.turnId}`,
     occurredAt: now,
     jobId,
@@ -306,14 +340,15 @@ async function followUpDue(
     return null;
   };
 
+  const urgency = await followUpUrgencyOf(scope, jobId);
   let at: Date | null;
-  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt);
+  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt, urgency);
   else if (step === 'second') {
-    const first = firstFollowUpDue(anchor.at, page.lastAt);
+    const first = firstFollowUpDue(anchor.at, page.lastAt, urgency);
     // When the first went, or when it is still to go; one that never went holds nothing back.
     at = secondFollowUpDue(
       anchor.at,
-      sent.get('first')?.at ?? (first.getTime() > now.getTime() ? first : null),
+      sent.get('first')?.at ?? (first.getTime() >= now.getTime() ? first : null),
       windowEndsAt,
     );
   } else at = dayThreeFollowUpDue(anchor.at);
@@ -393,6 +428,7 @@ async function followUpDue(
     )
       line = 'call';
   }
+  const byText = channel === 'sms';
   return {
     partyId,
     channel,
@@ -402,10 +438,18 @@ async function followUpDue(
         firstName,
         link: address,
         morning: ukParts(now).hour < 12,
-        byText: channel === 'sms',
+        byText,
       }),
       ...(channel === 'email' ? { subject: 'Your quote' } : {}),
       preparedThrough,
+    },
+    write: {
+      line: line as 'unopened' | 'opened' | 'book' | 'call' | 'second',
+      firstName,
+      urgency,
+      theirWords: await latestFromCustomer(scope, anchor.conversationId),
+      link: address,
+      byText,
     },
   };
 }

@@ -153,6 +153,7 @@ export {
 export {
   customerWroteAfter,
   followUpOffersCall,
+  followUpUrgencyOf,
   houseRulesOf,
   quoteFollowUpsSent,
   quotePageStepsOf,
@@ -165,6 +166,7 @@ export {
   AFTER_PAGE_STEP_MS,
   dayThreeFollowUpDue,
   firstFollowUpDue,
+  type FollowUpUrgency,
   FOLLOW_UP_DEFERRAL_MS,
   FOLLOW_UP_LATE_LIMIT_MS,
   FOLLOW_UP_WINDOW_MARGIN_MS,

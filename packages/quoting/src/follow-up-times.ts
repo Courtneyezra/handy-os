@@ -39,13 +39,30 @@ export function nextSociable(at: Date): Date {
   return at;
 }
 
-export function firstFollowUpDue(anchorAt: Date, lastPageStepAt: Date | null): Date {
+/** How soon the customer said they need the work (`urgencyReadingOf`), which times their first follow-up. */
+export type FollowUpUrgency = 'urgent' | 'no_rush' | 'standard';
+/** An urgent customer waits this long after the link, and (below) after their last step on the page. */
+export const URGENT_FIRST_FOLLOW_UP_AFTER_MS = HOUR_MS;
+export const URGENT_AFTER_PAGE_STEP_MS = 30 * MINUTE_MS;
+
+/**
+ * The first follow-up. Urgent: the later of an hour after the link and half an hour after the last
+ * step on the page. Standard: two hours and an hour. No rush: 9 AM the next day (the captain's plan
+ * for follow-ups, 7 Dec 2026), moved on only for the sociable hours.
+ */
+export function firstFollowUpDue(
+  anchorAt: Date,
+  lastPageStepAt: Date | null,
+  urgency: FollowUpUrgency = 'standard',
+): Date {
+  if (urgency === 'no_rush') return nextSociable(ukInstant(addDays(ukDay(anchorAt), 1), '09:00'));
+  const [afterLink, afterStep] =
+    urgency === 'urgent'
+      ? [URGENT_FIRST_FOLLOW_UP_AFTER_MS, URGENT_AFTER_PAGE_STEP_MS]
+      : [FIRST_FOLLOW_UP_AFTER_MS, AFTER_PAGE_STEP_MS];
   return nextSociable(
     new Date(
-      Math.max(
-        anchorAt.getTime() + FIRST_FOLLOW_UP_AFTER_MS,
-        lastPageStepAt ? lastPageStepAt.getTime() + AFTER_PAGE_STEP_MS : 0,
-      ),
+      Math.max(anchorAt.getTime() + afterLink, lastPageStepAt ? lastPageStepAt.getTime() + afterStep : 0),
     ),
   );
 }

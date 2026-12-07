@@ -6,6 +6,7 @@ import { customerWhatsappWindowEnds } from '@handy-os/comms';
 import type { QuoteFollowUpStep } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
+import { followUpUrgencyOf } from './follow-up-record';
 import { dayThreeFollowUpDue, firstFollowUpDue, secondFollowUpDue } from './follow-up-times';
 import { queueLandlordReminders } from './tenant-quote';
 
@@ -66,7 +67,7 @@ export async function queueQuoteFollowUps(
   if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;
-  const first = firstFollowUpDue(anchor.at, null);
+  const first = firstFollowUpDue(anchor.at, null, await followUpUrgencyOf(scope, input.jobId));
   const times: [QuoteFollowUpStep, Date][] = [
     ['first', first],
     // With no time left for it, it still runs the next morning, and records nothing if that is so.

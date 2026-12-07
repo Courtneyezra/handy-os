@@ -2166,6 +2166,8 @@ export const EVENT_REGISTRY = {
       step: z.enum(QUOTE_FOLLOW_UP_STEPS),
       line: z.enum(QUOTE_FOLLOW_UP_LINES),
       channel: z.enum(CHANNELS),
+      /** Whose words went: the founder's approved ones, or the desk's own, written for this customer. Absent before it was recorded. */
+      variant: z.enum(['approved', 'desk_written']).optional(),
     }),
   },
   /**
