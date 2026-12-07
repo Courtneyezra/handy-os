@@ -171,7 +171,7 @@ describe('the weekly run over real links', () => {
     expect((await weights()).barTheme?.unknown).toEqual({ dark: 100, light: 0 });
     // Groups with no links of their own follow the pooled result, which gives the version no
     // opened links no lift: they move toward even, about 45, and never reach it.
-    for (const group of ['own_home', 'landlord', 'managing_agent', 'business_premises'])
+    for (const group of ['own_home', 'landlord', 'managing_agent', 'business_premises'] as const)
       expect((await weights()).barTheme?.[group]?.light).toBeLessThan(50);
 
     const undo = () =>
