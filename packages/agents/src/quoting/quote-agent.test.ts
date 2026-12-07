@@ -14,6 +14,7 @@ import {
   previewQuotePrice,
   settleDraft,
   runQuoteAgent,
+  PRICE_BOTH_MARK,
   type PriorAttempt,
   type QuoteAgentOutput,
   type QuoteAgentTools,
@@ -643,6 +644,34 @@ describe('the quote agent', () => {
       expect(client.calls[1]!.user).toContain('"Is it an electric or a mixer shower?"');
       expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
       expect(draft.openQuestions).toEqual([]);
+    });
+
+    // The captain, 6 Dec 2026: "price both" holds for any either-or the customer asks about, not only
+    // a mixer. The reading's ask rides on the intake line, and the draft is checked against it.
+    it('asks for the pair when the customer asked for both and the model priced one, with no question raised', async () => {
+      const asked = [
+        {
+          lineKey: 'line_1',
+          title: 'Fit a bath panel',
+          detail: `${PRICE_BOTH_MARK}tiled bath panel.`,
+        },
+      ];
+      const client = new FakeModelClient({
+        specialist: (call) =>
+          call.user.includes('asked for the price of both ways')
+            ? { ...answer([electric, { ...mixer, instead_of: electric.description }]), open_questions: [] }
+            : { ...answer([mixer]), open_questions: [] },
+      });
+      const draft = (
+        await runQuoteAgent(
+          { brief: { job: 'Fit a bath panel' }, handyman: 'party:h', address: null, intakeLines: asked },
+          tools(),
+          client,
+        )
+      ).draft!;
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[1]!.user).toContain('asked for the price of both ways: tiled bath panel');
+      expect(draft.lines.map((line) => line.insteadOf)).toEqual([undefined, 'line-1']);
     });
 
     it('asks the choice as any question when the model still prices it one way', async () => {
