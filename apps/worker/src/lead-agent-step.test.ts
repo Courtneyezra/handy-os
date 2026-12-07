@@ -15,6 +15,7 @@ import {
   draftAgentQuote,
   judgeInstantPrice,
   loadQuoteForJob,
+  setQuotingSetting,
 } from '@handy-os/quoting';
 import { expect, it } from 'vitest';
 import { leadAgentFor } from './lead-agent';
@@ -23,7 +24,7 @@ const BY = systemActor('test');
 /** Monday 30 November 2026: Tuesday and Wednesday are the days inside 48 hours. */
 const NOW = new Date('2026-11-30T10:00:00Z');
 /** The desk's read of a quote drafted from one door-fitting line of this many minutes. */
-async function deskReadFor(minutes: number, key: string) {
+async function deskReadFor(minutes: number, key: string, coverPercent?: number) {
   // A database of its own: a second job in one business shares the handymen's room and is not approved.
   const t = await createTestDatabase();
   try {
@@ -63,12 +64,16 @@ async function deskReadFor(minutes: number, key: string) {
       attemptKey: `test:${key}:${jobId}`,
     });
     const { quoteId } = (await scoped((scope) => loadQuoteForJob(scope, jobId)))!;
+    if (coverPercent !== undefined)
+      await scoped((scope) =>
+        setQuotingSetting(scope, 'quoting.fixed_price_cover_percent', coverPercent, BY),
+      );
     await scoped((scope) =>
       judgeInstantPrice(scope, {
         quoteId,
         jobId,
         scopeVersion: 1,
-        modelConfident: true,
+        modelConfident: coverPercent === undefined,
         note: null,
         lineConfidences: [0.95],
         openQuestionImpacts: [],
@@ -135,4 +140,12 @@ it('tells the desk the page’s price: a total £203 as just under it, an exact 
   const exact = await deskReadFor(170, 'exact');
   expect(exact.read?.totalPence).toBe(exact.rawTotalPence);
   expect(exact.read?.totalPence).toBe(19_000);
+}, 240_000);
+
+it('tells the desk the page’s own standard price and its stepped total where the guarantee line is carried', async () => {
+  // At 12% the £179 of work takes a £21 guarantee line: £200 in all, shown as £199.
+  const { read, rawTotalPence } = await deskReadFor(160, 'cover', 12);
+  expect(rawTotalPence).toBe(17_900);
+  expect(read?.totalPence).toBe(17_900);
+  expect(read?.fixedPriceCover).toMatchObject({ coverPence: 2_100, totalWithCoverPence: 19_900 });
 }, 240_000);
