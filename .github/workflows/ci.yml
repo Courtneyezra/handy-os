@@ -1,6 +1,7 @@
 name: CI
 
-# A crew's branch (inf/**) runs the check job alone: the pull request it merges in runs every job.
+# A crew's branch (inf/**) runs the check job and the test parts alone: the pull request it merges in
+# runs every job.
 on:
   push:
     branches: [main, 'inf/**']
@@ -15,9 +16,9 @@ concurrency:
 
 jobs:
   check:
-    name: lint, format, typecheck, test, migrations
+    name: lint, format, typecheck, migrations
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,14 +31,36 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm typecheck
-      # A gallery video's poster is read out with ffmpeg, and its tests make their own sample clips.
-      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
-      # The database tests run on an embedded Postgres (PGlite): no service and no credentials.
-      - run: pnpm test
       - run: pnpm db:check
       - run: pnpm evals:list
       # The web app builds: what a person would be served is what was checked.
       - run: pnpm web:build
+
+  test:
+    # The whole suite took 64 minutes on one runner, so a slower runner reached one job's 75-minute
+    # limit with every test passing. Split by vitest's --shard, each part runs in a fraction of its
+    # own limit. The parts wait for the check job, as the suite once ran after it in one job: a lint
+    # or type error spends no runner minutes on tests.
+    name: test, part ${{ matrix.part }} of ${{ strategy.job-total }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A gallery video's poster is read out with ffmpeg, and its tests make their own sample clips.
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      # The database tests run on an embedded Postgres (PGlite): no service and no credentials.
+      - run: pnpm test --shard=${{ matrix.part }}/${{ strategy.job-total }}
 
   eval-gate:
     # The agent evals' PR gate (docs/handover/EVALS.md section 6): every suite's Promptfoo config
