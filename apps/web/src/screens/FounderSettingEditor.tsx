@@ -362,7 +362,7 @@ function Fields({
   const field = (name: string) => (text: string) =>
     set((f) => ({ ...f, fields: { ...f.fields, [name]: text } }));
   const flag = (name: string, label: string) => (
-    <label className="hs-row">
+    <label key={name} className="hs-row">
       <input
         type="checkbox"
         checked={form.flags[name] ?? false}
