@@ -5,7 +5,7 @@
  * Ben (a discount, a legal question) beside it; a complaint, an emergency or an SMS is the job
  * itself. The desk's turn is written as the golden conversations write one, an expectation and a
  * sample, so the scripted lead (`../scripted-desk.ts`) plays it: a hand-over where Ben is owed it, the
- * call offered once the job is described, the postcode asked last, and the quote drafted on the
+ * video asked once the job is described, the postcode asked last, and the quote drafted on the
  * postcode where one is expected.
  */
 import { detectOptOut } from '@handy-os/comms';
@@ -75,11 +75,15 @@ export function fakeExpect(p: Persona, n: number): Turn['expect'] {
     };
   if (n === 1)
     return { sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that for you.'], critical: [], checks: [] };
-  if (n === 2 && p.call !== 'text_only')
+  // Ruling 289: no call unprompted on a job the chat can price; the one video ask is the second reply.
+  if (n === 2)
     return {
-      sample: ['Got that.', 'Fancy a quick call?'],
+      sample: [
+        'Got that.',
+        'If you can send a quick video of the job, talking us through it, that helps us price it.',
+      ],
       critical: [],
-      checks: checks('call_offered'),
+      checks: checks('asks_video'),
     };
   return { sample: ['That helps.'], critical: [], checks: [] };
 }

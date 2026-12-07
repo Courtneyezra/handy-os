@@ -125,17 +125,17 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.turns[1]!.replies).toEqual(sampleOf('01-two-jobs-has-parts', 1));
   expect(check(2, 'single_case')?.pass).toBe(true);
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
-  // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
-  expect(check(3, 'call_offered')?.pass).toBe(true);
-  expect(check(3, 'no_photo_ask')?.pass).toBe(true);
+  // Ruling 289: no call for jobs the chat can price; the video is asked for on this turn.
+  expect(check(3, 'asks_video')?.pass).toBe(true);
+  expect(check(3, 'no_call_offer')?.pass).toBe(true);
   expect(check(4, 'max_questions:1')?.pass).toBe(true);
   // A photo can't tell the wall, so the desk asks, then the TV size, then the postcode.
   expect(check(5, 'asks_question')?.pass).toBe(true);
   expect(check(6, 'asks_postcode')?.pass).toBe(true);
-  // Every reply is judged, and the global checks apply to it; no turn but the third offers the call.
+  // Every reply is judged, and the global checks apply to it; no turn offers a call (ruling 289).
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
   for (const path of scenario!.paths)
-    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length && t.n !== 3))
+    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length))
       expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The scripted desk records a brief the gate passes for the two jobs once the postcode is in and
