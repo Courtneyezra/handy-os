@@ -234,6 +234,31 @@ describe('the founder’s who-books screen', () => {
     expect(landlords.low!).toBeCloseTo(0.2065, 3);
   });
 
+  // Intent: HAO-611 piece 7, a booking nobody chose a way for (the landlord plan opens its own
+  // checkout, never through the page) is a booking in the funnel and in no way.
+  it('counts a paid checkout that the page never opened in the funnel, under no way', async () => {
+    const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Automatic', clock);
+    const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, title: 'Booked for them' });
+    await page(quote, 'quote_opened');
+    const ways = (data: FounderBookings) => data.ways.map((w) => [w.way, w.opened, w.booked]);
+    const read = () =>
+      withBusiness(t.db, seeded.first, (scope) => founderBookings(scope, new Date(Date.now() + 5 * MINUTE)));
+    const before = await read();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      appendEvent(scope, {
+        type: 'checkout.paid',
+        actor: systemActor('test'),
+        subjectId: randomUUID(),
+        jobId: quote.jobId,
+        payload: { invoiceId: randomUUID(), paymentId: randomUUID() },
+        idempotencyKey: `bookings-test:automatic:${quote.jobId}`,
+      }),
+    );
+    const after = await read();
+    expect(after.funnel.booked).toBe(before.funnel.booked + 1);
+    expect(ways(after)).toEqual(ways(before));
+  });
+
   // Intent: a small group reads as a guess: Wilson's 95% range on typed worked figures.
   it('gives the 95% Wilson range of a share, and none for nothing opened', () => {
     expect(bookedShare(0, 0)).toEqual({ opened: 0, booked: 0, rate: null, low: null, high: null });

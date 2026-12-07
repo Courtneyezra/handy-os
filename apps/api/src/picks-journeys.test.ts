@@ -1584,6 +1584,13 @@ describe('a paid instant job keeps its day', () => {
     expect(await waysSeen(job)).toEqual({ pick_a_day: [1, 1] });
   }, 300_000);
 
+  // Intent: HAO-611 piece 7, a checkout opened at Handy's price and never paid is opened, not booked.
+  it('shows on the who-books screen a Pick a day checkout never paid as opened and not booked', async () => {
+    const job = await herJob();
+    expect((await job.book()).status).toBe(200);
+    expect(await waysSeen(job)).toEqual({ pick_a_day: [1, 0] });
+  }, 300_000);
+
   it('holds her day in the nearest diary while she pays, and books it to him once paid', async () => {
     const job = await herJob();
     const reference = await job.settle(await job.book());

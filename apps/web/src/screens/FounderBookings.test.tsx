@@ -4,7 +4,8 @@ import type { FounderBookings as BookingsView } from '@handy-os/contracts';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import userEvent from '@testing-library/user-event';
+import { answer, refusal, renderApp } from '../test/harness';
 
 function bookings(over: Partial<BookingsView> = {}): BookingsView {
   return {
@@ -124,5 +125,14 @@ describe('who books', () => {
       answers: { ...answer('me', meAs('operator', 'Test Operator')) },
     });
     expect(await screen.findByText('There is nothing at this address')).toBeInTheDocument();
+  });
+
+  it('says it could not load, and loads when asked again', async () => {
+    const answers: Record<string, unknown> = { ...owner, '/v1/founder/bookings': refusal(500, 'internal') };
+    renderApp({ at: '/founder/bookings', answers });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load who books.');
+    Object.assign(answers, answer('founderBookings', bookings()));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Who books' })).toBeInTheDocument();
   });
 });
