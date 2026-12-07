@@ -73,6 +73,7 @@ describe('who books', () => {
       within(screen.getByRole('table', { name: 'Booked share by channel' })).getByText('WhatsApp'),
     ).toBeInTheDocument();
     const way = within(screen.getByRole('table', { name: 'Booked share by way to book' }));
+    expect(way.getByRole('columnheader', { name: 'Checkouts opened' })).toBeInTheDocument();
     expect(
       within(way.getByRole('row', { name: /Pick a day/ }))
         .getAllByRole('cell')

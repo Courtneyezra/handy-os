@@ -43,8 +43,9 @@ export async function quotePageVariationFor(scope: BusinessScope, linkToken: str
 }
 
 /**
- * Keep one page interaction. Each kind is kept once for a quote version (its first time), so the
- * record cannot grow past the closed vocabulary however often the page reports. Answers whether
+ * Keep one page interaction. Each kind is kept once for a quote version (its first time), and
+ * `way_chosen` once for each checkout, so the record cannot grow past the closed vocabulary and the
+ * checkouts opened however often the page reports. Answers whether
  * this call was the one that recorded it.
  *
  * The event names its quote version and no job: the desk's timeline of a job is what happened to

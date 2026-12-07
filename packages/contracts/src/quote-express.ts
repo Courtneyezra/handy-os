@@ -412,8 +412,9 @@ export function quotePageInteractionDetail(interaction: QuotePageInteraction): Q
 
 /**
  * What makes two interactions the same one: the name, and the detail that tells its kinds apart.
- * A timing or an amount is not part of it, so each is kept once for a quote version. The record is
- * therefore bounded by this vocabulary however often a page is tapped.
+ * A timing or an amount is not part of it, so each is kept once for a quote version, and `way_chosen`
+ * once for each checkout. The record is therefore bounded by this vocabulary and the checkouts opened,
+ * however often a page is tapped.
  */
 export function quotePageInteractionKey(
   name: QuotePageInteractionName,

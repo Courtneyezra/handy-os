@@ -69,10 +69,12 @@ const range = (row: { low: number | null; high: number | null }) =>
 function Share({
   caption,
   head,
+  opened = 'Opened',
   rows,
 }: {
   caption: string;
   head: string;
+  opened?: string;
   rows: {
     name: string;
     opened: number;
@@ -88,7 +90,7 @@ function Share({
         <thead>
           <tr>
             <th scope="col">{head}</th>
-            <th scope="col">Opened</th>
+            <th scope="col">{opened}</th>
             <th scope="col">Booked</th>
             <th scope="col">Share</th>
             <th scope="col">Range</th>
@@ -209,9 +211,11 @@ export function FounderBookings() {
             </Section>
           ))}
           <Section title="Way to book">
+            <Muted>Share is paid over checkouts opened with that way, not over links opened.</Muted>
             <Share
               caption="Booked share by way to book"
               head="Way to book"
+              opened="Checkouts opened"
               rows={data.ways.map((w) => ({ ...w, name: WAY_LABEL[w.way] }))}
             />
           </Section>

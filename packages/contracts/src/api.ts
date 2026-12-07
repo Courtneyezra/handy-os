@@ -1758,8 +1758,8 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * Bookings of the quote links opened in the last `BOOKINGS_WINDOW_DAYS` days, by customer group and
  * way to book. A group is a closed word (`unknown` when the desk has not read it, `none` for price
  * focus), or a postcode district for `area`. `low` and `high` are the 95% range of the booked share (Wilson), so a small
- * group reads as the guess it is; both are null with nothing opened. Counts are of jobs, and the
- * record holds ids and closed words only.
+ * group reads as the guess it is; both are null with nothing opened. Counts are of jobs, except `ways`,
+ * which counts checkouts opened with each way; the record holds ids and closed words only.
  */
 export const BOOKINGS_WINDOW_DAYS = 90;
 export const BOOKING_DIMENSIONS = ['property', 'urgency', 'priceFocus', 'area', 'channel'] as const;
