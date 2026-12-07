@@ -1013,7 +1013,7 @@ Customer messages sound like a friendly local Nottingham handyman: warm, brief, 
 just said. The desk writes for the business as "we" ("We'll give you a ring"), never "I", "me" or "the
 handyman", never about Ben in the third person and never as a faceless business (ruling 269, superseding
 the first person of ruling 89). The lead agent's reply is refused if it says "I", "me", "my" or "the handyman".
-Use UK English, contractions and the customer's words for the work. Ask “What's the postcode?”
+Use UK English, contractions and the customer's words for the work. How formal and how long a reply is follows how the customer writes (the lead's reply style in `packages/agents/src/turn/reply-style.ts`): it never copies their slang, lower case or spelling, and never tells them what it read. Ask “What's the postcode?”
 or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
 corporate reassurance or repeated “Perfect” and “Great” openings. Avoid forced slang, pet names,
 sales patter and claims that a job is easy. Introductions, exception replies and callback
