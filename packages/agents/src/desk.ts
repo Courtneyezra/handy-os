@@ -1893,15 +1893,20 @@ export class Desk implements DeskLike {
     const endangered = !!dangerNow && ctx.escalation.some((e) => e === 'safety' || e === 'urgent');
     if (endangered) ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
     if (endangered) await this.noteForBen(file, turn, `safety: ${dangerNow}: the safety line sent`);
-    if (endangered && !ctx.escalation.length && !owned)
+    if (endangered && !ctx.escalation.length && !owned) {
+      const said = emergencyLineFor(file, dangerNow!, turn.channel);
       return this.offerLineAlone(
         file,
         party,
         turn,
         ctx,
-        safetyLine(dangerNow!),
+        said.line,
         this.nothing(file, party.personId, runId, calls, 'safety emergency: the safety line, noted for Ben'),
+        said.beside,
+        undefined,
+        said.plain,
       );
+    }
     if (ctx.escalation.length || (owned && !warmComplaint)) {
       const why = ctx.escalation.join(', ') || owned!;
       // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
