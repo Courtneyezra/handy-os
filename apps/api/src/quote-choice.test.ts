@@ -1331,7 +1331,7 @@ it('reconciles selected emergency labour before both null and date-tier charges'
 // charge, off the labour, and never where the labour cannot carry it or the floor would fail.
 describe('the £50 step on a choice', () => {
   const line = (kind: 'labour' | 'materials', grossPence: number) => ({
-    category: 'plumbing' as const,
+    category: 'carpentry' as const,
     kind,
     grossPence,
     vatRate: 'standard' as const,
