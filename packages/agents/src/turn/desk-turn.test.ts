@@ -43,7 +43,7 @@ import {
 import { READY_LINE, type LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
-import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
+import { DecisionArgumentValue, GATE_TAXONOMY, QUOTE_WAIT_REVIEW_LINE } from '@handy-os/contracts';
 
 /** The models the agent itself called: the desk's opt-out and channel-preference reading is the router's. */
 const agentCalls = (door: StubDoor) => door.models.calls.filter((c) => c.role !== 'router');
@@ -3716,7 +3716,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
 
   it.each([
     ["Yes, we hang fire doors. We'll get your price over shortly.", ['Yes, we hang fire doors.']],
-    ["We'll get your price over shortly.", ['Let us have a look at it.']],
+    ["We'll get your price over shortly.", [QUOTE_WAIT_REVIEW_LINE]],
   ])('takes the time out of a later reply while the price is still checked: %j', async (reply, told) => {
     const { door } = leadDoor([{ tools: [send(reply)] }, final()], {
       enrich: (_file, c) => ({ ...c, quote: { ref: 'quote-held', status: 'draft', checking: true } }),
