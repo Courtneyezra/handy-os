@@ -114,7 +114,7 @@ export function QuoteRouter({
     onSeen();
   }, [loaded, view?.landlord, track, onSeen, returnedFromPaying, leftPaying]);
 
-  // The recap shows only on a link's first open, on the Express page, for a quote still open with no
+  // The recap shows only on a link's first open, on the Express page (never a landlord's, which main keeps outside the page test), for a quote still open with no
   // payment under way; the page test's other arm opens with its own intro, and anyone else sees the
   // outline and then the quote with no hold.
   const recapView =
@@ -122,7 +122,7 @@ export function QuoteRouter({
     !returnedFromPaying &&
     !leftPaying &&
     loaded &&
-    variation.page === 'express' &&
+    express &&
     view?.state === 'open' &&
     view.quote &&
     !view.checkout

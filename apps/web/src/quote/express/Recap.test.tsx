@@ -149,6 +149,25 @@ describe('the screen before a first-opened quote', () => {
     await settle(100);
     expect(screen.queryByText(/your quote is ready/)).toBeNull();
   });
+
+  it('gives a landlord’s first open no recap, as main keeps that page outside the page test', async () => {
+    const base = expressView();
+    show(
+      expressView({
+        quote: { ...base.quote!, dateTiers: [] },
+        landlord: {
+          savedCard: null,
+          limitPence: 15_000,
+          withinLimit: true,
+          tenantDays: [{ day: '2026-12-08', slot: 'am' }],
+          bookedUnderLimit: false,
+        },
+      }),
+      { firstVisit: true },
+    );
+    await settle(100);
+    expect(screen.queryByText(/your quote is ready/)).toBeNull();
+  });
 });
 
 describe('the recap’s words', () => {
