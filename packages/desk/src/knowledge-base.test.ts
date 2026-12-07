@@ -362,29 +362,40 @@ describe('the knowledge base store', () => {
     expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
   });
 
-  // The Fixed-price guarantee was dropped (Dec 2026): a store seeded before that still holds its draft.
-  it('retires a held fixed_price_cover entry when the seed loads, and leaves it retired', async () => {
-    const entry = await inFirst((scope) =>
-      createKnowledgeEntry(
-        scope,
-        {
-          key: 'fixed_price_cover',
-          topic: 'other',
-          question: 'What is the Fixed-price guarantee line?',
-          words: 'Your quote carries a Fixed-price guarantee line on top of the standard price.',
-          source: 'test',
-        },
-        BEN,
-      ),
-    );
-    await inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone));
-    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).toContain('fixed_price_cover');
-    await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
-    const after = (await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id);
-    expect(after?.status).toBe('retired');
-    expect((await inFirst(approvedKnowledge)).map((e) => e.key)).not.toContain('fixed_price_cover');
-    await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
-    expect((await inFirst(listKnowledgeBase)).find((e) => e.id === entry.id)?.status).toBe('retired');
+  // The Fixed-price guarantee was dropped (Dec 2026): a store seeded before that holds the seeded draft,
+  // and a store where Ben approved it holds it approved. Both are retired on load and stay retired.
+  describe.each([
+    ['a seeded draft', false],
+    ['an approved entry', true],
+  ])('a held fixed_price_cover entry that is %s', (_, approved) => {
+    it('is retired when the seed loads, and left retired by a second load', async () => {
+      const run = <T>(fn: Parameters<typeof withBusiness<T>>[2]) =>
+        withBusiness(t.db, approved ? seeded.first : seeded.second, fn);
+      const entry = await run((scope) =>
+        createKnowledgeEntry(
+          scope,
+          {
+            key: 'fixed_price_cover',
+            topic: 'other',
+            question: 'What is the Fixed-price guarantee line?',
+            words: 'Your quote carries a Fixed-price guarantee line on top of the standard price.',
+            source: 'test',
+            factCheck: 'needed',
+          },
+          BEN,
+        ),
+      );
+      if (approved) {
+        await run((scope) => markKnowledgeFactChecked(scope, entry.id, BEN));
+        await run((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone));
+        expect((await run(approvedKnowledge)).map((e) => e.key)).toContain('fixed_price_cover');
+      }
+      await run((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
+      expect((await run(listKnowledgeBase)).find((e) => e.id === entry.id)?.status).toBe('retired');
+      expect((await run(approvedKnowledge)).map((e) => e.key)).not.toContain('fixed_price_cover');
+      await run((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED));
+      expect((await run(listKnowledgeBase)).find((e) => e.id === entry.id)?.status).toBe('retired');
+    });
   });
 
   it('fact-checks and approves the captain-signed payment answer through the seed loader', async () => {
