@@ -820,17 +820,20 @@ below names the test or journey that proves it.
   quote is not a reply, so live scenario 220's "Yes" after it is read against the two before it) or
   that sends a message of ours
   again that is at most 80 characters, each line of an earlier reply counting as one, so the link
-  sent again as a bubble of its own is caught ([`repeats.ts`](src/tools/lead/repeats.ts)). Safety lines,
+  sent again as a bubble of its own is caught ([`repeats.ts`](src/tools/lead/repeats.ts)); Ben's
+  "Thanks / Ben" sign-off is no message of ours (golden scenario 151). Safety lines,
   templates, fixed lines and approved sentences are exempt. It is judged after every other guard and
   refuses once a turn, and the refused reply stays staged: in the next round one reply may take its
   place, and otherwise it goes as it was and is logged as sent, so a style check never holds a
   reply. The refusal does not count toward the two that lock a turn to its next step. Proved by
-  [`repeats.test.ts`](src/tools/lead/repeats.test.ts). The quote link sent again unasked while one
-  of our last two messages carried it is refused the same way, so the reply says where it is in words
-  (`linkSentAgain`; live scenario 204 sent it again as a third bubble to "am I booked in?"), except
-  that the reply stays staged without the link and a bubble it leaves empty (`withoutLink`), so a
-  rewrite refused in turn cannot send it (live scenario 204 again, 7 Dec 2026); proved by
-  [`tools.test.ts`](src/tools/lead/tools.test.ts).
+  [`repeats.test.ts`](src/tools/lead/repeats.test.ts). The quote link sent again unasked on a line
+  of its own (bare, or after a lead-in such as "Here's the link:") while one of our last two messages
+  carried it is refused the same way, so the reply says where it is in words (`linkSentAgain`; live
+  scenario 204 sent it again as a third bubble to "am I booked in?"), except that the reply stays
+  staged without that line and a bubble it leaves empty (`withoutLink`), so a rewrite refused in turn
+  cannot send it (live scenario 204 again, 7 Dec 2026). The link inside a sentence that points to it
+  goes again: asked for news of her quote or for a day, the desk points to the link (ruling 274;
+  golden scenarios 141 and 143); proved by [`tools.test.ts`](src/tools/lead/tools.test.ts).
 - **Who priced it.** Asked who or what priced their quote (`asksWhoPriced` in
   [`own-to-answer.ts`](src/tools/lead/own-to-answer.ts)), the reply carries a fixed sentence
   chosen by who approved the version their link shows (`quotePricedBy`, @handy-os/quoting):
