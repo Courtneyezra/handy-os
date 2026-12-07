@@ -2117,6 +2117,30 @@ describe('searching for the address', () => {
       expect(within(booked).getByRole('button', { name: 'Remove Key collection' })).toBeInTheDocument();
     });
 
+    it('lists the extras suited to her kind of customer, and keeps the rest one tap away under More extras', async () => {
+      const suited = expressView({
+        ...OFFERED,
+        quote: {
+          ...OFFERED.quote!,
+          presentation: { ...OFFERED.quote!.presentation, extrasAfterPayment: ['key_collection'] },
+        },
+      });
+      const { user } = show(suited, { returned: true });
+      const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+      const more = within(booked).getByText('More extras').closest('details')!;
+      expect(more).not.toHaveAttribute('open');
+      expect(
+        within(more).getByRole('button', { name: 'Add Photo report', hidden: true }),
+      ).toBeInTheDocument();
+      expect(within(booked).queryByText('More extras', { selector: 'details > summary' })).not.toBeNull();
+      expect(more.contains(within(booked).getByRole('button', { name: 'Add Key collection' }))).toBe(false);
+      await user.click(within(booked).getByText('More extras'));
+      await user.click(within(booked).getByRole('button', { name: 'Add Photo report' }));
+      expect(
+        within(booked).getByRole('button', { name: 'Add to my visit · +£15 after the job' }),
+      ).toBeEnabled();
+    });
+
     it('opens her chat from Add another job, and offers no extras once none is left', async () => {
       const none = expressView({ ...OFFERED, extrasToAdd: undefined });
       show(none, { returned: true });

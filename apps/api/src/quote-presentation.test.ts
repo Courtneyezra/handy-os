@@ -163,6 +163,7 @@ const KEPT = {
   ],
   fears: 'letting',
   extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
+  extrasAfterPayment: ['tenant_liaison', 'photo_report', 'key_collection'],
 };
 
 describe("the quote page's presentation", () => {

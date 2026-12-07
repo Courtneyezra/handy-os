@@ -539,6 +539,22 @@ export const EXTRAS_FOR: Record<
   business_premises: ['arrival_window', 'photo_report', 'key_collection', 'tenant_liaison'],
 };
 
+/**
+ * The extras the page after paying lists up front for each kind of property, in this order; every
+ * other extra stays one tap away under More extras at its own price. Display only: any extra that is
+ * on offer can still be added. The alarm check joins the landlord's and the agent's lists when it
+ * becomes a service option.
+ */
+export const EXTRAS_AFTER_PAYMENT_FOR: Record<
+  (typeof PICTURE_VALUES.property)[number],
+  PresentationDirectives['extrasAfterPayment']
+> = {
+  own_home: ['arrival_window', 'photo_report'],
+  landlord: ['tenant_liaison', 'photo_report', 'key_collection'],
+  managing_agent: ['photo_report', 'key_collection', 'tenant_liaison'],
+  business_premises: ['arrival_window', 'photo_report', 'key_collection'],
+};
+
 /** Writer sees only these directives. No picture labels enter scope estimation or money. */
 export function presentationOf(file: CaseFile): PresentationDirectives {
   const picture = file.context ? pictureOf(file) : undefined;
@@ -585,7 +601,12 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
             ? 'confirm_approval'
             : 'none',
     ...(property ? GUARANTEE_FOR[property] : {}),
-    ...(property ? { extrasOrder: [...EXTRAS_FOR[property]] } : {}),
+    ...(property
+      ? {
+          extrasOrder: [...EXTRAS_FOR[property]],
+          extrasAfterPayment: [...EXTRAS_AFTER_PAYMENT_FOR[property]],
+        }
+      : {}),
     evidenceIds: [...new Set(facts.flatMap((f) => f.evidenceIds))],
   });
 }

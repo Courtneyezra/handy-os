@@ -745,6 +745,7 @@ describe('the lead turn loop', () => {
           fears: 'business',
           guaranteeOrder: ['vetted', 'refund_if_we_cancel', 'out_of_hours_business'],
           extrasOrder: ['tenant_liaison', 'photo_report', 'key_collection', 'arrival_window'],
+          extrasAfterPayment: ['key_collection', 'arrival_window'],
         },
       }),
       'inbound',
@@ -752,7 +753,7 @@ describe('the lead turn loop', () => {
     );
     expect(text).toContain('"detail":"concise"');
     expect(text).not.toMatch(
-      /guaranteeOrder|fears|extrasOrder|tenant_liaison|refund_if_we_cancel|out_of_hours_business/,
+      /guaranteeOrder|fears|extrasOrder|extrasAfterPayment|tenant_liaison|refund_if_we_cancel|out_of_hours_business/,
     );
   });
 
